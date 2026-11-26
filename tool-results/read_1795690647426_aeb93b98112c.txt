@@ -1,0 +1,689 @@
+     1→'use client';
+     2→
+     3→/* ─────────────────────────────────────────────────────────────────────────────
+     4→ * Joining Confirmation & Formalities (BRD 5.11)
+     5→ * Joining-day operations: confirm joined, did-not-join (no-show workflow),
+     6→ * postpone and cancel — each with server-enforced mandatory reasons.
+     7→ * APIs: GET/POST /api/preboarding/brd/joining-formalities
+     8→ * ──────────────────────────────────────────────────────────────────────────── */
+     9→
+    10→import { useCallback, useEffect, useState, type ReactNode } from 'react';
+    11→import { useRouter } from 'next/navigation';
+    12→import toast from 'react-hot-toast';
+    13→import {
+    14→  FiRefreshCw,
+    15→  FiAlertTriangle,
+    16→  FiCheckCircle,
+    17→  FiClock,
+    18→  FiCalendar,
+    19→  FiXCircle,
+    20→  FiX,
+    21→  FiArrowRight,
+    22→  FiUserX,
+    23→  FiUserCheck,
+    24→  FiInfo,
+    25→  FiSend,
+    26→} from 'react-icons/fi';
+    27→
+    28→/* ── Auth helper ── */
+    29→function getAuthHeaders() {
+    30→  const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
+    31→  return { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+    32→}
+    33→
+    34→/* ── Types ── */
+    35→interface FormalityRow {
+    36→  id: string;
+    37→  preboardingId: string | null;
+    38→  candidateName: string;
+    39→  candidateEmail: string;
+    40→  jobTitle: string | null;
+    41→  joiningDate: string | null;
+    42→  startDate: string | null;
+    43→  joiningConfirmed: boolean | null;
+    44→  joiningConfirmedAt: string | null;
+    45→  actualJoiningDate: string | null;
+    46→  reportingTime: string | null;
+    47→  reportingLocation: string | null;
+    48→  didNotJoinAt: string | null;
+    49→  noShowReason: string | null;
+    50→  postponedJoiningDate: string | null;
+    51→  postponementReason: string | null;
+    52→  cancelledAt: string | null;
+    53→  cancellationReason: string | null;
+    54→  employeeId: string | null;
+    55→  preboardingStage: string | null;
+    56→  readyToJoinAt: string | null;
+    57→  workLocation: string | null;
+    58→  employmentType: string | null;
+    59→}
+    60→
+    61→interface FormalitiesData {
+    62→  reportingToday: FormalityRow[];
+    63→  reportingThisWeek: FormalityRow[];
+    64→  overdue: FormalityRow[];
+    65→  awaitingFormalities: FormalityRow[];
+    66→  joined: FormalityRow[];
+    67→  didNotJoin: FormalityRow[];
+    68→  counts: {
+    69→    reportingToday: number;
+    70→    reportingThisWeek: number;
+    71→    overdue: number;
+    72→    awaitingFormalities: number;
+    73→    joined: number;
+    74→    didNotJoin: number;
+    75→  };
+    76→}
+    77→
+    78→type SectionKey = keyof Pick<FormalitiesData, 'reportingToday' | 'reportingThisWeek' | 'overdue' | 'awaitingFormalities' | 'joined' | 'didNotJoin'>;
+    79→
+    80→type ModalAction = 'confirm' | 'dnj' | 'postpone' | 'cancel';
+    81→
+    82→/* UI action → API action (server contract: confirm-joined | did-not-join | postpone | cancel | send-confirmation) */
+    83→const API_ACTION: Record<ModalAction, string> = {
+    84→  confirm: 'confirm-joined',
+    85→  dnj: 'did-not-join',
+    86→  postpone: 'postpone',
+    87→  cancel: 'cancel',
+    88→};
+    89→
+    90→interface ModalState {
+    91→  action: ModalAction;
+    92→  row: FormalityRow;
+    93→}
+    94→
+    95→interface ConfirmSuccess {
+    96→  row: FormalityRow;
+    97→  message: string;
+    98→}
+    99→
+   100→/* ── Section meta ── */
+   101→const SECTIONS: { key: SectionKey; label: string; icon: ReactNode; chipCls: string }[] = [
+   102→  { key: 'reportingToday', label: 'Reporting Today', icon: <FiCalendar className="h-4 w-4" />, chipCls: 'bg-teal-50 text-teal-700' },
+   103→  { key: 'reportingThisWeek', label: 'This Week', icon: <FiClock className="h-4 w-4" />, chipCls: 'bg-violet-50 text-violet-700' },
+   104→  { key: 'overdue', label: 'Overdue', icon: <FiAlertTriangle className="h-4 w-4" />, chipCls: 'bg-red-50 text-red-700' },
+   105→  { key: 'awaitingFormalities', label: 'Awaiting Formalities', icon: <FiInfo className="h-4 w-4" />, chipCls: 'bg-amber-50 text-amber-700' },
+   106→  { key: 'joined', label: 'Joined', icon: <FiUserCheck className="h-4 w-4" />, chipCls: 'bg-emerald-50 text-emerald-700' },
+   107→  { key: 'didNotJoin', label: 'Did Not Join', icon: <FiUserX className="h-4 w-4" />, chipCls: 'bg-slate-100 text-slate-600' },
+   108→];
+   109→
+   110→/* ── Helpers ── */
+   111→function fmtDay(d: string | null | undefined): string {
+   112→  if (!d) return '—';
+   113→  const dt = new Date(d);
+   114→  if (Number.isNaN(dt.getTime())) return '—';
+   115→  return dt.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+   116→}
+   117→
+   118→function expectedJoiningOf(row: FormalityRow): string | null {
+   119→  return row.joiningDate || row.startDate || null;
+   120→}
+   121→
+   122→function statusChipOf(row: FormalityRow, section: SectionKey): { label: string; cls: string } {
+   123→  if (section === 'joined' || row.employeeId) return { label: 'Joined', cls: 'bg-emerald-50 text-emerald-700' };
+   124→  if (section === 'didNotJoin') return { label: 'Did Not Join', cls: 'bg-red-50 text-red-700' };
+   125→  if (section === 'overdue') return { label: 'Overdue', cls: 'bg-red-50 text-red-700' };
+   126→  if (row.joiningConfirmed) return { label: 'Confirmed', cls: 'bg-emerald-50 text-emerald-700' };
+   127→  return { label: 'Awaiting', cls: 'bg-amber-50 text-amber-700' };
+   128→}
+   129→
+   130→function notesOf(row: FormalityRow, section: SectionKey): string {
+   131→  if (section === 'didNotJoin') return row.noShowReason || '—';
+   132→  if (row.postponedJoiningDate) return `Postponed to ${fmtDay(row.postponedJoiningDate)}${row.postponementReason ? ` — ${row.postponementReason}` : ''}`;
+   133→  if (row.cancellationReason) return `Cancelled — ${row.cancellationReason}`;
+   134→  return '—';
+   135→}
+   136→
+   137→const NO_SHOW_FLOW: string[] = [
+   138→  'HR marks the candidate Did Not Join — a reason is mandatory.',
+   139→  'HR Admin reviews the no-show record.',
+   140→  'Offer status is updated per the decision.',
+   141→  'Recruitment is notified via the audit history.',
+   142→  'Requisition is reopened per headcount plan.',
+   143→  'Preboarding is closed as No Show.',
+   144→  'No employee record is created.',
+   145→];
+   146→
+   147→/* ════════════════════════════════════════════════════════════════════════════
+   148→ * Page component
+   149→ * ══════════════════════════════════════════════════════════════════════════ */
+   150→export default function JoiningFormalitiesPage() {
+   151→  const router = useRouter();
+   152→
+   153→  const [data, setData] = useState<FormalitiesData | null>(null);
+   154→  const [loading, setLoading] = useState(true);
+   155→  const [error, setError] = useState<string | null>(null);
+   156→  const [refreshing, setRefreshing] = useState(false);
+   157→
+   158→  /* ── Modal state ── */
+   159→  const [modal, setModal] = useState<ModalState | null>(null);
+   160→  const [confirmSuccess, setConfirmSuccess] = useState<ConfirmSuccess | null>(null);
+   161→  const [submitting, setSubmitting] = useState(false);
+   162→  const [sendingConfirmId, setSendingConfirmId] = useState<string | null>(null);
+   163→  const [formError, setFormError] = useState('');
+   164→
+   165→  /* confirm-joined fields */
+   166→  const [fActualDate, setFActualDate] = useState('');
+   167→  const [fReportingTime, setFReportingTime] = useState('');
+   168→  const [fReportingLocation, setFReportingLocation] = useState('');
+   169→  const [fRemarks, setFRemarks] = useState('');
+   170→  /* shared fields */
+   171→  const [fReason, setFReason] = useState('');
+   172→  const [fNewDate, setFNewDate] = useState('');
+   173→
+   174→  /* ── Fetch ── */
+   175→  const load = useCallback(async (isRefresh = false) => {
+   176→    if (isRefresh) setRefreshing(true); else setLoading(true);
+   177→    setError(null);
+   178→    try {
+   179→      const res = await fetch('/api/preboarding/brd/joining-formalities', { headers: getAuthHeaders() });
+   180→      const json = await res.json();
+   181→      if (!res.ok) throw new Error(json.error || 'Failed to load joining formalities');
+   182→      setData(json as FormalitiesData);
+   183→    } catch (e) {
+   184→      setError(e instanceof Error ? e.message : 'Failed to load joining formalities');
+   185→    } finally {
+   186→      setLoading(false);
+   187→      setRefreshing(false);
+   188→    }
+   189→  }, []);
+   190→
+   191→  // eslint-disable-next-line react-hooks/set-state-in-effect -- kick off initial data load
+   192→  useEffect(() => { load(); }, [load]);
+   193→
+   194→  const scrollToSection = (key: SectionKey) => {
+   195→    document.getElementById(`jf-section-${key}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+   196→  };
+   197→
+   198→  /* ── Open modal helpers ── */
+   199→  const openModal = (action: ModalAction, row: FormalityRow) => {
+   200→    setModal({ action, row });
+   201→    setConfirmSuccess(null);
+   202→    setFormError('');
+   203→    setFReason('');
+   204→    setFNewDate('');
+   205→    setFRemarks('');
+   206→    setFReportingTime('');
+   207→    setFReportingLocation('');
+   208→    setFActualDate(action === 'confirm' ? (expectedJoiningOf(row) || '').slice(0, 10) : '');
+   209→    if (action === 'postpone') {
+   210→      const base = expectedJoiningOf(row);
+   211→      if (base) {
+   212→        const d = new Date(base);
+   213→        if (!Number.isNaN(d.getTime())) {
+   214→          d.setDate(d.getDate() + 7);
+   215→          setFNewDate(d.toISOString().slice(0, 10));
+   216→        }
+   217→      }
+   218→    }
+   219→  };
+   220→
+   221→  const closeModal = () => {
+   222→    setModal(null);
+   223→    setConfirmSuccess(null);
+   224→    setFormError('');
+   225→  };
+   226→
+   227→  /* ── Submit modal action (contract 4) ── */
+   228→  const submitAction = async () => {
+   229→    if (!modal) return;
+   230→    const { action, row } = modal;
+   231→
+   232→    /* client-side validations mirror the server rules */
+   233→    if (action === 'confirm' && !fActualDate) {
+   234→      setFormError('Actual Joining Date cannot be blank when confirming joined (BRD 5.11).');
+   235→      return;
+   236→    }
+   237→    if (action === 'postpone' && !fNewDate) {
+   238→      setFormError('A revised joining date is required.');
+   239→      return;
+   240→    }
+   241→    if (action !== 'confirm' && !fReason.trim()) {
+   242→      setFormError('A reason is mandatory for this action.');
+   243→      return;
+   244→    }
+   245→
+   246→    setSubmitting(true);
+   247→    setFormError('');
+   248→    try {
+   249→      const body: Record<string, unknown> = { candidateId: row.id, action: API_ACTION[action] };
+   250→      if (action === 'confirm') {
+   251→        body.actualJoiningDate = fActualDate;
+   252→        if (fReportingTime.trim()) body.reportingTime = fReportingTime.trim();
+   253→        if (fReportingLocation.trim()) body.reportingLocation = fReportingLocation.trim();
+   254→        if (fRemarks.trim()) body.hrRemarks = fRemarks.trim();
+   255→      }
+   256→      if (action === 'postpone') body.joiningDate = fNewDate;
+   257→      if (action !== 'confirm') body.reason = fReason.trim();
+   258→
+   259→      const res = await fetch('/api/preboarding/brd/joining-formalities', {
+   260→        method: 'POST',
+   261→        headers: getAuthHeaders(),
+   262→        body: JSON.stringify(body),
+   263→      });
+   264→      const json = await res.json();
+   265→      if (!res.ok) throw new Error(json.error || 'Action failed');
+   266→
+   267→      if (action === 'confirm') {
+   268→        setConfirmSuccess({ row, message: json.message || 'Joining confirmed. Proceed to Employee Creation to generate the employee record.' });
+   269→      } else {
+   270→        toast.success(json.message || 'Action recorded.');
+   271→        closeModal();
+   272→      }
+   273→      await load(true);
+   274→    } catch (e) {
+   275→      setFormError(e instanceof Error ? e.message : 'Action failed');
+   276→    } finally {
+   277→      setSubmitting(false);
+   278→    }
+   279→  };
+   280→
+   281→  /* ── BRD 5.11 — Send Joining Confirmation (no modal, direct action) ── */
+   282→  const sendJoiningConfirmation = async (row: FormalityRow) => {
+   283→    setSendingConfirmId(row.id);
+   284→    try {
+   285→      const res = await fetch('/api/preboarding/brd/joining-formalities', {
+   286→        method: 'POST',
+   287→        headers: getAuthHeaders(),
+   288→        body: JSON.stringify({ candidateId: row.id, action: 'send-confirmation' }),
+   289→      });
+   290→      const json = await res.json().catch(() => ({}));
+   291→      if (!res.ok) throw new Error(json.error || 'Could not send joining confirmation');
+   292→      toast.success(json.message || 'Joining confirmation sent to the candidate.');
+   293→      await load(true);
+   294→    } catch (e) {
+   295→      toast.error(e instanceof Error ? e.message : 'Could not send joining confirmation');
+   296→    } finally {
+   297→      setSendingConfirmId(null);
+   298→    }
+   299→  };
+   300→
+   301→  /* ── Render: one stacked section ── */
+   302→  const renderSection = (section: SectionKey) => {
+   303→    if (!data) return null;
+   304→    const meta = SECTIONS.find((s) => s.key === section);
+   305→    const rows: FormalityRow[] = data[section];
+   306→
+   307→    return (
+   308→      <div key={section} id={`jf-section-${section}`} className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 sm:p-6 scroll-mt-6">
+   309→        <div className="flex items-center justify-between mb-4">
+   310→          <h3 className="font-semibold text-slate-900 flex items-center gap-2">
+   311→            {meta?.icon}
+   312→            {meta?.label}
+   313→            <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${meta?.chipCls}`}>{rows.length}</span>
+   314→          </h3>
+   315→        </div>
+   316→        <div className="overflow-x-auto">
+   317→          <table className="min-w-[800px] w-full text-sm">
+   318→            <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+   319→              <tr>
+   320→                <th className="text-left py-3 px-4 font-semibold">Candidate</th>
+   321→                <th className="text-left py-3 px-4 font-semibold">Job Title</th>
+   322→                <th className="text-left py-3 px-4 font-semibold">Expected Joining</th>
+   323→                <th className="text-left py-3 px-4 font-semibold">Status</th>
+   324→                <th className="text-left py-3 px-4 font-semibold">Reporting</th>
+   325→                <th className="text-left py-3 px-4 font-semibold">Notes</th>
+   326→                <th className="text-left py-3 px-4 font-semibold">Actions</th>
+   327→              </tr>
+   328→            </thead>
+   329→            <tbody className="divide-y divide-slate-100">
+   330→              {rows.length === 0 ? (
+   331→                <tr>
+   332→                  <td colSpan={7} className="py-6 px-4 text-center text-slate-400 text-sm">No candidates in this group.</td>
+   333→                </tr>
+   334→              ) : (
+   335→                rows.map((row) => {
+   336→                  const chip = statusChipOf(row, section);
+   337→                  const isActiveRow = section !== 'joined' && section !== 'didNotJoin' && !row.employeeId;
+   338→                  return (
+   339→                    <tr key={row.id} className="hover:bg-slate-50/60">
+   340→                      <td className="py-2.5 px-4">
+   341→                        <span className="block font-medium text-slate-800">{row.candidateName}</span>
+   342→                        {row.preboardingId ? <span className="block text-xs text-slate-400">{row.preboardingId}</span> : null}
+   343→                      </td>
+   344→                      <td className="py-2.5 px-4 text-slate-600">{row.jobTitle || '—'}</td>
+   345→                      <td className="py-2.5 px-4 text-slate-600">{fmtDay(expectedJoiningOf(row))}</td>
+   346→                      <td className="py-2.5 px-4">
+   347→                        <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${chip.cls}`}>{chip.label}</span>
+   348→                        {row.employeeId ? (
+   349→                          <span className="ml-1.5 px-2 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600">{row.employeeId}</span>
+   350→                        ) : null}
+   351→                      </td>
+   352→                      <td className="py-2.5 px-4 text-slate-600 text-xs">
+   353→                        {row.reportingTime || row.reportingLocation
+   354→                          ? [row.reportingTime, row.reportingLocation].filter(Boolean).join(' · ')
+   355→                          : '—'}
+   356→                      </td>
+   357→                      <td className="py-2.5 px-4 text-slate-500 text-xs max-w-[220px] truncate" title={notesOf(row, section)}>
+   358→                        {notesOf(row, section)}
+   359→                      </td>
+   360→                      <td className="py-2.5 px-4">
+   361→                        {section === 'joined' || row.employeeId ? (
+   362→                          <button
+   363→                            onClick={() => router.push('/employees')}
+   364→                            className="border border-slate-300 text-slate-700 hover:bg-slate-50 px-2.5 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1.5"
+   365→                          >
+   366→                            <FiUserCheck className="h-3.5 w-3.5" /> View Employee
+   367→                          </button>
+   368→                        ) : section === 'didNotJoin' ? (
+   369→                          <span className="text-xs text-slate-400 italic">Closed — no employee record created</span>
+   370→                        ) : isActiveRow ? (
+   371→                          <div className="flex flex-wrap gap-1.5">
+   372→                            <button
+   373→                              onClick={() => openModal('confirm', row)}
+   374→                              className="bg-teal-600 hover:bg-teal-700 text-white px-2.5 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1.5"
+   375→                            >
+   376→                              <FiCheckCircle className="h-3.5 w-3.5" /> Confirm Joined
+   377→                            </button>
+   378→                            <button
+   379→                              onClick={() => openModal('dnj', row)}
+   380→                              className="border border-red-300 text-red-700 hover:bg-red-50 px-2.5 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1.5"
+   381→                            >
+   382→                              <FiUserX className="h-3.5 w-3.5" /> Did Not Join
+   383→                            </button>
+   384→                            <button
+   385→                              onClick={() => openModal('postpone', row)}
+   386→                              className="border border-slate-300 text-slate-700 hover:bg-slate-50 px-2.5 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1.5"
+   387→                            >
+   388→                              <FiCalendar className="h-3.5 w-3.5" /> Postpone
+   389→                            </button>
+   390→                            <button
+   391→                              onClick={() => openModal('cancel', row)}
+   392→                              className="bg-red-600 hover:bg-red-700 text-white px-2.5 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1.5"
+   393→                            >
+   394→                              <FiXCircle className="h-3.5 w-3.5" /> Cancel
+   395→                            </button>
+   396→                            <button
+   397→                              onClick={() => void sendJoiningConfirmation(row)}
+   398→                              disabled={sendingConfirmId === row.id}
+   399→                              className="border border-teal-300 text-teal-700 hover:bg-teal-50 px-2.5 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1.5 disabled:opacity-60"
+   400→                              title="Send the candidate a joining confirmation message (BRD 5.11)"
+   401→                            >
+   402→                              <FiSend className="h-3.5 w-3.5" /> {sendingConfirmId === row.id ? 'Sending…' : 'Send Confirmation'}
+   403→                            </button>
+   404→                          </div>
+   405→                        ) : (
+   406→                          <span className="text-xs text-slate-400">—</span>
+   407→                        )}
+   408→                      </td>
+   409→                    </tr>
+   410→                  );
+   411→                })
+   412→              )}
+   413→            </tbody>
+   414→          </table>
+   415→        </div>
+   416→      </div>
+   417→    );
+   418→  };
+   419→
+   420→  const modalTitle: Record<ModalAction, string> = {
+   421→    confirm: 'Confirm Joined',
+   422→    dnj: 'Mark Did Not Join',
+   423→    postpone: 'Postpone Joining',
+   424→    cancel: 'Cancel Joining',
+   425→  };
+   426→
+   427→  return (
+   428→    <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-6 space-y-6">
+   429→      {/* ── Header ── */}
+   430→      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+   431→        <div>
+   432→          <h1 className="text-xl sm:text-2xl font-bold text-slate-900">Joining Formalities</h1>
+   433→          <p className="text-sm text-slate-500 mt-0.5">Used on or immediately before the actual joining date</p>
+   434→        </div>
+   435→        <button
+   436→          onClick={() => load(true)}
+   437→          className="border border-slate-300 text-slate-700 hover:bg-slate-50 inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium"
+   438→        >
+   439→          <FiRefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+   440→          Refresh
+   441→        </button>
+   442→      </div>
+   443→
+   444→      {/* ── Counts chips row ── */}
+   445→      <div className="flex flex-wrap gap-2">
+   446→        {SECTIONS.map((s) => (
+   447→          <button
+   448→            key={s.key}
+   449→            onClick={() => scrollToSection(s.key)}
+   450→            className={`px-3 py-1.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 hover:opacity-80 ${s.chipCls}`}
+   451→            title={`Jump to ${s.label}`}
+   452→          >
+   453→            {s.icon}
+   454→            {s.label}: {data?.counts[s.key] ?? 0}
+   455→          </button>
+   456→        ))}
+   457→      </div>
+   458→
+   459→      {/* ── Loading skeleton ── */}
+   460→      {loading && (
+   461→        <div className="space-y-4" aria-hidden>
+   462→          {[0, 1, 2].map((i) => (
+   463→            <div key={i} className="bg-white rounded-xl border border-slate-200 shadow-sm p-6 space-y-3">
+   464→              <div className="h-5 w-48 bg-slate-100 rounded animate-pulse" />
+   465→              {[0, 1, 2].map((j) => <div key={j} className="h-8 bg-slate-100 rounded animate-pulse" />)}
+   466→            </div>
+   467→          ))}
+   468→        </div>
+   469→      )}
+   470→
+   471→      {/* ── Error state ── */}
+   472→      {!loading && error && (
+   473→        <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-10 text-center">
+   474→          <FiAlertTriangle className="h-10 w-10 text-red-400 mx-auto mb-3" />
+   475→          <h3 className="text-sm font-semibold text-slate-700">Failed to load joining formalities</h3>
+   476→          <p className="text-sm text-slate-500 mt-1">{error}</p>
+   477→          <button
+   478→            onClick={() => load()}
+   479→            className="mt-4 bg-teal-600 hover:bg-teal-700 text-white text-sm font-medium px-3.5 py-2 rounded-lg inline-flex items-center gap-2"
+   480→          >
+   481→            <FiRefreshCw className="h-4 w-4" /> Retry
+   482→          </button>
+   483→        </div>
+   484→      )}
+   485→
+   486→      {/* ── Empty overall state ── */}
+   487→      {!loading && !error && data && data.counts && Object.values(data.counts).every((v) => v === 0) && (
+   488→        <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-10 text-center">
+   489→          <FiCalendar className="h-10 w-10 text-slate-300 mx-auto mb-3" />
+   490→          <h3 className="text-sm font-semibold text-slate-700">No joiners scheduled</h3>
+   491→          <p className="text-sm text-slate-500 mt-1">Candidates appear here once they have a confirmed joining date.</p>
+   492→        </div>
+   493→      )}
+   494→
+   495→      {/* ── Stacked sections ── */}
+   496→      {!loading && !error && data && (
+   497→        <>
+   498→          {renderSection('reportingToday')}
+   499→          {renderSection('reportingThisWeek')}
+   500→          {renderSection('overdue')}
+   501→          {renderSection('awaitingFormalities')}
+   502→          {renderSection('joined')}
+   503→          {renderSection('didNotJoin')}
+   504→
+   505→          {/* ── No-show workflow info card (BRD) ── */}
+   506→          <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 sm:p-6">
+   507→            <h3 className="font-semibold text-slate-900 flex items-center gap-2 mb-3">
+   508→              <FiUserX className="h-4 w-4 text-red-600" /> No-Show Workflow
+   509→            </h3>
+   510→            <ol className="space-y-2">
+   511→              {NO_SHOW_FLOW.map((step, i) => (
+   512→                <li key={i} className="flex items-start gap-3 text-sm text-slate-600">
+   513→                  <span className="h-5 w-5 rounded-full bg-slate-100 text-slate-600 text-xs font-semibold flex items-center justify-center shrink-0 mt-0.5">{i + 1}</span>
+   514→                  <span>{step}</span>
+   515→                </li>
+   516→              ))}
+   517→            </ol>
+   518→            <p className="mt-3 text-xs text-slate-400">
+   519→              Did Not Join / Postpone / Cancel always require a reason — the reason is mandatory on the server as well (HTTP 400 otherwise).
+   520→            </p>
+   521→          </div>
+   522→        </>
+   523→      )}
+   524→
+   525→      {/* ── Action modal ── */}
+   526→      {modal && (
+   527→        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label={modalTitle[modal.action]}>
+   528→          <div className="bg-white rounded-xl p-6 max-w-md w-full space-y-4 max-h-[90vh] overflow-y-auto">
+   529→            <div className="flex items-center justify-between">
+   530→              <h3 className="font-semibold text-slate-900">{modalTitle[modal.action]}</h3>
+   531→              <button onClick={closeModal} className="text-slate-400 hover:text-slate-600" aria-label="Close">
+   532→                <FiX className="h-5 w-5" />
+   533→              </button>
+   534→            </div>
+   535→
+   536→            {/* Candidate context */}
+   537→            <div className="bg-slate-50 rounded-lg px-3 py-2.5 text-xs text-slate-600">
+   538→              <span className="font-medium text-slate-800">{modal.row.candidateName}</span>
+   539→              {modal.row.preboardingId ? ` · ${modal.row.preboardingId}` : ''} · {modal.row.jobTitle || '—'}
+   540→              {' · '}expected {fmtDay(expectedJoiningOf(modal.row))}
+   541→            </div>
+   542→
+   543→            {confirmSuccess ? (
+   544→              /* ── Success panel (confirm-joined) ── */
+   545→              <div className="space-y-4">
+   546→                <div className="flex items-start gap-3 bg-emerald-50 border border-emerald-200 rounded-lg p-4">
+   547→                  <FiCheckCircle className="h-5 w-5 text-emerald-600 mt-0.5 shrink-0" />
+   548→                  <p className="text-sm text-emerald-800">{confirmSuccess.message}</p>
+   549→                </div>
+   550→                <div className="flex justify-end gap-2">
+   551→                  <button
+   552→                    onClick={closeModal}
+   553→                    className="border border-slate-300 text-slate-700 hover:bg-slate-50 px-3.5 py-2 rounded-lg text-sm font-medium"
+   554→                  >
+   555→                    Close
+   556→                  </button>
+   557→                  <button
+   558→                    onClick={() => router.push(`/preboarding/employee-creation?candidateId=${confirmSuccess.row.id}`)}
+   559→                    className="bg-teal-600 hover:bg-teal-700 text-white text-sm font-medium px-3.5 py-2 rounded-lg inline-flex items-center gap-2"
+   560→                  >
+   561→                    Go to Employee Creation <FiArrowRight className="h-4 w-4" />
+   562→                  </button>
+   563→                </div>
+   564→              </div>
+   565→            ) : (
+   566→              /* ── Action forms ── */
+   567→              <div className="space-y-4">
+   568→                {modal.action === 'confirm' && (
+   569→                  <>
+   570→                    <div>
+   571→                      <label htmlFor="actual-joining-date" className="block text-sm font-medium text-slate-700 mb-1">
+   572→                        Actual Joining Date <span className="text-red-500">*</span>
+   573→                      </label>
+   574→                      <input
+   575→                        id="actual-joining-date"
+   576→                        type="date"
+   577→                        value={fActualDate}
+   578→                        onChange={(e) => setFActualDate(e.target.value)}
+   579→                        className="border border-slate-300 rounded-lg px-3 py-2 text-sm w-full"
+   580→                      />
+   581→                    </div>
+   582→                    <div>
+   583→                      <label htmlFor="reporting-time" className="block text-sm font-medium text-slate-700 mb-1">Reporting Time</label>
+   584→                      <input
+   585→                        id="reporting-time"
+   586→                        type="time"
+   587→                        value={fReportingTime}
+   588→                        onChange={(e) => setFReportingTime(e.target.value)}
+   589→                        className="border border-slate-300 rounded-lg px-3 py-2 text-sm w-full"
+   590→                      />
+   591→                    </div>
+   592→                    <div>
+   593→                      <label htmlFor="reporting-location" className="block text-sm font-medium text-slate-700 mb-1">Reporting Location</label>
+   594→                      <input
+   595→                        id="reporting-location"
+   596→                        type="text"
+   597→                        value={fReportingLocation}
+   598→                        onChange={(e) => setFReportingLocation(e.target.value)}
+   599→                        placeholder="e.g. Marqai HQ — Whitefield, BLR"
+   600→                        className="border border-slate-300 rounded-lg px-3 py-2 text-sm w-full"
+   601→                      />
+   602→                    </div>
+   603→                    <div>
+   604→                      <label htmlFor="hr-remarks" className="block text-sm font-medium text-slate-700 mb-1">HR Remarks</label>
+   605→                      <textarea
+   606→                        id="hr-remarks"
+   607→                        rows={3}
+   608→                        value={fRemarks}
+   609→                        onChange={(e) => setFRemarks(e.target.value)}
+   610→                        placeholder="Optional notes recorded against the joining"
+   611→                        className="border border-slate-300 rounded-lg px-3 py-2 text-sm w-full"
+   612→                      />
+   613→                    </div>
+   614→                  </>
+   615→                )}
+   616→
+   617→                {modal.action === 'postpone' && (
+   618→                  <div>
+   619→                    <label htmlFor="revised-joining-date" className="block text-sm font-medium text-slate-700 mb-1">
+   620→                      Revised Joining Date <span className="text-red-500">*</span>
+   621→                    </label>
+   622→                    <input
+   623→                      id="revised-joining-date"
+   624→                      type="date"
+   625→                      value={fNewDate}
+   626→                      onChange={(e) => setFNewDate(e.target.value)}
+   627→                      className="border border-slate-300 rounded-lg px-3 py-2 text-sm w-full"
+   628→                    />
+   629→                  </div>
+   630→                )}
+   631→
+   632→                {modal.action !== 'confirm' && (
+   633→                  <div>
+   634→                    <label htmlFor="action-reason" className="block text-sm font-medium text-slate-700 mb-1">
+   635→                      Reason <span className="text-red-500">*</span>
+   636→                    </label>
+   637→                    <textarea
+   638→                      id="action-reason"
+   639→                      rows={3}
+   640→                      value={fReason}
+   641→                      onChange={(e) => setFReason(e.target.value)}
+   642→                      placeholder="Mandatory — recorded in the audit history"
+   643→                      className="border border-slate-300 rounded-lg px-3 py-2 text-sm w-full"
+   644→                    />
+   645→                    {modal.action === 'dnj' && (
+   646→                      <p className="mt-2 text-xs text-slate-500 flex items-start gap-1.5">
+   647→                        <FiInfo className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+   648→                        No employee record will be created. Recruitment is notified via audit history (BRD No-show workflow).
+   649→                      </p>
+   650→                    )}
+   651→                  </div>
+   652→                )}
+   653→
+   654→                {formError && (
+   655→                  <p className="text-xs text-red-600 flex items-center gap-1.5 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+   656→                    <FiAlertTriangle className="h-3.5 w-3.5 shrink-0" /> {formError}
+   657→                  </p>
+   658→                )}
+   659→
+   660→                <div className="flex justify-end gap-2 pt-1">
+   661→                  <button
+   662→                    onClick={closeModal}
+   663→                    className="border border-slate-300 text-slate-700 hover:bg-slate-50 px-3.5 py-2 rounded-lg text-sm font-medium"
+   664→                  >
+   665→                    Cancel
+   666→                  </button>
+   667→                  <button
+   668→                    onClick={submitAction}
+   669→                    disabled={submitting}
+   670→                    className={
+   671→                      modal.action === 'confirm'
+   672→                        ? 'bg-teal-600 hover:bg-teal-700 text-white text-sm font-medium px-3.5 py-2 rounded-lg inline-flex items-center gap-2 disabled:opacity-60'
+   673→                        : modal.action === 'cancel' || modal.action === 'dnj'
+   674→                          ? 'bg-red-600 hover:bg-red-700 text-white text-sm font-medium px-3.5 py-2 rounded-lg inline-flex items-center gap-2 disabled:opacity-60'
+   675→                          : 'border border-slate-300 text-slate-700 hover:bg-slate-50 text-sm font-medium px-3.5 py-2 rounded-lg inline-flex items-center gap-2 disabled:opacity-60'
+   676→                    }
+   677→                  >
+   678→                    {submitting ? 'Saving…' : modalTitle[modal.action]}
+   679→                  </button>
+   680→                </div>
+   681→              </div>
+   682→            )}
+   683→          </div>
+   684→        </div>
+   685→      )}
+   686→    </div>
+   687→  );
+   688→}
+   689→
