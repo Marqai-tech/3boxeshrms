@@ -1,0 +1,1433 @@
+     1→import { NextRequest, NextResponse } from 'next/server';
+     2→import { getDb } from '@/lib/tenant-db';
+     3→import { verifyToken, getTokenFromHeaders } from '@/lib/auth';
+     4→import { createNotification, sendNotificationEmail } from '@/lib/notifications';
+     5→import { sendConfiguredEmail } from '@/lib/configured-email';
+     6→
+     7→function corsHeaders() {
+     8→  return {
+     9→    'Access-Control-Allow-Origin': '*',
+    10→    'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+    11→    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    12→  };
+    13→}
+    14→
+    15→export async function OPTIONS() {
+    16→  return NextResponse.json({}, { headers: corsHeaders() });
+    17→}
+    18→
+    19→/**
+    20→ * Task 167: Interview scheduling API
+    21→ *
+    22→ * GET  /api/interviews — list interviews (filter by jobApplicationId, status, type, scope=mine)
+    23→ * POST /api/interviews — schedule a new interview
+    24→ *   Body: { jobApplicationId, type, date, time, duration, location, meetingUrl, panelMemberIds: string[] }
+    25→ *   - Creates Interview row
+    26→ *   - Stores panel member IDs in the interviewer field as comma-separated string
+    27→ *   - Notifies each panel member (in-app + email)
+    28→ *   - Updates JobApplication.status to 'interview'
+    29→ */
+    30→export async function GET(req: NextRequest) {
+    31→  const db = await getDb(req);
+    32→  try {
+    33→    const token = getTokenFromHeaders(req as unknown as Request);
+    34→    if (!token) return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers: corsHeaders() });
+    35→    const decoded = await verifyToken(token);
+    36→    if (!decoded) return NextResponse.json({ error: 'Invalid token' }, { status: 401, headers: corsHeaders() });
+    37→
+    38→    const url = new URL(req.url);
+    39→    const jobApplicationId = url.searchParams.get('jobApplicationId');
+    40→    const status = url.searchParams.get('status');
+    41→    const type = url.searchParams.get('type');
+    42→    const scope = url.searchParams.get('scope'); // 'mine' = interviews where I'm a panelist
+    43→
+    44→    // Task 167: use RAW SQL for schema-drift resilience
+    45→    let sql = `SELECT i.*, ja."candidateName", ja."candidateEmail", jp."title" AS "jobTitle",
+    46→                      CASE WHEN jp."interviewPlan" IS NULL OR jp."interviewPlan" = '' THEN 0
+    47→                           ELSE jsonb_array_length(jp."interviewPlan"::jsonb) END AS "planTotal"
+    48→               FROM "Interview" i
+    49→               LEFT JOIN "JobApplication" ja ON ja."id" = i."jobApplicationId"
+    50→               LEFT JOIN "JobPosting" jp ON jp."id" = ja."jobPostingId"
+    51→               WHERE 1=1`;
+    52→    const params: unknown[] = [];
+    53→    let pIdx = 1;
+    54→
+    55→    if (jobApplicationId) { sql += ` AND i."jobApplicationId" = $${pIdx++}`; params.push(jobApplicationId); }
+    56→    if (status) { sql += ` AND i."status" = $${pIdx++}`; params.push(status); }
+    57→    if (type) { sql += ` AND i."type" = $${pIdx++}`; params.push(type); }
+    58→
+    59→    // 'mine' scope: interviews where the current user is a panel member
+    60→    if (scope === 'mine' && decoded.userId) {
+    61→      sql += ` AND i."interviewer" LIKE $${pIdx++}`;
+    62→      params.push(`%${decoded.userId}%`);
+    63→    }
+    64→
+    65→    sql += ` ORDER BY i."date" DESC, i."time" DESC LIMIT 100`;
+    66→
+    67→    const interviews = await db.$queryRawUnsafe(sql, ...params).catch(() => []) as any[];
+    68→
+    69→    // ─── Interviewer auto-enable (scope=mine backfill) ───
+    70→    // "Until an interview is scheduled, the My Interviews tab is inactive for
+    71→    // the employee": if this user IS a panel member on an existing interview
+    72→    // (scheduled before the toggle feature existed), flip User.isInterviewer
+    73→    // to true so the sidebar tab activates. HR's explicit OFF only wins when
+    74→    // no scheduled interview references them — i.e., we never un-flag here.
+    75→    if (scope === 'mine' && decoded.userId && interviews.length > 0) {
+    76→      try {
+    77→        await db.$executeRawUnsafe(
+    78→          `ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "isInterviewer" BOOLEAN NOT NULL DEFAULT false`
+    79→        ).catch(() => null);
+    80→        await db.$executeRawUnsafe(
+    81→          `UPDATE "User" SET "isInterviewer" = true WHERE "id" = $1 AND "isInterviewer" IS NOT TRUE`,
+    82→          decoded.userId,
+    83→        ).catch(() => null);
+    84→        // Mirror to the platform DB — /api/auth/me reads the platform copy first
+    85→        try {
+    86→          const { getPlatformDb } = await import('@/lib/tenant-db');
+    87→          const pdb = getPlatformDb();
+    88→          await pdb.$executeRawUnsafe(
+    89→            `ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "isInterviewer" BOOLEAN NOT NULL DEFAULT false`
+    90→          ).catch(() => null);
+    91→          await pdb.$executeRawUnsafe(
+    92→            `UPDATE "User" SET "isInterviewer" = true WHERE "id" = $1 AND "isInterviewer" IS NOT TRUE`,
+    93→            decoded.userId,
+    94→          ).catch(() => null);
+    95→        } catch {}
+    96→      } catch {}
+    97→    }
+    98→
+    99→    // Task 167: For each interview, fetch panel members with their confirmation + feedback status
+   100→    for (const interview of interviews) {
+   101→      try {
+   102→        const panelMembers = await db.$queryRawUnsafe(
+   103→          `SELECT pm."id", pm."userId", pm."status", pm."reason", pm."respondedAt",
+   104→                  u."name" AS "memberName", u."email" AS "memberEmail",
+   105→                  e."firstName", e."lastName", e."designationId",
+   106→                  des."title" AS "designation",
+   107→                  CASE WHEN f."id" IS NOT NULL THEN true ELSE false END AS "hasFeedback",
+   108→                  f."rating" AS "feedbackRating", f."recommendation" AS "feedbackRecommendation"
+   109→           FROM "InterviewPanelMember" pm
+   110→           LEFT JOIN "User" u ON u."id" = pm."userId"
+   111→           LEFT JOIN "Employee" e ON e."userId" = pm."userId"
+   112→           LEFT JOIN "Designation" des ON des."id" = e."designationId"
+   113→           LEFT JOIN "InterviewFeedback" f ON f."interviewId" = pm."interviewId" AND f."userId" = pm."userId"
+   114→           WHERE pm."interviewId" = $1`,
+   115→          interview.id,
+   116→        ) as any[];
+   117→        interview.panelMembers = panelMembers.map(pm => ({
+   118→          id: pm.id,
+   119→          userId: pm.userId,
+   120→          name: pm.memberName || `${pm.firstName || ''} ${pm.lastName || ''}`.trim() || pm.memberEmail,
+   121→          email: pm.memberEmail,
+   122→          designation: pm.designation || '—',
+   123→          confirmationStatus: pm.status,
+   124→          reason: pm.reason,
+   125→          respondedAt: pm.respondedAt,
+   126→          hasFeedback: pm.hasFeedback,
+   127→          feedbackRating: pm.feedbackRating,
+   128→          feedbackRecommendation: pm.feedbackRecommendation,
+   129→        }));
+   130→      } catch {
+   131→        interview.panelMembers = [];
+   132→      }
+   133→      // Fallback: some interviews (legacy rows or schedules created before the
+   134→      // panel-table feature) only carry the comma-separated `interviewer`
+   135→      // string. Resolve those IDs so the scheduled-interviews screen shows the
+   136→      // assigned panel instead of "No panel members assigned".
+   137→      if ((!interview.panelMembers || interview.panelMembers.length === 0) && interview.interviewer) {
+   138→        try {
+   139→          const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+   140→          const segments = String(interview.interviewer).split(',').map((s: string) => s.trim()).filter(Boolean);
+   141→          // Legacy rows store free-text names ("Meera Bansal (HR)", "CEO Panel")
+   142→          // while newer rows store user IDs. Resolve only the ID segments via the
+   143→          // User table; name segments are used as-is so the panel always shows
+   144→          // the assigned interviewer instead of "No panel members assigned".
+   145→          const idSegments = segments.filter((s: string) => UUID_RE.test(s));
+   146→          let resolved: Record<string, any> = {};
+   147→          if (idSegments.length > 0) {
+   148→            const placeholders = idSegments.map((_, idx) => `$${idx + 1}`).join(',');
+   149→            const rows = await db.$queryRawUnsafe(
+   150→              `SELECT u."id" AS "userId", u."name" AS "memberName", u."email" AS "memberEmail",
+   151→                      e."firstName", e."lastName", des."title" AS "designation"
+   152→               FROM "User" u
+   153→               LEFT JOIN "Employee" e ON e."userId" = u."id"
+   154→               LEFT JOIN "Designation" des ON des."id" = e."designationId"
+   155→               WHERE u."id" IN (${placeholders})`,
+   156→              ...idSegments,
+   157→            ) as any[];
+   158→            resolved = Object.fromEntries((rows || []).map((r: any) => [r.userId, r]));
+   159→          }
+   160→          interview.panelMembers = segments.map((seg: string, idx: number) => {
+   161→            if (UUID_RE.test(seg)) {
+   162→              const row = resolved[seg];
+   163→              return {
+   164→                id: `fallback-${seg}`,
+   165→                userId: seg,
+   166→                name: row?.memberName || `${row?.firstName || ''} ${row?.lastName || ''}`.trim() || row?.memberEmail || 'Interviewer',
+   167→                email: row?.memberEmail || null,
+   168→                designation: row?.designation || '—',
+   169→                confirmationStatus: 'pending',
+   170→                reason: null,
+   171→                respondedAt: null,
+   172→                hasFeedback: false,
+   173→                feedbackRating: null,
+   174→                feedbackRecommendation: null,
+   175→              };
+   176→            }
+   177→            // Free-text legacy entry — split "Name (Role)" when possible.
+   178→            const paren = seg.match(/^(.*?)\s*\(([^)]+)\)\s*$/);
+   179→            const name = (paren ? paren[1] : seg).trim() || seg;
+   180→            const role = paren ? paren[2].trim() : null;
+   181→            return {
+   182→              id: `fallback-name-${idx}`,
+   183→              userId: null,
+   184→              name,
+   185→              email: null,
+   186→              designation: role || '—',
+   187→              confirmationStatus: 'pending',
+   188→              reason: null,
+   189→              respondedAt: null,
+   190→              hasFeedback: false,
+   191→              feedbackRating: null,
+   192→              feedbackRecommendation: null,
+   193→            };
+   194→          });
+   195→        } catch {
+   196→          // Keep the (empty) panel list — the UI already handles it.
+   197→        }
+   198→      }
+   199→    }
+   200→
+   201→    return NextResponse.json({ data: interviews }, { headers: corsHeaders() });
+   202→  } catch (error) {
+   203→    console.error('Interviews GET error:', error);
+   204→    return NextResponse.json({ error: 'Internal server error' }, { status: 500, headers: corsHeaders() });
+   205→  }
+   206→}
+   207→
+   208→export async function POST(req: NextRequest) {
+   209→  const db = await getDb(req);
+   210→  try {
+   211→    const token = getTokenFromHeaders(req as unknown as Request);
+   212→    if (!token) return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers: corsHeaders() });
+   213→    const decoded = await verifyToken(token);
+   214→    if (!decoded) return NextResponse.json({ error: 'Invalid token' }, { status: 401, headers: corsHeaders() });
+   215→
+   216→    // Task 167: permission check — only HR/admin can schedule interviews
+   217→    const HR_ROLES = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin', 'recruiter', 'recruiter_admin'];
+   218→    if (!HR_ROLES.includes((decoded.role as string) || '')) {
+   219→      return NextResponse.json({ error: 'Only HR/Admin can schedule interviews' }, { status: 403, headers: corsHeaders() });
+   220→    }
+   221→
+   222→    const body = await req.json();
+   223→    const { jobApplicationId, type, date, time, duration, location, meetingUrl, panelMemberIds, panelMemberEmails } = body;
+   224→
+   225→    // FIX: destructure spec fields up here too — the dynamic-round computation
+   226→    // and the active-interview guard below both reference `round`, so we need
+   227→    // it in scope before the original destructuring further down.
+   228→    const { round, mode, confirmationDeadline, feedbackDeadline, instructions, evaluationAreas, panelLeadId } = body;
+   229→
+   230→    if (!jobApplicationId || !date) {
+   231→      return NextResponse.json({ error: 'Missing required fields: jobApplicationId, date' }, { status: 400, headers: corsHeaders() });
+   232→    }
+   233→
+   234→    // Only candidates already moved to the Interview stage may be scheduled.
+   235→    // Screening and Shortlisted candidates must remain unschedulable until HR
+   236→    // explicitly advances them into Interview.
+   237→    // Keep this rule in the API so the scheduling modal cannot bypass the
+   238→    // recruitment pipeline.
+   239→    try {
+   240→      const appRows = await db.$queryRawUnsafe(
+   241→        `SELECT "status" FROM "JobApplication" WHERE "id" = $1 LIMIT 1`,
+   242→        jobApplicationId,
+   243→      ) as any[];
+   244→      const applicationStatus = String(appRows[0]?.status || '').toLowerCase();
+   245→      if (applicationStatus !== 'interview') {
+   246→        return NextResponse.json({
+   247→          error: `This candidate is in ${appRows[0]?.status || 'an ineligible'} status. Move the candidate to Interview before scheduling — go to Recruitment → Find Candidates and use "Move to Interview", then come back here to book the slot.`,
+   248→          code: 'APPLICATION_NOT_INTERVIEW_READY',
+   249→          applicationStatus: applicationStatus || null,
+   250→        }, { status: 409, headers: corsHeaders() });
+   251→      }
+   252→    } catch (e) {
+   253→      console.warn('[Interviews POST] application-stage check failed:', e instanceof Error ? e.message : e);
+   254→    }
+   255→
+   256→    // Task 167: past date validation
+   257→    const today = new Date();
+   258→    today.setHours(0, 0, 0, 0);
+   259→    const interviewDate = new Date(date + 'T00:00:00');
+   260→    if (interviewDate < today) {
+   261→      return NextResponse.json({ error: 'Cannot schedule interviews in the past' }, { status: 400, headers: corsHeaders() });
+   262→    }
+   263→
+   264→    // Task 167: duplicate scheduling prevention — check if there's already a
+   265→    // scheduled interview for this candidate on the same date + same time
+   266→    try {
+   267→      const existing = await db.$queryRawUnsafe(
+   268→        `SELECT "id" FROM "Interview"
+   269→         WHERE "jobApplicationId" = $1 AND "date"::date = $2::date
+   270→           AND "time" = $3 AND "status" = 'scheduled'
+   271→         LIMIT 1`,
+   272→        jobApplicationId, date, time || null,
+   273→      ) as any[];
+   274→      if (existing.length > 0) {
+   275→        return NextResponse.json({ error: 'An interview is already scheduled for this candidate on the same date and time' }, { status: 409, headers: corsHeaders() });
+   276→      }
+   277→    } catch {}
+   278→
+   279→    // GUARD: prevent double-booking per candidate — block creation of a NEW
+   280→    // interview if this candidate already has an ACTIVE interview (status IN
+   281→    // 'scheduled', 'rescheduled'). The previous interview must be cancelled
+   282→    // or marked completed before a new round can be scheduled.
+   283→    //
+   284→    // Bypass: callers may pass `force=true` to override this guard — used by
+   285→    // the "Schedule Next Round" HR decision flow when the previous interview
+   286→    // was just marked completed in the same request batch.
+   287→    try {
+   288→      const activeInterviews = await db.$queryRawUnsafe(
+   289→        `SELECT "id", "type", "date", "time", "round", "status"
+   290→         FROM "Interview"
+   291→         WHERE "jobApplicationId" = $1
+   292→           AND "status" IN ('scheduled', 'rescheduled')
+   293→         ORDER BY "date" DESC, "createdAt" DESC
+   294→         LIMIT 1`,
+   295→        jobApplicationId,
+   296→      ) as any[];
+   297→      const forceOverride = body.force === true || body.bypassActiveCheck === true;
+   298→      if (activeInterviews.length > 0 && !forceOverride) {
+   299→        const ai = activeInterviews[0];
+   300→        const roundLabel = ai.round && Number(ai.round) > 1 ? ` (Round ${ai.round})` : '';
+   301→        const whenStr = ai.date
+   302→          ? new Date(ai.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) + (ai.time ? ` at ${ai.time}` : '')
+   303→          : 'upcoming';
+   304→        return NextResponse.json({
+   305→          error: `This candidate already has an active ${ai.type || 'interview'}${roundLabel} scheduled for ${whenStr}. Cancel or complete it before scheduling a new one.`,
+   306→          code: 'ACTIVE_INTERVIEW_EXISTS',
+   307→          activeInterviewId: ai.id,
+   308→          activeInterviewStatus: ai.status,
+   309→          activeInterviewRound: ai.round,
+   310→        }, { status: 409, headers: corsHeaders() });
+   311→      }
+   312→    } catch (e) {
+   313→      // Non-fatal: schema drift or DB error — log but continue
+   314→      console.warn('[Interviews POST] active-interview guard check failed:', e instanceof Error ? e.message : e);
+   315→    }
+   316→
+   317→    // C-22: DYNAMIC INTERVIEW ROUND NUMBER — compute the round for this
+   318→    // application as MAX(existing round) + 1, ignoring cancelled interviews.
+   319→    // The client may explicitly pass `round` for override (used by the HR
+   320→    // "Schedule Next Round" decision flow), but the default behaviour is to
+   321→    // auto-compute so HR never has to think about round numbering.
+   322→    let computedRound: number;
+   323→    if (round !== undefined && round !== null && String(round).trim() !== '') {
+   324→      computedRound = Number(round);
+   325→    } else {
+   326→      try {
+   327→        const maxRoundRows = await db.$queryRawUnsafe(
+   328→          `SELECT COALESCE(MAX("round"), 0) AS "maxRound"
+   329→           FROM "Interview"
+   330→           WHERE "jobApplicationId" = $1
+   331→             AND "status" NOT IN ('cancelled', 'no_show')`,
+   332→          jobApplicationId,
+   333→        ) as any[];
+   334→        const maxRound = Number(maxRoundRows[0]?.maxRound || 0);
+   335→        computedRound = maxRound + 1;
+   336→      } catch {
+   337→        // Schema drift fallback — round column may not exist yet
+   338→        computedRound = 1;
+   339→      }
+   340→    }
+   341→    if (!Number.isFinite(computedRound) || computedRound < 1) {
+   342→      computedRound = 1;
+   343→    }
+   344→
+   345→    // Sequential interview policy: a candidate may advance only after the
+   346→    // previous round is completed.  This is deliberately enforced server-side
+   347→    // so scheduling cannot skip a round through another client or API call.
+   348→    try {
+   349→      const previousRows = await db.$queryRawUnsafe(
+   350→        `SELECT "round", "type", "status"
+   351→         FROM "Interview"
+   352→         WHERE "jobApplicationId" = $1
+   353→           AND "status" NOT IN ('cancelled', 'no_show')
+   354→         ORDER BY "round" DESC NULLS LAST, "createdAt" DESC
+   355→         LIMIT 1`,
+   356→        jobApplicationId,
+   357→      ) as any[];
+   358→      const previous = previousRows[0];
+   359→      if (previous && previous.status !== 'completed') {
+   360→        return NextResponse.json({
+   361→          error: `Round ${Number(previous.round || 1)} must be completed before scheduling the next interview.`,
+   362→          code: 'PREVIOUS_INTERVIEW_NOT_COMPLETED',
+   363→          previousRound: Number(previous.round || 1),
+   364→          previousStatus: previous.status,
+   365→        }, { status: 409, headers: corsHeaders() });
+   366→      }
+   367→      if (computedRound === 2 && type && type !== 'technical') {
+   368→        return NextResponse.json({ error: 'Technical Round 2 must use the Technical Interview type.' }, { status: 400, headers: corsHeaders() });
+   369→      }
+   370→      if (computedRound >= 3 && type && type !== 'hr') {
+   371→        return NextResponse.json({ error: 'The final HR round must use the HR Interview type.' }, { status: 400, headers: corsHeaders() });
+   372→      }
+   373→
+   374→      // A job posting may define its own ordered interview plan. When present,
+   375→      // that plan is authoritative for the next round and prevents HR from
+   376→      // skipping or inventing rounds for this position.
+   377→      const planRows = await db.$queryRawUnsafe(
+   378→        `SELECT jp."interviewPlan" FROM "JobPosting" jp JOIN "JobApplication" ja ON ja."jobPostingId" = jp."id" WHERE ja."id" = $1 LIMIT 1`,
+   379→        jobApplicationId,
+   380→      ) as any[];
+   381→      const rawPlan = planRows[0]?.interviewPlan;
+   382→      if (rawPlan) {
+   383→        const plan = typeof rawPlan === 'string' ? JSON.parse(rawPlan) : rawPlan;
+   384→        const planned = Array.isArray(plan) ? plan.find((r: any) => Number(r.sequence) === computedRound) : null;
+   385→        if (!planned) {
+   386→          return NextResponse.json({ error: `All configured interview rounds for this position are complete.`, code: 'INTERVIEW_PLAN_COMPLETE' }, { status: 409, headers: corsHeaders() });
+   387→        }
+   388→        if (type && type !== planned.type) {
+   389→          return NextResponse.json({ error: `This position requires ${planned.name} for Round ${computedRound}.`, code: 'INTERVIEW_PLAN_TYPE_MISMATCH', expectedType: planned.type, expectedRound: computedRound }, { status: 409, headers: corsHeaders() });
+   390→        }
+   391→      }
+   392→    } catch (e) {
+   393→      console.warn('[Interviews POST] sequential-round check failed:', e instanceof Error ? e.message : e);
+   394→    }
+   395→
+   396→    // Validate interview type
+   397→    const validTypes = ['ai', 'technical', 'hr', 'offline_panel'];
+   398→    const interviewType = validTypes.includes(type) ? type : 'technical';
+   399→
+   400→    // Phase 8 fix: Validate duration (must be positive, max 480 min = 8 hours)
+   401→    const durationNum = Number(duration) || 60;
+   402→    if (durationNum < 5 || durationNum > 480) {
+   403→      return NextResponse.json({ error: 'Duration must be between 5 and 480 minutes.' }, { status: 400, headers: corsHeaders() });
+   404→    }
+   405→
+   406→    // Phase 8 fix: Validate time is not in the past (if date is today)
+   407→    if (time) {
+   408→      const interviewDateTime = new Date(`${date}T${time}:00`);
+   409→      if (interviewDateTime < new Date()) {
+   410→        return NextResponse.json({ error: 'Interview time cannot be in the past.' }, { status: 400, headers: corsHeaders() });
+   411→      }
+   412→    }
+   413→
+   414→    // Store panel member IDs as comma-separated string in the interviewer field
+   415→    // Task 167: support both panelMemberIds (user IDs) and panelMemberEmails (emails)
+   416→    let panelMembers: string[] = [];
+   417→    if (Array.isArray(panelMemberIds) && panelMemberIds.length > 0) {
+   418→      panelMembers = panelMemberIds.filter(Boolean);
+   419→    } else if (Array.isArray(panelMemberEmails) && panelMemberEmails.length > 0) {
+   420→      // Resolve emails to user IDs
+   421→      for (const email of panelMemberEmails.filter(Boolean)) {
+   422→        try {
+   423→          const userRows = await db.$queryRawUnsafe(
+   424→            `SELECT "id" FROM "User" WHERE LOWER("email") = LOWER($1) LIMIT 1`, email,
+   425→          ) as any[];
+   426→          if (userRows[0]?.id) panelMembers.push(userRows[0].id);
+   427→        } catch {}
+   428→      }
+   429→    }
+   430→    const interviewerStr = panelMembers.join(',');
+   431→
+   432→    // Phase 8 fix: Backend revalidation of panel members before saving
+   433→    // Check that each panel member is still active, not on leave, and has no time conflict
+   434→    if (panelMembers.length > 0) {
+   435→      const interviewStart = time ? new Date(`${date}T${time}:00`) : null;
+   436→      const interviewEnd = interviewStart ? new Date(interviewStart.getTime() + durationNum * 60000) : null;
+   437→      const dateStr = new Date(date).toISOString().slice(0, 10);
+   438→
+   439→      for (const memberId of panelMembers) {
+   440→        // Check active status
+   441→        try {
+   442→          const empRows = await db.$queryRawUnsafe(
+   443→            `SELECT e."status" FROM "Employee" e WHERE e."userId" = $1 LIMIT 1`, memberId,
+   444→          ) as any[];
+   445→          if (!empRows[0] || empRows[0].status !== 'active') {
+   446→            return NextResponse.json({ error: `Panel member ${memberId} is not an active employee.` }, { status: 400, headers: corsHeaders() });
+   447→          }
+   448→        } catch { /* allow if Employee table lookup fails */ }
+   449→
+   450→        // Check approved leave
+   451→        if (interviewStart) {
+   452→          try {
+   453→            const leaveRows = await db.$queryRawUnsafe(
+   454→              `SELECT lr."startDate", lr."endDate" FROM "LeaveRequest" lr
+   455→               JOIN "Employee" e ON e."id" = lr."employeeId"
+   456→               WHERE e."userId" = $1 AND lr."status" = 'approved'
+   457→                 AND $2::date >= lr."startDate" AND $2::date <= lr."endDate" LIMIT 1`,
+   458→              memberId, dateStr,
+   459→            ) as any[];
+   460→            if (leaveRows.length > 0) {
+   461→              return NextResponse.json({ error: `Panel member is on approved leave on ${dateStr}. Cannot assign.` }, { status: 400, headers: corsHeaders() });
+   462→            }
+   463→          } catch { /* allow if LeaveRequest table doesn't exist */ }
+   464→
+   465→          // Check interview time overlap
+   466→          try {
+   467→            const conflictRows = await db.$queryRawUnsafe(
+   468→              `SELECT i."time", i."duration" FROM "Interview" i
+   469→               WHERE i."interviewer" LIKE $1 AND i."status" IN ('scheduled', 'rescheduled')
+   470→                 AND i."date"::date = $2::date AND i."time" IS NOT NULL`,
+   471→              `%${memberId}%`, dateStr,
+   472→            ) as any[];
+   473→            for (const c of conflictRows) {
+   474→              const cStart = new Date(`${dateStr}T${c.time}:00`);
+   475→              const cEnd = new Date(cStart.getTime() + (c.duration || 60) * 60000);
+   476→              if (interviewStart! < cEnd && interviewEnd! > cStart) {
+   477→                return NextResponse.json({ error: `Panel member has a conflicting interview at ${c.time}.` }, { status: 409, headers: corsHeaders() });
+   478→              }
+   479→            }
+   480→          } catch { /* allow if check fails */ }
+   481→        }
+   482→      }
+   483→    }
+   484→
+   485→    // Ensure extended columns exist on Interview table
+   486→    const extendCols = [
+   487→      'ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "round" INT DEFAULT 1',
+   488→      'ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "mode" TEXT DEFAULT \'online\'',
+   489→      'ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "confirmationDeadline" TIMESTAMP(3)',
+   490→      'ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "feedbackDeadline" TIMESTAMP(3)',
+   491→      'ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "instructions" TEXT',
+   492→      'ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "evaluationAreas" TEXT',
+   493→      'ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "panelLeadId" TEXT',
+   494→      'ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "scheduledById" TEXT',
+   495→      'ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "cancelReason" TEXT',
+   496→      'ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "cancelledById" TEXT',
+   497→      'ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "cancelledAt" TIMESTAMP(3)',
+   498→      'ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "candidateAttendance" TEXT',
+   499→      'ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "hrDecision" TEXT',
+   500→      'ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "hrDecisionReason" TEXT',
+   501→      'ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "hrDecisionById" TEXT',
+   502→      'ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "hrDecisionAt" TIMESTAMP(3)',
+   503→      'ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "panelLeadRecommendation" TEXT',
+   504→      'ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "panelLeadNotes" TEXT',
+   505→    ];
+   506→    for (const sql of extendCols) {
+   507→      try { await db.$executeRawUnsafe(sql); } catch {}
+   508→    }
+   509→
+   510→    // Extract spec fields from body (round, mode, confirmationDeadline,
+   511→    // feedbackDeadline, instructions, evaluationAreas, panelLeadId) — already
+   512→    // destructured near the top of the handler so the dynamic-round logic can
+   513→    // see `round`.
+   514→
+   515→    // Create the interview via RAW SQL (schema-drift safe)
+   516→    const interviewId = `int-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+   517→    try {
+   518→      await db.$executeRawUnsafe(
+   519→        `INSERT INTO "Interview" ("id", "jobApplicationId", "type", "date", "time", "duration", "location", "meetingUrl", "interviewer", "status", "round", "mode", "confirmationDeadline", "feedbackDeadline", "instructions", "evaluationAreas", "panelLeadId", "scheduledById", "createdAt", "updatedAt")
+   520→         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'scheduled', $10, $11, $12, $13, $14, $15, $16, $17, NOW(), NOW())`,
+   521→        interviewId, jobApplicationId, interviewType,
+   522→        new Date(date), time || null, duration || null,
+   523→        location || null, meetingUrl || null, interviewerStr || null,
+   524→        computedRound, mode || 'online',
+   525→        confirmationDeadline ? new Date(confirmationDeadline) : null,
+   526→        feedbackDeadline ? new Date(feedbackDeadline) : null,
+   527→        instructions || null, evaluationAreas || null,
+   528→        panelLeadId || null, decoded.userId,
+   529→      );
+   530→    } catch (insertErr) {
+   531→      console.error('[Interviews POST] insert failed:', insertErr);
+   532→      return NextResponse.json({ error: 'Failed to schedule interview' }, { status: 500, headers: corsHeaders() });
+   533→    }
+   534→
+   535→    // Update the job application status to 'interview'
+   536→    try {
+   537→      await db.$executeRawUnsafe(
+   538→        `UPDATE "JobApplication" SET "status" = 'interview', "updatedAt" = NOW() WHERE "id" = $1`,
+   539→        jobApplicationId,
+   540→      );
+   541→    } catch { /* non-fatal */ }
+   542→
+   543→    // Task 167: Create InterviewPanelMember records for each panel member
+   544→    // with status 'pending' (Pending Confirmation)
+   545→    try {
+   546→      await db.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "InterviewPanelMember" (
+   547→        "id" TEXT NOT NULL,
+   548→        "interviewId" TEXT NOT NULL,
+   549→        "userId" TEXT NOT NULL,
+   550→        "status" TEXT NOT NULL DEFAULT 'pending',
+   551→        "reason" TEXT,
+   552→        "respondedAt" TIMESTAMP(3),
+   553→        "attendance" TEXT,
+   554→        "createdAt" TIMESTAMP(3) NOT NULL DEFAULT NOW(),
+   555→        "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT NOW(),
+   556→        CONSTRAINT "InterviewPanelMember_pkey" PRIMARY KEY ("id")
+   557→      )`);
+   558→      await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "InterviewPanelMember_interviewId_idx" ON "InterviewPanelMember"("interviewId")`);
+   559→      await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "InterviewPanelMember_userId_idx" ON "InterviewPanelMember"("userId")`);
+   560→      // Ensure attendance column exists on older tables
+   561→      await db.$executeRawUnsafe(`ALTER TABLE "InterviewPanelMember" ADD COLUMN IF NOT EXISTS "attendance" TEXT`).catch(() => {});
+   562→    } catch {}
+   563→
+   564→    for (const memberId of panelMembers) {
+   565→      try {
+   566→        const pmId = `pm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+   567→        await db.$executeRawUnsafe(
+   568→          `INSERT INTO "InterviewPanelMember" ("id", "interviewId", "userId", "status", "createdAt", "updatedAt")
+   569→           VALUES ($1, $2, $3, 'pending', NOW(), NOW())`,
+   570→          pmId, interviewId, memberId,
+   571→        );
+   572→      } catch {}
+   573→    }
+   574→
+   575→    // ─── Interviewer auto-enable ───
+   576→    // Scheduling someone onto an interview panel IS the signal that they take
+   577→    // interviews: flip User.isInterviewer = true for every panel member so
+   578→    // their "My Interviews" sidebar tab activates immediately (Sidebar.tsx
+   579→    // gates the tab on this flag). One-way only — scheduling never un-flags;
+   580→    // only HR/Admin can turn the toggle off explicitly.
+   581→    if (panelMembers.length > 0) {
+   582→      try {
+   583→        await db.$executeRawUnsafe(
+   584→          `ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "isInterviewer" BOOLEAN NOT NULL DEFAULT false`
+   585→        );
+   586→        await db.$executeRawUnsafe(
+   587→          `UPDATE "User" SET "isInterviewer" = true WHERE "id" = ANY($1::text[]) AND "isInterviewer" IS NOT TRUE`,
+   588→          panelMembers,
+   589→        );
+   590→        // Mirror to the platform DB — /api/auth/me reads the platform copy first
+   591→        try {
+   592→          const { getPlatformDb } = await import('@/lib/tenant-db');
+   593→          const pdb = getPlatformDb();
+   594→          await pdb.$executeRawUnsafe(
+   595→            `ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "isInterviewer" BOOLEAN NOT NULL DEFAULT false`
+   596→          ).catch(() => null);
+   597→          await pdb.$executeRawUnsafe(
+   598→            `UPDATE "User" SET "isInterviewer" = true WHERE "id" = ANY($1::text[]) AND "isInterviewer" IS NOT TRUE`,
+   599→            panelMembers,
+   600→          ).catch(() => null);
+   601→        } catch {}
+   602→      } catch (e) {
+   603→        console.warn('[Interviews POST] interviewer auto-enable failed (non-fatal):', (e as Error).message);
+   604→      }
+   605→    }
+   606→
+   607→    // Audit log — who scheduled the interview (pt 24)
+   608→    await db.auditLog.create({
+   609→      data: { userId: decoded.userId as string, action: 'INTERVIEW_SCHEDULED', module: 'recruitment',
+   610→        details: `Interview ${interviewId} scheduled for ${jobApplicationId}. Type: ${interviewType}, Date: ${date}, Panel: ${panelMembers.length} member(s)${panelLeadId ? `, Lead: ${panelLeadId}` : ''}` },
+   611→    }).catch(() => null);
+   612→
+   613→    // Fetch the application details for notifications
+   614→    const appRows = await db.$queryRawUnsafe(
+   615→      `SELECT "candidateName", "candidateEmail", "jobPostingId" FROM "JobApplication" WHERE "id" = $1 LIMIT 1`,
+   616→      jobApplicationId,
+   617→    ) as any[];
+   618→    const app = appRows[0];
+   619→
+   620→    // Fetch job title
+   621→    let jobTitle = 'the position';
+   622→    if (app?.jobPostingId) {
+   623→      try {
+   624→        const jobRows = await db.$queryRawUnsafe(`SELECT "title" FROM "JobPosting" WHERE "id" = $1 LIMIT 1`, app.jobPostingId) as any[];
+   625→        if (jobRows[0]?.title) jobTitle = jobRows[0].title;
+   626→      } catch {}
+   627→    }
+   628→
+   629→    // Notify each panel member via Notification Center (dispatchNotification)
+   630→    // GAP FIX #2: Migrate from raw createNotification to dispatchNotification so the
+   631→    // recruitment.interview.scheduled event fires with proper email + delivery log
+   632→    if (panelMembers.length > 0 && decoded.tenantId) {
+   633→      const typeLabels: Record<string, string> = {
+   634→        ai: 'AI Interview', technical: 'Technical Interview', hr: 'HR Interview', offline_panel: 'Panel Interview',
+   635→      };
+   636→      const typeLabel = typeLabels[interviewType] || 'Interview';
+   637→      const dateStr = new Date(date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+   638→      const timeStr = time || 'TBD';
+   639→      // C-22: dynamic interview round number — compute the round for this
+   640→      // application (MAX existing round + 1, or 1 if this is the first).
+   641→
+   642→      try {
+   643→        const { dispatchNotification } = await import('@/lib/notification-center');
+   644→        // Get panel member user details for email recipients
+   645→        const panelUsers = await db.user.findMany({
+   646→          where: { id: { in: panelMembers }, status: 'active' },
+   647→          select: { id: true, email: true, name: true },
+   648→        }).catch(() => []);
+   649→        // NOTE: a previous band-aid filter (`!u.email?.includes('hr@marqaitech')`)
+   650→        // silently excluded panel members whose email matched that pattern.
+   651→        // Removed per user instruction — every panel member receives their
+   652→        // interview-scheduled notification. The DB row for hr@marqaitech.com
+   653→        // itself will be retired separately via the cleanup script.
+   654→
+   655→        if (panelUsers.length > 0) {
+   656→          await dispatchNotification({
+   657→            tenantId: decoded.tenantId as string,
+   658→            module: 'recruitment',
+   659→            eventKey: 'recruitment.interview.scheduled',
+   660→            recipients: panelUsers.map(u => ({ userId: u.id, email: u.email, name: u.name })),
+   661→            vars: {
+   662→              Candidate_Name: app?.candidateName || 'a candidate',
+   663→              Job_Title: jobTitle,
+   664→              Interview_Date: dateStr,
+   665→              Interview_Time: timeStr,
+   666→              Interview_Mode: location ? `Offline — ${location}` : meetingUrl ? `Online — ${meetingUrl}` : 'TBD',
+   667→              Interviewer_Name: typeLabel,
+   668→            },
+   669→            entity: { type: 'interview', id: interviewId, link: '/my-interviews' },
+   670→          }).catch((e) => { console.warn('[Interviews POST] Panel dispatchNotification failed:', e instanceof Error ? e.message : e); });
+   671→        }
+   672→      } catch { /* non-fatal */ }
+   673→
+   674→      // Audit log
+   675→      await db.auditLog.create({
+   676→        data: {
+   677→          userId: decoded.userId as string,
+   678→          action: 'SCHEDULE_INTERVIEW',
+   679→          module: 'recruitment',
+   680→          details: `Scheduled ${interviewType} interview for ${app?.candidateName || jobApplicationId} on ${new Date(date).toLocaleDateString()}`,
+   681→        },
+   682→      }).catch(() => null);
+   683→
+   684→      // Candidate notification is intentionally deferred until the assigned
+   685→      // interviewer accepts. Scheduling only sends the panel invitation.
+   686→    }
+   687→
+   688→    return NextResponse.json({
+   689→      id: interviewId,
+   690→      jobApplicationId,
+   691→      type: interviewType,
+   692→      date, time, duration, location, meetingUrl,
+   693→      panelMembers: panelMembers,
+   694→      status: 'scheduled',
+   695→      // FIX: surface the computed round so the client can render the correct
+   696→      // "Round N" badge without re-fetching.
+   697→      round: computedRound,
+   698→      roundComputed: true,
+   699→    }, { status: 201, headers: corsHeaders() });
+   700→  } catch (error) {
+   701→    console.error('Interviews POST error:', error);
+   702→    return NextResponse.json({ error: 'Internal server error' }, { status: 500, headers: corsHeaders() });
+   703→  }
+   704→}
+   705→
+   706→/**
+   707→ * PATCH /api/interviews — update interview (submit feedback/ratings, change status,
+   708→ *   reschedule, cancel with reason, record attendance, HR final decision)
+   709→ *
+   710→ * Body variants:
+   711→ *   { id, status?, feedback?, score? }                                     — basic update
+   712→ *   { id, action: 'reschedule', newDate, newTime, newDuration? }           — reschedule
+   713→ *   { id, action: 'cancel', cancelReason }                                 — cancel with reason
+   714→ *   { id, action: 'attendance', candidateAttendance?, panelAttendance? }  — record attendance
+   715→ *   { id, action: 'hr_decision', decision, reason? }                       — HR final decision
+   716→ *   { id, action: 'panel_lead_recommendation', recommendation, notes? }   — panel lead debrief
+   717→ */
+   718→export async function PATCH(req: NextRequest) {
+   719→  const db = await getDb(req);
+   720→  try {
+   721→    const token = getTokenFromHeaders(req as unknown as Request);
+   722→    if (!token) return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers: corsHeaders() });
+   723→    const decoded = await verifyToken(token);
+   724→    if (!decoded) return NextResponse.json({ error: 'Invalid token' }, { status: 401, headers: corsHeaders() });
+   725→
+   726→    const body = await req.json();
+   727→    const { id, status, feedback, score, action } = body;
+   728→
+   729→    if (!id) return NextResponse.json({ error: 'Interview ID is required' }, { status: 400, headers: corsHeaders() });
+   730→
+   731→    // ─── Ensure extended columns exist on Interview table ─────────────
+   732→    const extendCols = [
+   733→      'ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "round" INT DEFAULT 1',
+   734→      'ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "mode" TEXT DEFAULT \'online\'',
+   735→      'ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "confirmationDeadline" TIMESTAMP(3)',
+   736→      'ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "feedbackDeadline" TIMESTAMP(3)',
+   737→      'ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "instructions" TEXT',
+   738→      'ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "evaluationAreas" TEXT',
+   739→      'ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "panelLeadId" TEXT',
+   740→      'ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "scheduledById" TEXT',
+   741→      'ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "cancelReason" TEXT',
+   742→      'ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "cancelledById" TEXT',
+   743→      'ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "cancelledAt" TIMESTAMP(3)',
+   744→      'ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "candidateAttendance" TEXT',
+   745→      'ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "hrDecision" TEXT',
+   746→      'ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "hrDecisionReason" TEXT',
+   747→      'ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "hrDecisionById" TEXT',
+   748→      'ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "hrDecisionAt" TIMESTAMP(3)',
+   749→      'ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "panelLeadRecommendation" TEXT',
+   750→      'ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "panelLeadNotes" TEXT',
+   751→    ];
+   752→    for (const sql of extendCols) {
+   753→      try { await db.$executeRawUnsafe(sql); } catch {}
+   754→    }
+   755→
+   756→    const HR_ROLES = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin', 'recruiter', 'recruiter_admin'];
+   757→
+   758→    // ─── Action: RESCHEDULE (pt 12) ──────────────────────────────────
+   759→    if (action === 'reschedule') {
+   760→      if (!HR_ROLES.includes((decoded.role as string) || '')) {
+   761→        return NextResponse.json({ error: 'Only HR/Admin can reschedule interviews' }, { status: 403, headers: corsHeaders() });
+   762→      }
+   763→      const { newDate, newTime, newDuration } = body;
+   764→      if (!newDate) return NextResponse.json({ error: 'newDate is required for reschedule' }, { status: 400, headers: corsHeaders() });
+   765→
+   766→      // Past date validation
+   767→      const today = new Date(); today.setHours(0, 0, 0, 0);
+   768→      if (new Date(newDate + 'T00:00:00') < today) {
+   769→        return NextResponse.json({ error: 'Cannot reschedule to a past date' }, { status: 400, headers: corsHeaders() });
+   770→      }
+   771→
+   772→      await db.$executeRawUnsafe(
+   773→        `UPDATE "Interview" SET "date" = $1, "time" = $2, "duration" = $3, "status" = 'rescheduled', "updatedAt" = NOW() WHERE "id" = $4`,
+   774→        new Date(newDate), newTime || null, newDuration ? Number(newDuration) : null, id,
+   775→      );
+   776→
+   777→      // Reset all panel member confirmations to pending
+   778→      try {
+   779→        await db.$executeRawUnsafe(
+   780→          `UPDATE "InterviewPanelMember" SET "status" = 'pending', "reason" = NULL, "respondedAt" = NULL, "updatedAt" = NOW() WHERE "interviewId" = $1`,
+   781→          id,
+   782→        );
+   783→      } catch {}
+   784→
+   785→      // Notify panel members of reschedule
+   786→      try {
+   787→        if (decoded.tenantId) {
+   788→          const panelMembers = await db.$queryRawUnsafe(
+   789→            `SELECT pm."userId", u."name", u."email" FROM "InterviewPanelMember" pm LEFT JOIN "User" u ON u."id" = pm."userId" WHERE pm."interviewId" = $1`,
+   790→            id,
+   791→          ) as any[];
+   792→          for (const pm of panelMembers) {
+   793→            await createNotification({
+   794→              tenantId: decoded.tenantId as string, userId: pm.userId,
+   795→              title: 'Interview Rescheduled',
+   796→              message: `An interview has been rescheduled to ${newDate} at ${newTime || 'TBD'}. Please confirm your availability.`,
+   797→              type: 'workflow', category: 'recruitment', link: '/my-interviews',
+   798→            }).catch(() => null);
+   799→          }
+   800→        }
+   801→      } catch {}
+   802→
+   803→      // GAP FIX #4: Notify the CANDIDATE of reschedule (was missing)
+   804→      try {
+   805→        if (decoded.tenantId) {
+   806→          const interviewRow = await db.$queryRawUnsafe(
+   807→            `SELECT ja."candidateName", ja."candidateEmail", jp."title" AS "jobTitle", i."mode" AS "interviewMode"
+   808→             FROM "Interview" i
+   809→             JOIN "JobApplication" ja ON ja."id" = i."jobApplicationId"
+   810→             LEFT JOIN "JobPosting" jp ON jp."id" = ja."jobPostingId"
+   811→             WHERE i."id" = $1 LIMIT 1`, id,
+   812→          ) as any[];
+   813→          if (interviewRow[0]?.candidateEmail) {
+   814→            await sendConfiguredEmail({
+   815→              db, tenantId: decoded.tenantId as string,
+   816→              module: 'recruitment', eventKey: 'recruitment.interview.candidate_decision',
+   817→              to: interviewRow[0].candidateEmail,
+   818→              toName: interviewRow[0].candidateName || undefined,
+   819→              vars: {
+   820→                Decision: 'rescheduled',
+   821→                Job_Title: interviewRow[0].jobTitle || 'the position',
+   822→                Interview_Date: String(newDate),
+   823→                Interview_Time: String(newTime || 'TBD'),
+   824→                Interview_Mode: interviewRow[0].interviewMode || 'TBD',
+   825→                Portal_Url: `${process.env.NEXT_PUBLIC_APP_URL || ''}/candidate-portal/interviews`,
+   826→              },
+   827→              entityType: 'interview', entityId: id, entityLink: '/recruitment',
+   828→              status: 'info',
+   829→            }).catch(() => null);
+   830→          }
+   831→        }
+   832→      } catch {}
+   833→
+   834→      // Audit log
+   835→      await db.auditLog.create({
+   836→        data: { userId: decoded.userId as string, action: 'INTERVIEW_RESCHEDULED', module: 'recruitment',
+   837→          details: `Interview ${id} rescheduled to ${newDate} at ${newTime || 'TBD'}` },
+   838→      }).catch(() => null);
+   839→
+   840→      return NextResponse.json({ success: true, message: 'Interview rescheduled — panel members notified' }, { headers: corsHeaders() });
+   841→    }
+   842→
+   843→    // ─── Action: CANCEL with reason (pt 13) ────────────────────────────
+   844→    if (action === 'cancel') {
+   845→      if (!HR_ROLES.includes((decoded.role as string) || '')) {
+   846→        return NextResponse.json({ error: 'Only HR/Admin can cancel interviews' }, { status: 403, headers: corsHeaders() });
+   847→      }
+   848→      const { cancelReason } = body;
+   849→      if (!cancelReason || !cancelReason.trim()) {
+   850→        return NextResponse.json({ error: 'A cancellation reason is required' }, { status: 400, headers: corsHeaders() });
+   851→      }
+   852→
+   853→      await db.$executeRawUnsafe(
+   854→        `UPDATE "Interview" SET "status" = 'cancelled', "cancelReason" = $1, "cancelledById" = $2, "cancelledAt" = NOW(), "updatedAt" = NOW() WHERE "id" = $3`,
+   855→        cancelReason, decoded.userId, id,
+   856→      );
+   857→
+   858→      // Notify panel members of cancellation
+   859→      try {
+   860→        if (decoded.tenantId) {
+   861→          const panelMembers = await db.$queryRawUnsafe(
+   862→            `SELECT pm."userId" FROM "InterviewPanelMember" pm WHERE pm."interviewId" = $1`, id,
+   863→          ) as any[];
+   864→          for (const pm of panelMembers) {
+   865→            await createNotification({
+   866→              tenantId: decoded.tenantId as string, userId: pm.userId,
+   867→              title: 'Interview Cancelled',
+   868→              message: `An interview has been cancelled. Reason: ${cancelReason}`,
+   869→              type: 'warning', category: 'recruitment', link: '/my-interviews',
+   870→            }).catch(() => null);
+   871→          }
+   872→        }
+   873→      } catch {}
+   874→
+   875→      // GAP FIX #4: Notify the CANDIDATE of cancellation (was missing)
+   876→      try {
+   877→        if (decoded.tenantId) {
+   878→          const interviewRow = await db.$queryRawUnsafe(
+   879→            `SELECT ja."candidateName", ja."candidateEmail", jp."title" AS "jobTitle", i."mode" AS "interviewMode"
+   880→             FROM "Interview" i
+   881→             JOIN "JobApplication" ja ON ja."id" = i."jobApplicationId"
+   882→             LEFT JOIN "JobPosting" jp ON jp."id" = ja."jobPostingId"
+   883→             WHERE i."id" = $1 LIMIT 1`, id,
+   884→          ) as any[];
+   885→          if (interviewRow[0]?.candidateEmail) {
+   886→            await sendConfiguredEmail({
+   887→              db, tenantId: decoded.tenantId as string,
+   888→              module: 'recruitment', eventKey: 'recruitment.interview.candidate_decision',
+   889→              to: interviewRow[0].candidateEmail,
+   890→              toName: interviewRow[0].candidateName || undefined,
+   891→              vars: {
+   892→                Decision: 'cancelled',
+   893→                Reason: `Reason: ${cancelReason}`,
+   894→                Job_Title: interviewRow[0].jobTitle || 'the position',
+   895→                Interview_Mode: interviewRow[0].interviewMode || 'TBD',
+   896→                Portal_Url: `${process.env.NEXT_PUBLIC_APP_URL || ''}/candidate-portal/interviews`,
+   897→              },
+   898→              entityType: 'interview', entityId: id, entityLink: '/recruitment',
+   899→              status: 'warning',
+   900→            }).catch(() => null);
+   901→          }
+   902→        }
+   903→      } catch {}
+   904→
+   905→      // Audit log
+   906→      await db.auditLog.create({
+   907→        data: { userId: decoded.userId as string, action: 'INTERVIEW_CANCELLED', module: 'recruitment',
+   908→          details: `Interview ${id} cancelled by ${decoded.email || decoded.userId}. Reason: ${cancelReason}` },
+   909→      }).catch(() => null);
+   910→
+   911→      return NextResponse.json({ success: true, message: 'Interview cancelled — panel members notified' }, { headers: corsHeaders() });
+   912→    }
+   913→
+   914→    // ─── Action: SEND FEEDBACK REMINDER (NEW: HR feedback tracker) ──────
+   915→    // HR nudges panel members who have NOT submitted their feedback yet
+   916→    // (in-app notification + email). Members who already submitted are
+   917→    // skipped. Optionally targets one member via { userId }.
+   918→    if (action === 'send_feedback_reminder') {
+   919→      if (!HR_ROLES.includes((decoded.role as string) || '')) {
+   920→        return NextResponse.json({ error: 'Only HR/Admin can send feedback reminders' }, { status: 403, headers: corsHeaders() });
+   921→      }
+   922→      const { userId: onlyUserId } = body;
+   923→      try {
+   924→        const pendingRows = await db.$queryRawUnsafe(
+   925→          `SELECT pm."userId", u."email", u."name"
+   926→             FROM "InterviewPanelMember" pm
+   927→             LEFT JOIN "User" u ON u."id" = pm."userId"
+   928→            WHERE pm."interviewId" = $1
+   929→              AND pm."status" IN ('pending', 'accepted', 'requested_reschedule')
+   930→              AND (pm."userId" = $2 OR $2 IS NULL)
+   931→              AND NOT EXISTS (
+   932→                SELECT 1 FROM "InterviewFeedback" f
+   933→                 WHERE f."interviewId" = pm."interviewId" AND f."userId" = pm."userId"
+   934→              )`,
+   935→          id, onlyUserId || null,
+   936→        ) as any[];
+   937→        let sent = 0;
+   938→        const ivRows = await db.$queryRawUnsafe(
+   939→          `SELECT ja."candidateName", jp."title" AS "jobTitle", i."date"
+   940→             FROM "Interview" i
+   941→             JOIN "JobApplication" ja ON ja."id" = i."jobApplicationId"
+   942→             LEFT JOIN "JobPosting" jp ON jp."id" = ja."jobPostingId"
+   943→            WHERE i."id" = $1 LIMIT 1`, id,
+   944→        ) as any[];
+   945→        const iv = ivRows[0] || {};
+   946→        const ivDateStr = iv.date ? new Date(iv.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'TBD';
+   947→        for (const pm of pendingRows) {
+   948→          if (!pm.userId) continue;
+   949→          sent++;
+   950→          if (decoded.tenantId) {
+   951→            await createNotification({
+   952→              tenantId: decoded.tenantId as string, userId: pm.userId,
+   953→              title: 'Feedback Reminder',
+   954→              message: 'HR is waiting for your interview feedback. Please submit it in My Interviews.',
+   955→              type: 'warning', category: 'recruitment', link: '/my-interviews',
+   956→            }).catch(() => null);
+   957→          }
+   958→          if (pm.email) {
+   959→            await sendConfiguredEmail({
+   960→              db, tenantId: decoded.tenantId as string,
+   961→              module: 'recruitment', eventKey: 'recruitment.interview.feedback_pending',
+   962→              to: pm.email, toName: pm.name || undefined,
+   963→              vars: {
+   964→                Candidate_Name: iv.candidateName || 'the candidate',
+   965→                Job_Title: iv.jobTitle || 'the position',
+   966→                Interview_Date: ivDateStr,
+   967→                Portal_Url: `${process.env.NEXT_PUBLIC_APP_URL || ''}/my-interviews`,
+   968→              },
+   969→              entityType: 'interview', entityId: id, entityLink: '/my-interviews',
+   970→              status: 'warning',
+   971→            }).catch(() => null);
+   972→          }
+   973→        }
+   974→        return NextResponse.json({ success: true, message: `Reminder sent to ${sent} panel member(s)` }, { headers: corsHeaders() });
+   975→      } catch (e) {
+   976→        return NextResponse.json({ error: 'Failed to send reminders' }, { status: 500, headers: corsHeaders() });
+   977→      }
+   978→    }
+   979→
+   980→    // ─── Action: HR FINAL FEEDBACK → CANDIDATE (NEW: LOCKED-3) ──────────
+   981→    // HR writes the consolidated final feedback (based on the panel feedbacks)
+   982→    // and takes the decision. The final feedback is stored on the interview
+   983→    // and delivered to the CANDIDATE — in the candidate portal AND by email.
+   984→    // Individual interviewer feedbacks are never exposed to the candidate.
+   985→    if (action === 'final_feedback') {
+   986→      if (!HR_ROLES.includes((decoded.role as string) || '')) {
+   987→        return NextResponse.json({ error: 'Only HR/Admin can send final feedback' }, { status: 403, headers: corsHeaders() });
+   988→      }
+   989→      const { finalFeedback, finalDecision } = body;
+   990→      const validDecisions = ['cleared', 'rejected', 'next_round', 'on_hold'];
+   991→      if (!finalFeedback || !String(finalFeedback).trim()) {
+   992→        return NextResponse.json({ error: 'Final feedback text is required' }, { status: 400, headers: corsHeaders() });
+   993→      }
+   994→      if (!validDecisions.includes(finalDecision)) {
+   995→        return NextResponse.json({ error: `Decision must be one of: ${validDecisions.join(', ')}` }, { status: 400, headers: corsHeaders() });
+   996→      }
+   997→
+   998→      // ─── FEEDBACK GATE: every panel member must have submitted feedback ───
+   999→      // HR can only send the consolidated feedback to the candidate once the
+  1000→      // panel is done — e.g. 2 interviewers → both feedbacks received; a
+  1001→      // single interviewer → that one feedback received. Otherwise the send
+  1002→      // is rejected with the exact pending count.
+  1003→      // NOTE: the InterviewFeedback table is lazy-migrated on first feedback
+  1004→      // submit. If it does not exist yet, ZERO feedbacks have been submitted —
+  1005→      // that is a BLOCK, not an allow.
+  1006→      try {
+  1007→        await db.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "InterviewFeedback" (
+  1008→          "id" TEXT NOT NULL,
+  1009→          "interviewId" TEXT NOT NULL,
+  1010→          "userId" TEXT NOT NULL,
+  1011→          "technicalSkills" TEXT,
+  1012→          "communication" TEXT,
+  1013→          "experience" TEXT,
+  1014→          "problemSolving" TEXT,
+  1015→          "roleSuitability" TEXT,
+  1016→          "culturalFit" TEXT,
+  1017→          "strengths" TEXT,
+  1018→          "concerns" TEXT,
+  1019→          "rating" INT,
+  1020→          "recommendation" TEXT,
+  1021→          "comments" TEXT,
+  1022→          "interviewerName" TEXT,
+  1023→          "timestampSec" INT,
+  1024→          "sentiment" TEXT,
+  1025→          "body" TEXT,
+  1026→          "submittedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  1027→          "isFinal" BOOLEAN NOT NULL DEFAULT false,
+  1028→          "customFields" TEXT,
+  1029→          CONSTRAINT "InterviewFeedback_pkey" PRIMARY KEY ("id")
+  1030→        )`);
+  1031→        const panelState = await db.$queryRawUnsafe(
+  1032→          `SELECT pm."userId",
+  1033→                  CASE WHEN f."id" IS NOT NULL THEN true ELSE false END AS "hasFeedback"
+  1034→             FROM "InterviewPanelMember" pm
+  1035→             LEFT JOIN "InterviewFeedback" f ON f."interviewId" = pm."interviewId" AND f."userId" = pm."userId"
+  1036→            WHERE pm."interviewId" = $1`, id,
+  1037→        ) as any[];
+  1038→        const totalPanel = panelState.length;
+  1039→        const gotFeedback = panelState.filter(p => p.hasFeedback).length;
+  1040→        if (totalPanel > 0 && gotFeedback < totalPanel) {
+  1041→          return NextResponse.json(
+  1042→            { error: `Cannot send yet — panel feedback pending: ${gotFeedback} of ${totalPanel} received. ${totalPanel - gotFeedback} interviewer${totalPanel - gotFeedback > 1 ? 's have' : ' has'} not submitted feedback. Use Send Reminder, then send the feedback once all are in.` },
+  1043→            { status: 409, headers: corsHeaders() },
+  1044→          );
+  1045→        }
+  1046→      } catch (gateErr) {
+  1047→        // Only a missing PANEL table means "nobody to wait for" — allow.
+  1048→        // Any other failure (e.g. InterviewFeedback still missing) must BLOCK,
+  1049→        // because "cannot read feedback" is not "all feedback received".
+  1050→        const gateMsg = String((gateErr as Error)?.message || '');
+  1051→        if (!/InterviewPanelMember/.test(gateMsg)) {
+  1052→          return NextResponse.json(
+  1053→            { error: 'Cannot verify panel feedback right now — send blocked. Please try again in a moment.' },
+  1054→            { status: 503, headers: corsHeaders() },
+  1055→          );
+  1056→        }
+  1057→        console.warn('[Interviews PATCH] panel table missing — no panel to wait for:', gateMsg);
+  1058→      }
+  1059→
+  1060→      // Lazy-migrate the final feedback columns (codebase pattern)
+  1061→      try {
+  1062→        await db.$executeRawUnsafe(`ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "finalFeedback" TEXT`);
+  1063→        await db.$executeRawUnsafe(`ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "finalDecision" TEXT`);
+  1064→        await db.$executeRawUnsafe(`ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "finalFeedbackById" TEXT`);
+  1065→        await db.$executeRawUnsafe(`ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "finalFeedbackAt" TIMESTAMP`);
+  1066→      } catch {}
+  1067→
+  1068→      await db.$executeRawUnsafe(
+  1069→        `UPDATE "Interview" SET "finalFeedback" = $1, "finalDecision" = $2, "finalFeedbackById" = $3, "finalFeedbackAt" = NOW(), "updatedAt" = NOW() WHERE "id" = $4`,
+  1070→        String(finalFeedback), finalDecision, decoded.userId as string, id,
+  1071→      );
+  1072→
+  1073→      // Deliver to the CANDIDATE: portal (columns read by candidate-portal
+  1074→      // interviews GET) + email with the decision and the feedback text.
+  1075→      try {
+  1076→        const candRows = await db.$queryRawUnsafe(
+  1077→          `SELECT ja."candidateName", ja."candidateEmail", jp."title" AS "jobTitle",
+  1078→                  i."round",
+  1079→                  CASE WHEN jp."interviewPlan" IS NULL OR jp."interviewPlan" = '' THEN 0
+  1080→                       ELSE jsonb_array_length(jp."interviewPlan"::jsonb) END AS "planTotal"
+  1081→             FROM "Interview" i
+  1082→             JOIN "JobApplication" ja ON ja."id" = i."jobApplicationId"
+  1083→             LEFT JOIN "JobPosting" jp ON jp."id" = ja."jobPostingId"
+  1084→            WHERE i."id" = $1 LIMIT 1`, id,
+  1085→        ) as any[];
+  1086→        const cand = candRows[0];
+  1087→        if (cand?.candidateEmail) {
+  1088→          const decisionLabel: Record<string, string> = {
+  1089→            cleared: 'Cleared',
+  1090→            next_round: 'Cleared for the Next Round',
+  1091→            rejected: 'Not Selected',
+  1092→            on_hold: 'On Hold',
+  1093→          };
+  1094→          const curRound = Number(cand.round || 1);
+  1095→          const planTotal = Number(cand.planTotal || 0);
+  1096→          const roundsLeft = planTotal > 0 ? Math.max(planTotal - curRound, 0) : null;
+  1097→          const roundInfo = planTotal > 0
+  1098→            ? `Round ${curRound} of ${planTotal}${roundsLeft === 0 ? ' — final round' : ` — ${roundsLeft} round${roundsLeft === 1 ? '' : 's'} left`}`
+  1099→            : `Round ${curRound}`;
+  1100→          await sendConfiguredEmail({
+  1101→            db, tenantId: decoded.tenantId as string,
+  1102→            module: 'recruitment', eventKey: 'recruitment.interview.final_feedback',
+  1103→            to: cand.candidateEmail,
+  1104→            toName: cand.candidateName || undefined,
+  1105→            vars: {
+  1106→              Decision: decisionLabel[finalDecision] || String(finalDecision),
+  1107→              Job_Title: cand.jobTitle || 'the position',
+  1108→              Round: roundInfo,
+  1109→              Rounds_Left: roundsLeft === null ? 'N/A' : String(roundsLeft),
+  1110→              Feedback_Text: String(finalFeedback),
+  1111→              Portal_Url: `${process.env.NEXT_PUBLIC_APP_URL || ''}/candidate-portal/interviews`,
+  1112→            },
+  1113→            entityType: 'interview', entityId: id, entityLink: '/candidate-portal/interviews',
+  1114→            status: finalDecision === 'rejected' ? 'warning' : 'approved',
+  1115→          }).catch(() => null);
+  1116→        }
+  1117→      } catch {}
+  1118→
+  1119→      // Audit log
+  1120→      await db.auditLog.create({
+  1121→        data: { userId: decoded.userId as string, action: 'INTERVIEW_FINAL_FEEDBACK', module: 'recruitment',
+  1122→          details: `Final feedback (${finalDecision}) sent to candidate for interview ${id}` },
+  1123→      }).catch(() => null);
+  1124→
+  1125→      return NextResponse.json({ success: true, message: 'Final feedback saved and sent to the candidate (portal + email)' }, { headers: corsHeaders() });
+  1126→    }
+  1127→
+  1128→    // ─── Action: MARK COMPLETED ─────────────────────────────────────────
+  1129→    // HR marks the interview as completed. Optionally records attendance in
+  1130→    // the same call (so HR doesn't have to do two PATCH calls).
+  1131→    //
+  1132→    // Body: { id, action: 'mark_completed',
+  1133→    //         candidateAttendance?: 'attended' | 'late' | 'no_show' | 'reschedule_required',
+  1134→    //         panelAttendance?: [{userId, attendance: 'present' | 'late' | 'absent' | 'replacement_joined'}] }
+  1135→    //
+  1136→    // Sets interview.status = 'completed' AND records attendance (if provided).
+  1137→    // Sends a feedback-pending notification to every accepted panel member so
+  1138→    // they know the interview is done and they should submit their feedback.
+  1139→    if (action === 'mark_completed') {
+  1140→      if (!HR_ROLES.includes((decoded.role as string) || '')) {
+  1141→        return NextResponse.json({ error: 'Only HR/Admin can mark interviews as completed' }, { status: 403, headers: corsHeaders() });
+  1142→      }
+  1143→
+  1144→      // Read current interview (validate status — only 'scheduled' interviews can be completed)
+  1145→      const existingRows = await db.$queryRawUnsafe(
+  1146→        `SELECT "id", "status", "jobApplicationId", "date", "time", "type"
+  1147→         FROM "Interview" WHERE "id" = $1 LIMIT 1`, id,
+  1148→      // Use Record<string, unknown> instead of `any` — we read properties by name,
+  1149→      // which works on Record<string, unknown> when cast through unknown first.
+  1150→      ) as unknown as Array<{ id: string; status: string; jobApplicationId: string; date: string; time: string | null; type: string }>;
+  1151→      if (!existingRows[0]) {
+  1152→        return NextResponse.json({ error: 'Interview not found' }, { status: 404, headers: corsHeaders() });
+  1153→      }
+  1154→      if (existingRows[0].status === 'completed') {
+  1155→        return NextResponse.json({ error: 'Interview is already marked as completed' }, { status: 400, headers: corsHeaders() });
+  1156→      }
+  1157→      if (existingRows[0].status === 'cancelled') {
+  1158→        return NextResponse.json({ error: 'Cannot mark a cancelled interview as completed' }, { status: 400, headers: corsHeaders() });
+  1159→      }
+  1160→
+  1161→      // 1) Set interview status = 'completed'
+  1162→      await db.$executeRawUnsafe(
+  1163→        `UPDATE "Interview" SET "status" = 'completed', "updatedAt" = NOW() WHERE "id" = $1`,
+  1164→        id,
+  1165→      );
+  1166→
+  1167→      // 2) Optionally record candidate attendance
+  1168→      const { candidateAttendance, panelAttendance } = body;
+  1169→      const validCandidateAttendance = ['attended', 'late', 'no_show', 'reschedule_required'];
+  1170→      const validPanelAttendance = ['present', 'late', 'absent', 'replacement_joined'];
+  1171→
+  1172→      if (candidateAttendance && validCandidateAttendance.includes(candidateAttendance)) {
+  1173→        await db.$executeRawUnsafe(
+  1174→          `UPDATE "Interview" SET "candidateAttendance" = $1, "updatedAt" = NOW() WHERE "id" = $2`,
+  1175→          candidateAttendance, id,
+  1176→        );
+  1177→      }
+  1178→
+  1179→      // 3) Optionally record panel member attendance
+  1180→      if (panelAttendance && Array.isArray(panelAttendance)) {
+  1181→        for (const pa of panelAttendance) {
+  1182→          if (pa.userId && pa.attendance && validPanelAttendance.includes(pa.attendance)) {
+  1183→            try {
+  1184→              await db.$executeRawUnsafe(
+  1185→                `UPDATE "InterviewPanelMember" SET "attendance" = $1, "updatedAt" = NOW() WHERE "interviewId" = $2 AND "userId" = $3`,
+  1186→                pa.attendance, id, pa.userId,
+  1187→              );
+  1188→            } catch {}
+  1189→          }
+  1190→        }
+  1191→      }
+  1192→
+  1193→      // Move the application forward only after every configured interview
+  1194→      // round is completed. Offer creation/sending remains the next HR action.
+  1195→      try {
+  1196→        const planRows = await db.$queryRawUnsafe(
+  1197→          `SELECT "interviewPlan" FROM "JobPosting" jp
+  1198→           JOIN "JobApplication" ja ON ja."jobPostingId" = jp."id"
+  1199→           WHERE ja."id" = $1 LIMIT 1`,
+  1200→          existingRows[0].jobApplicationId,
+  1201→        ) as any[];
+  1202→        const rawPlan = planRows[0]?.interviewPlan;
+  1203→        const plan = typeof rawPlan === 'string' ? JSON.parse(rawPlan) : rawPlan;
+  1204→        const requiredRounds = Array.isArray(plan) ? plan.length : 0;
+  1205→        if (requiredRounds > 0) {
+  1206→          const completedRows = await db.$queryRawUnsafe(
+  1207→            `SELECT DISTINCT "round" FROM "Interview" WHERE "jobApplicationId"=$1 AND "status"='completed'`,
+  1208→            existingRows[0].jobApplicationId,
+  1209→          ) as any[];
+  1210→          const completedRounds = new Set(completedRows.map((r: any) => Number(r.round || 1)));
+  1211→          if (Array.from({ length: requiredRounds }, (_, i) => i + 1).every((round) => completedRounds.has(round))) {
+  1212→            await db.$executeRawUnsafe(
+  1213→              `UPDATE "JobApplication" SET "status"='interview_completed', "updatedAt"=NOW() WHERE "id"=$1 AND "status"='interview'`,
+  1214→              existingRows[0].jobApplicationId,
+  1215→            );
+  1216→          }
+  1217→        }
+  1218→      } catch (e) {
+  1219→        console.warn('[Interview Complete] Could not advance application stage:', e instanceof Error ? e.message : e);
+  1220→      }
+  1221→
+  1222→      // 4) Notify all accepted panel members to submit their feedback
+  1223→      try {
+  1224→        const panelRows = await db.$queryRawUnsafe(
+  1225→          `SELECT pm."userId", u."name", u."email"
+  1226→           FROM "InterviewPanelMember" pm
+  1227→           LEFT JOIN "User" u ON u."id" = pm."userId"
+  1228→           WHERE pm."interviewId" = $1 AND pm."status" = 'accepted'`,
+  1229→          id,
+  1230→        ) as unknown as Array<{ userId: string | null; name: string | null; email: string | null }>;
+  1231→
+  1232→        // Fetch candidate name + job title for the notification body
+  1233→        const detailRows = await db.$queryRawUnsafe(
+  1234→          `SELECT i."date", i."time", ja."candidateName", jp."title" AS "jobTitle"
+  1235→           FROM "Interview" i
+  1236→           LEFT JOIN "JobApplication" ja ON ja."id" = i."jobApplicationId"
+  1237→           LEFT JOIN "JobPosting" jp ON jp."id" = ja."jobPostingId"
+  1238→           WHERE i."id" = $1 LIMIT 1`,
+  1239→          id,
+  1240→        ) as unknown as Array<{ date: string | null; time: string | null; candidateName: string | null; jobTitle: string | null }>;
+  1241→        const detail = detailRows[0] || {};
+  1242→
+  1243→        for (const pm of panelRows) {
+  1244→          if (!pm.userId) continue;
+  1245→          await createNotification({
+  1246→            tenantId: decoded.tenantId as string, userId: pm.userId,
+  1247→            title: 'Interview Completed — Submit Feedback',
+  1248→            message: `The interview with ${detail.candidateName || 'the candidate'} (${detail.jobTitle || 'position'}) on ${detail.date ? new Date(detail.date).toLocaleDateString() : 'TBD'} at ${detail.time || 'TBD'} has been marked as completed. Please submit your feedback now.`,
+  1249→            type: 'info', category: 'recruitment', link: '/my-interviews',
+  1250→          }).catch(() => null);
+  1251→        }
+  1252→      } catch { /* non-fatal */ }
+  1253→
+  1254→      // 5) Audit log
+  1255→      await db.auditLog.create({
+  1256→        data: { userId: decoded.userId as string, action: 'INTERVIEW_MARKED_COMPLETED', module: 'recruitment',
+  1257→          details: `Marked interview ${id} as completed (candidate attendance: ${body.candidateAttendance || 'N/A'})` },
+  1258→      }).catch(() => null);
+  1259→
+  1260→      return NextResponse.json({ success: true, message: 'Interview marked as completed. Panel members notified to submit feedback.' }, { headers: corsHeaders() });
+  1261→    }
+  1262→
+  1263→    // ─── Action: ATTENDANCE (pt 15) ───────────────────────────────────
+  1264→    if (action === 'attendance') {
+  1265→      if (!HR_ROLES.includes((decoded.role as string) || '')) {
+  1266→        return NextResponse.json({ error: 'Only HR/Admin can record attendance' }, { status: 403, headers: corsHeaders() });
+  1267→      }
+  1268→      const { candidateAttendance, panelAttendance } = body;
+  1269→      const validCandidateAttendance = ['attended', 'late', 'no_show', 'reschedule_required'];
+  1270→      const validPanelAttendance = ['present', 'late', 'absent', 'replacement_joined'];
+  1271→
+  1272→      if (candidateAttendance && !validCandidateAttendance.includes(candidateAttendance)) {
+  1273→        return NextResponse.json({ error: `Invalid candidate attendance. Must be: ${validCandidateAttendance.join(', ')}` }, { status: 400, headers: corsHeaders() });
+  1274→      }
+  1275→
+  1276→      if (candidateAttendance) {
+  1277→        await db.$executeRawUnsafe(
+  1278→          `UPDATE "Interview" SET "candidateAttendance" = $1, "updatedAt" = NOW() WHERE "id" = $2`,
+  1279→          candidateAttendance, id,
+  1280→        );
+  1281→      }
+  1282→
+  1283→      // Record panel member attendance
+  1284→      if (panelAttendance && Array.isArray(panelAttendance)) {
+  1285→        for (const pa of panelAttendance) {
+  1286→          if (pa.userId && pa.attendance && validPanelAttendance.includes(pa.attendance)) {
+  1287→            try {
+  1288→              await db.$executeRawUnsafe(
+  1289→                `UPDATE "InterviewPanelMember" SET "attendance" = $1, "updatedAt" = NOW() WHERE "interviewId" = $2 AND "userId" = $3`,
+  1290→                pa.attendance, id, pa.userId,
+  1291→              );
+  1292→            } catch {}
+  1293→          }
+  1294→        }
+  1295→      }
+  1296→
+  1297→      // Audit log
+  1298→      await db.auditLog.create({
+  1299→        data: { userId: decoded.userId as string, action: 'INTERVIEW_ATTENDANCE_RECORDED', module: 'recruitment',
+  1300→          details: `Attendance recorded for interview ${id}: candidate=${candidateAttendance || 'N/A'}` },
+  1301→      }).catch(() => null);
+  1302→
+  1303→      return NextResponse.json({ success: true, message: 'Attendance recorded' }, { headers: corsHeaders() });
+  1304→    }
+  1305→
+  1306→    // ─── Action: HR FINAL DECISION (pt 19-20) ─────────────────────────
+  1307→    if (action === 'hr_decision') {
+  1308→      if (!HR_ROLES.includes((decoded.role as string) || '')) {
+  1309→        return NextResponse.json({ error: 'Only HR/Admin can make final decisions' }, { status: 403, headers: corsHeaders() });
+  1310→      }
+  1311→      const { decision, reason: decisionReason, nextRound, sendHoldEmail } = body;
+  1312→
+  1313→      // Delegate to the shared decision service so the HR Decision dropdown
+  1314→      // (on /interviews) and the Candidate Status dropdown's interview-related
+  1315→      // transitions (on /recruitment) can both use the exact same code path —
+  1316→      // no possibility of divergent rules or duplicate emails.
+  1317→      const { recordHrDecision, HR_DECISIONS } = await import('@/lib/interview-decision');
+  1318→      if (!decision || !HR_DECISIONS.includes(decision)) {
+  1319→        return NextResponse.json(
+  1320→          { error: `Invalid decision. Must be one of: ${HR_DECISIONS.join(', ')}` },
+  1321→          { status: 400, headers: corsHeaders() },
+  1322→        );
+  1323→      }
+  1324→
+  1325→      const result = await recordHrDecision({
+  1326→        db,
+  1327→        tenantId: String(decoded.tenantId || ''),
+  1328→        actingUserId: String(decoded.userId || ''),
+  1329→        actingUserEmail: ((decoded as Record<string, unknown>).email as string) || '',
+  1330→        interviewId: id,
+  1331→        decision,
+  1332→        reason: decisionReason,
+  1333→        nextRound,
+  1334→        sendHoldEmail,
+  1335→        origin: new URL(req.url).origin,
+  1336→      });
+  1337→
+  1338→      if (!result.success) {
+  1339→        return NextResponse.json(
+  1340→          { error: result.error || 'Failed to record decision' },
+  1341→          { status: 400, headers: corsHeaders() },
+  1342→        );
+  1343→      }
+  1344→
+  1345→      return NextResponse.json(
+  1346→        {
+  1347→          success: true,
+  1348→          message: `Decision recorded: ${decision}`,
+  1349→          decision: result.decision,
+  1350→          newAppStatus: result.newAppStatus,
+  1351→          newInterviewId: result.newInterviewId,
+  1352→          newOfferId: result.newOfferId,
+  1353→          emailSent: result.emailSent,
+  1354→          emailError: result.emailError,
+  1355→          hrNotified: result.hrNotified,
+  1356→          auditLogged: result.auditLogged,
+  1357→        },
+  1358→        { headers: corsHeaders() },
+  1359→      );
+  1360→    }
+  1361→
+  1362→    // ─── Action: PANEL LEAD RECOMMENDATION (pt 18) ────────────────────
+  1363→    if (action === 'panel_lead_recommendation') {
+  1364→      const { recommendation, notes } = body;
+  1365→      const validRecs = ['strong_hire', 'hire', 'hold', 'next_round', 'reject'];
+  1366→      if (!recommendation || !validRecs.includes(recommendation)) {
+  1367→        return NextResponse.json({ error: `Invalid recommendation. Must be: ${validRecs.join(', ')}` }, { status: 400, headers: corsHeaders() });
+  1368→      }
+  1369→
+  1370→      // Phase 9 fix: Verify the caller is the assigned panel lead (or HR/Admin override)
+  1371→      try {
+  1372→        const leadRow = await db.$queryRawUnsafe(
+  1373→          `SELECT "panelLeadId" FROM "Interview" WHERE "id" = $1 LIMIT 1`, id,
+  1374→        ) as any[];
+  1375→        const panelLeadId = leadRow[0]?.panelLeadId;
+  1376→        if (panelLeadId && panelLeadId !== decoded.userId && !HR_ROLES.includes((decoded.role as string) || '')) {
+  1377→          return NextResponse.json({ error: 'Only the assigned panel lead or HR can submit the combined recommendation.' }, { status: 403, headers: corsHeaders() });
+  1378→        }
+  1379→      } catch { /* allow if column doesn't exist yet */ }
+  1380→
+  1381→      await db.$executeRawUnsafe(
+  1382→        `UPDATE "Interview" SET "panelLeadRecommendation" = $1, "panelLeadNotes" = $2, "updatedAt" = NOW() WHERE "id" = $3`,
+  1383→        recommendation, notes || null, id,
+  1384→      );
+  1385→
+  1386→      // Audit log
+  1387→      await db.auditLog.create({
+  1388→        data: { userId: decoded.userId as string, action: 'INTERVIEW_PANEL_LEAD_RECOMMENDATION', module: 'recruitment',
+  1389→          details: `Panel lead recommendation for interview ${id}: ${recommendation}` },
+  1390→      }).catch(() => null);
+  1391→
+  1392→      return NextResponse.json({ success: true, message: 'Panel lead recommendation submitted' }, { headers: corsHeaders() });
+  1393→    }
+  1394→
+  1395→    // ─── Basic status/feedback update (existing behavior) ─────────────
+  1396→    const sets: string[] = [];
+  1397→    const params: unknown[] = [];
+  1398→    let pIdx = 1;
+  1399→
+  1400→    if (status !== undefined) {
+  1401→      const validStatuses = ['scheduled', 'completed', 'cancelled', 'rescheduled'];
+  1402→      if (!validStatuses.includes(status)) {
+  1403→        return NextResponse.json({ error: `Invalid status. Must be: ${validStatuses.join(', ')}` }, { status: 400, headers: corsHeaders() });
+  1404→      }
+  1405→      sets.push(`"status" = $${pIdx++}`); params.push(status);
+  1406→    }
+  1407→    if (feedback !== undefined) { sets.push(`"feedback" = $${pIdx++}`); params.push(feedback); }
+  1408→    if (score !== undefined) { sets.push(`"score" = $${pIdx++}`); params.push(Number(score) || null); }
+  1409→    sets.push(`"updatedAt" = NOW()`);
+  1410→    params.push(id);
+  1411→
+  1412→    await db.$executeRawUnsafe(
+  1413→      `UPDATE "Interview" SET ${sets.join(', ')} WHERE "id" = $${pIdx}`,
+  1414→      ...params,
+  1415→    );
+  1416→
+  1417→    // Audit log
+  1418→    await db.auditLog.create({
+  1419→      data: {
+  1420→        userId: decoded.userId as string,
+  1421→        action: 'UPDATE_INTERVIEW',
+  1422→        module: 'recruitment',
+  1423→        details: `Updated interview ${id}: ${status ? `status=${status}` : ''} ${feedback ? `feedback submitted` : ''}`,
+  1424→      },
+  1425→    }).catch(() => null);
+  1426→
+  1427→    return NextResponse.json({ success: true, id, status, feedback, score }, { headers: corsHeaders() });
+  1428→  } catch (error) {
+  1429→    console.error('Interviews PATCH error:', error);
+  1430→    return NextResponse.json({ error: 'Internal server error' }, { status: 500, headers: corsHeaders() });
+  1431→  }
+  1432→}
+  1433→

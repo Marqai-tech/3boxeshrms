@@ -1,0 +1,771 @@
+     1→     1→import { NextResponse } from 'next/server';
+     2→     2→import { getDb, getPlatformDb } from '@/lib/tenant-db';
+     3→     3→import { verifyToken, getTokenFromHeaders } from '@/lib/auth';
+     4→     4→import { createNotification, sendNotificationEmail } from '@/lib/notifications';
+     5→     5→import { resolveRequisitionConfig, RequisitionWorkflowConfig, RequisitionApprovalTier } from '@/lib/recruitment-workflow';
+     6→     6→
+     7→     7→function corsHeaders() {
+     8→     8→  return {
+     9→     9→    'Access-Control-Allow-Origin': '*',
+    10→    10→    'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+    11→    11→    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    12→    12→  };
+    13→    13→}
+    14→    14→
+    15→    15→export async function OPTIONS() {
+    16→    16→  return NextResponse.json({}, { headers: corsHeaders() });
+    17→    17→}
+    18→    18→
+    19→    19→// Task 164 (legacy): roles that could approve at each tier under the
+    20→    20→// previous hardcoded flow. Kept as a fallback only — C-32 prefers the
+    21→    21→// configured RequisitionWorkflowConfig from the tenant's workflow-config
+    22→    22→// table. The DEFAULT_REQUISITION_CONFIG mirrors these exactly:
+    23→    23→//   tier 1 = HR_ROLES, tier 2 = FINANCE_ROLES
+    24→    24→const HR_ROLES = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin'];
+    25→    25→const FINANCE_ROLES = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'finance_admin'];
+    26→    26→
+    27→    27→// C-32: legacy approvalStatus values map to a "tier index" that the
+    28→    28→// configured chain works against. The mapping is:
+    29→    29→//   'draft'      → 0  (no tier — pre-submission)
+    30→    30→//   'pending'    → 0  (waiting on Tier 1)
+    31→    31→//   'hr_approved' → 1  (Tier 1 done, waiting on Tier 2) — LEGACY 2-tier only
+    32→    32→//   'tier_2_approved' → 2  (Tier 2 done, waiting on Tier 3) — for >2 tiers
+    33→    33→//   'tier_3_approved' → 3  (Tier 3 done, waiting on Tier 4) — for >3 tiers
+    34→    34→//   'budget_approved' → final (all tiers done — ready for job posting)
+    35→    35→//   'rejected' / 'returned' → terminal
+    36→    36→//
+    37→    37→// For backwards compat with existing rows in 'hr_approved' state under
+    38→    38→// a still-2-tier config, we map 'hr_approved' to tier-index 1 (Tier 1
+    39→    39→// done, Tier 2 next). If the config has only 1 tier (HR only), we
+    40→    40→// promote 'hr_approved' to 'budget_approved' on first contact.
+    41→    41→const STATUS_TO_TIER_INDEX: Record<string, number> = {
+    42→    42→  pending: 0,
+    43→    43→  hr_approved: 1,
+    44→    44→  tier_2_approved: 2,
+    45→    45→  tier_3_approved: 3,
+    46→    46→  tier_4_approved: 4,
+    47→    47→  tier_5_approved: 5,
+    48→    48→  tier_6_approved: 6,
+    49→    49→  tier_7_approved: 7,
+    50→    50→  tier_8_approved: 8,
+    51→    51→  tier_9_approved: 9,
+    52→    52→};
+    53→    53→
+    54→    54→function tierIndexToStatus(tierDone: number, totalTiers: number): string {
+    55→    55→  // tierDone = how many tiers have approved (1-based count)
+    56→    56→  // totalTiers = total tiers in chain
+    57→    57→  if (tierDone >= totalTiers) return 'budget_approved';
+    58→    58→  // Legacy 2-tier: Tier 1 done = 'hr_approved'
+    59→    59→  if (totalTiers === 2 && tierDone === 1) return 'hr_approved';
+    60→    60→  // Multi-tier (>=3): use 'tier_<n>_approved' for intermediate tiers
+    61→    61→  if (tierDone === 1) return 'hr_approved'; // first intermediate always 'hr_approved' for legacy compat
+    62→    62→  return `tier_${tierDone}_approved`;
+    63→    63→}
+    64→    64→
+    65→    65→// Resolve which roles can approve at a given tier in the configured chain.
+    66→    66→// Returns a list of role strings; if the list includes 'specific_user',
+    67→    67→// the caller must also check approverUserId match.
+    68→    68→function rolesForTier(tier: RequisitionApprovalTier): { roles: string[]; specificUserId: string | null } {
+    69→    69→  switch (tier.approverType) {
+    70→    70→    case 'hr_admin':
+    71→    71→      return { roles: HR_ROLES, specificUserId: null };
+    72→    72→    case 'finance':
+    73→    73→      return { roles: FINANCE_ROLES, specificUserId: null };
+    74→    74→    case 'tenant_admin':
+    75→    75→      return { roles: ['super_admin', 'tenant_admin'], specificUserId: null };
+    76→    76→    case 'ceo':
+    77→    77→      return { roles: ['super_admin', 'ceo'], specificUserId: null };
+    78→    78→    case 'department_head':
+    79→    79→      // Any role that can be a department head — for simplicity, treat
+    80→    80→      // 'admin' and 'hr_admin' and 'tenant_admin' as eligible. In future,
+    81→    81→      // we can resolve the actual department head from Department.headId.
+    82→    82→      return { roles: ['super_admin', 'tenant_admin', 'admin', 'hr_admin'], specificUserId: null };
+    83→    83→    case 'reporting_manager':
+    84→    84→      // Handled by the caller — they must compare decoded.userId against
+    85→    85→      // the requisition's hiringManagerId OR the requester's manager.
+    86→    86→      // Returning an empty role list here forces the caller to check
+    87→    87→      // identity instead of role.
+    88→    88→      return { roles: [], specificUserId: null };
+    89→    89→    case 'specific_user':
+    90→    90→      return { roles: [], specificUserId: tier.approverUserId || null };
+    91→    91→    default:
+    92→    92→      return { roles: [], specificUserId: null };
+    93→    93→  }
+    94→    94→}
+    95→    95→
+    96→    96→// NEW-8: resolve the requisition department's head login user.
+    97→    97→// Department.headId stores an Employee id; the head acts through their
+    98→    98→// linked User account. Returns null when the department has no head
+    99→    99→// (or the head has no login) — callers then fall back to legacy behavior.
+   100→   100→async function resolveDepartmentHeadUserId(db: Record<string, any>, departmentId: string | null | undefined): Promise<string | null> {
+   101→   101→  if (!departmentId) return null;
+   102→   102→  try {
+   103→   103→    const rows = await db.$queryRawUnsafe(
+   104→   104→      `SELECT u."id" AS "userId" FROM "Department" d
+   105→   105→         JOIN "Employee" e ON e."id" = d."headId"
+   106→   106→         LEFT JOIN "User" u ON u."id" = e."userId"
+   107→   107→        WHERE d."id" = $1 LIMIT 1`,
+   108→   108→      departmentId,
+   109→   109→    ) as any[];
+   110→   110→    return rows[0]?.userId || null;
+   111→   111→  } catch {
+   112→   112→    return null;
+   113→   113→  }
+   114→   114→}
+   115→   115→
+   116→   116→// Check whether the current user can approve at the given tier.
+   117→   117→function canApproveAtTier(
+   118→   118→  tier: RequisitionApprovalTier,
+   119→   119→  userRole: string,
+   120→   120→  userId: string,
+   121→   121→  requisitionHiringManagerId: string | null,
+   122→   122→  departmentHeadUserId: string | null = null,
+   123→   123→): boolean {
+   124→   124→  // reporting_manager: the requisition's hiringManager is the "reporting
+   125→   125→  // manager" of the requester — but the requester themselves can't approve
+   126→   126→  // their own request. So the current user must be the hiringManager.
+   127→   127→  if (tier.approverType === 'reporting_manager') {
+   128→   128→    return !!requisitionHiringManagerId && requisitionHiringManagerId === userId;
+   129→   129→  }
+   130→   130→  // NEW-8: department_head is the REAL department head (Department.headId →
+   131→   131→  // Employee → User). Only that user can approve the tier. If the department
+   132→   132→  // has no head assigned, fall back to the legacy role list so approvals
+   133→   133→  // don't deadlock.
+   134→   134→  if (tier.approverType === 'department_head') {
+   135→   135→    if (departmentHeadUserId) return departmentHeadUserId === userId;
+   136→   136→    return ['super_admin', 'tenant_admin', 'admin', 'hr_admin'].includes(userRole);
+   137→   137→  }
+   138→   138→  const { roles, specificUserId } = rolesForTier(tier);
+   139→   139→  if (tier.approverType === 'specific_user') {
+   140→   140→    return !!specificUserId && specificUserId === userId;
+   141→   141→  }
+   142→   142→  return roles.includes(userRole);
+   143→   143→}
+   144→   144→
+   145→   145→// Parse a salary budget string like "500000-700000 INR/year" or "100000"
+   146→   146→// into a numeric lower-bound value (the lower of the range, or the single
+   147→   147→// number). Returns null if it can't parse a meaningful number.
+   148→   148→function parseSalaryBudget(raw: unknown): number | null {
+   149→   149→  if (raw == null) return null;
+   150→   150→  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+   151→   151→  if (typeof raw !== 'string') return null;
+   152→   152→  // Find the first number in the string (handles "500000-700000", "₹5,00,000", "100000 INR")
+   153→   153→  const m = raw.match(/(\d[\d,]*\.?\d*)/);
+   154→   154→  if (!m) return null;
+   155→   155→  const n = Number(m[1].replace(/,/g, ''));
+   156→   156→  return Number.isFinite(n) ? n : null;
+   157→   157→}
+   158→   158→
+   159→   159→export async function GET(
+   160→   160→  request: Request,
+   161→   161→  { params }: { params: Promise<{ id: string }> }
+   162→   162→) {
+   163→   163→  const db = await getDb(request);
+   164→   164→  try {
+   165→   165→    const token = getTokenFromHeaders(request);
+   166→   166→    if (!token) return NextResponse.json({ error: 'No token provided' }, { status: 401, headers: corsHeaders() });
+   167→   167→    const decoded = await verifyToken(token);
+   168→   168→    if (!decoded) return NextResponse.json({ error: 'Invalid or expired token' }, { status: 401, headers: corsHeaders() });
+   169→   169→
+   170→   170→    const { id } = await params;
+   171→   171→
+   172→   172→    const requisition = await db.requisition.findUnique({
+   173→   173→      where: { id },
+   174→   174→      include: {
+   175→   175→        department: { select: { id: true, name: true, code: true } },
+   176→   176→        designation: { select: { id: true, title: true, level: true } },
+   177→   177→        company: { select: { id: true, name: true } },
+   178→   178→      },
+   179→   179→    }).catch(async () => {
+   180→   180→      // RAW SQL fallback
+   181→   181→      const rows = await db.$queryRawUnsafe(
+   182→   182→        `SELECT r.*, d."name" AS "deptName", des."title" AS "desgTitle"
+   183→   183→         FROM "Requisition" r
+   184→   184→         LEFT JOIN "Department" d ON d."id" = r."departmentId"
+   185→   185→         LEFT JOIN "Designation" des ON des."id" = r."designationId"
+   186→   186→         WHERE r."id" = $1 LIMIT 1`,
+   187→   187→        id,
+   188→   188→      ) as any[];
+   189→   189→      return rows[0] || null;
+   190→   190→    });
+   191→   191→
+   192→   192→    if (!requisition) {
+   193→   193→      return NextResponse.json({ error: 'Requisition not found' }, { status: 404, headers: corsHeaders() });
+   194→   194→    }
+   195→   195→
+   196→   196→    // Task 164: also fetch approval history from AuditLog
+   197→   197→    let approvalHistory: any[] = [];
+   198→   198→    try {
+   199→   199→      approvalHistory = await db.auditLog.findMany({
+   200→   200→        where: { module: 'requisitions', details: { contains: requisition.requisitionId || '' } },
+   201→   201→        orderBy: { createdAt: 'desc' },
+   202→   202→        take: 20,
+   203→   203→      }) as any[];
+   204→   204→    } catch {}
+   205→   205→
+   206→   206→    // NEW-8/NEW-9: expose the next pending approval tier + whether the current
+   207→   207→    // user can act on it, so the UI renders correct buttons for every tier
+   208→   208→    // state (not just the legacy 2-tier statuses).
+   209→   209→    let nextTier: { tierIdx: number; approverType: string; label: string; eligible: boolean } | null = null;
+   210→   210→    try {
+   211→   211→      const status = (requisition as any).approvalStatus || 'pending';
+   212→   212→      if (!['draft', 'rejected', 'returned', 'budget_approved'].includes(status)) {
+   213→   213→        const wfConfig: RequisitionWorkflowConfig = await resolveRequisitionConfig(
+   214→   214→          db,
+   215→   215→          decoded.tenantId as string | undefined,
+   216→   216→          (requisition as any).companyId || undefined,
+   217→   217→        ).catch(() => ({
+   218→   218→          tiers: [
+   219→   219→            { tier: 1, approverType: 'hr_admin', label: 'HR Approval' },
+   220→   220→            { tier: 2, approverType: 'finance', label: 'Finance Approval' },
+   221→   221→          ],
+   222→   222→          skipFinanceBelowBudget: null,
+   223→   223→          allowManagerSubmit: false,
+   224→   224→        }));
+   225→   225→        const salaryBudgetNum = parseSalaryBudget((requisition as any).salaryBudget);
+   226→   226→        const skipFinance = wfConfig.skipFinanceBelowBudget != null && salaryBudgetNum != null && salaryBudgetNum < wfConfig.skipFinanceBelowBudget;
+   227→   227→        const tiers = skipFinance ? wfConfig.tiers.filter((t) => t.approverType !== 'finance') : wfConfig.tiers;
+   228→   228→        const tierIdxDone = STATUS_TO_TIER_INDEX[status] ?? 0;
+   229→   229→        if (tierIdxDone < tiers.length) {
+   230→   230→          const tier = tiers[tierIdxDone];
+   231→   231→          const headUserId = await resolveDepartmentHeadUserId(db, (requisition as any).departmentId);
+   232→   232→          nextTier = {
+   233→   233→            tierIdx: tierIdxDone,
+   234→   234→            approverType: tier.approverType,
+   235→   235→            label: tier.label || tier.approverType,
+   236→   236→            eligible: canApproveAtTier(tier, (decoded.role as string) || '', String(decoded.userId || ''), (requisition as any).hiringManagerId || null, headUserId),
+   237→   237→          };
+   238→   238→        }
+   239→   239→      }
+   240→   240→    } catch {}
+   241→   241→
+   242→   242→    return NextResponse.json({ requisition, approvalHistory, nextTier }, { headers: corsHeaders() });
+   243→   243→  } catch (error) {
+   244→   244→    console.error('Get requisition error:', error);
+   245→   245→    return NextResponse.json({ error: 'Internal server error' }, { status: 500, headers: corsHeaders() });
+   246→   246→  }
+   247→   247→}
+   248→   248→
+   249→   249→export async function PATCH(
+   250→   250→  request: Request,
+   251→   251→  { params }: { params: Promise<{ id: string }> }
+   252→   252→) {
+   253→   253→  const db = await getDb(request);
+   254→   254→  try {
+   255→   255→    const token = getTokenFromHeaders(request);
+   256→   256→    if (!token) return NextResponse.json({ error: 'No token provided' }, { status: 401, headers: corsHeaders() });
+   257→   257→    const decoded = await verifyToken(token);
+   258→   258→    if (!decoded) return NextResponse.json({ error: 'Invalid or expired token' }, { status: 401, headers: corsHeaders() });
+   259→   259→
+   260→   260→    const { id } = await params;
+   261→   261→    const body = await request.json();
+   262→   262→    const { action, comments, departmentId, designationId, positionType, numberOfOpenings,
+   263→   263→            employmentType, skillsRequired, experienceRequired, qualification,
+   264→   264→            salaryBudget, priority, expectedJoiningDate, reason, interviewPlan } = body;
+   265→   265→
+   266→   266→    // Task 164: fetch existing via RAW SQL fallback
+   267→   267→    const existing = await db.requisition.findUnique({ where: { id } }).catch(async () => {
+   268→   268→      const rows = await db.$queryRawUnsafe(`SELECT * FROM "Requisition" WHERE "id" = $1 LIMIT 1`, id) as any[];
+   269→   269→      return rows[0] || null;
+   270→   270→    });
+   271→   271→    if (!existing) {
+   272→   272→      return NextResponse.json({ error: 'Requisition not found' }, { status: 404, headers: corsHeaders() });
+   273→   273→    }
+   274→   274→
+   275→   275→    const userRole = (decoded.role as string) || '';
+   276→   276→    const isHr = HR_ROLES.includes(userRole);
+   277→   277→    // C-32: isFinance was previously used to gate 'finance_approve' and
+   278→   278→    // 'finance_reject' actions. With the new tier-driven flow, the
+   279→   279→    // tier's approverType decides who can approve — so the global
+   280→   280→    // isFinance flag is no longer needed. FINANCE_ROLES is still kept
+   281→   281→    // (above) because rolesForTier() uses it internally.
+   282→   282→    const isRequester = existing.hiringManagerId === decoded.userId;
+   283→   283→
+   284→   284→    // C-32: resolve the tenant's configured requisition approval workflow.
+   285→   285→    // Falls back to DEFAULT_REQUISITION_CONFIG (the original hardcoded
+   286→   286→    // HR → Finance flow) if no config is saved for the tenant. The chain
+   287→   287→    // drives who can approve at which tier, how many tiers there are, and
+   288→   288→    // whether to skip the Finance tier for low-budget requisitions.
+   289→   289→    const reqWfConfig: RequisitionWorkflowConfig = await resolveRequisitionConfig(
+   290→   290→      db,
+   291→   291→      decoded.tenantId as string | undefined,
+   292→   292→      existing.companyId || undefined,
+   293→   293→    ).catch(() => ({
+   294→   294→      // Fallback to defaults if resolveRequisitionConfig throws (e.g. db
+   295→   295→      // not yet wired for this tenant) — same as the previous hardcoded
+   296→   296→      // behavior, so existing flows don't break.
+   297→   297→      tiers: [
+   298→   298→        { tier: 1, approverType: 'hr_admin', label: 'HR Approval' },
+   299→   299→        { tier: 2, approverType: 'finance', label: 'Finance Approval' },
+   300→   300→      ],
+   301→   301→      skipFinanceBelowBudget: null,
+   302→   302→      allowManagerSubmit: false,
+   303→   303→    }));
+   304→   304→    // Filter out any 'finance' tiers if the requisition's budget is below
+   305→   305→    // the configured skip threshold. The remaining tiers form the
+   306→   306→    // "effective chain" used for the rest of this request.
+   307→   307→    const salaryBudgetNum = parseSalaryBudget(existing.salaryBudget);
+   308→   308→    const skipFinance =
+   309→   309→      reqWfConfig.skipFinanceBelowBudget != null &&
+   310→   310→      salaryBudgetNum != null &&
+   311→   311→      salaryBudgetNum < reqWfConfig.skipFinanceBelowBudget;
+   312→   312→    const effectiveTiers = skipFinance
+   313→   313→      ? reqWfConfig.tiers.filter((t) => t.approverType !== 'finance')
+   314→   314→      : reqWfConfig.tiers;
+   315→   315→    const effectiveTotalTiers = effectiveTiers.length;
+   316→   316→    if (skipFinance) {
+   317→   317→      console.log(`[requisitions] Skipping Finance tier(s) for req ${existing.requisitionId} — budget ${salaryBudgetNum} < threshold ${reqWfConfig.skipFinanceBelowBudget}`);
+   318→   318→    }
+   319→   319→
+   320→   320→    // NEW-8: resolve the department head's login user once — used by
+   321→   321→    // department_head tiers (real head approval) across all tier actions.
+   322→   322→    const departmentHeadUserId = await resolveDepartmentHeadUserId(db, (existing as any).departmentId || existing.departmentId || null);
+   323→   323→
+   324→   324→    // ─── Task 164: field edits (only requester or admin, only if draft/returned) ───
+   325→   325→    const updateData: Record<string, unknown> = {};
+   326→   326→    if (departmentId !== undefined) updateData.departmentId = departmentId;
+   327→   327→    if (designationId !== undefined) updateData.designationId = designationId || null;
+   328→   328→    if (positionType !== undefined) updateData.positionType = positionType;
+   329→   329→    if (numberOfOpenings !== undefined) updateData.numberOfOpenings = numberOfOpenings;
+   330→   330→    if (employmentType !== undefined) updateData.employmentType = employmentType;
+   331→   331→    if (skillsRequired !== undefined) updateData.skillsRequired = skillsRequired || null;
+   332→   332→    if (experienceRequired !== undefined) updateData.experienceRequired = experienceRequired || null;
+   333→   333→    if (qualification !== undefined) updateData.qualification = qualification || null;
+   334→   334→    if (salaryBudget !== undefined) updateData.salaryBudget = salaryBudget || null;
+   335→   335→    if (priority !== undefined) updateData.priority = priority;
+   336→   336→    if (expectedJoiningDate !== undefined) updateData.expectedJoiningDate = expectedJoiningDate ? new Date(expectedJoiningDate) : null;
+   337→   337→    if (interviewPlan !== undefined) {
+   338→   338→      try {
+   339→   339→        const parsed = typeof interviewPlan === 'string' ? JSON.parse(interviewPlan) : interviewPlan;
+   340→   340→        if (!Array.isArray(parsed) || parsed.length === 0 || parsed.some((round: any) => !String(round?.name || '').trim() || !['technical', 'hr', 'ai', 'client'].includes(round?.type))) {
+   341→   341→          return NextResponse.json({ error: 'At least one named interview round with a valid type is required' }, { status: 400 });
+   342→   342→        }
+   343→   343→        updateData.interviewPlan = JSON.stringify(parsed.map((round: any, index: number) => ({ sequence: index + 1, name: String(round.name).trim(), type: round.type })));
+   344→   344→      } catch {
+   345→   345→        return NextResponse.json({ error: 'Interview plan must be valid JSON' }, { status: 400 });
+   346→   346→      }
+   347→   347→    }
+   348→   348→
+   349→   349→    // Phase 3 fix: Persist positionTitle and reason in PATCH (were destructured but never stored)
+   350→   350→    if (body.positionTitle !== undefined) (updateData as any).positionTitle = body.positionTitle || null;
+   351→   351→    if (reason !== undefined) (updateData as any).reason = reason || null;
+   352→   352→
+   353→   353→    // Phase 3 fix: Only allow field edits if requester or admin AND status is draft/returned
+   354→   354→    if (Object.keys(updateData).length > 0 && !action) {
+   355→   355→      if (!isRequester && !isHr) {
+   356→   356→        return NextResponse.json({ error: 'Only the requester or HR can edit requisition fields' }, { status: 403, headers: corsHeaders() });
+   357→   357→      }
+   358→   358→      if (!['draft', 'returned'].includes(existing.approvalStatus)) {
+   359→   359→        return NextResponse.json({ error: 'Cannot edit a requisition that is already ' + existing.approvalStatus + '. Return it first.' }, { status: 400, headers: corsHeaders() });
+   360→   360→      }
+   361→   361→    }
+   362→   362→
+   363→   363→    // ─── Task 164 / C-32: approval actions ───
+   364→   364→    // C-32 flow (configurable, driven by the tenant's
+   365→   365→    // RequisitionWorkflowConfig):
+   366→   366→    //   draft → pending (submit) → Tier 1 approve → Tier 2 approve → …
+   367→   367→    //                            → final tier approve → 'budget_approved'
+   368→   368→    //                            → rejected (at any tier) / returned (any tier)
+   369→   369→    //
+   370→   370→    // Legacy 2-tier status names ('hr_approved', 'budget_approved') are
+   371→   371→    // preserved for backwards compatibility with existing rows + UI badges.
+   372→   372→    //
+   373→   373→    // Action vocabulary (the API still accepts the old action names so
+   374→   374→    // existing UI buttons keep working):
+   375→   375→    //   'submit'         → requester submits the draft
+   376→   376→    //   'approve'         → approve at the CURRENT tier (generic; C-32)
+   377→   377→    //   'hr_approve'      → approve at the CURRENT tier (legacy alias; only
+   378→   378→    //                       allowed when the current tier is HR-like)
+   379→   379→    //   'finance_approve' → approve at the CURRENT tier (legacy alias; only
+   380→   380→    //                       allowed when the current tier is finance-like)
+   381→   381→    //   'reject'          → reject at the CURRENT tier (generic; C-32)
+   382→   382→    //   'hr_reject'       → reject at the CURRENT tier (legacy alias)
+   383→   383→    //   'finance_reject'  → reject at the CURRENT tier (legacy alias)
+   384→   384→    //   'return'          → return to requester for correction (any tier
+   385→   385→    //                       whose approverType allows HR-like roles)
+   386→   386→    if (action) {
+   387→   387→      const currentStatus = existing.approvalStatus;
+   388→   388→
+   389→   389→      // ─── Submit (draft → pending): only requester (or reporting manager if allowed) ───
+   390→   390→      if (action === 'submit') {
+   391→   391→        // C-32: allow reporting manager to submit on requester's behalf
+   392→   392→        // if the config has allowManagerSubmit=true. In that case the
+   393→   393→        // "reporting manager" of THIS requisition is its hiringManager.
+   394→   394→        const allowMgr = reqWfConfig.allowManagerSubmit === true;
+   395→   395→        if (!isRequester && !isHr && !allowMgr) {
+   396→   396→          return NextResponse.json({ error: 'Only the requester can submit' }, { status: 403, headers: corsHeaders() });
+   397→   397→        }
+   398→   398→        if (allowMgr && !isRequester && !isHr && existing.hiringManagerId !== decoded.userId) {
+   399→   399→          return NextResponse.json({ error: 'Only the requester or their reporting manager can submit' }, { status: 403, headers: corsHeaders() });
+   400→   400→        }
+   401→   401→        if (currentStatus !== 'draft' && currentStatus !== 'returned') {
+   402→   402→          return NextResponse.json({ error: `Cannot submit: current status is ${currentStatus}` }, { status: 400, headers: corsHeaders() });
+   403→   403→        }
+   404→   404→        updateData.approvalStatus = 'pending';
+   405→   405→        updateData.status = 'open';
+   406→   406→        updateData.approvedBy = null;
+   407→   407→        updateData.approvedAt = null;
+   408→   408→        updateData.rejectionReason = null;
+   409→   409→      }
+   410→   410→
+   411→   411→      // ─── Approve (current tier) — generic + legacy aliases ───
+   412→   412→      else if (action === 'approve' || action === 'hr_approve' || action === 'finance_approve') {
+   413→   413→        if (currentStatus === 'draft' || currentStatus === 'returned' || currentStatus === 'rejected' || currentStatus === 'budget_approved') {
+   414→   414→          return NextResponse.json({ error: `Cannot approve: current status is ${currentStatus}` }, { status: 400, headers: corsHeaders() });
+   415→   415→        }
+   416→   416→        // Figure out which tier is the "current" tier based on the status.
+   417→   417→        // 'pending' = tier 0 = waiting on Tier 1 (effectiveTiers[0]).
+   418→   418→        // 'hr_approved' / 'tier_<n>_approved' = tier n done = waiting on Tier n+1.
+   419→   419→        const tierIdxDone = STATUS_TO_TIER_INDEX[currentStatus] ?? 0;
+   420→   420→        const currentTierIdx = tierIdxDone; // 0-based, the tier we're waiting on
+   421→   421→        if (currentTierIdx >= effectiveTotalTiers) {
+   422→   422→          // Already past the last tier — shouldn't happen because
+   423→   423→          // 'budget_approved' is caught above, but guard anyway.
+   424→   424→          return NextResponse.json({ error: 'No more tiers to approve' }, { status: 400, headers: corsHeaders() });
+   425→   425→        }
+   426→   426→        const currentTier = effectiveTiers[currentTierIdx];
+   427→   427→        // C-32: legacy alias validation — if the caller passed
+   428→   428→        // 'hr_approve', ensure the current tier is HR-like; if
+   429→   429→        // 'finance_approve', ensure it's finance-like. This keeps
+   430→   430→        // existing UI buttons honest about what they're doing.
+   431→   431→        if (action === 'hr_approve' && currentTier.approverType === 'finance') {
+   432→   432→          return NextResponse.json({ error: 'Cannot use HR approval here — the current tier requires Finance approval' }, { status: 400, headers: corsHeaders() });
+   433→   433→        }
+   434→   434→        if (action === 'finance_approve' && currentTier.approverType === 'hr_admin') {
+   435→   435→          return NextResponse.json({ error: 'Cannot use Finance approval here — the current tier requires HR approval' }, { status: 400, headers: corsHeaders() });
+   436→   436→        }
+   437→   437→        // C-32: enforce the approver role/identity against the configured tier.
+   438→   438→        const canApprove = canApproveAtTier(currentTier, userRole, String(decoded.userId || ''), existing.hiringManagerId || null, departmentHeadUserId);
+   439→   439→        if (!canApprove) {
+   440→   440→          const tierLabel = currentTier.label || currentTier.approverType;
+   441→   441→          return NextResponse.json({ error: `Only ${tierLabel} can approve at this tier` }, { status: 403, headers: corsHeaders() });
+   442→   442→        }
+   443→   443→        // Advance: tierIdxDone + 1 tiers are now complete.
+   444→   444→        const newTierDone = tierIdxDone + 1;
+   445→   445→        const newStatus = tierIndexToStatus(newTierDone, effectiveTotalTiers);
+   446→   446→        updateData.approvalStatus = newStatus;
+   447→   447→        if (newStatus === 'budget_approved') {
+   448→   448→          updateData.status = 'approved';
+   449→   449→        }
+   450→   450→        updateData.approvedBy = decoded.userId;
+   451→   451→        updateData.approvedAt = new Date();
+   452→   452→        updateData.rejectionReason = null;
+   453→   453→      }
+   454→   454→
+   455→   455→      // ─── Reject (current tier) — generic + legacy aliases ───
+   456→   456→      else if (action === 'reject' || action === 'hr_reject' || action === 'finance_reject') {
+   457→   457→        if (currentStatus === 'draft' || currentStatus === 'returned' || currentStatus === 'rejected' || currentStatus === 'budget_approved') {
+   458→   458→          return NextResponse.json({ error: `Cannot reject: current status is ${currentStatus}` }, { status: 400, headers: corsHeaders() });
+   459→   459→        }
+   460→   460→        const tierIdxDone = STATUS_TO_TIER_INDEX[currentStatus] ?? 0;
+   461→   461→        const currentTierIdx = tierIdxDone;
+   462→   462→        if (currentTierIdx >= effectiveTotalTiers) {
+   463→   463→          return NextResponse.json({ error: 'No tier to reject' }, { status: 400, headers: corsHeaders() });
+   464→   464→        }
+   465→   465→        const currentTier = effectiveTiers[currentTierIdx];
+   466→   466→        // Legacy alias validation (same as approve)
+   467→   467→        if (action === 'hr_reject' && currentTier.approverType === 'finance') {
+   468→   468→          return NextResponse.json({ error: 'Cannot use HR rejection here — the current tier requires Finance action' }, { status: 400, headers: corsHeaders() });
+   469→   469→        }
+   470→   470→        if (action === 'finance_reject' && currentTier.approverType === 'hr_admin') {
+   471→   471→          return NextResponse.json({ error: 'Cannot use Finance rejection here — the current tier requires HR action' }, { status: 400, headers: corsHeaders() });
+   472→   472→        }
+   473→   473→        const canApprove = canApproveAtTier(currentTier, userRole, String(decoded.userId || ''), existing.hiringManagerId || null, departmentHeadUserId);
+   474→   474→        if (!canApprove) {
+   475→   475→          const tierLabel = currentTier.label || currentTier.approverType;
+   476→   476→          return NextResponse.json({ error: `Only ${tierLabel} can reject at this tier` }, { status: 403, headers: corsHeaders() });
+   477→   477→        }
+   478→   478→        updateData.approvalStatus = 'rejected';
+   479→   479→        updateData.status = 'cancelled';
+   480→   480→        updateData.rejectionReason = comments || `Rejected at ${currentTier.label || currentTier.approverType}`;
+   481→   481→        updateData.approvedBy = decoded.userId;
+   482→   482→        updateData.approvedAt = new Date();
+   483→   483→      }
+   484→   484→
+   485→   485→      // ─── Return (current tier → returned): only current-tier approver ───
+   486→   486→      else if (action === 'return') {
+   487→   487→        if (currentStatus === 'draft' || currentStatus === 'returned' || currentStatus === 'rejected' || currentStatus === 'budget_approved') {
+   488→   488→          return NextResponse.json({ error: `Cannot return: current status is ${currentStatus}` }, { status: 400, headers: corsHeaders() });
+   489→   489→        }
+   490→   490→        const tierIdxDone = STATUS_TO_TIER_INDEX[currentStatus] ?? 0;
+   491→   491→        const currentTierIdx = tierIdxDone;
+   492→   492→        if (currentTierIdx >= effectiveTotalTiers) {
+   493→   493→          return NextResponse.json({ error: 'No tier to return from' }, { status: 400, headers: corsHeaders() });
+   494→   494→        }
+   495→   495→        const currentTier = effectiveTiers[currentTierIdx];
+   496→   496→        // C-32: only the current tier's approver can return the requisition.
+   497→   497→        // (Previously anyone with HR role could return at any tier —
+   498→   498→        //  C-32 narrows this to the current tier's approver to respect
+   499→   499→        //  the configured chain. The legacy behavior of "HR can return
+   500→   500→        //  at any time" is preserved as long as Tier 1 is configured as
+   501→   501→        //  'hr_admin', which is the default.)
+   502→   502→        const canApprove = canApproveAtTier(currentTier, userRole, String(decoded.userId || ''), existing.hiringManagerId || null, departmentHeadUserId);
+   503→   503→        if (!canApprove) {
+   504→   504→          const tierLabel = currentTier.label || currentTier.approverType;
+   505→   505→          return NextResponse.json({ error: `Only ${tierLabel} can return at this tier` }, { status: 403, headers: corsHeaders() });
+   506→   506→        }
+   507→   507→        updateData.approvalStatus = 'returned';
+   508→   508→        updateData.rejectionReason = comments || 'Returned for correction';
+   509→   509→        updateData.approvedBy = decoded.userId;
+   510→   510→        updateData.approvedAt = new Date();
+   511→   511→      }
+   512→   512→
+   513→   513→      else {
+   514→   514→        return NextResponse.json({ error: `Unknown action: ${action}` }, { status: 400, headers: corsHeaders() });
+   515→   515→      }
+   516→   516→    }
+   517→   517→
+   518→   518→    // ─── Update the requisition ───
+   519→   519→    const requisition = await db.requisition.update({
+   520→   520→      where: { id },
+   521→   521→      data: updateData,
+   522→   522→      include: {
+   523→   523→        department: { select: { id: true, name: true } },
+   524→   524→        designation: { select: { id: true, title: true } },
+   525→   525→      },
+   526→   526→    }).catch(async (err) => {
+   527→   527→      // RAW SQL fallback
+   528→   528→      console.warn('[Requisitions PATCH] Prisma update failed, trying RAW SQL:', err instanceof Error ? err.message : err);
+   529→   529→      const sets: string[] = [];
+   530→   530→      const vals: any[] = [];
+   531→   531→      let idx = 1;
+   532→   532→      for (const [k, v] of Object.entries(updateData)) {
+   533→   533→        if (v instanceof Date) {
+   534→   534→          sets.push(`"${k}" = $${idx++}::timestamp`);
+   535→   535→        } else {
+   536→   536→          sets.push(`"${k}" = $${idx++}`);
+   537→   537→        }
+   538→   538→        vals.push(v);
+   539→   539→      }
+   540→   540→      if (sets.length > 0) {
+   541→   541→        vals.push(id);
+   542→   542→        await db.$executeRawUnsafe(`UPDATE "Requisition" SET ${sets.join(', ')}, "updatedAt" = NOW() WHERE "id" = $${idx}`, ...vals);
+   543→   543→      }
+   544→   544→      // Fetch back
+   545→   545→      const rows = await db.$queryRawUnsafe(
+   546→   546→        `SELECT r.*, d."name" AS "deptName", des."title" AS "desgTitle"
+   547→   547→         FROM "Requisition" r LEFT JOIN "Department" d ON d."id" = r."departmentId"
+   548→   548→         LEFT JOIN "Designation" des ON des."id" = r."designationId"
+   549→   549→         WHERE r."id" = $1 LIMIT 1`, id
+   550→   550→      ) as any[];
+   551→   551→      return rows[0] || { id, ...updateData };
+   552→   552→    });
+   553→   553→
+   554→   554→    // ─── Audit log + approval history ───
+   555→   555→    const actionLabel = action ? ` — ${action}${comments ? `: ${comments}` : ''}` : '';
+   556→   556→    await db.auditLog.create({
+   557→   557→      data: {
+   558→   558→        userId: decoded.userId as string,
+   559→   559→        action: action ? 'REQUISITION_APPROVAL' : 'UPDATE_REQUISITION',
+   560→   560→        module: 'requisitions',
+   561→   561→        details: `${action ? action.toUpperCase() : 'Updated'} requisition ${existing.requisitionId}${actionLabel}`,
+   562→   562→      },
+   563→   563→    }).catch(() => null);
+   564→   564→
+   565→   565→    // ─── Notifications ───
+   566→   566→    if (action && decoded.tenantId) {
+   567→   567→      try {
+   568→   568→        const { dispatchNotification } = await import('@/lib/notification-center');
+   569→   569→        const empName = decoded.name || decoded.email || 'Approver';
+   570→   570→
+   571→   571→        // Notify the requester (Manager) of any decision
+   572→   572→        if (existing.hiringManagerId) {
+   573→   573→          let notifTitle = '';
+   574→   574→          let notifMsg = '';
+   575→   575→          if (action === 'hr_approve') { notifTitle = 'Requisition Approved by HR'; notifMsg = `Your requisition ${existing.requisitionId} was approved by HR. Pending Finance approval.`; }
+   576→   576→          else if (action === 'finance_approve') { notifTitle = 'Requisition Fully Approved'; notifMsg = `Your requisition ${existing.requisitionId} has been fully approved. You can now create a job posting.`; }
+   577→   577→          else if (action === 'hr_reject' || action === 'finance_reject') { notifTitle = 'Requisition Rejected'; notifMsg = `Your requisition ${existing.requisitionId} was rejected. Reason: ${comments || 'N/A'}`; }
+   578→   578→          else if (action === 'return') { notifTitle = 'Requisition Returned for Correction'; notifMsg = `Your requisition ${existing.requisitionId} was returned. Please review and resubmit. Comments: ${comments || 'N/A'}`; }
+   579→   579→          else if (action === 'submit') { notifTitle = 'Requisition Submitted'; notifMsg = `Your requisition ${existing.requisitionId} has been submitted for HR approval.`; }
+   580→   580→
+   581→   581→          if (notifTitle) {
+   582→   582→            // GAP FIX #3: Use dispatchNotification for fully-approved requisitions so the
+   583→   583→            // recruitment.requisition.approved event template is used (with proper email +
+   584→   584→            // delivery log). For other actions, keep the existing raw createNotification
+   585→   585→            // which already sends in-app + email.
+   586→   586→            if (action === 'finance_approve' && decoded.tenantId) {
+   587→   587→              try {
+   588→   588→                const { dispatchNotification } = await import('@/lib/notification-center');
+   589→   589→                await dispatchNotification({
+   590→   590→                  tenantId: decoded.tenantId as string,
+   591→   591→                  module: 'recruitment',
+   592→   592→                  eventKey: 'recruitment.requisition.approved',
+   593→   593→                  recipients: [{ userId: existing.hiringManagerId }],
+   594→   594→                  vars: {
+   595→   595→                    Requisition_Title: existing.requisitionId,
+   596→   596→                    Department: existing.department?.name || '—',
+   597→   597→                    Requested_By: empName,
+   598→   598→                    Openings: String(existing.numberOfOpenings || 1),
+   599→   599→                  },
+   600→   600→                  entity: { type: 'requisition', id: existing.id, link: '/requisitions' },
+   601→   601→                }).catch(() => null);
+   602→   602→              } catch { /* non-fatal */ }
+   603→   603→            } else {
+   604→   604→              // Keep existing raw notification for non-fully-approved actions
+   605→   605→              const notif = await createNotification({
+   606→   606→                tenantId: decoded.tenantId as string,
+   607→   607→                userId: existing.hiringManagerId,
+   608→   608→                title: notifTitle,
+   609→   609→                message: notifMsg,
+   610→   610→                type: action.includes('reject') ? 'warning' : action === 'return' ? 'info' : 'success',
+   611→   611→                category: 'recruitment',
+   612→   612→                link: '/requisitions',
+   613→   613→              }).catch(() => null);
+   614→   614→              const mgrUser = await db.user.findUnique({ where: { id: existing.hiringManagerId }, select: { email: true } }).catch(() => null);
+   615→   615→              if (notif?.id && mgrUser?.email) {
+   616→   616→                await sendNotificationEmail(db, decoded.tenantId as string, notif, mgrUser.email, notifTitle, `<p>${notifMsg}</p>`).catch(() => null);
+   617→   617→              }
+   618→   618→            }
+   619→   619→          }
+   620→   620→        }
+   621→   621→
+   622→   622→        // Notify Finance when HR approves
+   623→   623→        // C-32: replaced the hardcoded "action === 'hr_approve'" check
+   624→   624→        // with a tier-driven approach. After ANY approval advances the
+   625→   625→        // requisition to the next tier, notify the next tier's
+   626→   626→        // approvers that the requisition is now waiting on them. This
+   627→   627→        // keeps the existing 'recruitment.requisition.finance_approval_required'
+   628→   628→        // event firing for the legacy 2-tier flow, while ALSO supporting
+   629→   629→        // multi-tier chains (HR → Finance → CEO etc.).
+   630→   630→        if (action === 'approve' || action === 'hr_approve' || action === 'finance_approve') {
+   631→   631→          // If the new status is 'budget_approved', no next tier — skip
+   632→   632→          // notification here (the requester-side "Fully Approved"
+   633→   633→          // notification below already fires).
+   634→   634→          if (updateData.approvalStatus !== 'budget_approved') {
+   635→   635→            // Find the next tier to notify
+   636→   636→            const newTierIdxDone = STATUS_TO_TIER_INDEX[updateData.approvalStatus as string] ?? 0;
+   637→   637→            const nextTierIdx = newTierIdxDone; // 0-based, waiting on this tier
+   638→   638→            if (nextTierIdx < effectiveTotalTiers) {
+   639→   639→              const nextTier = effectiveTiers[nextTierIdx];
+   640→   640→              const rolesForNext = rolesForTier(nextTier);
+   641→   641→              let nextApprovers: Array<{ id: string; email: string }> = [];
+   642→   642→              if (nextTier.approverType === 'specific_user' && rolesForNext.specificUserId) {
+   643→   643→                const u = await db.user.findUnique({ where: { id: rolesForNext.specificUserId }, select: { id: true, email: true } }).catch(() => null);
+   644→   644→                if (u) nextApprovers = [u];
+   645→   645→              } else if (nextTier.approverType === 'reporting_manager' && existing.hiringManagerId) {
+   646→   646→                // The hiringManager IS the reporting manager of the
+   647→   647→                // requester — but they shouldn't approve their own
+   648→   648→                // request, so we don't notify them. Skip.
+   649→   649→              } else if (rolesForNext.roles.length > 0) {
+   650→   650→                nextApprovers = await db.user.findMany({
+   651→   651→                  where: { role: { in: rolesForNext.roles }, status: 'active' },
+   652→   652→                  select: { id: true, email: true },
+   653→   653→                }).catch(() => []);
+   654→   654→              }
+   655→   655→              if (nextApprovers.length > 0) {
+   656→   656→                await dispatchNotification({
+   657→   657→                  tenantId: decoded.tenantId as string,
+   658→   658→                  module: 'recruitment',
+   659→   659→                  eventKey: 'recruitment.requisition.finance_approval_required',
+   660→   660→                  recipients: nextApprovers.map((u: { id: string }) => ({ userId: u.id })),
+   661→   661→                  vars: {
+   662→   662→                    Requisition_Title: `${requisition.designation?.title || existing.requisitionId}`,
+   663→   663→                    Department: requisition.department?.name || '—',
+   664→   664→                  },
+   665→   665→                  entity: { type: 'requisition', id, link: '/requisitions' },
+   666→   666→                  origin: request.headers.get('origin') || undefined,
+   667→   667→                }).catch(() => null);
+   668→   668→              }
+   669→   669→            }
+   670→   670→          }
+   671→   671→        }
+   672→   672→
+   673→   673→        // Notify HR when Manager submits (or resubmits after return)
+   674→   674→        // C-32: use the FIRST effective tier's approver roles (instead
+   675→   675→        // of always HR_ROLES) so a tenant that reconfigures Tier 1 to
+   676→   676→        // e.g. 'department_head' will notify those users on submit.
+   677→   677→        if (action === 'submit') {
+   678→   678→          let firstTierApprovers: Array<{ id: string; email: string }> = [];
+   679→   679→          if (effectiveTiers.length > 0) {
+   680→   680→            const firstTier = effectiveTiers[0];
+   681→   681→            const rolesForFirst = rolesForTier(firstTier);
+   682→   682→            if (firstTier.approverType === 'specific_user' && rolesForFirst.specificUserId) {
+   683→   683→              const u = await db.user.findUnique({ where: { id: rolesForFirst.specificUserId }, select: { id: true, email: true } }).catch(() => null);
+   684→   684→              if (u) firstTierApprovers = [u];
+   685→   685→            } else if (firstTier.approverType === 'reporting_manager' && existing.hiringManagerId) {
+   686→   686→              // Notify the hiringManager (who is the reporting manager
+   687→   687→              // of the requester) — but only if they're not the
+   688→   688→              // requester themselves.
+   689→   689→              if (existing.hiringManagerId !== decoded.userId) {
+   690→   690→                const u = await db.user.findUnique({ where: { id: existing.hiringManagerId }, select: { id: true, email: true } }).catch(() => null);
+   691→   691→                if (u) firstTierApprovers = [u];
+   692→   692→              }
+   693→   693→            } else if (rolesForFirst.roles.length > 0) {
+   694→   694→              firstTierApprovers = await db.user.findMany({
+   695→   695→                where: { role: { in: rolesForFirst.roles }, status: 'active' },
+   696→   696→                select: { id: true, email: true },
+   697→   697→              }).catch(() => []);
+   698→   698→            }
+   699→   699→          }
+   700→   700→          if (firstTierApprovers.length > 0) {
+   701→   701→            await dispatchNotification({
+   702→   702→              tenantId: decoded.tenantId as string,
+   703→   703→              module: 'recruitment',
+   704→   704→              eventKey: 'recruitment.requisition.submitted',
+   705→   705→              recipients: firstTierApprovers.map((u: { id: string }) => ({ userId: u.id })),
+   706→   706→              vars: {
+   707→   707→                Requisition_Title: `${requisition.designation?.title || existing.requisitionId}`,
+   708→   708→                Department: requisition.department?.name || '—',
+   709→   709→                Requested_By: decoded.name || decoded.email || 'Manager',
+   710→   710→              },
+   711→   711→              entity: { type: 'requisition', id, link: '/requisitions' },
+   712→   712→              origin: request.headers.get('origin') || undefined,
+   713→   713→            }).catch(() => null);
+   714→   714→          }
+   715→   715→        }
+   716→   716→      } catch (e) {
+   717→   717→        console.warn('[requisitions] notification failed (non-fatal):', (e as Error).message);
+   718→   718→      }
+   719→   719→    }
+   720→   720→
+   721→   721→    return NextResponse.json({ requisition }, { headers: corsHeaders() });
+   722→   722→  } catch (error) {
+   723→   723→    console.error('Patch requisition error:', error);
+   724→   724→    return NextResponse.json({ error: 'Internal server error' }, { status: 500, headers: corsHeaders() });
+   725→   725→  }
+   726→   726→}
+   727→   727→
+   728→   728→export async function DELETE(
+   729→   729→  request: Request,
+   730→   730→  { params }: { params: Promise<{ id: string }> }
+   731→   731→) {
+   732→   732→  const db = await getDb(request);
+   733→   733→  try {
+   734→   734→    const token = getTokenFromHeaders(request);
+   735→   735→    if (!token) return NextResponse.json({ error: 'No token provided' }, { status: 401, headers: corsHeaders() });
+   736→   736→    const decoded = await verifyToken(token);
+   737→   737→    if (!decoded) return NextResponse.json({ error: 'Invalid or expired token' }, { status: 401, headers: corsHeaders() });
+   738→   738→
+   739→   739→    const { id } = await params;
+   740→   740→    const existing = await db.requisition.findUnique({ where: { id } }).catch(async () => {
+   741→   741→      const rows = await db.$queryRawUnsafe(`SELECT * FROM "Requisition" WHERE "id" = $1 LIMIT 1`, id) as any[];
+   742→   742→      return rows[0] || null;
+   743→   743→    });
+   744→   744→    if (!existing) return NextResponse.json({ error: 'Requisition not found' }, { status: 404, headers: corsHeaders() });
+   745→   745→
+   746→   746→    // Phase 3 fix: Only requester or HR/Admin can delete, and only if draft/returned
+   747→   747→    const userRole = (decoded.role as string) || '';
+   748→   748→    const isHrOrAdmin = HR_ROLES.includes(userRole);
+   749→   749→    const isRequester = existing.hiringManagerId === decoded.userId;
+   750→   750→    if (!isRequester && !isHrOrAdmin) {
+   751→   751→      return NextResponse.json({ error: 'Only the requester or HR/Admin can delete a requisition' }, { status: 403, headers: corsHeaders() });
+   752→   752→    }
+   753→   753→    if (!['draft', 'returned'].includes(existing.approvalStatus)) {
+   754→   754→      return NextResponse.json({ error: 'Cannot delete a requisition that has been submitted or approved. Cancel it instead.' }, { status: 400, headers: corsHeaders() });
+   755→   755→    }
+   756→   756→
+   757→   757→    await db.requisition.delete({ where: { id } }).catch(async () => {
+   758→   758→      await db.$executeRawUnsafe(`DELETE FROM "Requisition" WHERE "id" = $1`, id);
+   759→   759→    });
+   760→   760→
+   761→   761→    await db.auditLog.create({
+   762→   762→      data: { userId: decoded.userId as string, action: 'DELETE_REQUISITION', module: 'requisitions', details: `Deleted requisition ${existing.requisitionId}` },
+   763→   763→    }).catch(() => null);
+   764→   764→
+   765→   765→    return NextResponse.json({ success: true }, { headers: corsHeaders() });
+   766→   766→  } catch (error) {
+   767→   767→    console.error('Delete requisition error:', error);
+   768→   768→    return NextResponse.json({ error: 'Internal server error' }, { status: 500, headers: corsHeaders() });
+   769→   769→  }
+   770→   770→}
+   771→   771→
