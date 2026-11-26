@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Requisition Module — Mock Screens (Form · List · Detail)</title>
+<style>
+  /* Design tokens mirrored 1:1 from the implemented app (Tailwind values used by
+     the requisition + recruitment modules): green accent #16a34a family, slate
+     borders, 11px compact type, rounded-md/xl cards, system font stack. */
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; background:#f1f5f9; color:#0f172a; font-size:14px; }
+  .wrap { max-width:1180px; margin:0 auto; padding:20px 16px 60px; }
+  .note { background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:12px 16px; margin-bottom:18px; font-size:12px; color:#475569; line-height:1.6; }
+  .note b { color:#0f172a; }
+  .screen { margin-bottom:44px; }
+  .screen-tag { display:inline-flex; align-items:center; gap:6px; background:#16a34a; color:#fff; font-size:11px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; padding:5px 12px; border-radius:8px; margin-bottom:10px; }
+  .screen-title { font-size:15px; color:#64748b; margin-bottom:14px; }
+
+  /* layout: module rail + content (flex; collapses on mobile) */
+  .mod { display:flex; gap:10px; align-items:flex-start; }
+  .rail { width:176px; flex:0 0 176px; background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:6px; box-shadow:0 1px 2px rgba(15,23,42,.06); position:sticky; top:12px; }
+  .rail p { font-size:9px; font-weight:800; text-transform:uppercase; letter-spacing:.08em; color:#94a3b8; padding:2px 8px 4px; }
+  .rail button { display:flex; align-items:center; gap:8px; width:100%; text-align:left; border:0; background:none; padding:8px 12px; border-radius:8px; font-size:11px; font-weight:700; color:#475569; cursor:pointer; }
+  .rail button.active { background:#f0fdf4; color:#15803d; box-shadow:inset 0 -2px 0 0 #16a34a; }
+  .rail svg { width:14px; height:14px; flex:0 0 14px; }
+  .content { flex:1; min-width:0; display:flex; flex-direction:column; gap:10px; }
+
+  /* breadcrumb + header */
+  .crumb { font-size:11px; color:#64748b; display:flex; align-items:center; gap:8px; }
+  .crumb a { color:#16a34a; font-weight:600; text-decoration:none; }
+  .hdr { display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; }
+  .hdr h1 { font-size:16px; font-weight:800; letter-spacing:-.01em; }
+  .hdr p.sub { font-size:11px; color:#64748b; margin-top:2px; }
+  .btn { display:inline-flex; align-items:center; gap:6px; border-radius:8px; font-size:11px; font-weight:700; padding:6px 12px; cursor:pointer; border:1px solid #e2e8f0; background:#fff; color:#475569; }
+  .btn.primary { background:#16a34a; border-color:#16a34a; color:#fff; box-shadow:0 1px 2px rgba(22,163,74,.25); }
+  .btn.ghost-green { border:2px solid #16a34a; color:#15803d; background:#fff; }
+  .btn svg { width:14px; height:14px; }
+
+  /* cards + form grid */
+  .card { background:#fff; border:1px solid #e2e8f0; border-radius:10px; padding:10px; box-shadow:0 1px 2px rgba(15,23,42,.06); }
+  .card h2 { font-size:15px; font-weight:800; }
+  .card .ico { display:inline-flex; align-items:center; justify-content:center; width:28px; height:28px; border-radius:8px; background:#f0fdf4; color:#16a34a; margin-right:8px; }
+  .card .ico svg { width:16px; height:16px; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .frow { display:grid; grid-template-columns:118px minmax(0,1fr); align-items:center; column-gap:10px; row-gap:4px; margin-top:8px; }
+  .frow label { font-size:11px; font-weight:600; color:#475569; }
+  .req { color:#ef4444; }
+  input, select { height:30px; width:100%; border:1px solid #cbd5e1; border-radius:7px; background:#fff; padding:0 10px; font-size:11px; color:#1e293b; outline:none; }
+  input:focus, select:focus { border-color:#22c55e; box-shadow:0 0 0 2px rgba(34,197,94,.15); }
+  input::placeholder { color:#94a3b8; }
+  .hint { font-size:10px; color:#94a3b8; margin-top:2px; }
+
+  /* badges */
+  .badge { display:inline-flex; align-items:center; border-radius:6px; padding:2px 8px; font-size:10px; font-weight:700; }
+  .b-green { background:#dcfce7; color:#15803d; }
+  .b-amber { background:#fef3c7; color:#b45309; }
+  .b-blue  { background:#dbeafe; color:#1d4ed8; }
+  .b-red   { background:#fee2e2; color:#b91c1c; }
+  .b-slate { background:#f1f5f9; color:#475569; }
+
+  /* chips row */
+  .chips { display:flex; flex-wrap:wrap; gap:4px; margin-top:8px; }
+  .chip { border-radius:9999px; padding:2px 10px; font-size:10px; font-weight:600; border:1px solid #cbd5e1; background:#fff; color:#334155; cursor:pointer; }
+  .chip.on { background:#15803d; border-color:#15803d; color:#fff; box-shadow:0 1px 2px rgba(0,0,0,.08); }
+  .skillchip { display:inline-flex; align-items:center; gap:4px; background:#dcfce7; color:#166534; border-radius:6px; padding:2px 6px; font-size:10px; font-weight:600; }
+  .skillchip i { font-style:normal; color:#16a34a; cursor:pointer; }
+
+  /* stat cards */
+  .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+  .stat { display:flex; align-items:center; gap:10px; border-radius:12px; padding:10px; }
+  .stat .n { display:block; font-size:11px; font-weight:800; color:#0f172a; }
+  .stat .v { display:block; font-size:18px; font-weight:800; color:#0f172a; margin-top:1px; }
+  .stat .b { display:inline-flex; align-items:center; justify-content:center; width:36px; height:36px; border-radius:8px; background:#fff; box-shadow:0 1px 2px rgba(15,23,42,.08); }
+  .stat .b svg { width:16px; height:16px; }
+  .stat.g { background:#f0fdf4; } .stat.g .b { color:#16a34a; }
+  .stat.a { background:#fffbeb; } .stat.a .b { color:#f59e0b; }
+  .stat.bl { background:#eff6ff; } .stat.bl .b { color:#3b82f6; }
+  .stat.r { background:#fef2f2; } .stat.r .b { color:#ef4444; }
+
+  /* list table */
+  .listcard { background:#fff; border:1px solid #e2e8f0; border-radius:12px; overflow:hidden; box-shadow:0 1px 2px rgba(15,23,42,.06); }
+  .listhead { border-bottom:1px solid #f1f5f9; padding:10px; }
+  .listhead h3 { font-size:12px; font-weight:800; }
+  .search { position:relative; margin-top:8px; }
+  .search input { padding-left:28px; }
+  .search svg { position:absolute; left:10px; top:50%; transform:translateY(-50%); width:12px; height:12px; color:#94a3b8; }
+  .thead, .trow { display:grid; grid-template-columns:76px minmax(0,1fr) 44px 70px 110px 90px; gap:6px; align-items:center; padding:6px 10px; }
+  .thead { border-bottom:1px solid #f1f5f9; background:rgba(248,250,252,.9); font-size:9px; font-weight:800; text-transform:uppercase; letter-spacing:.04em; color:#64748b; }
+  .trow { border-bottom:1px solid #f8fafc; font-size:11px; min-height:46px; cursor:pointer; }
+  .trow:hover { background:#f8fafc; }
+  .trow .id { font-weight:800; font-size:10px; }
+  .trow .pos b { display:block; font-weight:800; font-size:11px; }
+  .trow .pos span { display:block; font-size:9px; color:#64748b; }
+  .center { text-align:center; }
+
+  /* detail view */
+  .backbtn { display:inline-flex; align-items:center; gap:6px; border:1px solid #cbd5e1; background:#fff; color:#475569; border-radius:7px; padding:6px 12px; font-size:11px; font-weight:700; cursor:pointer; }
+  .backbtn svg { width:14px; height:14px; }
+  .dhead { display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:12px; border-bottom:1px solid #f1f5f9; padding-bottom:10px; }
+  .dhead .ic { display:inline-flex; align-items:center; justify-content:center; width:36px; height:36px; border-radius:8px; background:#f0fdf4; color:#16a34a; }
+  .dhead .ic svg { width:16px; height:16px; }
+  .dhead .rid { font-size:11px; font-weight:800; }
+  .dhead h2 { font-size:16px; font-weight:800; letter-spacing:-.01em; }
+  .dhead .dept { font-size:11px; color:#64748b; margin-top:1px; }
+  .tiles { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-top:10px; }
+  .tile { border:1px solid #e2e8f0; border-radius:8px; background:#fff; padding:6px 10px; min-width:0; }
+  .tile p.l { font-size:10px; color:#64748b; }
+  .tile p.v { font-size:12px; font-weight:800; margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tile svg { width:14px; height:14px; }
+  .sect { margin-top:10px; }
+  .sect h3 { font-size:11px; font-weight:800; }
+  .timeline { display:flex; align-items:center; gap:4px; margin-top:6px; }
+  .tl { display:flex; align-items:center; gap:4px; flex:1; }
+  .dot { display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; border-radius:9999px; border:1px solid #cbd5e1; background:#fff; flex:0 0 16px; }
+  .dot.done { background:#16a34a; border-color:#16a34a; color:#fff; }
+  .dot.cur { border-color:#22c55e; }
+  .dot span { width:6px; height:6px; border-radius:9999px; background:#e2e8f0; }
+  .dot.cur span { background:#22c55e; }
+  .dot i { font-style:normal; font-size:10px; }
+  .tl .lbl { font-size:9px; font-weight:600; color:#64748b; white-space:nowrap; }
+  .tl .lbl.on { color:#0f172a; }
+  .line { height:1px; flex:1; background:#e2e8f0; }
+  .line.done { background:#22c55e; }
+  .dgrid { display:grid; grid-template-columns:repeat(2,1fr); gap:8px; margin-top:10px; }
+  .df { border:1px solid #e2e8f0; border-radius:8px; background:#fff; padding:6px 10px; }
+  .df p.l { font-size:10px; color:#64748b; }
+  .df p.v { font-size:12px; font-weight:700; margin-top:1px; }
+  .hist { border:1px solid #e2e8f0; background:#f8fafc; border-radius:8px; margin-top:10px; }
+  .hist summary { list-style:none; cursor:pointer; display:flex; justify-content:space-between; padding:6px 10px; font-size:11px; font-weight:600; color:#334155; }
+  .hist .hrow { border-top:1px solid #e2e8f0; background:#fff; border-radius:6px; margin:4px 8px; padding:8px; font-size:10px; color:#334155; }
+  .hist .hrow time { color:#94a3b8; }
+
+  /* rounds table */
+  .rounds { border:1px solid #e2e8f0; border-radius:8px; overflow:hidden; margin-top:6px; }
+  .rhead, .rrow { display:grid; grid-template-columns:36px minmax(0,1fr) 150px 80px; gap:8px; align-items:center; padding:4px 10px; }
+  .rhead { background:#f0fdf4; font-size:11px; font-weight:800; color:#334155; padding:6px 10px; }
+  .rrow { border-top:1px solid #f1f5f9; }
+  .rrow .num { font-size:12px; font-weight:700; color:#64748b; }
+  .iconbtn { display:inline-flex; align-items:center; justify-content:center; width:28px; height:28px; border-radius:6px; border:0; background:none; cursor:pointer; color:#16a34a; }
+  .iconbtn.del { color:#ef4444; }
+  .iconbtn svg { width:14px; height:14px; }
+  .actionsbar { display:flex; align-items:center; justify-content:flex-end; gap:8px; background:#fff; border:1px solid #e2e8f0; border-radius:10px; padding:8px 12px; box-shadow:0 1px 2px rgba(15,23,42,.06); }
+  .approvalpath { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }
+  .pathpill { display:inline-flex; align-items:center; gap:4px; background:#f0fdf4; color:#15803d; border:1px solid #dcfce7; border-radius:6px; padding:3px 8px; font-size:11px; font-weight:700; }
+  .pathpill svg { width:12px; height:12px; }
+
+  @media (max-width: 820px) {
+    .mod { flex-direction:column; }
+    .rail { width:100%; flex:1 1 auto; position:static; display:flex; gap:4px; overflow-x:auto; }
+    .rail p { display:none; }
+    .rail button { width:auto; white-space:nowrap; }
+    .two, .stats, .tiles, .dgrid { grid-template-columns:1fr 1fr; }
+    .thead, .trow { grid-template-columns:70px minmax(0,1fr) 40px 96px; }
+    .thead :nth-child(3), .trow :nth-child(3), .thead :nth-child(6), .trow :nth-child(6) { display:none; }
+  }
+  @media (max-width: 560px) {
+    .two, .stats, .tiles, .dgrid { grid-template-columns:1fr; }
+    .frow { grid-template-columns:1fr; }
+    .rhead, .rrow { grid-template-columns:28px minmax(0,1fr) 110px; }
+    .rhead :nth-child(4), .rrow :nth-child(4) { display:none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="note">
+    <b>Requisition module — mock screens</b> (identical to the implemented build). Left sidebar sub-tabs: <b>Requisition Form</b> → create form; <b>Requisitions</b> → all created requisitions with <b>Approved / Rejected / Pending</b> filters; clicking a requisition opens <b>only that requisition</b> full-screen with a <b>Back</b> button. New company-module fields: <b>Grade, Location, Shift Timings, Budget</b> — options come from Company → Salary Structures (grades), Branches (locations), Shifts (timings). Styling mirrors the other modules: green-600 accent, slate-200 borders, 11px compact type.
+  </div>
+
+  <!-- ═══════════ SCREEN 1 — REQUISITION FORM ═══════════ -->
+  <div class="screen">
+    <span class="screen-tag">Screen 1 · Requisition Form</span>
+    <p class="screen-title">Left sidebar → “Requisition Form” sub-tab. Company-module dropdowns shown with live TechCorp Global data.</p>
+    <div class="mod">
+      <div class="rail">
+        <p>Requisition</p>
+        <button class="active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg> Requisition Form</button>
+        <button><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg> Requisitions</button>
+      </div>
+      <div class="content">
+        <nav class="crumb"><span>⌂</span><span>/</span><a href="#">Recruitment</a><span>/</span><button style="border:0;background:none;color:#15803d;font-weight:600;cursor:pointer;font-size:11px">Requisitions</button><span>/</span><b style="color:#15803d">Raise Requisition</b></nav>
+        <div class="hdr">
+          <div><h1>Raise New Requisition</h1><p class="sub">Create a hiring request with role details, requirements, budget and interview rounds.</p></div>
+          <span class="badge b-green">Draft</span>
+        </div>
+        <div class="card approvalpath">
+          <span style="font-size:11px;color:#64748b">Required fields are marked with <b class="req">*</b></span>
+          <span style="display:flex;align-items:center;gap:6px;font-size:11px">
+            <b style="color:#475569">Approval Path:</b>
+            <span class="pathpill">HR</span><span style="color:#94a3b8">→</span>
+            <span class="pathpill">Finance</span><span style="color:#94a3b8">→</span>
+            <span class="pathpill">Job Posting</span>
+          </span>
+        </div>
+        <div class="two">
+          <section class="card">
+            <div style="display:flex;align-items:center"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg></span><h2>Role &amp; Position</h2></div>
+            <div class="frow">
+              <label>Department <span class="req">*</span></label>
+              <select><option>Finance — TechCorp Global</option></select>
+              <label>Position / Designation <span class="req">*</span></label>
+              <select><option>Finance Manager (auto-selected)</option></select>
+              <label>Position Type <span class="req">*</span></label>
+              <select><option>New</option></select>
+              <label>Vacancies <span class="req">*</span></label>
+              <input value="2">
+              <label>Employment Type <span class="req">*</span></label>
+              <select><option>Full-time</option></select>
+              <label>Priority <span class="req">*</span></label>
+              <select><option>High</option></select>
+            </div>
+          </section>
+          <section class="card">
+            <div style="display:flex;align-items:center"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></span><h2>Requirements &amp; Budget</h2></div>
+            <div class="frow">
+              <label>Budget <span class="req">*</span></label>
+              <div><input value="8-12 LPA"><p class="hint">Single budget figure (replaces the old min–max pair).</p></div>
+              <label>Grade</label>
+              <div><select><option>Grade A — TechCorp Global</option></select><p class="hint">From Company → Salary Structures.</p></div>
+              <label>Location</label>
+              <div><select><option>Bangalore-Head Office — Bangalore</option></select><p class="hint">From Company → Branches.</p></div>
+              <label>Shift Timings</label>
+              <div><select><option>Morning Shift · 09:00–18:00</option></select><p class="hint">From Company → Shifts.</p></div>
+              <label>Required Skills <span class="req">*</span></label>
+              <div style="border:1px solid #cbd5e1;border-radius:7px;padding:4px 6px;display:flex;flex-wrap:wrap;gap:4px;min-height:34px"><span class="skillchip">Tally <i>×</i></span><span class="skillchip">GST Filing <i>×</i></span><input style="border:0;height:20px;flex:1;min-width:90px" placeholder="Add skill…"></div>
+              <label>Experience Required <span class="req">*</span></label>
+              <input value="3-5 years">
+              <label>Qualification <span class="req">*</span></label>
+              <input value="B.E. / B.Tech">
+              <label>Position Closing Date <span class="req">*</span></label>
+              <input value="2026-12-31">
+            </div>
+          </section>
+        </div>
+        <section class="card">
+          <div style="display:flex;align-items:center"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span><h2>Interview Rounds <span class="req">*</span></h2></div>
+          <div class="rounds">
+            <div class="rhead"><span>#</span><span>Round Name</span><span>Round Type</span><span class="center">Actions</span></div>
+            <div class="rrow"><span class="num">1</span><input value="Technical Round 1"></div>
+          </div>
+        </section>
+        <div class="actionsbar">
+          <button class="btn">Cancel</button>
+          <button class="btn ghost-green">Save as Draft</button>
+          <button class="btn primary">Submit for Approval</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════ SCREEN 2 — REQUISITIONS LIST ═══════════ -->
+  <div class="screen">
+    <span class="screen-tag">Screen 2 · Requisitions (all created)</span>
+    <p class="screen-title">Status filters: All · Pending · Approved · Rejected · Draft · Needs Action. Click any row → full-screen detail.</p>
+    <div class="mod">
+      <div class="rail">
+        <p>Requisition</p>
+        <button><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg> Requisition Form</button>
+        <button class="active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg> Requisitions</button>
+      </div>
+      <div class="content">
+        <nav class="crumb"><a href="#">Recruitment</a><span>/</span><span>Requisitions</span></nav>
+        <div class="hdr">
+          <div><h1>Requisitions</h1><p class="sub">Raise, review, and approve hiring requests in one place</p></div>
+          <div style="display:flex;gap:8px"><button class="btn">Approval Chain Settings</button><button class="btn primary">+ Raise Requisition</button></div>
+        </div>
+        <div class="stats">
+          <div class="stat g"><span class="b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg></span><span><span class="n">Needs My Action</span><span class="v">2</span></span></div>
+          <div class="stat a"><span class="b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg></span><span><span class="n">Pending Approvals</span><span class="v">3</span></span></div>
+          <div class="stat bl"><span class="b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="M22 4 12 14.01l-3-3"/></svg></span><span><span class="n">Approved This Month</span><span class="v">4</span></span></div>
+        </div>
+        <div class="listcard">
+          <div class="listhead">
+            <h3>Requisition List</h3>
+            <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input placeholder="Search by ID, title, or department..."></div>
+            <div class="chips">
+              <span class="chip on">All (9)</span><span class="chip">Needs Action (2)</span><span class="chip">Pending (3)</span><span class="chip">Approved (4)</span><span class="chip">Rejected (1)</span><span class="chip">Draft (1)</span>
+            </div>
+          </div>
+          <div class="thead"><span>Req ID</span><span>Position</span><span class="center">Open</span><span class="center">Priority</span><span class="center">Status</span><span class="center">Grade · Location</span></div>
+          <div class="trow"><span class="id">REQ-2026-0114</span><span class="pos"><b>Finance Manager</b><span>Finance — TechCorp Global</span></span><span class="center">2</span><span class="center"><span class="badge b-red">high</span></span><span class="center"><span class="badge b-amber">Pending Approval</span></span><span class="center" style="font-size:9px;color:#64748b">Grade A · Bangalore HQ</span></div>
+          <div class="trow"><span class="id">REQ-2026-0113</span><span class="pos"><b>Payroll Analyst</b><span>Finance — TechCorp Global</span></span><span class="center">1</span><span class="center"><span class="badge b-amber">medium</span></span><span class="center"><span class="badge b-green">Approved</span></span><span class="center" style="font-size:9px;color:#64748b">Grade B · Hyderabad HQ</span></div>
+          <div class="trow"><span class="id">REQ-2026-0112</span><span class="pos"><b>Plant Supervisor</b><span>Operations — ManufactPro Industries</span></span><span class="center">3</span><span class="center"><span class="badge b-red">critical</span></span><span class="center"><span class="badge b-amber">In Finance Review</span></span><span class="center" style="font-size:9px;color:#64748b">Grade B · Mumbai HQ</span></div>
+          <div class="trow"><span class="id">REQ-2026-0111</span><span class="pos"><b>Support Engineer</b><span>IT — HealthFirst Solutions</span></span><span class="center">1</span><span class="center"><span class="badge b-green">low</span></span><span class="center"><span class="badge b-red">Rejected</span></span><span class="center" style="font-size:9px;color:#64748b">Grade C · London Office</span></div>
+          <div class="trow"><span class="id">REQ-2026-0110</span><span class="pos"><b>Recruiter</b><span>HR — TechCorp Global</span></span><span class="center">1</span><span class="center"><span class="badge b-amber">medium</span></span><span class="center"><span class="badge b-green">Approved</span></span><span class="center" style="font-size:9px;color:#64748b">Grade C · Bangalore HQ</span></div>
+          <div class="trow"><span class="id">REQ-2026-0109</span><span class="pos"><b>Data Engineer 2</b><span>IT — TechCorp Global</span></span><span class="center">1</span><span class="center"><span class="badge b-red">high</span></span><span class="center"><span class="badge b-slate">Draft</span></span><span class="center" style="font-size:9px;color:#64748b">Grade A · Hyderabad HQ</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════ SCREEN 3 — FULL-SCREEN DETAIL ═══════════ -->
+  <div class="screen">
+    <span class="screen-tag">Screen 3 · Requisition Detail (full-screen)</span>
+    <p class="screen-title">Clicking a requisition shows ONLY that requisition; “Back to Requisitions” returns to the list. New fields visible in Full Details.</p>
+    <div class="mod">
+      <div class="rail">
+        <p>Requisition</p>
+        <button><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg> Requisition Form</button>
+        <button class="active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg> Requisitions</button>
+      </div>
+      <div class="content">
+        <div class="card">
+          <button class="backbtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg> Back to Requisitions</button>
+          <div class="dhead">
+            <div style="display:flex;gap:10px;align-items:flex-start;min-width:0">
+              <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg></span>
+              <div>
+                <p class="rid">REQ-2026-0113</p>
+                <h2>Payroll Analyst</h2>
+                <p class="dept">Finance — TechCorp Global</p>
+              </div>
+            </div>
+            <span class="badge b-red">medium Priority</span>
+          </div>
+          <div class="tiles">
+            <div class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg><p class="l">Openings</p><p class="v">1</p></div>
+            <div class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg><p class="l">Budget</p><p class="v">8-12 LPA</p></div>
+            <div class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg><p class="l">Closing Date</p><p class="v">Dec 31, 2026</p></div>
+            <div class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg><p class="l">Interview Rounds</p><p class="v">3</p></div>
+          </div>
+          <div class="sect">
+            <h3>Required Skills</h3>
+            <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px"><span class="skillchip">Tally</span><span class="skillchip">GST Filing</span><span class="skillchip">Excel Automation</span></div>
+          </div>
+          <div class="sect">
+            <h3>Approval Timeline</h3>
+            <div class="timeline">
+              <div class="tl"><span class="dot done"><i>✓</i></span><span class="lbl on">Submitted</span></div><span class="line done"></span>
+              <div class="tl"><span class="dot done"><i>✓</i></span><span class="lbl on">HR Review</span></div><span class="line done"></span>
+              <div class="tl"><span class="dot done"><i>✓</i></span><span class="lbl on">Finance</span></div><span class="line done"></span>
+              <div class="tl"><span class="dot done"><i>✓</i></span><span class="lbl on">Job Posting</span></div>
+            </div>
+          </div>
+          <div class="dgrid">
+            <div class="df"><p class="l">Experience</p><p class="v">3-5 years</p></div>
+            <div class="df"><p class="l">Qualification</p><p class="v">B.E. / B.Tech</p></div>
+            <div class="df"><p class="l">Position Type</p><p class="v">new</p></div>
+            <div class="df"><p class="l">Employment Type</p><p class="v">full-time</p></div>
+            <div class="df"><p class="l">Budget</p><p class="v">8-12 LPA</p></div>
+            <div class="df"><p class="l">Grade</p><p class="v">Grade B</p></div>
+            <div class="df"><p class="l">Location</p><p class="v">Hyderabad-Head Office — Hyderabad</p></div>
+            <div class="df"><p class="l">Shift Timings</p><p class="v">Morning Shift · 09:00–18:00</p></div>
+          </div>
+          <details class="hist" open>
+            <summary><span>Approval history (2)</span><span>›</span></summary>
+            <div class="hrow">Submitted by hiring manager <time>· Nov 26, 2026, 10:14 am</time></div>
+            <div class="hrow">Approved by HR Team <time>· Nov 26, 2026, 2:40 pm</time></div>
+          </details>
+          <div class="sect" style="display:flex;flex-wrap:wrap;gap:6px;border-top:1px solid #f1f5f9;padding-top:10px">
+            <button class="btn primary">Create Job Posting</button>
+            <button class="btn">View Full Details</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>
