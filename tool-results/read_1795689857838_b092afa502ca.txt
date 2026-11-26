@@ -1,0 +1,794 @@
+     1→'use client';
+     2→
+     3→/**
+     4→ * Vendor Employee Workspace — /vendor-portal/requests/[id]
+     5→ * (mock screens 11, 13, 14)
+     6→ *
+     7→ * Assigned investigator sees:
+     8→ *  - Header: candidate, case ID, status, due date, rework banner
+     9→ *  - Tabs: Shared Documents | Checks | Report Summary | History
+    10→ *      • Shared Documents — authorized preview/download per file
+    11→ *      • Checks — standard Marqaitech verification form per check:
+    12→ *        result (Clear / Discrepancy Found / Unable to Verify),
+    13→ *        verification date, findings, evidence uploads, Save Draft.
+    14→ *        Drafts persist server-side (reload-safe).
+    15→ *      • Report Summary — checks table + overall findings + optional vendor
+    16→ *        PDF + Preview Standard Report (DRAFT watermark) + Submit to HR
+    17→ *        (gated until every required check is completed).
+    18→ *      • History — submitted versions (frozen, read-only) + assignment trail.
+    19→ */
+    20→import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+    21→import { useParams, useRouter } from 'next/navigation';
+    22→import {
+    23→  FiShield, FiLoader, FiAlertCircle, FiCheckCircle, FiXCircle,
+    24→  FiFileText, FiUpload, FiSend, FiEye, FiDownload, FiInfo, FiClock,
+    25→  FiRefreshCw, FiAlertTriangle, FiSave, FiList, FiUser, FiCalendar, FiTrash2,
+    26→} from 'react-icons/fi';
+    27→import toast from 'react-hot-toast';
+    28→import VendorPortalHeader from '../../VendorPortalHeader';
+    29→
+    30→function getAuthHeaders() {
+    31→  const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
+    32→  return { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+    33→}
+    34→
+    35→interface EvidenceMeta { id: string; fileName: string; mimeType?: string; fileSize?: number; evidenceType?: string | null }
+    36→interface EvidenceRequirement { key: string; label: string; required: boolean; hint?: string }
+    37→interface StructuredFieldDef { key: string; label: string; type: 'text' | 'date' | 'select' | 'textarea'; options?: string[]; required: boolean; placeholder?: string }
+    38→interface FormDef { evidence: EvidenceRequirement[]; fields: StructuredFieldDef[] }
+    39→interface Check {
+    40→  id: string; checkType: string; checkLabel?: string; status: string;
+    41→  result?: string | null; findings?: string | null; verificationDate?: string | null;
+    42→  verificationMethod?: string | null; structuredData?: string | null;
+    43→  evidenceCount?: number; evidence?: EvidenceMeta[];
+    44→}
+    45→interface CaseData {
+    46→  id: string; candidateEmail: string; candidateName?: string; status: string;
+    47→  caseNumber?: string; vendorName?: string; instructions?: string; dueDate?: string;
+    48→  version?: number; reworkReason?: string | null; reworkChecks?: string | null; reworkDueDate?: string | null;
+    49→  assigneeName?: string; assigneeEmail?: string;
+    50→  assignedVendorUserId?: string;
+    51→  checks: Check[];
+    52→  sharedDocuments: Array<{ id: string; documentLabel: string; documentType: string }>;
+    53→  reports: Array<{ id: string; version: number; summary?: string; overallResult?: string; status: string; submittedAt: string; pdfStatus?: string; hasStandardPdf?: boolean; hasVendorPdf?: boolean; hrDecision?: string | null; hrDecisionReason?: string | null }>;
+    54→  assignments?: Array<{ assigneeName?: string; assignedAt: string; unassignedAt?: string; reason?: string }>;
+    55→}
+    56→
+    57→const RESULTS = ['Clear', 'Discrepancy Found', 'Unable to Verify'] as const;
+    58→const WORKABLE = ['assigned', 'in_progress', 'rework_required'];
+    59→
+    60→const STATUS_META: Record<string, { label: string; chip: string }> = {
+    61→  awaiting_assignment: { label: 'Awaiting Assignment', chip: 'bg-amber-100 text-amber-800' },
+    62→  assigned: { label: 'Assigned', chip: 'bg-blue-100 text-blue-800' },
+    63→  in_progress: { label: 'In Progress', chip: 'bg-blue-100 text-blue-800' },
+    64→  submitted_for_hr_review: { label: 'Submitted for HR Review', chip: 'bg-violet-100 text-violet-800' },
+    65→  awaiting_information: { label: 'Awaiting Information', chip: 'bg-amber-100 text-amber-800' },
+    66→  rework_required: { label: 'Rework Required', chip: 'bg-orange-100 text-orange-800' },
+    67→  approved_by_hr: { label: 'Approved by HR', chip: 'bg-emerald-100 text-emerald-800' },
+    68→  rejected_by_hr: { label: 'Rejected by HR', chip: 'bg-red-100 text-red-800' },
+    69→  cancelled: { label: 'Cancelled', chip: 'bg-slate-100 text-slate-600' },
+    70→};
+    71→
+    72→function fileToBase64(file: File): Promise<string> {
+    73→  return new Promise((resolve, reject) => {
+    74→    const reader = new FileReader();
+    75→    reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
+    76→    reader.onerror = reject;
+    77→    reader.readAsDataURL(file);
+    78→  });
+    79→}
+    80→
+    81→export default function VendorRequestDetailPage() {
+    82→  const params = useParams();
+    83→  const router = useRouter();
+    84→  const requestId = params.id as string;
+    85→  const [data, setData] = useState<CaseData | null>(null);
+    86→  const [loading, setLoading] = useState(true);
+    87→  const [error, setError] = useState<string | null>(null);
+    88→  const [tab, setTab] = useState<'documents' | 'checks' | 'report' | 'history'>('documents');
+    89→  const [myRole, setMyRole] = useState<string>('');
+    90→  const [formDefs, setFormDefs] = useState<Record<string, FormDef>>({});
+    91→  const [methods, setMethods] = useState<string[]>([]);
+    92→
+    93→  const fetchDetail = useCallback(async () => {
+    94→    setLoading(true);
+    95→    setError(null);
+    96→    try {
+    97→      const res = await fetch('/api/vendor/requests', { headers: getAuthHeaders() });
+    98→      if (!res.ok) { const b = await res.json().catch(() => ({})); throw new Error(b.error || `Failed (${res.status})`); }
+    99→      const d = await res.json();
+   100→      setMyRole(d.role || '');
+   101→      if (d.formDefs) setFormDefs(d.formDefs);
+   102→      if (Array.isArray(d.verificationMethods)) setMethods(d.verificationMethods);
+   103→      const req = (d.requests || []).find((r: any) => r.id === requestId);
+   104→      if (!req) throw new Error('Case not found or not assigned to you');
+   105→      setData(req);
+   106→    } catch (e: any) { setError(e instanceof Error ? e.message : 'Failed'); }
+   107→    finally { setLoading(false); }
+   108→  }, [requestId]);
+   109→
+   110→  useEffect(() => { queueMicrotask(() => void fetchDetail()); }, [fetchDetail]);
+   111→
+   112→  const canWork = data ? WORKABLE.includes(data.status) && myRole === 'vendor_employee' : false;
+   113→  const canSubmitReport = data
+   114→    ? WORKABLE.includes(data.status) && (myRole === 'vendor_employee' || (myRole === 'vendor_admin' && !!data.assignedVendorUserId))
+   115→    : false;
+   116→  const reworkCheckIds: string[] = useMemo(() => {
+   117→    if (!data) return [];
+   118→    try { const arr = JSON.parse(data.reworkChecks || 'null'); return Array.isArray(arr) ? arr : []; } catch { return []; }
+   119→  }, [data]);
+   120→
+   121→  const completedCount = data ? data.checks.filter((c) => c.status === 'completed').length : 0;
+   122→  const allCompleted = data ? data.checks.length > 0 && completedCount === data.checks.length : false;
+   123→  const reworkBlocks = data?.status === 'rework_required'
+   124→    ? (reworkCheckIds.length ? data.checks.filter((c) => reworkCheckIds.includes(c.id) && c.status !== 'completed').length : data.checks.filter((c) => c.status !== 'completed').length)
+   125→    : 0;
+   126→
+   127→  if (loading) return (<div className="min-h-screen flex items-center justify-center"><FiLoader className="h-8 w-8 animate-spin text-slate-600" /></div>);
+   128→  if (error || !data) return (
+   129→    <div className="min-h-screen p-6">
+   130→      <div className="max-w-3xl mx-auto bg-white rounded-xl p-8 text-center border">
+   131→        <FiAlertCircle className="h-12 w-12 text-amber-500 mx-auto mb-4" />
+   132→        <h2 className="text-xl font-bold">Cannot open this case</h2>
+   133→        <p className="text-slate-600 mt-2">{error || 'Not found'}</p>
+   134→        <button onClick={() => router.push('/vendor-portal/dashboard')} className="mt-4 px-4 py-2 bg-slate-700 text-white rounded-lg text-sm">Back to My Cases</button>
+   135→      </div>
+   136→    </div>
+   137→  );
+   138→
+   139→  const meta = STATUS_META[data.status] || { label: data.status, chip: 'bg-slate-100 text-slate-700' };
+   140→
+   141→  return (
+   142→    <div className="min-h-screen bg-slate-50">
+   143→      <VendorPortalHeader title="BGV Case Workspace" subtitle="Review shared documents, complete checks, and submit the verification report." isAdmin={myRole === 'vendor_admin'} backHref="/vendor-portal/dashboard" backLabel="My Cases">
+   144→          <div className="flex flex-wrap items-center gap-3">
+   145→            <span className="w-11 h-11 rounded-full bg-white/10 flex items-center justify-center text-sm font-semibold">{(data.candidateName || data.candidateEmail || '?').slice(0, 2).toUpperCase()}</span>
+   146→            <div className="min-w-0">
+   147→              <h1 className="text-xl font-bold flex items-center gap-2 flex-wrap">
+   148→                {data.candidateName || data.candidateEmail}
+   149→                <span className={`text-xs px-2 py-0.5 rounded-full ${meta.chip}`}>{meta.label}</span>
+   150→                {data.caseNumber && <span className="text-xs font-mono bg-white/10 px-2 py-0.5 rounded">{data.caseNumber}</span>}
+   151→              </h1>
+   152→              <p className="text-slate-300 text-sm mt-0.5">
+   153→                Case ID: {data.caseNumber || data.id} · Due: {data.dueDate ? new Date(data.dueDate).toLocaleDateString('en-GB') : '—'} · Vendor: {data.vendorName || '—'}
+   154→              </p>
+   155→            </div>
+   156→          </div>
+   157→          {data.status === 'rework_required' && (
+   158→            <div className="mt-4 bg-orange-500/20 border border-orange-400/40 rounded-lg p-3 text-sm">
+   159→              <p className="font-medium flex items-center gap-2"><FiAlertTriangle className="text-orange-300" /> HR requested rework{data.reworkDueDate ? ` — correct by ${new Date(data.reworkDueDate).toLocaleDateString('en-GB')}` : ''} ({reworkBlocks} check{reworkBlocks === 1 ? '' : 's'} remaining)</p>
+   160→              {data.reworkReason && <p className="text-orange-100 mt-1 text-xs">HR notes: {data.reworkReason}</p>}
+   161→              <p className="text-orange-100 text-xs mt-1">Submitting creates a new version (v{(data.reports?.[0]?.version || 0) + 1}) — earlier versions are preserved.</p>
+   162→            </div>
+   163→          )}
+   164→          {data.instructions && <p className="text-slate-300 text-xs mt-3 flex items-start gap-1.5"><FiInfo className="mt-0.5 shrink-0" /> Instructions from HR: {data.instructions}</p>}
+   165→      </VendorPortalHeader>
+   166→
+   167→      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+   168→        {/* Tabs */}
+   169→        <div className="flex gap-1 border-b border-slate-200 mb-5 overflow-x-auto">
+   170→          {([
+   171→            ['documents', 'Shared Documents', data.sharedDocuments?.length || 0],
+   172→            ['checks', 'Checks', data.checks?.length || 0],
+   173→            ['report', 'Report Summary', null],
+   174→            ['history', 'History', data.reports?.length || 0],
+   175→          ] as const).map(([key, label, count]) => (
+   176→            <button key={key} onClick={() => setTab(key)}
+   177→              className={`px-4 py-2.5 text-sm font-medium whitespace-nowrap border-b-2 transition-colors ${tab === key ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
+   178→              {label}{count !== null && count !== undefined ? ` (${count})` : ''}
+   179→            </button>
+   180→          ))}
+   181→        </div>
+   182→
+   183→        {tab === 'documents' && <SharedDocsTab data={data} />}
+   184→        {tab === 'checks' && <ChecksTab data={data} canWork={canWork} reworkCheckIds={reworkCheckIds} formDefs={formDefs} methods={methods} onSaved={fetchDetail} />}
+   185→        {tab === 'report' && (
+   186→          <ReportTab
+   187→            data={data}
+   188→            canWork={canSubmitReport}
+   189→            canSubmitReport={canSubmitReport}
+   190→            allCompleted={allCompleted}
+   191→            reworkBlocks={reworkBlocks}
+   192→            onSubmitted={fetchDetail}
+   193→          />
+   194→        )}
+   195→        {tab === 'history' && <HistoryTab data={data} />}
+   196→      </div>
+   197→    </div>
+   198→  );
+   199→}
+   200→
+   201→/* ─────────────────────────── Shared Documents tab ─────────────────────────── */
+   202→function SharedDocsTab({ data }: { data: CaseData }) {
+   203→  const [preview, setPreview] = useState<{ url: string; name: string; mime: string } | null>(null);
+   204→  const docs = data.sharedDocuments || [];
+   205→
+   206→  const view = async (docId: string, label: string) => {
+   207→    try {
+   208→      const res = await fetch(`/api/bgv/shared-documents/${docId}/file`, { headers: getAuthHeaders() });
+   209→      if (!res.ok) { const b = await res.json().catch(() => ({})); throw new Error(b.error || 'Could not load file'); }
+   210→      const blob = await res.blob();
+   211→      const url = URL.createObjectURL(blob);
+   212→      setPreview({ url, name: label, mime: blob.type });
+   213→    } catch (e: any) { toast.error(e instanceof Error ? e.message : 'Failed to open document'); }
+   214→  };
+   215→
+   216→  return (
+   217→    <div className="space-y-4">
+   218→      <p className="text-xs text-slate-500 flex items-center gap-1.5"><FiInfo /> Only the documents HR explicitly shared for this case are listed. Files open in a protected viewer.</p>
+   219→      {docs.length === 0 ? (
+   220→        <div className="border rounded-lg p-10 text-center bg-white"><FiFileText className="h-8 w-8 text-slate-300 mx-auto mb-2" /><p className="text-sm text-slate-500">No documents were shared for this case.</p></div>
+   221→      ) : (
+   222→        <div className="bg-white border border-slate-200 rounded-xl shadow-sm divide-y divide-slate-100">
+   223→          {docs.map((doc) => (
+   224→            <div key={doc.id} className="flex flex-wrap sm:flex-nowrap items-center gap-3 p-3.5">
+   225→              <span className="w-9 h-9 rounded-lg bg-slate-100 text-slate-500 flex items-center justify-center shrink-0"><FiFileText /></span>
+   226→              <div className="min-w-0 flex-1">
+   227→                <p className="text-sm font-medium text-slate-800 truncate">{doc.documentLabel || doc.documentType}</p>
+   228→                <p className="text-xs text-slate-400">{doc.documentType || 'Document'}</p>
+   229→              </div>
+   230→              <button onClick={() => view(doc.id, doc.documentLabel || doc.documentType || 'document')} className="flex-1 sm:flex-none justify-center inline-flex items-center gap-1.5 text-xs font-medium border border-teal-600 text-teal-700 hover:bg-teal-600 hover:text-white px-3 py-1.5 rounded-lg transition-colors">
+   231→                <FiEye /> View
+   232→              </button>
+   233→              <button onClick={() => view(doc.id, doc.documentLabel || 'document').then(() => {
+   234→                if (!preview) return;
+   235→                const a = document.createElement('a'); a.href = preview.url; a.download = preview.name; a.click();
+   236→              })} className="flex-1 sm:flex-none justify-center inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 border border-slate-300 hover:bg-slate-50 px-3 py-1.5 rounded-lg">
+   237→                <FiDownload /> Download
+   238→              </button>
+   239→            </div>
+   240→          ))}
+   241→        </div>
+   242→      )}
+   243→      {preview && (
+   244→        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-6" onClick={() => setPreview(null)}>
+   245→          <div className="bg-white rounded-xl max-w-3xl w-full max-h-[90vh] overflow-auto" onClick={(e) => e.stopPropagation()}>
+   246→            <div className="flex items-center justify-between px-4 py-3 border-b sticky top-0 bg-white">
+   247→              <p className="text-sm font-medium truncate">{preview.name}</p>
+   248→              <button onClick={() => setPreview(null)} className="text-slate-400 hover:text-slate-700 text-sm">Close</button>
+   249→            </div>
+   250→            {preview.mime.startsWith('image/') ? (
+   251→              // eslint-disable-next-line @next/next/no-img-element
+   252→              <img src={preview.url} alt={preview.name} className="max-h-[70vh] mx-auto" />
+   253→            ) : preview.mime.includes('pdf') ? (
+   254→              <iframe src={preview.url} title={preview.name} className="w-full h-[70vh]" />
+   255→            ) : (
+   256→              <div className="p-6 text-sm text-slate-600">Preview not available for this type — use download.</div>
+   257→            )}
+   258→          </div>
+   259→        </div>
+   260→      )}
+   261→    </div>
+   262→  );
+   263→}
+   264→
+   265→/* ─────────────────────────── Checks tab (standard verification form) ─────────────────────────── */
+   266→interface CheckFormState { result: string; date: string; findings: string; method: string; structured: Record<string, string> }
+   267→
+   268→function ChecksTab({ data, canWork, reworkCheckIds, formDefs, methods, onSaved }: {
+   269→  data: CaseData; canWork: boolean; reworkCheckIds: string[];
+   270→  formDefs: Record<string, FormDef>; methods: string[]; onSaved: () => void;
+   271→}) {
+   272→  const [savingId, setSavingId] = useState<string | null>(null);
+   273→  const [uploading, setUploading] = useState<string | null>(null); // `${checkId}:${slotKey}`
+   274→  const [removing, setRemoving] = useState<string | null>(null);
+   275→  const [form, setForm] = useState<Record<string, CheckFormState>>({});
+   276→  const fileInputs = useRef<Record<string, HTMLInputElement | null>>({});
+   277→
+   278→  const defFor = (checkType: string): FormDef => formDefs[checkType] || formDefs._default || { evidence: [], fields: [] };
+   279→
+   280→  const parseStructured = (c: Check): Record<string, string> => {
+   281→    try { const v = JSON.parse(c.structuredData || '{}'); return (v && typeof v === 'object' && !Array.isArray(v)) ? v : {}; } catch { return {}; }
+   282→  };
+   283→
+   284→  const getForm = (c: Check): CheckFormState => form[c.id] || {
+   285→    result: c.result || '',
+   286→    date: c.verificationDate ? new Date(c.verificationDate).toISOString().slice(0, 10) : '',
+   287→    findings: c.findings || '',
+   288→    method: c.verificationMethod || '',
+   289→    structured: parseStructured(c),
+   290→  };
+   291→  const setField = (id: string, patch: Partial<CheckFormState>) => {
+   292→    setForm((prev) => ({ ...prev, [id]: { ...getForm(data.checks.find((x) => x.id === id)!), ...patch } }));
+   293→  };
+   294→  const setStructured = (id: string, key: string, value: string) => {
+   295→    setForm((prev) => {
+   296→      const cur = getForm(data.checks.find((x) => x.id === id)!);
+   297→      return { ...prev, [id]: { ...cur, structured: { ...cur.structured, [key]: value } } };
+   298→    });
+   299→  };
+   300→
+   301→  // Client-side mirror of the server completion gate (lib/bgv.ts).
+   302→  const gapsFor = (c: Check): string[] => {
+   303→    const f = getForm(c);
+   304→    const def = defFor(c.checkType);
+   305→    const gaps: string[] = [];
+   306→    for (const fld of def.fields) {
+   307→      if (fld.required && !String(f.structured[fld.key] || '').trim()) gaps.push(`${fld.label} is required`);
+   308→    }
+   309→    if (!f.result) gaps.push('Select a result');
+   310→    if (f.result && f.result !== 'Clear' && !f.findings.trim()) gaps.push(`"${f.result}" requires written findings`);
+   311→    if (f.result && f.result !== 'Unable to Verify') {
+   312→      const have = new Set((c.evidence || []).map((e) => String(e.evidenceType || '').toLowerCase()));
+   313→      for (const r of def.evidence) {
+   314→        if (r.required && !have.has(r.key.toLowerCase())) gaps.push(`Proof required: ${r.label}`);
+   315→      }
+   316→    }
+   317→    return gaps;
+   318→  };
+   319→
+   320→  const save = async (c: Check, complete: boolean) => {
+   321→    const f = getForm(c);
+   322→    setSavingId(c.id);
+   323→    try {
+   324→      const body: Record<string, unknown> = {
+   325→        status: complete ? 'completed' : c.status === 'pending' ? 'in_progress' : c.status,
+   326→        result: f.result || null,
+   327→        findings: f.findings,
+   328→        verificationDate: f.date || null,
+   329→        verificationMethod: f.method || null,
+   330→        structuredData: f.structured,
+   331→      };
+   332→      const res = await fetch(`/api/vendor/requests/${data.id}/checks/${c.id}`, {
+   333→        method: 'PATCH', headers: getAuthHeaders(), body: JSON.stringify(body),
+   334→      });
+   335→      const d = await res.json().catch(() => ({}));
+   336→      if (!res.ok) throw new Error(d.error || 'Save failed');
+   337→      toast.success(complete ? 'Check completed.' : 'Draft saved — safe to leave this page.');
+   338→      onSaved();
+   339→    } catch (e: any) {
+   340→      toast.error(e instanceof Error ? e.message : 'Save failed');
+   341→    } finally { setSavingId(null); }
+   342→  };
+   343→
+   344→  const uploadEvidence = async (c: Check, slotKey: string, file: File) => {
+   345→    setUploading(`${c.id}:${slotKey}`);
+   346→    try {
+   347→      const dataBase64 = await fileToBase64(file);
+   348→      const res = await fetch(`/api/vendor/requests/${data.id}/checks/${c.id}/evidence`, {
+   349→        method: 'POST', headers: getAuthHeaders(),
+   350→        body: JSON.stringify({ fileName: file.name, mimeType: file.type, dataBase64, evidenceType: slotKey }),
+   351→      });
+   352→      const d = await res.json().catch(() => ({}));
+   353→      if (!res.ok) throw new Error(d.error || 'Upload failed');
+   354→      toast.success(d.message || 'Proof uploaded.');
+   355→      onSaved();
+   356→    } catch (e: any) {
+   357→      toast.error(e instanceof Error ? e.message : 'Upload failed');
+   358→    } finally {
+   359→      setUploading(null);
+   360→      const key = `${c.id}:${slotKey}`;
+   361→      if (fileInputs.current[key]) fileInputs.current[key]!.value = '';
+   362→    }
+   363→  };
+   364→
+   365→  const removeEvidence = async (c: Check, evidenceId: string) => {
+   366→    if (!confirm('Remove this proof file?')) return;
+   367→    setRemoving(evidenceId);
+   368→    try {
+   369→      const res = await fetch(`/api/vendor/requests/${data.id}/checks/${c.id}/evidence?evidenceId=${encodeURIComponent(evidenceId)}`, {
+   370→        method: 'DELETE', headers: getAuthHeaders(),
+   371→      });
+   372→      const d = await res.json().catch(() => ({}));
+   373→      if (!res.ok) throw new Error(d.error || 'Remove failed');
+   374→      toast.success('Proof file removed.');
+   375→      onSaved();
+   376→    } catch (e: any) {
+   377→      toast.error(e instanceof Error ? e.message : 'Remove failed');
+   378→    } finally { setRemoving(null); }
+   379→  };
+   380→
+   381→  const isReworkTarget = (c: Check) =>
+   382→    data.status === 'rework_required' && (reworkCheckIds.length === 0 || reworkCheckIds.includes(c.id));
+   383→
+   384→  return (
+   385→    <div className="space-y-4">
+   386→      <div className="bg-teal-50 border border-teal-200 rounded-lg p-3 text-sm text-teal-800 flex items-start gap-2">
+   387→        <FiInfo className="mt-0.5 shrink-0" />
+   388→        <span>
+   389→          Complete the verification form for every check: fill the <b>structured details</b>, pick the <b>result</b> and <b>how you verified</b>, and upload the <b>labeled proof documents</b> (degree certificates, PCC, relieving letters…). HR sees exactly what you record here — required proofs must be attached before a check can be marked completed, except for <b>Unable to Verify</b> where the written findings explain what you tried.
+   390→        </span>
+   391→      </div>
+   392→      {data.checks.map((c) => {
+   393→        const f = getForm(c);
+   394→        const def = defFor(c.checkType);
+   395→        const flagged = isReworkTarget(c);
+   396→        const evidence = c.evidence || [];
+   397→        const gaps = canWork ? gapsFor(c) : [];
+   398→        const untyped = evidence.filter((e) => !e.evidenceType);
+   399→        return (
+   400→          <div key={c.id} className={`bg-white border rounded-xl overflow-hidden ${flagged ? 'border-orange-300' : ''}`}>
+   401→            <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50/60">
+   402→              <div className="flex items-center gap-2 min-w-0">
+   403→                <FiShield className={`shrink-0 ${c.status === 'completed' ? 'text-emerald-600' : 'text-slate-400'}`} />
+   404→                <p className="font-semibold text-slate-800 text-sm truncate">{c.checkLabel || c.checkType}</p>
+   405→                {flagged && <span className="text-[10px] px-1.5 py-0.5 rounded bg-orange-100 text-orange-700 font-medium">REWORK</span>}
+   406→              </div>
+   407→              <span className={`text-xs px-2 py-0.5 rounded-full whitespace-nowrap ${c.status === 'completed' ? 'bg-emerald-100 text-emerald-700' : c.status === 'in_progress' ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-600'}`}>
+   408→                {c.status.replace('_', ' ')}{c.result ? ` · ${c.result}` : ''}
+   409→              </span>
+   410→            </div>
+   411→            <div className="p-4 space-y-4">
+   412→              {/* Result / date / method */}
+   413→              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+   414→                <div>
+   415→                  <label className="text-xs font-medium text-slate-500 mb-1 block">Check type (set by HR)</label>
+   416→                  <input readOnly value={c.checkLabel || c.checkType} className="w-full text-sm border rounded-md px-2.5 py-2 bg-slate-50 text-slate-500" />
+   417→                </div>
+   418→                <div>
+   419→                  <label className="text-xs font-medium text-slate-500 mb-1 block">Result *</label>
+   420→                  <select
+   421→                    value={f.result} disabled={!canWork}
+   422→                    onChange={(e) => setField(c.id, { result: e.target.value })}
+   423→                    className="w-full text-sm border rounded-md px-2.5 py-2 bg-white disabled:bg-slate-50">
+   424→                    <option value="">Select result…</option>
+   425→                    {RESULTS.map((r) => <option key={r} value={r}>{r}</option>)}
+   426→                  </select>
+   427→                </div>
+   428→                <div>
+   429→                  <label className="text-xs font-medium text-slate-500 mb-1 block">Verified on *</label>
+   430→                  <input type="date" value={f.date} disabled={!canWork} max={new Date().toISOString().slice(0, 10)}
+   431→                    onChange={(e) => setField(c.id, { date: e.target.value })}
+   432→                    className="w-full text-sm border rounded-md px-2.5 py-2 bg-white disabled:bg-slate-50" />
+   433→                </div>
+   434→              </div>
+   435→              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+   436→                <div>
+   437→                  <label className="text-xs font-medium text-slate-500 mb-1 block">How was it verified? <span className="text-slate-400">(shown in the HR report)</span></label>
+   438→                  <select
+   439→                    value={f.method} disabled={!canWork}
+   440→                    onChange={(e) => setField(c.id, { method: e.target.value })}
+   441→                    className="w-full text-sm border rounded-md px-2.5 py-2 bg-white disabled:bg-slate-50">
+   442→                    <option value="">Select method…</option>
+   443→                    {(methods.length ? methods : ['Document Inspection', 'Online Portal / Database', 'Telephonic', 'Email Confirmation', 'Physical Visit']).map((m) => (
+   444→                      <option key={m} value={m}>{m}</option>
+   445→                    ))}
+   446→                  </select>
+   447→                </div>
+   448→              </div>
+   449→
+   450→              {/* Structured verification details */}
+   451→              {def.fields.length > 0 && (
+   452→                <div>
+   453→                  <p className="text-xs font-semibold text-slate-600 uppercase tracking-wide mb-2 flex items-center gap-1.5"><FiList className="text-slate-400" /> Verification details</p>
+   454→                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+   455→                    {def.fields.map((fld) => (
+   456→                      <div key={fld.key} className={fld.type === 'textarea' ? 'sm:col-span-2 lg:col-span-3' : ''}>
+   457→                        <label className="text-xs font-medium text-slate-500 mb-1 block">
+   458→                          {fld.label}{fld.required && <span className="text-red-500"> *</span>}
+   459→                        </label>
+   460→                        {fld.type === 'select' ? (
+   461→                          <select value={String(f.structured[fld.key] ?? '')} disabled={!canWork}
+   462→                            onChange={(e) => setStructured(c.id, fld.key, e.target.value)}
+   463→                            className="w-full text-sm border rounded-md px-2.5 py-2 bg-white disabled:bg-slate-50">
+   464→                            <option value="">Select…</option>
+   465→                            {(fld.options || []).map((o) => <option key={o} value={o}>{o}</option>)}
+   466→                          </select>
+   467→                        ) : fld.type === 'textarea' ? (
+   468→                          <textarea value={String(f.structured[fld.key] ?? '')} disabled={!canWork} rows={2}
+   469→                            placeholder={fld.placeholder}
+   470→                            onChange={(e) => setStructured(c.id, fld.key, e.target.value)}
+   471→                            className="w-full text-sm border rounded-md px-2.5 py-2 bg-white disabled:bg-slate-50" />
+   472→                        ) : (
+   473→                          <input type={fld.type === 'date' ? 'date' : 'text'} value={String(f.structured[fld.key] ?? '')}
+   474→                            disabled={!canWork} placeholder={fld.placeholder}
+   475→                            onChange={(e) => setStructured(c.id, fld.key, e.target.value)}
+   476→                            className="w-full text-sm border rounded-md px-2.5 py-2 bg-white disabled:bg-slate-50" />
+   477→                        )}
+   478→                      </div>
+   479→                    ))}
+   480→                  </div>
+   481→                </div>
+   482→              )}
+   483→
+   484→              {/* Findings */}
+   485→              <div>
+   486→                <label className="text-xs font-medium text-slate-500 mb-1 block">
+   487→                  Findings {f.result && f.result !== 'Clear' ? <span className="text-red-500">* (required for {f.result})</span> : ''}
+   488→                </label>
+   489→                <textarea value={f.findings} disabled={!canWork} rows={3}
+   490→                  onChange={(e) => setField(c.id, { findings: e.target.value })}
+   491→                  placeholder="What you verified, the source/method used, and what you found…"
+   492→                  className="w-full text-sm border rounded-md px-3 py-2 bg-white disabled:bg-slate-50 min-h-[72px]" />
+   493→              </div>
+   494→
+   495→              {/* Labeled proof documents */}
+   496→              <div>
+   497→                <p className="text-xs font-semibold text-slate-600 uppercase tracking-wide mb-2 flex items-center gap-1.5">
+   498→                  <FiFileText className="text-slate-400" /> Proof documents
+   499→                  {f.result === 'Unable to Verify' && <span className="font-normal normal-case text-slate-400">— required slots waived for Unable to Verify</span>}
+   500→                </p>
+   501→                <div className="space-y-2">
+   502→                  {def.evidence.map((slot) => {
+   503→                    const files = evidence.filter((e) => String(e.evidenceType || '').toLowerCase() === slot.key.toLowerCase());
+   504→                    const inputKey = `${c.id}:${slot.key}`;
+   505→                    return (
+   506→                      <div key={slot.key} className={`rounded-lg border p-2.5 ${files.length > 0 ? 'border-teal-200 bg-teal-50/40' : slot.required ? 'border-amber-200 bg-amber-50/40' : 'border-slate-200 bg-slate-50/40'}`}>
+   507→                        <div className="flex flex-wrap items-center gap-2">
+   508→                          <span className="text-xs font-medium text-slate-700 flex-1 min-w-[160px]">
+   509→                            {slot.label}
+   510→                            {slot.required
+   511→                              ? <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 font-semibold">REQUIRED</span>
+   512→                              : <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-slate-200 text-slate-500">OPTIONAL</span>}
+   513→                          </span>
+   514→                          {canWork && (
+   515→                            <>
+   516→                              <input ref={(el) => { fileInputs.current[inputKey] = el; }} type="file" hidden
+   517→                                accept=".pdf,.png,.jpg,.jpeg,.webp"
+   518→                                onChange={(e) => { const file = e.target.files?.[0]; if (file) uploadEvidence(c, slot.key, file); }} />
+   519→                              <button onClick={() => fileInputs.current[inputKey]?.click()} disabled={uploading === inputKey}
+   520→                                className="inline-flex items-center gap-1.5 text-xs font-medium border border-slate-300 text-slate-700 hover:bg-slate-50 px-2.5 py-1.5 rounded-lg disabled:opacity-50">
+   521→                                {uploading === inputKey ? <FiLoader className="animate-spin" /> : <FiUpload />} Upload
+   522→                              </button>
+   523→                            </>
+   524→                          )}
+   525→                        </div>
+   526→                        {slot.hint && <p className="text-[11px] text-slate-400 mt-1">{slot.hint}</p>}
+   527→                        {files.length > 0 && (
+   528→                          <div className="flex flex-wrap gap-2 mt-2">
+   529→                            {files.map((e) => (
+   530→                              <span key={e.id} className="inline-flex items-center gap-1.5 text-xs bg-white border border-slate-200 rounded-lg px-2 py-1.5">
+   531→                                <FiFileText className="text-teal-600" />
+   532→                                <a href={`/api/bgv/evidence/${e.id}/file`} target="_blank" rel="noopener noreferrer" className="text-teal-700 hover:underline max-w-[200px] truncate">{e.fileName}</a>
+   533→                                {canWork && (
+   534→                                  <button onClick={() => removeEvidence(c, e.id)} disabled={removing === e.id}
+   535→                                    title="Remove file" className="text-slate-400 hover:text-red-600 disabled:opacity-40">
+   536→                                    {removing === e.id ? <FiLoader className="animate-spin w-3.5 h-3.5" /> : <FiTrash2 className="w-3.5 h-3.5" />}
+   537→                                  </button>
+   538→                                )}
+   539→                              </span>
+   540→                            ))}
+   541→                          </div>
+   542→                        )}
+   543→                      </div>
+   544→                    );
+   545→                  })}
+   546→                  {/* Legacy untyped uploads (older cases) */}
+   547→                  {untyped.length > 0 && (
+   548→                    <div className="rounded-lg border border-slate-200 bg-slate-50/40 p-2.5">
+   549→                      <p className="text-xs font-medium text-slate-600">Other files (uploaded before labeled proofs)</p>
+   550→                      <div className="flex flex-wrap gap-2 mt-1.5">
+   551→                        {untyped.map((e) => (
+   552→                          <span key={e.id} className="inline-flex items-center gap-1.5 text-xs bg-white border border-slate-200 rounded-lg px-2 py-1.5">
+   553→                            <FiFileText className="text-slate-400" />
+   554→                            <a href={`/api/bgv/evidence/${e.id}/file`} target="_blank" rel="noopener noreferrer" className="text-teal-700 hover:underline max-w-[200px] truncate">{e.fileName}</a>
+   555→                          </span>
+   556→                        ))}
+   557→                      </div>
+   558→                    </div>
+   559→                  )}
+   560→                </div>
+   561→              </div>
+   562→
+   563→              {/* Actions */}
+   564→              {canWork && (
+   565→                <div className="pt-2 border-t border-slate-100 space-y-2">
+   566→                  <div className="flex flex-wrap gap-2">
+   567→                    <button onClick={() => save(c, false)} disabled={savingId === c.id}
+   568→                      className="inline-flex items-center gap-1.5 text-xs font-medium border border-slate-300 text-slate-700 hover:bg-slate-50 px-3.5 py-2 rounded-lg">
+   569→                      {savingId === c.id ? <FiLoader className="animate-spin" /> : <FiSave />} Save Draft
+   570→                    </button>
+   571→                    <button onClick={() => save(c, true)}
+   572→                      disabled={savingId === c.id || !f.result || !f.date || gaps.length > 0}
+   573→                      title={gaps.length > 0 ? `Missing: ${gaps.slice(0, 3).join('; ')}${gaps.length > 3 ? ` +${gaps.length - 3} more` : ''}` : 'Mark completed'}
+   574→                      className="inline-flex items-center gap-1.5 text-xs font-medium bg-emerald-600 text-white hover:bg-emerald-700 px-3.5 py-2 rounded-lg disabled:opacity-40">
+   575→                      {savingId === c.id ? <FiLoader className="animate-spin" /> : <FiCheckCircle />} Mark Completed
+   576→                    </button>
+   577→                  </div>
+   578→                  {gaps.length > 0 && (
+   579→                    <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+   580→                      <b>To complete this check:</b>
+   581→                      <ul className="list-disc ml-4 mt-0.5 space-y-0.5">
+   582→                        {gaps.slice(0, 5).map((g, i) => <li key={i}>{g}</li>)}
+   583→                      </ul>
+   584→                      {gaps.length > 5 && <p className="mt-0.5">+ {gaps.length - 5} more…</p>}
+   585→                    </div>
+   586→                  )}
+   587→                </div>
+   588→              )}
+   589→            </div>
+   590→          </div>
+   591→        );
+   592→      })}
+   593→    </div>
+   594→  );
+   595→}
+   596→
+   597→/* ─────────────────────────── Report Summary tab ─────────────────────────── */
+   598→function ReportTab({ data, canWork, canSubmitReport, allCompleted, reworkBlocks, onSubmitted }: {
+   599→  data: CaseData; canWork: boolean; canSubmitReport: boolean; allCompleted: boolean; reworkBlocks: number; onSubmitted: () => void;
+   600→}) {
+   601→  const [summary, setSummary] = useState('');
+   602→  const [vendorPdfName, setVendorPdfName] = useState<string | null>(null);
+   603→  const [vendorPdfB64, setVendorPdfB64] = useState<string | null>(null);
+   604→  const [submitting, setSubmitting] = useState(false);
+   605→  const [previewLoading, setPreviewLoading] = useState(false);
+   606→  const fileRef = useRef<HTMLInputElement | null>(null);
+   607→  const completedCount = data.checks.filter((c) => c.status === 'completed').length;
+   608→
+   609→  const pickPdf = async (file: File) => {
+   610→    if (file.type !== 'application/pdf') { toast.error('The vendor report must be a PDF.'); return; }
+   611→    if (file.size > 10 * 1024 * 1024) { toast.error('Vendor PDF is limited to 10 MB.'); return; }
+   612→    setVendorPdfName(file.name);
+   613→    setVendorPdfB64(await fileToBase64(file));
+   614→  };
+   615→
+   616→  const previewDraft = async () => {
+   617→    setPreviewLoading(true);
+   618→    try {
+   619→      const res = await fetch(`/api/bgv/requests/${data.id}/report-pdf?draft=1`, { headers: getAuthHeaders() });
+   620→      if (!res.ok) { const b = await res.json().catch(() => ({})); throw new Error(b.error || 'Preview failed'); }
+   621→      const blob = await res.blob();
+   622→      const url = URL.createObjectURL(blob);
+   623→      window.open(url, '_blank', 'noopener');
+   624→      setTimeout(() => URL.revokeObjectURL(url), 30000);
+   625→    } catch (e: any) { toast.error(e instanceof Error ? e.message : 'Preview failed'); }
+   626→    finally { setPreviewLoading(false); }
+   627→  };
+   628→
+   629→  const submit = async () => {
+   630→    if (!summary.trim()) { toast.error('Overall findings are required.'); return; }
+   631→    if (!confirm('Submit this report to HR? The submitted version is frozen — you cannot edit it afterwards.')) return;
+   632→    setSubmitting(true);
+   633→    try {
+   634→      const res = await fetch(`/api/vendor/requests/${data.id}/submit-report`, {
+   635→        method: 'POST', headers: getAuthHeaders(),
+   636→        body: JSON.stringify({
+   637→          summary,
+   638→          vendorPdf: vendorPdfB64 ? { fileName: vendorPdfName, dataBase64: vendorPdfB64 } : null,
+   639→        }),
+   640→      });
+   641→      const d = await res.json().catch(() => ({}));
+   642→      if (!res.ok) throw new Error(d.error || 'Submission failed');
+   643→      toast.success(d.message || 'Report submitted to HR.');
+   644→      onSubmitted();
+   645→    } catch (e: any) { toast.error(e instanceof Error ? e.message : 'Submission failed'); }
+   646→    finally { setSubmitting(false); }
+   647→  };
+   648→
+   649→  const submitted = data.status === 'submitted_for_hr_review';
+   650→  const latest = data.reports?.[0];
+   651→
+   652→  return (
+   653→    <div className="space-y-5">
+   654→      {/* Completed checks table */}
+   655→      <div className="bg-white border rounded-xl overflow-hidden">
+   656→        <div className="px-4 py-3 border-b border-slate-100 bg-slate-50/60">
+   657→          <h2 className="text-sm font-semibold text-slate-800">Report Summary — {data.candidateName || data.candidateEmail} ({data.caseNumber || data.id})</h2>
+   658→        </div>
+   659→        <div className="overflow-x-auto"><table className="min-w-[700px] w-full text-sm">
+   660→          <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+   661→            <tr><th className="text-left px-4 py-2.5 font-medium w-8">#</th><th className="text-left px-4 py-2.5 font-medium">Check</th><th className="text-left px-4 py-2.5 font-medium">Result</th><th className="text-left px-4 py-2.5 font-medium">Reason / Remarks</th></tr>
+   662→          </thead>
+   663→          <tbody className="divide-y divide-slate-100">
+   664→            {data.checks.map((c, i) => (
+   665→              <tr key={c.id}>
+   666→                <td className="px-4 py-2.5 text-slate-400">{i + 1}</td>
+   667→                <td className="px-4 py-2.5 font-medium text-slate-700">
+   668→                  {c.checkLabel || c.checkType}
+   669→                  {c.verificationMethod && <p className="text-[10px] text-slate-400 font-normal mt-0.5">Method: {c.verificationMethod}</p>}
+   670→                </td>
+   671→                <td className="px-4 py-2.5">
+   672→                  <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${
+   673→                    c.result === 'Clear' ? 'bg-emerald-100 text-emerald-700'
+   674→                    : c.result === 'Discrepancy Found' ? 'bg-red-100 text-red-700'
+   675→                    : c.result === 'Unable to Verify' ? 'bg-slate-200 text-slate-700'
+   676→                    : 'bg-amber-100 text-amber-700'}`}>
+   677→                    {c.result === 'Clear' ? <FiCheckCircle className="w-3 h-3" /> : c.result === 'Discrepancy Found' ? <FiXCircle className="w-3 h-3" /> : <FiClock className="w-3 h-3" />}
+   678→                    {c.result || 'Pending'}
+   679→                  </span>
+   680→                </td>
+   681→                <td className="px-4 py-2.5 text-slate-600 text-xs max-w-[280px]">
+   682→                  {c.findings || '—'}
+   683→                  {(c.evidenceCount || 0) > 0 && <p className="text-[10px] text-teal-700 mt-1">{c.evidenceCount} proof file(s) attached</p>}
+   684→                </td>
+   685→              </tr>
+   686→            ))}
+   687→          </tbody>
+   688→        </table></div>
+   689→      </div>
+   690→
+   691→      {canWork ? (
+   692→        <div className="bg-white border rounded-xl p-4 space-y-4">
+   693→          <div>
+   694→            <label className="text-sm font-medium text-slate-700 mb-1 block">Overall findings *</label>
+   695→            <textarea value={summary} onChange={(e) => setSummary(e.target.value)} rows={4}
+   696→              placeholder="Summarise the verification outcome for HR…"
+   697→              className="w-full text-sm border rounded-lg px-3 py-2 min-h-[90px]" />
+   698→          </div>
+   699→          <div className="flex flex-wrap items-center gap-3">
+   700→            <input ref={fileRef} type="file" hidden accept="application/pdf"
+   701→              onChange={(e) => { const f = e.target.files?.[0]; if (f) pickPdf(f); }} />
+   702→            <button onClick={() => fileRef.current?.click()} className="inline-flex items-center gap-1.5 text-xs font-medium border border-slate-300 text-slate-700 hover:bg-slate-50 px-3 py-2 rounded-lg">
+   703→              <FiUpload /> {vendorPdfName ? `Vendor PDF: ${vendorPdfName}` : 'Upload vendor company report PDF (optional)'}
+   704→            </button>
+   705→            {vendorPdfName && (
+   706→              <button onClick={() => { setVendorPdfName(null); setVendorPdfB64(null); }} className="text-xs text-red-600 hover:underline">Remove</button>
+   707→            )}
+   708→          </div>
+   709→          <div className="flex flex-wrap gap-2 pt-3 border-t border-slate-100">
+   710→            <button onClick={previewDraft} disabled={previewLoading}
+   711→              className="inline-flex items-center gap-2 text-sm font-medium border border-teal-600 text-teal-700 hover:bg-teal-50 px-4 py-2 rounded-lg">
+   712→              {previewLoading ? <FiLoader className="animate-spin" /> : <FiEye />} Preview Standard Report
+   713→            </button>
+   714→            <button onClick={submit} disabled={submitting || !summary.trim() || !allCompleted || reworkBlocks > 0}
+   715→              title={!allCompleted || reworkBlocks > 0 ? 'Complete all required checks first (Clear / Discrepancy / Unable to Verify with reasons)' : 'Submit to HR'}
+   716→              className="inline-flex items-center gap-2 text-sm font-medium bg-teal-600 text-white hover:bg-teal-700 px-4 py-2 rounded-lg disabled:opacity-40">
+   717→              {submitting ? <FiLoader className="animate-spin" /> : <FiSend />} Submit to HR
+   718→            </button>
+   719→            {(!allCompleted || reworkBlocks > 0) && (
+   720→              <span className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 self-center">
+   721→                Required checks and findings must be completed ({reworkBlocks > 0 ? `${reworkBlocks} rework check(s) outstanding` : `${data.checks.length - completedCount} pending`}).
+   722→              </span>
+   723→            )}
+   724→          </div>
+   725→        </div>
+   726→      ) : submitted && latest ? (
+   727→        <div className="bg-white border rounded-xl p-4 space-y-3">
+   728→          <p className="text-sm flex items-center gap-2"><FiCheckCircle className="text-violet-600" /> Report v{latest.version} submitted {latest.submittedAt ? new Date(latest.submittedAt).toLocaleString('en-GB') : ''} — frozen, awaiting HR decision. Submitted versions cannot be edited.</p>
+   729→          <div className="flex flex-wrap gap-2">
+   730→            {latest.hasStandardPdf !== false && (
+   731→              <a href={`/api/bgv/requests/${data.id}/report-pdf?version=${latest.version}`} target="_blank" rel="noopener noreferrer"
+   732→                className="inline-flex items-center gap-1.5 text-xs font-medium border border-slate-300 text-slate-700 hover:bg-slate-50 px-3 py-1.5 rounded-lg">
+   733→                <FiDownload /> Download Standard PDF (v{latest.version})
+   734→              </a>
+   735→            )}
+   736→            {latest.pdfStatus === 'failed' && <span className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-1.5">Standard PDF generation failed — HR can retry from the review screen.</span>}
+   737→          </div>
+   738→          {latest.hrDecision && <p className="text-xs text-slate-500">HR decision: <b>{latest.hrDecision}</b>{latest.hrDecisionReason ? ` — ${latest.hrDecisionReason}` : ''}</p>}
+   739→        </div>
+   740→      ) : (
+   741→        <div className="bg-white border rounded-xl p-4 text-sm text-slate-600 flex items-center gap-2">
+   742→          <FiInfo className="text-slate-400" />
+   743→          {canSubmitReport ? 'Complete all checks, then submit from this tab.' : 'Assign this case to an investigator before uploading or submitting a report.'}
+   744→        </div>
+   745→      )}
+   746→    </div>
+   747→  );
+   748→}
+   749→
+   750→/* ─────────────────────────── History tab ─────────────────────────── */
+   751→function HistoryTab({ data }: { data: CaseData }) {
+   752→  return (
+   753→    <div className="space-y-4">
+   754→      {(data.reports || []).length === 0 ? (
+   755→        <div className="border rounded-lg p-8 text-center bg-white"><FiList className="h-8 w-8 text-slate-300 mx-auto mb-2" /><p className="text-sm text-slate-500">No reports submitted yet.</p></div>
+   756→      ) : (
+   757→        <div className="bg-white border rounded-xl divide-y divide-slate-100">
+   758→          {data.reports.map((r) => (
+   759→            <div key={r.id} className="p-4">
+   760→              <div className="flex items-center justify-between flex-wrap gap-2">
+   761→                <p className="text-sm font-semibold text-slate-800">Version {r.version} — submitted {r.submittedAt ? new Date(r.submittedAt).toLocaleString('en-GB') : ''}</p>
+   762→                <div className="flex items-center gap-2">
+   763→                  <span className={`text-xs px-2 py-0.5 rounded-full ${r.hrDecision === 'approved' ? 'bg-emerald-100 text-emerald-700' : r.hrDecision === 'rejected' ? 'bg-red-100 text-red-700' : r.hrDecision ? 'bg-orange-100 text-orange-700' : 'bg-violet-100 text-violet-700'}`}>
+   764→                    {r.hrDecision || 'with HR'}
+   765→                  </span>
+   766→                  {r.hasStandardPdf !== false && (
+   767→                    <a href={`/api/bgv/requests/${data.id}/report-pdf?version=${r.version}`} className="text-xs text-teal-700 hover:underline inline-flex items-center gap-1"><FiDownload /> PDF</a>
+   768→                  )}
+   769→                </div>
+   770→              </div>
+   771→              {r.summary && <p className="text-xs text-slate-600 mt-1.5 line-clamp-3">{r.summary}</p>}
+   772→              {r.hrDecisionReason && <p className="text-xs text-orange-700 mt-1">HR: {r.hrDecisionReason}</p>}
+   773→            </div>
+   774→          ))}
+   775→        </div>
+   776→      )}
+   777→      {(data.assignments || []).length > 0 && (
+   778→        <div className="bg-white border rounded-xl p-4">
+   779→          <h3 className="text-sm font-semibold text-slate-800 mb-2">Assignment trail</h3>
+   780→          <div className="space-y-1.5">
+   781→            {(data.assignments || []).map((a, i) => (
+   782→              <p key={i} className="text-xs text-slate-600 flex items-center gap-2">
+   783→                <FiUser className="text-slate-400" />
+   784→                {a.assigneeName || 'Unknown'} — assigned {a.assignedAt ? new Date(a.assignedAt).toLocaleString('en-GB') : '—'}
+   785→                {a.unassignedAt ? `, moved ${new Date(a.unassignedAt).toLocaleString('en-GB')}${a.reason ? ` (${a.reason})` : ''}` : ' (current)'}
+   786→              </p>
+   787→            ))}
+   788→          </div>
+   789→        </div>
+   790→      )}
+   791→    </div>
+   792→  );
+   793→}
+   794→

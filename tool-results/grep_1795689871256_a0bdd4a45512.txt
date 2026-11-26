@@ -1,0 +1,252 @@
+/home/z/hrms/src/components/dashboard/BirthdaysCard.tsx:5: * Task 138 — WhatsApp-style greeting card preview: "Send Wishes" opens a
+/home/z/hrms/src/components/dashboard/BirthdaysCard.tsx:6: * chat-styled preview of the greeting card (editable message) before sending.
+/home/z/hrms/src/components/dashboard/BirthdaysCard.tsx:62:/** WhatsApp-style greeting card preview + send (Task 138). */
+/home/z/hrms/src/components/dashboard/BirthdaysCard.tsx:107:        {/* Chat wallpaper with the greeting-card bubble preview */}
+/home/z/hrms/src/components/dashboard/BirthdaysCard.tsx:112:          <p className="text-center text-[11px] text-slate-500 bg-white/80 rounded-full px-3 py-1 w-fit mx-auto">TODAY · PREVIEW</p>
+/home/z/hrms/src/components/SrsBanner.tsx:18: * hover-preview popover, click to expand/collapse persistently.
+/home/z/hrms/src/components/SrsBanner.tsx:147:  // Minimized-by-default with hover-preview + click-to-pin (matches ModuleTips pattern)
+/home/z/hrms/src/components/SrsBanner.tsx:154:  // Show preview on hover (after a short delay)
+/home/z/hrms/src/components/SrsBanner.tsx:179:  const showPreview = hovering && collapsed && !pinned;
+/home/z/hrms/src/components/SrsBanner.tsx:212:              {pinned ? 'Click to collapse' : 'Hover to preview · click to expand'}
+/home/z/hrms/src/components/SrsBanner.tsx:221:      {/* Hover-preview popover (when collapsed + hovering) */}
+/home/z/hrms/src/components/SrsBanner.tsx:222:      {showPreview && (
+/home/z/hrms/src/components/LeaveRequestPanel.tsx:10:import ApproverChainPreview from '@/components/ApproverChainPreview';
+/home/z/hrms/src/components/LeaveRequestPanel.tsx:1098:          {/* 11. Approver Chain Preview */}
+/home/z/hrms/src/components/LeaveRequestPanel.tsx:1099:          <ApproverChainPreview
+/home/z/hrms/src/components/hrms/create-offer.tsx:10: *   - Live preview pane showing the rendered template body with
+/home/z/hrms/src/components/hrms/create-offer.tsx:72:  const [showPreview, setShowPreview] = useState(false);
+/home/z/hrms/src/components/hrms/create-offer.tsx:100:  // Live preview rendering
+/home/z/hrms/src/components/hrms/create-offer.tsx:101:  const previewHtml = useMemo(() => {
+/home/z/hrms/src/components/hrms/create-offer.tsx:106:        <p style="font-size:13px;">Choose an offer template above to see a live preview of the offer letter.</p>
+/home/z/hrms/src/components/hrms/create-offer.tsx:204:            Fill in candidate + offer details, pick a template, preview the letter, and save as draft.
+/home/z/hrms/src/components/hrms/create-offer.tsx:208:          <Button variant="outline" size="sm" onClick={() => setShowPreview(!showPreview)}>
+/home/z/hrms/src/components/hrms/create-offer.tsx:209:            <Eye className="h-4 w-4 mr-2" /> {showPreview ? 'Hide Preview' : 'Show Preview'}
+/home/z/hrms/src/components/hrms/create-offer.tsx:224:      <div className={`grid gap-4 ${showPreview ? 'lg:grid-cols-2' : 'lg:grid-cols-1'}`}>
+/home/z/hrms/src/components/hrms/create-offer.tsx:329:        {/* Live preview */}
+/home/z/hrms/src/components/hrms/create-offer.tsx:330:        {showPreview && (
+/home/z/hrms/src/components/hrms/create-offer.tsx:334:                <FileText className="h-4 w-4 text-emerald-600" /> Live Preview
+/home/z/hrms/src/components/hrms/create-offer.tsx:340:                dangerouslySetInnerHTML={{ __html: previewHtml }}
+/home/z/hrms/src/components/ModuleIntro.tsx:10: * Implements the same minimized-by-default + hover-preview + click-to-pin
+/home/z/hrms/src/components/ModuleIntro.tsx:28: *   - Hover: shows a preview popover with the children content
+/home/z/hrms/src/components/ModuleIntro.tsx:93:  const showPreview = hovering && collapsed && !pinned;
+/home/z/hrms/src/components/ModuleIntro.tsx:129:              {pinned ? 'Click to collapse' : 'Hover to preview · click to expand'}
+/home/z/hrms/src/components/ModuleIntro.tsx:138:      {/* Hover-preview popover */}
+/home/z/hrms/src/components/ModuleIntro.tsx:139:      {showPreview && children && (
+/home/z/hrms/src/components/ModuleTips.tsx:41: *  2. Hovering over the collapsed bar reveals a floating preview popover
+/home/z/hrms/src/components/ModuleTips.tsx:42: *     with the tip contents — no click required. The preview disappears
+/home/z/hrms/src/components/ModuleTips.tsx:116:  const showPreview = collapsed && hovered;
+/home/z/hrms/src/components/ModuleTips.tsx:131:            title={collapsed ? 'Click to expand · hover to preview' : 'Click to collapse'}
+/home/z/hrms/src/components/ModuleTips.tsx:142:                <FiEye className="w-3 h-3" /> hover to preview · click to expand
+/home/z/hrms/src/components/ModuleTips.tsx:191:      {/* Hover preview popover — only when minimized and hovered */}
+/home/z/hrms/src/components/ModuleTips.tsx:192:      {showPreview && (
+/home/z/hrms/src/components/ModuleTips.tsx:200:              <span className="text-[11px] font-semibold text-green-700 uppercase tracking-wider">Preview · click to pin open</span>
+/home/z/hrms/src/components/ApproverChainPreview.tsx:40:export default function ApproverChainPreview({ module, leaveTypeId, compact }: Props) {
+/home/z/hrms/src/components/hrms/find-candidates.tsx:15: *   - "View Profile" → FULL-PAGE profile (never a modal): resume preview +
+/home/z/hrms/src/components/hrms/find-candidates.tsx:478:      title={app?.resume ? 'Resume on file — click View Profile to preview' : 'No resume uploaded'}
+/home/z/hrms/src/components/hrms/find-candidates.tsx:912:                          <Loader2 className="h-4 w-4 animate-spin" /> Loading resume preview…
+/home/z/hrms/src/components/hrms/find-candidates.tsx:918:                      title={`${e.candidateName} resume preview`}
+/home/z/hrms/src/app/offer/[token]/page.tsx:134:                // C-21: prefer HR-uploaded offerLetterUrl (PDF) over the auto-generated HTML preview.
+/home/z/hrms/src/components/hrms/offer-role-permissions.tsx:45:  generate_preview: 'Generate Preview',
+/home/z/hrms/src/components/hrms/offer-role-permissions.tsx:59:  'generate_preview', 'download_pdf', 'submit_for_approval',
+/home/z/hrms/src/components/hrms/resumes.tsx:78:  isPdf: boolean;         // PDFs can be previewed inline
+/home/z/hrms/src/components/hrms/resumes.tsx:80:  canPreviewInline: boolean;
+/home/z/hrms/src/components/hrms/resumes.tsx:94:      canPreviewInline: ext === 'pdf',
+/home/z/hrms/src/components/hrms/resumes.tsx:116:    canPreviewInline: isPdf,
+/home/z/hrms/src/components/hrms/resumes.tsx:130:/** Convert a data URL string to a Blob (used for download + object URL preview). */
+/home/z/hrms/src/components/hrms/resumes.tsx:162:  if (meta.canPreviewInline) {
+/home/z/hrms/src/components/hrms/resumes.tsx:496:                              title={meta.canPreviewInline ? `Open ${meta.fileExt.toUpperCase()} in new tab` : `Download ${meta.fileExt.toUpperCase()}`}
+/home/z/hrms/src/components/hrms/resumes.tsx:497:                              icon={meta.canPreviewInline ? <ExternalLink className="h-4 w-4" /> : <Download className="h-4 w-4" />}
+/home/z/hrms/src/components/hrms/resumes.tsx:587:                  {meta.canPreviewInline ? (
+/home/z/hrms/src/components/hrms/resumes.tsx:606:                      DOC/DOCX files can't be previewed in the browser — they will be downloaded to your computer. Open the downloaded file with Microsoft Word, Google Docs, or LibreOffice.
+/home/z/hrms/src/components/hrms/offer-dashboard.tsx:328:                        <ActionBtn title="Edit" icon={<Edit2 className="h-4 w-4" />} onClick={() => window.open(`/offers/${o.id}/preview`, '_blank')} />
+/home/z/hrms/src/components/hrms/ai-interview.tsx:309:                      <Eye className="h-3.5 w-3.5 mr-1" /> Preview
+/home/z/hrms/src/components/preboarding/DocumentPreview.tsx:3:/* DocumentPreview — universal in-app document viewer for the HR documents
+/home/z/hrms/src/components/preboarding/DocumentPreview.tsx:11: * Always exposes a Download button and an "Open full preview" action.
+/home/z/hrms/src/components/preboarding/DocumentPreview.tsx:60:export default function DocumentPreview({ documentId, fileName, fileSize, mimeType, className }: Props) {
+/home/z/hrms/src/components/preboarding/DocumentPreview.tsx:173:            title="Open full preview in a new tab"
+/home/z/hrms/src/components/preboarding/DocumentPreview.tsx:175:            <FiExternalLink className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Open full preview</span>
+/home/z/hrms/src/components/preboarding/DocumentPreview.tsx:190:          <div className="h-72 flex flex-col items-center justify-center gap-2 text-slate-500" aria-label="Loading document preview">
+/home/z/hrms/src/components/preboarding/DocumentPreview.tsx:192:            <p className="text-xs">Loading preview…</p>
+/home/z/hrms/src/components/preboarding/DocumentPreview.tsx:205:            <img src={blobUrl} alt={`Preview of ${fileName || 'document'}`} className="max-h-full max-w-full object-contain rounded bg-white shadow-sm" />
+/home/z/hrms/src/components/preboarding/DocumentPreview.tsx:210:            title={`PDF preview of ${fileName || 'document'}`}
+/home/z/hrms/src/components/preboarding/DocumentPreview.tsx:214:          <div className="h-72 sm:h-80 overflow-y-auto bg-white p-4 docx-preview" aria-label="Word document preview">
+/home/z/hrms/src/components/preboarding/DocumentPreview.tsx:223:            <p className="text-sm font-medium text-slate-700">In-app preview is not available for this file type</p>
+/home/z/hrms/src/components/ModuleWorkflow.tsx:49:    previewBorder: 'border-emerald-200',
+/home/z/hrms/src/components/ModuleWorkflow.tsx:50:    previewHeader: 'from-emerald-100 to-teal-100 text-emerald-700',
+/home/z/hrms/src/components/ModuleWorkflow.tsx:65:    previewBorder: 'border-green-200',
+/home/z/hrms/src/components/ModuleWorkflow.tsx:66:    previewHeader: 'from-green-100 to-emerald-100 text-green-700',
+/home/z/hrms/src/components/ModuleWorkflow.tsx:81:    previewBorder: 'border-teal-200',
+/home/z/hrms/src/components/ModuleWorkflow.tsx:82:    previewHeader: 'from-teal-100 to-teal-100 text-teal-700',
+/home/z/hrms/src/components/ModuleWorkflow.tsx:97:    previewBorder: 'border-amber-200',
+/home/z/hrms/src/components/ModuleWorkflow.tsx:98:    previewHeader: 'from-amber-100 to-orange-100 text-amber-700',
+/home/z/hrms/src/components/ModuleWorkflow.tsx:113:    previewBorder: 'border-rose-200',
+/home/z/hrms/src/components/ModuleWorkflow.tsx:114:    previewHeader: 'from-rose-100 to-pink-100 text-rose-700',
+/home/z/hrms/src/components/ModuleWorkflow.tsx:129:    previewBorder: 'border-cyan-200',
+/home/z/hrms/src/components/ModuleWorkflow.tsx:130:    previewHeader: 'from-cyan-100 to-sky-100 text-cyan-700',
+/home/z/hrms/src/components/ModuleWorkflow.tsx:139: *  2. Hovering over the collapsed bar reveals a floating preview popover
+/home/z/hrms/src/components/ModuleWorkflow.tsx:140: *     with the step contents — no click required. The preview disappears
+/home/z/hrms/src/components/ModuleWorkflow.tsx:226:  const showPreview = collapsed && hovered;
+/home/z/hrms/src/components/ModuleWorkflow.tsx:241:            title={collapsed ? 'Click to expand · hover to preview' : 'Click to collapse'}
+/home/z/hrms/src/components/ModuleWorkflow.tsx:257:                <FiEye className="w-3 h-3" /> hover to preview · click to expand
+/home/z/hrms/src/components/ModuleWorkflow.tsx:440:      {/* Hover preview popover — only when minimized and hovered */}
+/home/z/hrms/src/components/ModuleWorkflow.tsx:441:      {showPreview && (
+/home/z/hrms/src/components/ModuleWorkflow.tsx:446:          <div className={`thb-card border ${colors.previewBorder} shadow-xl rounded-xl overflow-hidden`}>
+/home/z/hrms/src/components/ModuleWorkflow.tsx:447:            <div className={`px-4 py-2 bg-gradient-to-r ${colors.previewHeader} border-b ${colors.previewBorder} flex items-center gap-2`}>
+/home/z/hrms/src/components/ModuleWorkflow.tsx:449:              <span className="text-[11px] font-semibold uppercase tracking-wider">Preview · click to pin open</span>
+/home/z/hrms/src/components/ModuleWorkflow.tsx:452:              {/* Vertical compact preview */}
+/home/z/hrms/src/app/api/workflow/approvers/route.ts:144:        // User row yet. Show the actual assigned manager in the preview instead
+/home/z/hrms/src/app/careers/categories/page.tsx:215:              const previewCompany = cat.jobs[0]?.company?.name;
+/home/z/hrms/src/app/careers/categories/page.tsx:227:                    {previewCompany ? `Openings at ${previewCompany}${cat.jobs.length > 1 ? ` and ${cat.jobs.length - 1} more` : ''}.` : `${cat.count} open position${cat.count === 1 ? '' : 's'} ready for you.`}
+/home/z/hrms/src/app/(public)/register/page.tsx:143:      // Content validated — read as data URL for preview + form submission.
+/home/z/hrms/src/app/(public)/register/page.tsx:715:                  <img src={form.companyLogo} alt="Logo preview" className="w-full h-full object-contain" />
+/home/z/hrms/src/app/(dashboard)/policies-handbook/[id]/page.tsx:210:              <p className="text-sm text-thb-text-secondary font-medium">No document preview available</p>
+/home/z/hrms/src/app/(dashboard)/job-portal/page.tsx:560:          <button onClick={() => handlePublish('open')} disabled={saving} className="px-6 py-2.5 rounded-lg bg-violet-500 text-white text-sm font-medium hover:bg-violet-600 disabled:opacity-50 shadow-sm shadow-violet-500/25 transition-colors">{saving ? 'Publishing...' : 'Preview & Publish'}</button>
+/home/z/hrms/src/app/api/preboarding/brd/documents/[id]/file/route.ts:16: * token is also allowed for the candidate's OWN document (portal preview).
+/home/z/hrms/src/app/(dashboard)/file-manager/page.tsx:861:                {/* Close + Preview */}
+/home/z/hrms/src/app/(dashboard)/file-manager/page.tsx:872:                {/* File Preview Placeholder */}
+/home/z/hrms/src/app/(dashboard)/preboarding/documents/page.tsx:13: *            • Right preview panel: universal viewer (image / PDF / Word),
+/home/z/hrms/src/app/(dashboard)/preboarding/documents/page.tsx:14: *              Download + Open full preview, Approve / Reject / Request
+/home/z/hrms/src/app/(dashboard)/preboarding/documents/page.tsx:49:import DocumentPreview from '@/components/preboarding/DocumentPreview';
+/home/z/hrms/src/app/(dashboard)/preboarding/documents/page.tsx:711:      {/* ── Main split: table+activity | preview panel ── */}
+/home/z/hrms/src/app/(dashboard)/preboarding/documents/page.tsx:836:        {/* Right column — preview panel (sticky on desktop) */}
+/home/z/hrms/src/app/(dashboard)/preboarding/documents/page.tsx:846:                <button onClick={() => selectDoc(null)} className="xl:hidden w-8 h-8 rounded-lg border border-slate-300 flex items-center justify-center text-slate-500 hover:bg-slate-50 shrink-0" aria-label="Close preview">
+/home/z/hrms/src/app/(dashboard)/preboarding/documents/page.tsx:854:                  <DocumentPreview
+/home/z/hrms/src/app/(dashboard)/preboarding/documents/page.tsx:1014:              <p className="text-sm font-medium text-slate-600">Select a document to preview</p>
+/home/z/hrms/src/app/(dashboard)/preboarding/documents/page.tsx:1017:                <FiDownload className="w-3.5 h-3.5" /> Documents can be downloaded from the preview panel.
+/home/z/hrms/src/app/(dashboard)/preboarding/documents/page.tsx:1024:      {/* ── BGV section (full width below the table+preview split) ── */}
+/home/z/hrms/src/app/(dashboard)/employees/dashboard/page.tsx:1053:          {/* ── Recent Updates Preview ── */}
+/home/z/hrms/src/app/(dashboard)/employees/dashboard/page.tsx:1095:          {/* Task 138 — Social Feeds preview right after the Overview content */}
+/home/z/hrms/src/app/api/bgv/requests/[id]/report-pdf/route.ts:16: *      ?draft=1            → generate a clearly-marked DRAFT preview from the
+/home/z/hrms/src/app/api/bgv/requests/[id]/report-pdf/route.ts:21: *  - DRAFT preview: ONLY the assigned employee or same-company vendor admin —
+/home/z/hrms/src/app/api/bgv/requests/[id]/report-pdf/route.ts:66:      // ── DRAFT preview (vendor-only).
+/home/z/hrms/src/app/api/bgv/requests/[id]/report-pdf/route.ts:92:      // Resolve investigator identity from DB when admin previews.
+/home/z/hrms/src/app/(dashboard)/employees/page.tsx:684:  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+/home/z/hrms/src/app/(dashboard)/employees/page.tsx:1204:        setPhotoPreview(emp.avatar || null);
+/home/z/hrms/src/app/(dashboard)/employees/page.tsx:1476:    setPhotoPreview(freshEmp.avatar || null);
+/home/z/hrms/src/app/(dashboard)/employees/page.tsx:1489:    setPhotoPreview(null);
+/home/z/hrms/src/app/(dashboard)/employees/page.tsx:1731:    setPhotoPreview(result.dataUrl);
+/home/z/hrms/src/app/(dashboard)/employees/page.tsx:2353:                        {photoPreview ? (
+/home/z/hrms/src/app/(dashboard)/employees/page.tsx:2354:                          <img src={photoPreview} alt="Employee" className="w-full h-full object-cover" />
+/home/z/hrms/src/app/(dashboard)/employees/page.tsx:2363:                      {photoPreview && (
+/home/z/hrms/src/app/(dashboard)/employees/page.tsx:2364:                        <button type="button" onClick={() => { setPhotoPreview(null); updateForm('avatar', ''); toast.success('Image removed successfully.'); }} className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 text-white rounded-full flex items-center justify-center">
+/home/z/hrms/src/app/(dashboard)/tenant-admin/tenant-configuration/page.tsx:710:                            {/* Show preview of policy content */}
+/home/z/hrms/src/app/(dashboard)/tenant-admin/tenant-configuration/page.tsx:711:                            <PolicyContentPreview content={policy.policyContent} />
+/home/z/hrms/src/app/(dashboard)/tenant-admin/tenant-configuration/page.tsx:1265:function PolicyContentPreview({ content }: { content: string }) {
+/home/z/hrms/src/app/(dashboard)/tenant-admin/tenant-configuration/page.tsx:1269:    const preview = keys.slice(0, 4).map(k => `${k}: ${JSON.stringify(parsed[k])}`).join(' · ');
+/home/z/hrms/src/app/(dashboard)/tenant-admin/tenant-configuration/page.tsx:1272:        {preview}{keys.length > 4 ? ' ...' : ''}
+/home/z/hrms/src/app/(dashboard)/social-feed/page.tsx:670:                {/* Task 139 — attached previews */}
+/home/z/hrms/src/app/(dashboard)/social-feed/page.tsx:765:                  {/* Task 139 — real attachments (image previews + file chips) */}
+/home/z/hrms/src/app/api/leave/policy-resolution/route.ts:9: *   - The "Policy Resolution Preview" debug panel in the configuration UI
+/home/z/hrms/src/app/(dashboard)/super-admin/collab-features/page.tsx:26:  file_preview: 'Enable inline preview of PDFs, DOCX, images in browser',
+/home/z/hrms/src/app/api/payroll/process/route.ts:83:/** GET: preview what would be processed (settings + employee count). */
+/home/z/hrms/src/app/api/payroll/process/route.ts:110:    console.error('Payroll process preview error:', error);
+/home/z/hrms/src/app/(dashboard)/email/page.tsx:43:  preview: string;
+/home/z/hrms/src/app/(dashboard)/email/page.tsx:170:    preview: msg.body?.slice(0, 120) || '',
+/home/z/hrms/src/app/(dashboard)/email/page.tsx:713:                        {email.preview}
+/home/z/hrms/src/app/(dashboard)/leave/apply/page.tsx:12:import ApproverChainPreview from '@/components/ApproverChainPreview';
+/home/z/hrms/src/app/(dashboard)/leave/apply/page.tsx:630:  /* ── Calculate days and balance preview ── */
+/home/z/hrms/src/app/(dashboard)/leave/apply/page.tsx:1295:            {/* Approver chain preview (existing component) */}
+/home/z/hrms/src/app/(dashboard)/leave/apply/page.tsx:1297:              <ApproverChainPreview module="leave" leaveTypeId={form.leaveTypeId || undefined} compact />
+/home/z/hrms/src/app/(dashboard)/leave/apply/page.tsx:1301:          {/* Right side panel — balance preview + system checks */}
+/home/z/hrms/src/app/(dashboard)/leave/apply/page.tsx:1303:            {/* Balance preview — uses rule-based remainingDays as source of truth */}
+/home/z/hrms/src/app/api/payroll/reports/india-formats/route.ts:340:      preview: content.slice(0, 2000),
+/home/z/hrms/src/app/(dashboard)/leave/setup/page.tsx:490:              <Field label="Preview"><div className="flex items-center gap-2.5 h-10"><CodeChip code={f.code || '—'} color={f.color} /><div><div className="font-bold text-[13px]">{f.name || 'Leave name'}</div><div className="text-[11.5px] text-slate-500">{f.category} · {f.unit}</div></div></div></Field>
+/home/z/hrms/src/app/(dashboard)/leave/setup/page.tsx:1219:                <b>Live preview:</b> {
+/home/z/hrms/src/app/(dashboard)/leave/approval-workflows/page.tsx:457:              {/* Live preview */}
+/home/z/hrms/src/app/(dashboard)/leave/approval-workflows/page.tsx:459:                <p className="text-[12px] font-bold text-emerald-700 mb-1">Preview of Apply Leave form:</p>
+/home/z/hrms/src/app/api/payroll/marqai-setup/route.ts:302:      // quick preview net at full attendance
+/home/z/hrms/src/app/(dashboard)/payroll/bank-files/page.tsx:563:              <p className="text-xs font-medium text-thb-text-secondary mb-2">File Content Preview</p>
+/home/z/hrms/src/app/(dashboard)/payroll/india-compliance/page.tsx:71:  const [preview, setPreview] = useState<{ format: string; summary: Record<string, unknown>; preview: string; fileName: string } | null>(null);
+/home/z/hrms/src/app/(dashboard)/payroll/india-compliance/page.tsx:126:      if (res.ok) setPreview({ format, summary: json.summary || {}, preview: json.preview || '', fileName: json.fileName || format });
+/home/z/hrms/src/app/(dashboard)/payroll/india-compliance/page.tsx:282:                    <FiFileText className="w-3.5 h-3.5" /> Preview
+/home/z/hrms/src/app/(dashboard)/payroll/india-compliance/page.tsx:296:        {/* Preview panel */}
+/home/z/hrms/src/app/(dashboard)/payroll/india-compliance/page.tsx:297:        {preview && (
+/home/z/hrms/src/app/(dashboard)/payroll/india-compliance/page.tsx:300:              <p className="text-xs font-medium text-thb-text-primary">{preview.format} — {preview.fileName}</p>
+/home/z/hrms/src/app/(dashboard)/payroll/india-compliance/page.tsx:301:              <button onClick={() => setPreview(null)} className="text-xs text-thb-text-muted hover:text-thb-text-primary">Close</button>
+/home/z/hrms/src/app/(dashboard)/payroll/india-compliance/page.tsx:304:              {Object.entries(preview.summary).map(([k, v]) => (
+/home/z/hrms/src/app/(dashboard)/payroll/india-compliance/page.tsx:308:            <pre className="text-[11px] leading-relaxed p-4 overflow-auto max-h-72 whitespace-pre-wrap text-thb-text-secondary">{preview.preview}{preview.preview.length >= 2000 ? '\n… (truncated preview — download for the full file)' : ''}</pre>
+/home/z/hrms/src/app/(dashboard)/payroll/attendance-corrections/page.tsx:474:                  <th className="px-4 py-2">Note Preview</th>
+/home/z/hrms/src/app/api/email-preview/route.ts:2: * Email Preview API
+/home/z/hrms/src/app/api/email-preview/route.ts:3: * GET /api/email-preview?eventKey=leave.applied&module=leave&tenantId=...
+/home/z/hrms/src/app/api/email-preview/route.ts:4: * GET /api/email-preview?list=1   → returns the catalog of all events
+/home/z/hrms/src/app/api/email-preview/route.ts:31:// ── Sample data for previews ───────────────────────────────────────
+/home/z/hrms/src/app/api/email-preview/route.ts:213:    // Auth check — admin only (preview is a dev/admin tool)
+/home/z/hrms/src/app/api/email-preview/route.ts:216:      return NextResponse.json({ error: 'Admin only — email preview is restricted' }, { status: 403, headers: cors() });
+/home/z/hrms/src/app/api/email-preview/route.ts:282:      footerNote: `This is a preview of the "${eventDef.name}" email template. Sample data is shown.`,
+/home/z/hrms/src/app/api/email-preview/route.ts:294:    console.error('[email-preview] error:', error);
+/home/z/hrms/src/app/api/email-preview/route.ts:295:    return NextResponse.json({ error: 'Failed to render email preview' }, { status: 500, headers: cors() });
+/home/z/hrms/src/app/(dashboard)/recruitment/page.tsx:2268:              <div className="mb-3 flex items-center justify-between"><div className="flex items-center gap-2"><FiEye className="h-4 w-4 text-emerald-700" /><h3 className="font-bold text-slate-900">Candidate Preview</h3></div><span className="text-[11px] text-slate-500">Desktop preview</span></div>
+/home/z/hrms/src/app/(dashboard)/recruitment/page.tsx:2271:                <div className="space-y-4 p-5"><div><h3 className="text-2xl font-extrabold text-slate-950">{jobForm.title || 'Job title'}</h3><p className="mt-1 text-sm text-slate-500">{departments.find(d => d.id === jobForm.departmentId)?.name || 'Department'} · {jobForm.location || 'Location'} · <span className="capitalize">{jobForm.type}</span></p></div><div className="flex flex-wrap gap-2 text-xs"><span className="rounded-full bg-emerald-50 px-3 py-1 font-semibold text-emerald-700">{jobForm.experience || 'Experience'}</span><span className="rounded-full bg-emerald-50 px-3 py-1 font-semibold text-emerald-700">{jobForm.salary || 'Salary not specified'}</span><span className="rounded-full bg-emerald-50 px-3 py-1 font-semibold text-emerald-700">{jobForm.vacancies || 1} opening(s)</span></div><div><h4 className="font-bold text-slate-900">About the Role</h4><p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-slate-600">{jobForm.description || 'Add a role summary to preview the candidate-facing description.'}</p></div><div><h4 className="font-bold text-slate-900">Requirements</h4><p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-slate-600">{jobForm.requirements || 'Add role requirements to preview them here.'}</p></div><div><h4 className="font-bold text-slate-900">Interview Process</h4><div className="mt-2 flex flex-wrap gap-2">{parseInterviewPlan(jobForm.interviewPlan).map((round, index) => <span key={`${round.name}-${index}`} className="rounded-lg border border-emerald-100 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-800">{index + 1}. {round.name || 'Unnamed round'}</span>)}</div></div><button type="button" disabled className="w-full rounded-lg bg-emerald-600 py-2.5 text-sm font-bold text-white opacity-70">Apply Now (Preview)</button></div>
+/home/z/hrms/src/app/(dashboard)/recruitment/page.tsx:3810:          {/* Raw text preview */}
+/home/z/hrms/src/app/api/offers/[id]/generate-pdf/route.ts:24: * (field name kept for compat — semantically a previewUrl), and returns
+/home/z/hrms/src/app/api/offers/[id]/generate-pdf/route.ts:25: * `{ pdfUrl, html, previewUrl }`.
+/home/z/hrms/src/app/api/offers/[id]/generate-pdf/route.ts:28: * returning `{ html }` so the UI can render the preview in an iframe.
+/home/z/hrms/src/app/api/offers/[id]/generate-pdf/route.ts:116:    // We store both the HTML (for preview) AND generate a PDF data URL using
+/home/z/hrms/src/app/api/offers/[id]/generate-pdf/route.ts:156:        details: `Generated offer preview for offer ${id}${template ? ` using template "${template.name}"` : ' (default template)'}`,
+/home/z/hrms/src/app/api/offers/[id]/generate-pdf/route.ts:163:        previewUrl: dataUrl,
+/home/z/hrms/src/app/(dashboard)/offers/dashboard/page.tsx:162:    router.push(`/offers/${o.id}/preview`);
+/home/z/hrms/src/app/api/offers/permissions/route.ts:21:  'select_template', 'generate_preview', 'download_pdf', 'submit_for_approval',
+/home/z/hrms/src/app/api/offers/permissions/route.ts:30:  manager:       Object.fromEntries(ALL_PERMISSIONS.map(p => [p, ['view_offers', 'generate_preview', 'download_pdf', 'view_offer_history'].includes(p)])),
+/home/z/hrms/src/app/(dashboard)/offers/[id]/preview/page.tsx:38:function OfferPreviewContent() {
+/home/z/hrms/src/app/(dashboard)/offers/[id]/preview/page.tsx:45:  const [previewHtml, setPreviewHtml] = useState('');
+/home/z/hrms/src/app/(dashboard)/offers/[id]/preview/page.tsx:66:          setPreviewHtml(decodeURIComponent(url.slice(commaIdx + 1)));
+/home/z/hrms/src/app/(dashboard)/offers/[id]/preview/page.tsx:68:          setPreviewHtml('');
+/home/z/hrms/src/app/(dashboard)/offers/[id]/preview/page.tsx:71:        setPreviewHtml('');
+/home/z/hrms/src/app/(dashboard)/offers/[id]/preview/page.tsx:96:        throw new Error(d.error || 'Failed to generate preview');
+/home/z/hrms/src/app/(dashboard)/offers/[id]/preview/page.tsx:99:      if (data.html) setPreviewHtml(data.html);
+/home/z/hrms/src/app/(dashboard)/offers/[id]/preview/page.tsx:104:          setPreviewHtml(decodeURIComponent(url.slice(commaIdx + 1)));
+/home/z/hrms/src/app/(dashboard)/offers/[id]/preview/page.tsx:107:      toast.success('Offer preview regenerated');
+/home/z/hrms/src/app/(dashboard)/offers/[id]/preview/page.tsx:165:            Offer Preview — {offer.candidateName}
+/home/z/hrms/src/app/(dashboard)/offers/[id]/preview/page.tsx:222:        {previewHtml ? (
+/home/z/hrms/src/app/(dashboard)/offers/[id]/preview/page.tsx:223:          <iframe title="Offer Letter Preview" srcDoc={previewHtml} className="w-full h-[800px] bg-white" sandbox="allow-same-origin allow-popups" />
+/home/z/hrms/src/app/(dashboard)/offers/[id]/preview/page.tsx:227:            <p className="text-thb-text-secondary font-medium">No preview generated yet</p>
+/home/z/hrms/src/app/(dashboard)/offers/[id]/preview/page.tsx:236:export default function OfferPreviewPage() {
+/home/z/hrms/src/app/(dashboard)/offers/[id]/preview/page.tsx:239:      <OfferPreviewContent />
+/home/z/hrms/src/app/(dashboard)/offers/page.tsx:262:    router.push(`/offers/${o.id}/preview`);
+/home/z/hrms/src/app/api/offers/webhooks/docusign/route.ts:65:    console.log(`[docusign-webhook] Payload preview: ${payloadSummary}`);
+/home/z/hrms/src/app/(dashboard)/offers/templates/page.tsx:229:  const [previewHtml, setPreviewHtml] = useState('');
+/home/z/hrms/src/app/(dashboard)/offers/templates/page.tsx:254:  // Re-render the preview whenever the form body changes
+/home/z/hrms/src/app/(dashboard)/offers/templates/page.tsx:261:        title: 'Offer Letter Preview',
+/home/z/hrms/src/app/(dashboard)/offers/templates/page.tsx:263:      setPreviewHtml(wrapped);
+/home/z/hrms/src/app/(dashboard)/offers/templates/page.tsx:265:      setPreviewHtml('<p style="color:#dc2626;">Preview rendering failed.</p>');
+/home/z/hrms/src/app/(dashboard)/offers/templates/page.tsx:303:  // storage needed) and renders in both the preview and the generated PDF.
+/home/z/hrms/src/app/(dashboard)/offers/templates/page.tsx:699:              {/* Right: Live Preview */}
+/home/z/hrms/src/app/(dashboard)/offers/templates/page.tsx:702:                  <label className="block text-xs font-medium text-thb-text-secondary">Live Preview (with sample data)</label>
+/home/z/hrms/src/app/(dashboard)/offers/templates/page.tsx:706:                  title="Template Preview"
+/home/z/hrms/src/app/(dashboard)/offers/templates/page.tsx:707:                  srcDoc={previewHtml}
+/home/z/hrms/src/app/api/admin/promote-tenant-admin/route.ts:10: * connected to (production, test, or preview).
+/home/z/hrms/src/app/(dashboard)/collaboration/chat/page.tsx:718:                  {/* Name + preview */}
+/home/z/hrms/src/app/(dashboard)/notes/page.tsx:600:                      {/* Preview */}
+/home/z/hrms/src/app/(dashboard)/attendance/overtime/page.tsx:9:import ApproverChainPreview from '@/components/ApproverChainPreview';
+/home/z/hrms/src/app/(dashboard)/attendance/overtime/page.tsx:263:          <ApproverChainPreview module="overtime" compact />
+/home/z/hrms/src/app/(dashboard)/attendance/policy-rules/page.tsx:24:import { AttendanceMockSettingsPreview } from '../MarqaitechAttendancePolicyPreview';
+/home/z/hrms/src/app/(dashboard)/attendance/policy-rules/page.tsx:217:  // Marqaitech Group gets the proposed editable preview on this same policy
+/home/z/hrms/src/app/(dashboard)/attendance/policy-rules/page.tsx:220:    return <AttendanceMockSettingsPreview />;
+/home/z/hrms/src/app/api/collaboration/feature-flags/route.ts:26:      'native_calling', 'ai_translation', 'file_preview', 'webrtc_group_calls',
+/home/z/hrms/src/app/(dashboard)/attendance/gatepass/page.tsx:9:import ApproverChainPreview from '@/components/ApproverChainPreview';
+/home/z/hrms/src/app/(dashboard)/attendance/gatepass/page.tsx:185:          <ApproverChainPreview module="gatepass" compact />
+/home/z/hrms/src/app/(dashboard)/attendance/wfh/page.tsx:9:import ApproverChainPreview from '@/components/ApproverChainPreview';
+/home/z/hrms/src/app/(dashboard)/attendance/wfh/page.tsx:112:  const [showPreview, setShowPreview] = useState(false);
+/home/z/hrms/src/app/(dashboard)/attendance/wfh/page.tsx:199:      setShowPreview(false);
+/home/z/hrms/src/app/(dashboard)/attendance/wfh/page.tsx:204:      setShowPreview(false);
+/home/z/hrms/src/app/(dashboard)/attendance/wfh/page.tsx:209:      setShowPreview(false);
+/home/z/hrms/src/app/(dashboard)/attendance/wfh/page.tsx:236:      setShowPreview(false);
+/home/z/hrms/src/app/(dashboard)/attendance/wfh/page.tsx:288:        <button onClick={() => { setShowForm(!showForm); setShowPreview(false); }} className="3boxes-btn-primary flex items-center gap-2">
+/home/z/hrms/src/app/(dashboard)/attendance/wfh/page.tsx:298:      {showForm && !showPreview && (
+/home/z/hrms/src/app/(dashboard)/attendance/wfh/page.tsx:411:            <button onClick={() => setShowPreview(true)} className="3boxes-btn-primary flex items-center gap-2 bg-cyan-600 hover:bg-cyan-700">
+/home/z/hrms/src/app/(dashboard)/attendance/wfh/page.tsx:412:              <FiInfo className="w-4 h-4" /> Preview & Submit
+/home/z/hrms/src/app/(dashboard)/attendance/wfh/page.tsx:418:      {/* Preview & Submit */}
+/home/z/hrms/src/app/(dashboard)/attendance/wfh/page.tsx:419:      {showForm && showPreview && (
+/home/z/hrms/src/app/(dashboard)/attendance/wfh/page.tsx:423:            <button onClick={() => setShowPreview(false)} className="text-slate-400 hover:text-slate-700 text-sm">← Edit</button>
+/home/z/hrms/src/app/(dashboard)/attendance/wfh/page.tsx:439:          {/* Approval chain preview */}
+/home/z/hrms/src/app/(dashboard)/attendance/wfh/page.tsx:458:          <ApproverChainPreview module="wfh" compact />
+/home/z/hrms/src/app/(dashboard)/attendance/wfh/page.tsx:460:            <button onClick={() => setShowPreview(false)} className="3boxes-btn-secondary">← Edit</button>
+/home/z/hrms/src/app/(dashboard)/attendance/MarqaitechAttendancePolicyPreview.tsx:47:const MOCK_KEY = 'attendance_mock_policy_preview';
+/home/z/hrms/src/app/(dashboard)/attendance/MarqaitechAttendancePolicyPreview.tsx:100:export function AttendanceMockSettingsPreview() {
+/home/z/hrms/src/app/(dashboard)/attendance/MarqaitechAttendancePolicyPreview.tsx:131:        // eslint-disable-next-line react-hooks/set-state-in-effect -- Reconcile browser preview after hydration.
+/home/z/hrms/src/app/(dashboard)/attendance/MarqaitechAttendancePolicyPreview.tsx:134:      } catch { /* keep preview defaults */ }
+/home/z/hrms/src/app/(dashboard)/attendance/MarqaitechAttendancePolicyPreview.tsx:138:  const savePreview = async () => {
+/home/z/hrms/src/app/(dashboard)/attendance/MarqaitechAttendancePolicyPreview.tsx:180:  const togglePreview = (key: 'saturdayWeekend' | 'sundayWeekend' | 'autoPresentManagement' | 'disableAppCheckin' | 'disableAppCheckout') => {
+/home/z/hrms/src/app/(dashboard)/attendance/MarqaitechAttendancePolicyPreview.tsx:204:            <><button onClick={savePreview} disabled={saving} className="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-3 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-60"><FiSave /> {saving ? 'Saving…' : 'Save policy'}</button><button onClick={cancelEdit} disabled={saving} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600"><FiX /> Cancel</button></>
+
+[Showing results with pagination = limit: 250]

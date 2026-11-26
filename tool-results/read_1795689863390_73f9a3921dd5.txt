@@ -1,0 +1,638 @@
+     1→     1→'use client';
+     2→     2→
+     3→     3→/* ═══════════════════════════════════════════════════════════════════════════
+     4→     4→   Schedule Interview — FULL-PAGE sub-tab (replaces the old right-side drawer).
+     5→     5→
+     6→     6→   Why a page: scheduling needs four decisions (candidate → panel → time →
+     7→     7→   details) plus a panel list with full conflict info. A dedicated sub-tab
+     8→     8→   inside the Scheduled Interviews screen gives all of that room — no cramped
+     9→     9→   side drawer, no modal.
+    10→    10→
+    11→    11→   Department is AUTO-SELECTED from the candidate's job posting and shown
+    12→    12→   read-only; the panel list is the employees of that department (their
+    13→    13→   availability — including WHICH interview blocks them — is checked live).
+    14→    14→
+    15→    15→   Removed per HR request: Evaluation areas, Round override, Panel lead.
+    16→    16→   The round stays fully automatic (from the job's interview plan).
+    17→    17→
+    18→    18→   Endpoints (unchanged):
+    19→    19→     GET  /api/recruitment?limit=200              applicants (via job postings)
+    20→    20→     GET  /api/interviews/panel-availability      availability + conflicts
+    21→    21→     POST /api/interviews                         schedule (round auto-computed)
+    22→    22→   ═══════════════════════════════════════════════════════════════════════════ */
+    23→    23→
+    24→    24→import { useEffect, useState, useCallback } from 'react';
+    25→    25→import { FiCalendar, FiClock, FiSearch, FiCheck, FiArrowLeft, FiVideo, FiMapPin } from 'react-icons/fi';
+    26→    26→import toast from 'react-hot-toast';
+    27→    27→
+    28→    28→function getAuthHeaders() {
+    29→    29→  const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
+    30→    30→  return { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+    31→    31→}
+    32→    32→
+    33→    33→interface InterviewLite {
+    34→    34→  id: string;
+    35→    35→  jobApplicationId: string;
+    36→    36→  status: string;
+    37→    37→  round?: number | null;
+    38→    38→  type: string;
+    39→    39→  date: string;
+    40→    40→  time: string | null;
+    41→    41→}
+    42→    42→
+    43→    43→interface Applicant {
+    44→    44→  id: string;
+    45→    45→  candidateName: string;
+    46→    46→  candidateEmail: string;
+    47→    47→  status: string;
+    48→    48→  jobPostingId: string;
+    49→    49→  jobPosting?: {
+    50→    50→    id: string;
+    51→    51→    title: string;
+    52→    52→    interviewPlan?: string | null;
+    53→    53→    department?: { id: string; name: string } | null;
+    54→    54→  } | null;
+    55→    55→}
+    56→    56→
+    57→    57→interface PanelEmployee {
+    58→    58→  id: string;
+    59→    59→  userId: string;
+    60→    60→  name: string;
+    61→    61→  email: string;
+    62→    62→  designation: string;
+    63→    63→  department: string;
+    64→    64→  role: string;
+    65→    65→  availability: string;
+    66→    66→  reason: string;
+    67→    67→  conflictTime: string;
+    68→    68→}
+    69→    69→
+    70→    70→const TYPE_LABELS: Record<string, string> = {
+    71→    71→  technical: 'Technical', hr: 'HR', managerial: 'Managerial', cultural: 'Cultural',
+    72→    72→  final: 'Final', offline_panel: 'Panel', ai: 'AI', portfolio: 'Portfolio Review',
+    73→    73→};
+    74→    74→
+    75→    75→const INPUT_CLS = 'h-[36px] w-full rounded-[8px] border border-slate-300 bg-white px-3 text-[12.5px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-green-500 focus:ring-2 focus:ring-green-500/15';
+    76→    76→const LABEL_CLS = 'block text-[10.5px] font-extrabold uppercase tracking-[0.5px] text-slate-500 mb-1';
+    77→    77→const BTN_PRI = 'inline-flex items-center justify-center gap-1.5 h-[36px] px-4 rounded-[9px] bg-green-600 text-white text-[12.5px] font-bold hover:bg-green-700 transition disabled:opacity-50 disabled:cursor-not-allowed shrink-0';
+    78→    78→const BTN_GHOST = 'inline-flex items-center justify-center gap-1.5 h-[36px] px-3.5 rounded-[9px] bg-white border border-slate-300 text-slate-600 text-[12.5px] font-bold hover:bg-slate-50 transition shrink-0';
+    79→    79→const AVAIL_CLS: Record<string, string> = {
+    80→    80→  Available: 'bg-green-50 text-green-700 border-green-200',
+    81→    81→  Busy: 'bg-amber-50 text-amber-700 border-amber-200',
+    82→    82→  'On Leave': 'bg-red-50 text-red-600 border-red-200',
+    83→    83→  Tentative: 'bg-blue-50 text-blue-700 border-blue-200',
+    84→    84→  'No Date Set': 'bg-slate-100 text-slate-500 border-slate-200',
+    85→    85→};
+    86→    86→
+    87→    87→/** Parse a job posting's interviewPlan JSON into round labels. */
+    88→    88→function parsePlan(plan?: string | null): string[] {
+    89→    89→  if (!plan) return [];
+    90→    90→  try {
+    91→    91→    const v = JSON.parse(plan);
+    92→    92→    if (!Array.isArray(v)) return [];
+    93→    93→    return v.map((entry: unknown, i: number) => {
+    94→    94→      if (typeof entry === 'string') return entry;
+    95→    95→      if (entry && typeof entry === 'object') {
+    96→    96→        const o = entry as Record<string, unknown>;
+    97→    97→        const t = (o.type as string) || (o.title as string) || (o.name as string);
+    98→    98→        if (t) return TYPE_LABELS[t] || t;
+    99→    99→      }
+   100→   100→      return `Round ${i + 1}`;
+   101→   101→    });
+   102→   102→  } catch { return []; }
+   103→   103→}
+   104→   104→
+   105→   105→export default function ScheduleScreen({
+   106→   106→  interviews, onScheduled, onBack,
+   107→   107→}: {
+   108→   108→  /** Current interview list — used for the plan rail (completed rounds) and the same-slot conflict check. */
+   109→   109→  interviews: InterviewLite[];
+   110→   110→  onScheduled: () => void;
+   111→   111→  onBack: () => void;
+   112→   112→}) {
+   113→   113→  /* ── data ── */
+   114→   114→  const [applicants, setApplicants] = useState<Applicant[]>([]);
+   115→   115→  const [panelMembers, setPanelMembers] = useState<PanelEmployee[]>([]);
+   116→   116→
+   117→   117→  /* ── selection / form ── */
+   118→   118→  const [applicantSearch, setApplicantSearch] = useState('');
+   119→   119→  const [showApplicantDropdown, setShowApplicantDropdown] = useState(false);
+   120→   120→  const [selectedAppId, setSelectedAppId] = useState('');
+   121→   121→  const [panelSearch, setPanelSearch] = useState('');
+   122→   122→  const [selectedPanelIds, setSelectedPanelIds] = useState<string[]>([]);
+   123→   123→  const [form, setForm] = useState({
+   124→   124→    type: 'technical', date: '', time: '10:00', duration: 60, mode: 'online',
+   125→   125→    location: '', meetingUrl: '', confirmationDeadline: '', feedbackDeadline: '',
+   126→   126→    instructions: '',
+   127→   127→  });
+   128→   128→  const [loadingPanel, setLoadingPanel] = useState(false);
+   129→   129→  const [scheduling, setScheduling] = useState(false);
+   130→   130→
+   131→   131→  const selectedApp = applicants.find(a => a.id === selectedAppId) || null;
+   132→   132→  const plan = parsePlan(selectedApp?.jobPosting?.interviewPlan);
+   133→   133→  const planTotal = plan.length;
+   134→   134→
+   135→   135→  /* ── DEPARTMENT: auto-selected from the job, read-only ── */
+   136→   136→  const selectedAppDept = selectedApp?.jobPosting?.department?.id || '';
+   137→   137→  const selectedAppDeptName = selectedApp?.jobPosting?.department?.name || '';
+   138→   138→
+   139→   139→  /* Completed rounds for the selected candidate (for the plan rail). */
+   140→   140→  const candidateInterviews = selectedAppId
+   141→   141→    ? interviews.filter(i => i.jobApplicationId === selectedAppId)
+   142→   142→    : [];
+   143→   143→  const doneRounds = candidateInterviews
+   144→   144→    .filter(i => i.status === 'completed')
+   145→   145→    .map(i => Number(i.round || 0));
+   146→   146→  const activeInterview = candidateInterviews.find(i => i.status === 'scheduled');
+   147→   147→  const autoRound = Math.max(0, ...doneRounds) + 1;
+   148→   148→
+   149→   149→  /* ── fetchers ── */
+   150→   150→  const fetchApplicants = useCallback(async () => {
+   151→   151→    try {
+   152→   152→      const res = await fetch('/api/recruitment?limit=200', { headers: getAuthHeaders() });
+   153→   153→      if (res.ok) {
+   154→   154→        const data = await res.json();
+   155→   155→        const jobs = data.jobPostings || [];
+   156→   156→        const allApps: Applicant[] = [];
+   157→   157→        for (const job of jobs) {
+   158→   158→          for (const app of job.applications || []) {
+   159→   159→            allApps.push({
+   160→   160→              ...app,
+   161→   161→              jobPosting: { id: job.id, title: job.title, interviewPlan: job.interviewPlan, department: job.department },
+   162→   162→              jobPostingId: job.id,
+   163→   163→            });
+   164→   164→          }
+   165→   165→        }
+   166→   166→        setApplicants(allApps);
+   167→   167→      }
+   168→   168→    } catch { /* dropdown just stays empty */ }
+   169→   169→  }, []);
+   170→   170→
+   171→   171→  const fetchPanelAvailability = useCallback(async () => {
+   172→   172→    if (!selectedAppDept) { setPanelMembers([]); return; }
+   173→   173→    setLoadingPanel(true);
+   174→   174→    try {
+   175→   175→      const params = new URLSearchParams({
+   176→   176→        departmentId: selectedAppDept,
+   177→   177→        duration: String(form.duration || 60),
+   178→   178→        interviewType: form.type,
+   179→   179→      });
+   180→   180→      if (form.date) {
+   181→   181→        params.set('date', form.date);
+   182→   182→        if (form.time) params.set('time', form.time);
+   183→   183→      }
+   184→   184→      const res = await fetch(`/api/interviews/panel-availability?${params}`, { headers: getAuthHeaders() });
+   185→   185→      if (res.ok) {
+   186→   186→        const data = await res.json();
+   187→   187→        setPanelMembers(data.employees || []);
+   188→   188→      }
+   189→   189→    } catch { /* non-fatal */ }
+   190→   190→    finally { setLoadingPanel(false); }
+   191→   191→  }, [selectedAppDept, form.date, form.time, form.duration, form.type]);
+   192→   192→
+   193→   193→  useEffect(() => {
+   194→   194→    queueMicrotask(() => fetchApplicants());
+   195→   195→  }, [fetchApplicants]);
+   196→   196→
+   197→   197→  useEffect(() => {
+   198→   198→    if (selectedAppDept) queueMicrotask(() => fetchPanelAvailability());
+   199→   199→    // eslint-disable-next-line react-hooks/exhaustive-deps
+   200→   200→  }, [selectedAppDept, form.date, form.time, form.duration, form.type]);
+   201→   201→
+   202→   202→  const handleSelectApplicant = (appId: string) => {
+   203→   203→    setSelectedAppId(appId);
+   204→   204→    setShowApplicantDropdown(false);
+   205→   205→    setApplicantSearch('');
+   206→   206→    setSelectedPanelIds([]);
+   207→   207→    const app = applicants.find(a => a.id === appId);
+   208→   208→    // Default the type to the job's plan next round when available.
+   209→   209→    const nextIdx = Math.max(0, ...interviews.filter(i => i.jobApplicationId === appId && i.status === 'completed').map(i => Number(i.round || 0)));
+   210→   210→    const planLabels = parsePlan(app?.jobPosting?.interviewPlan);
+   211→   211→    if (planLabels[nextIdx]) {
+   212→   212→      const match = Object.entries(TYPE_LABELS).find(([, lab]) => lab === planLabels[nextIdx]);
+   213→   213→      if (match) setForm(f => ({ ...f, type: match[0] }));
+   214→   214→    }
+   215→   215→  };
+   216→   216→
+   217→   217→  /* ── live validation (mirrors the API's post-submit guards, shown pre-submit) ── */
+   218→   218→  const selectedDate = form.date ? new Date(form.date) : null;
+   219→   219→  const today = new Date(); today.setHours(0, 0, 0, 0);
+   220→   220→  const pastDate = selectedDate ? selectedDate < today : false;
+   221→   221→  const sameSlotConflict = selectedApp && form.date
+   222→   222→    ? interviews.some(i => i.jobApplicationId === selectedApp.id && i.status === 'scheduled'
+   223→   223→        && new Date(i.date).toDateString() === new Date(form.date).toDateString())
+   224→   224→    : false;
+   225→   225→  const unavailableSelected = selectedPanelIds.filter(uid => {
+   226→   226→    const m = panelMembers.find(p => p.userId === uid);
+   227→   227→    return m && (m.availability === 'Busy' || m.availability === 'On Leave');
+   228→   228→  });
+   229→   229→
+   230→   230→  /* ── submit ── */
+   231→   231→  const handleSchedule = async () => {
+   232→   232→    if (!selectedAppId) { toast.error('Please select a candidate'); return; }
+   233→   233→    if (!form.date) { toast.error('Date is required'); return; }
+   234→   234→    if (pastDate) { toast.error('Interview date cannot be in the past'); return; }
+   235→   235→    if (!selectedAppDept) { toast.error('This candidate\'s job has no department — panel availability cannot be checked'); return; }
+   236→   236→    // Stage guard (mirrors the API's APPLICATION_NOT_INTERVIEW_READY rule):
+   237→   237→    // interviews can only be booked for candidates already in the Interview
+   238→   238→    // stage. Tell HR exactly where to make the move instead of a late 409.
+   239→   239→    if (selectedApp && selectedApp.status !== 'interview') {
+   240→   240→      toast.error(`This candidate is in ${(selectedApp.status || 'an ineligible').replace(/_/g, ' ')} status — move them to Interview first: Recruitment → Find Candidates → "Move to Interview".`, { duration: 7000 });
+   241→   241→      return;
+   242→   242→    }
+   243→   243→    if (selectedPanelIds.length === 0) { toast.error('Select at least one panel member'); return; }
+   244→   244→    if (unavailableSelected.length > 0) {
+   245→   245→      const names = unavailableSelected.map(uid => panelMembers.find(p => p.userId === uid)?.name).join(', ');
+   246→   246→      toast.error(`Cannot select unavailable members: ${names}`);
+   247→   247→      return;
+   248→   248→    }
+   249→   249→    setScheduling(true);
+   250→   250→    try {
+   251→   251→      const res = await fetch('/api/interviews', {
+   252→   252→        method: 'POST',
+   253→   253→        headers: getAuthHeaders(),
+   254→   254→        body: JSON.stringify({
+   255→   255→          jobApplicationId: selectedAppId,
+   256→   256→          type: form.type,
+   257→   257→          date: form.date,
+   258→   258→          time: form.time,
+   259→   259→          duration: Number(form.duration) || 60,
+   260→   260→          mode: form.mode,
+   261→   261→          location: form.location || undefined,
+   262→   262→          meetingUrl: form.meetingUrl || undefined,
+   263→   263→          panelMemberIds: selectedPanelIds,
+   264→   264→          confirmationDeadline: form.confirmationDeadline || undefined,
+   265→   265→          feedbackDeadline: form.feedbackDeadline || undefined,
+   266→   266→          instructions: form.instructions || undefined,
+   267→   267→        }),
+   268→   268→      });
+   269→   269→      const data = await res.json();
+   270→   270→      if (!res.ok) throw new Error(data.error || 'Failed to schedule interview');
+   271→   271→      toast.success(`Interview scheduled — Round ${data.round || autoRound}. Panel notified; the candidate is emailed once every interviewer accepts.`);
+   272→   272→      onScheduled();
+   273→   273→    } catch (err) {
+   274→   274→      toast.error(err instanceof Error ? err.message : 'Failed to schedule interview');
+   275→   275→    } finally {
+   276→   276→      setScheduling(false);
+   277→   277→    }
+   278→   278→  };
+   279→   279→
+   280→   280→  const filteredPanel = panelMembers.filter(m =>
+   281→   281→    !panelSearch || m.name.toLowerCase().includes(panelSearch.toLowerCase()) || m.email.toLowerCase().includes(panelSearch.toLowerCase())
+   282→   282→  );
+   283→   283→
+   284→   284→  const stepDone = {
+   285→   285→    candidate: !!selectedAppId,
+   286→   286→    panel: selectedPanelIds.length > 0,
+   287→   287→    schedule: !!form.date && !pastDate,
+   288→   288→  };
+   289→   289→
+   290→   290→  return (
+   291→   291→    <div className="flex flex-col gap-3" style={{ minHeight: 'calc(100vh - 8rem)' }}>
+   292→   292→      {/* header */}
+   293→   293→      <div className="flex flex-wrap items-center justify-between gap-3">
+   294→   294→        <div className="min-w-0">
+   295→   295→          <button onClick={onBack} className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-500 hover:text-green-700 transition mb-1">
+   296→   296→            <FiArrowLeft className="w-3.5 h-3.5" /> Back to Scheduled Interviews
+   297→   297→          </button>
+   298→   298→          <h1 className="text-[19px] font-bold text-slate-900 tracking-tight">Schedule Interview</h1>
+   299→   299→          <p className="text-[12px] text-slate-500 mt-0.5">
+   300→   300→            Department and round are automatic. Panel availability and conflicts are checked live — full conflict details are shown before you book.
+   301→   301→          </p>
+   302→   302→        </div>
+   303→   303→      </div>
+   304→   304→
+   305→   305→      {/* step rail */}
+   306→   306→      <div className="flex gap-2 pt-1">
+   307→   307→        {[
+   308→   308→          { key: 'candidate', label: '1 · Candidate' },
+   309→   309→          { key: 'panel', label: '2 · Panel (from job department)' },
+   310→   310→          { key: 'schedule', label: '3 · Schedule' },
+   311→   311→          { key: 'details', label: '4 · Details' },
+   312→   312→        ].map(s => {
+   313→   313→          const done = stepDone[s.key as keyof typeof stepDone];
+   314→   314→          return (
+   315→   315→            <div key={s.key} className="flex-1">
+   316→   316→              <div className={`h-1.5 rounded-full ${done ? 'bg-green-500' : 'bg-slate-200'}`} />
+   317→   317→              <span className={`block mt-1.5 text-[10px] font-extrabold tracking-wide ${done ? 'text-green-700' : 'text-slate-400'}`}>{s.label}</span>
+   318→   318→            </div>
+   319→   319→          );
+   320→   320→        })}
+   321→   321→      </div>
+   322→   322→
+   323→   323→      {/* body — wide two-column layout */}
+   324→   324→      <div className="grid gap-3 lg:grid-cols-2 flex-1">
+   325→   325→        {/* ── LEFT column: candidate + panel ── */}
+   326→   326→        <div className="flex flex-col gap-3">
+   327→   327→          {/* 1 · candidate */}
+   328→   328→          <section className="rounded-xl border border-slate-200 bg-white shadow-sm p-4">
+   329→   329→            <h3 className="text-[13px] font-extrabold text-slate-800 flex items-center gap-2 mb-1">
+   330→   330→              <span className={`w-[22px] h-[22px] rounded-full flex items-center justify-center text-[11px] font-extrabold ${stepDone.candidate ? 'bg-green-600 text-white' : 'bg-slate-200 text-slate-500'}`}>
+   331→   331→                {stepDone.candidate ? <FiCheck className="w-3 h-3" /> : '1'}
+   332→   332→              </span>
+   333→   333→              Candidate
+   334→   334→            </h3>
+   335→   335→            <p className="text-[11px] text-slate-400 mb-3 ml-[30px]">Picked from active pipelines — department, round, and plan come from the job automatically.</p>
+   336→   336→
+   337→   337→            {selectedApp ? (
+   338→   338→              <div className="flex items-center gap-3 rounded-[10px] border border-green-200 bg-green-50 px-3.5 py-3">
+   339→   339→                <div className="flex-1 min-w-0">
+   340→   340→                  <b className="block text-[13.5px] font-extrabold text-slate-800 truncate">{selectedApp.candidateName}</b>
+   341→   341→                  <span className="block text-[11px] text-slate-500 truncate mt-0.5">
+   342→   342→                    {selectedApp.candidateEmail} · {selectedApp.jobPosting?.title || '—'} · {selectedApp.status ? selectedApp.status.replace(/_/g, ' ') : ''}
+   343→   343→                    {activeInterview ? ' · has an active interview' : ''}
+   344→   344→                  </span>
+   345→   345→                </div>
+   346→   346→                <button
+   347→   347→                  onClick={() => { setSelectedAppId(''); setSelectedPanelIds([]); setShowApplicantDropdown(true); }}
+   348→   348→                  className="shrink-0 h-[30px] px-3 rounded-[8px] border border-slate-300 bg-white text-[11px] font-bold text-slate-600 hover:bg-slate-50"
+   349→   349→                >
+   350→   350→                  Change
+   351→   351→                </button>
+   352→   352→              </div>
+   353→   353→            ) : (
+   354→   354→              <div className="relative">
+   355→   355→                <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+   356→   356→                <input
+   357→   357→                  value={applicantSearch}
+   358→   358→                  onChange={e => { setApplicantSearch(e.target.value); setShowApplicantDropdown(true); }}
+   359→   359→                  onFocus={() => setShowApplicantDropdown(true)}
+   360→   360→                  placeholder="Search candidate by name or email…"
+   361→   361→                  className={INPUT_CLS + ' pl-9'}
+   362→   362→                />
+   363→   363→                {showApplicantDropdown && (
+   364→   364→                  <div className="absolute z-10 left-0 right-0 mt-1 max-h-64 overflow-auto rounded-[10px] border border-slate-200 bg-white shadow-lg">
+   365→   365→                    {applicants
+   366→   366→                      .filter(a => {
+   367→   367→                        const s = applicantSearch.toLowerCase();
+   368→   368→                        return !s || (a.candidateName || '').toLowerCase().includes(s) || (a.candidateEmail || '').toLowerCase().includes(s);
+   369→   369→                      })
+   370→   370→                      .slice(0, 40)
+   371→   371→                      .map(a => (
+   372→   372→                        <button
+   373→   373→                          key={a.id}
+   374→   374→                          onClick={() => handleSelectApplicant(a.id)}
+   375→   375→                          className="w-full text-left px-3.5 py-2.5 hover:bg-green-50 border-b border-slate-100 last:border-0"
+   376→   376→                        >
+   377→   377→                          <p className="text-[12.5px] font-bold text-slate-800 flex items-center gap-2">
+   378→   378→                            <span className="truncate">{a.candidateName}</span>
+   379→   379→                            {a.status && (
+   380→   380→                              <span className={`shrink-0 rounded-full border px-1.5 py-px text-[9px] font-extrabold uppercase tracking-wide ${a.status === 'interview' ? 'border-purple-200 bg-purple-50 text-purple-700' : a.status === 'shortlisted' ? 'border-amber-200 bg-amber-50 text-amber-700' : 'border-slate-200 bg-slate-50 text-slate-500'}`}>
+   381→   381→                                {a.status.replace(/_/g, ' ')}
+   382→   382→                              </span>
+   383→   383→                            )}
+   384→   384→                          </p>
+   385→   385→                          <p className="text-[10.5px] text-slate-400">{a.candidateEmail} · {a.jobPosting?.title || '—'}{a.status && a.status !== 'interview' ? ' — move to Interview from Find Candidates to schedule' : ''}</p>
+   386→   386→                        </button>
+   387→   387→                      ))}
+   388→   388→                    {applicants.length === 0 && <p className="px-3.5 py-4 text-[12px] text-slate-400">Loading candidates…</p>}
+   389→   389→                  </div>
+   390→   390→                )}
+   391→   391→              </div>
+   392→   392→            )}
+   393→   393→
+   394→   394→            {/* STAGE WARNING — interviews can only be booked from the Interview stage */}
+   395→   395→            {selectedApp && selectedApp.status !== 'interview' && (
+   396→   396→              <div className="mt-3 flex items-start gap-2 rounded-[10px] border border-amber-300 bg-amber-50 px-3.5 py-2.5">
+   397→   397→                <span className="mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-amber-500 text-[10px] font-extrabold text-white">!</span>
+   398→   398→                <p className="text-[11.5px] font-semibold text-amber-800">
+   399→   399→                  This candidate is in <b>{(selectedApp.status || 'an ineligible').replace(/_/g, ' ')}</b> status — interviews can only be scheduled after moving them to the Interview stage.
+   400→   400→                  Go to <b>Recruitment → Find Candidates</b> and use <b>“Move to Interview”</b>, then come back here to book the slot.
+   401→   401→                </p>
+   402→   402→              </div>
+   403→   403→            )}
+   404→   404→
+   405→   405→            {/* AUTO-SELECTED DEPARTMENT — read-only, straight from the job */}
+   406→   406→            <div className={`mt-3 rounded-[10px] border px-3.5 py-2.5 flex items-center gap-2.5 ${selectedAppDept ? 'border-teal-200 bg-teal-50' : 'border-slate-200 bg-slate-50'}`}>
+   407→   407→              <span className={`w-[22px] h-[22px] rounded-[7px] flex items-center justify-center text-[10px] font-extrabold shrink-0 ${selectedAppDept ? 'bg-teal-600 text-white' : 'bg-slate-300 text-white'}`}>
+   408→   408→                <FiMapPin className="w-3 h-3" />
+   409→   409→              </span>
+   410→   410→              <div className="min-w-0 flex-1">
+   411→   411→                <p className="text-[9.5px] font-extrabold uppercase tracking-[0.6px] text-teal-700">Department — auto-selected from the job</p>
+   412→   412→                <p className={`text-[12.5px] font-bold truncate ${selectedAppDept ? 'text-slate-800' : 'text-slate-400'}`}>
+   413→   413→                  {selectedAppDept ? selectedAppDeptName || 'Selected' : 'No department on this job'}
+   414→   414→                </p>
+   415→   415→              </div>
+   416→   416→              {selectedAppDept && <span className="shrink-0 inline-flex items-center gap-1 rounded-md border border-teal-300 bg-white px-1.5 py-0.5 text-[9.5px] font-extrabold text-teal-700"><FiCheck className="w-2.5 h-2.5" /> AUTO</span>}
+   417→   417→            </div>
+   418→   418→            <p className="text-[10px] text-slate-400 mt-1.5 ml-1">Panel members below come from this department — no dropdown needed.</p>
+   419→   419→
+   420→   420→            {/* plan rail */}
+   421→   421→            {selectedApp && planTotal > 0 && (
+   422→   422→              <div className="flex gap-1.5 mt-3">
+   423→   423→                {plan.map((label, idx) => {
+   424→   424→                  const r = idx + 1;
+   425→   425→                  const done = doneRounds.includes(r);
+   426→   426→                  const next = r === autoRound;
+   427→   427→                  return (
+   428→   428→                    <div
+   429→   429→                      key={idx}
+   430→   430→                      className={`relative flex-1 rounded-[9px] border px-2 py-1.5 bg-white
+   431→   431→                        ${done ? 'border-green-200 bg-green-50' : ''}
+   432→   432→                        ${next ? 'border-2 border-green-500 ring-2 ring-green-500/15' : !done ? 'border-slate-200' : ''}`}
+   433→   433→                    >
+   434→   434→                      {done && <span className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-green-500 text-white flex items-center justify-center text-[9px] font-extrabold">✓</span>}
+   435→   435→                      <p className={`text-[10px] font-extrabold ${done || next ? 'text-green-700' : 'text-slate-500'}`}>R{r} · {label}</p>
+   436→   436→                      <p className="text-[9.5px] text-slate-400 mt-0.5">{done ? 'cleared' : next ? 'next round' : 'pending'}</p>
+   437→   437→                      {next && <span className="inline-block mt-1 text-[8.5px] font-extrabold bg-green-600 text-white rounded px-1 py-px tracking-wide">AUTO</span>}
+   438→   438→                    </div>
+   439→   439→                  );
+   440→   440→                })}
+   441→   441→              </div>
+   442→   442→            )}
+   443→   443→            {selectedApp && planTotal === 0 && (
+   444→   444→              <p className="text-[10.5px] text-slate-400 mt-2">This job has no interview plan — the round number will be computed automatically.</p>
+   445→   445→            )}
+   446→   446→          </section>
+   447→   447→
+   448→   448→          {/* 2 · panel */}
+   449→   449→          <section className="rounded-xl border border-slate-200 bg-white shadow-sm p-4">
+   450→   450→            <h3 className="text-[13px] font-extrabold text-slate-800 flex items-center gap-2 mb-1">
+   451→   451→              <span className={`w-[22px] h-[22px] rounded-full flex items-center justify-center text-[11px] font-extrabold ${stepDone.panel ? 'bg-green-600 text-white' : 'bg-slate-200 text-slate-500'}`}>
+   452→   452→                {stepDone.panel ? <FiCheck className="w-3 h-3" /> : '2'}
+   453→   453→              </span>
+   454→   454→              Panel — {selectedAppDeptName || 'job department'} employees
+   455→   455→              <span className="ml-auto text-[11px] font-bold text-green-700">
+   456→   456→                {selectedPanelIds.length} selected · {panelMembers.length > 0 ? `${panelMembers.filter(m => m.availability === 'Available').length}/${panelMembers.length} available` : '—'}
+   457→   457→              </span>
+   458→   458→            </h3>
+   459→   459→            <p className="text-[11px] text-slate-400 mb-3 ml-[30px]">
+   460→   460→              Availability is checked against their interview calendar — if someone is busy, you see exactly which interview blocks them (candidate, date, time).
+   461→   461→            </p>
+   462→   462→
+   463→   463→            {!selectedApp && <p className="text-[12px] text-slate-400">Pick a candidate first — the panel list comes from the job&apos;s department automatically.</p>}
+   464→   464→            {selectedApp && (
+   465→   465→              <>
+   466→   466→                <div className="relative mb-2.5">
+   467→   467→                  <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
+   468→   468→                  <input value={panelSearch} onChange={e => setPanelSearch(e.target.value)} placeholder="Search employees…" className={INPUT_CLS + ' pl-9'} />
+   469→   469→                </div>
+   470→   470→                {loadingPanel && <p className="text-[12px] text-slate-400 py-3 text-center">Checking availability…</p>}
+   471→   471→                {!loadingPanel && filteredPanel.length === 0 && (
+   472→   472→                  <p className="text-[12px] text-slate-400 py-3 text-center">
+   473→   473→                    No employees found in <b>{selectedAppDeptName || 'this department'}</b>. Add employees to this department and they will appear here automatically.
+   474→   474→                  </p>
+   475→   475→                )}
+   476→   476→                <div className="max-h-[420px] overflow-y-auto pr-0.5">
+   477→   477→                  {filteredPanel.map(m => {
+   478→   478→                    const busy = m.availability === 'Busy' || m.availability === 'On Leave';
+   479→   479→                    const checked = selectedPanelIds.includes(m.userId);
+   480→   480→                    return (
+   481→   481→                      <div key={m.userId} className={`rounded-[10px] border px-3 py-2.5 mb-2 transition ${busy ? 'border-amber-200 bg-amber-50' : checked ? 'border-green-300 bg-green-50' : 'border-slate-200 bg-white hover:border-green-300'}`}>
+   482→   482→                        <button
+   483→   483→                          onClick={() => {
+   484→   484→                            if (busy) { toast.error(`${m.name} is ${m.availability} — ${m.reason || 'unavailable at this slot'}`); return; }
+   485→   485→                            setSelectedPanelIds(checked ? selectedPanelIds.filter(id => id !== m.userId) : [...selectedPanelIds, m.userId]);
+   486→   486→                          }}
+   487→   487→                          className="w-full flex items-center gap-3 text-left"
+   488→   488→                        >
+   489→   489→                          <span className={`w-[18px] h-[18px] rounded-[5px] border flex items-center justify-center shrink-0 ${checked ? 'bg-green-600 border-green-600 text-white' : 'border-slate-300 bg-white'}`}>
+   490→   490→                            {checked && <FiCheck className="w-3 h-3" />}
+   491→   491→                          </span>
+   492→   492→                          <div className="flex-1 min-w-0">
+   493→   493→                            <b className="block text-[12.5px] font-bold text-slate-800 truncate">{m.name}</b>
+   494→   494→                            <span className="block text-[10.5px] text-slate-400 truncate">{m.designation} · {m.email}</span>
+   495→   495→                          </div>
+   496→   496→                          <span className={`inline-flex rounded-[6px] border px-2 py-0.5 text-[10px] font-extrabold shrink-0 ${AVAIL_CLS[m.availability] || 'bg-slate-100 text-slate-500 border-slate-200'}`}>
+   497→   497→                            {m.availability}{m.availability === 'Busy' && m.conflictTime ? ` · ${m.conflictTime}` : ''}
+   498→   498→                          </span>
+   499→   499→                        </button>
+   500→   500→                        {/* FULL conflict info — HR sees exactly which interview blocks this employee */}
+   501→   501→                        {busy && m.reason && (
+   502→   502→                          <div className="mt-2 ml-[30px] rounded-[8px] border border-amber-200 bg-amber-50/80 px-2.5 py-1.5 text-[10.5px] text-amber-800 leading-relaxed">
+   503→   503→                            <b>Already booked{m.conflictTime ? ` (${m.conflictTime})` : ''}:</b> {m.reason} — pick another time or another panel member; HR cannot double-book.
+   504→   504→                          </div>
+   505→   505→                        )}
+   506→   506→                        {!busy && m.availability === 'No Date Set' && (
+   507→   507→                          <div className="mt-2 ml-[30px] text-[10px] text-slate-400">Pick a date to check live availability.</div>
+   508→   508→                        )}
+   509→   509→                        {!busy && m.availability === 'Tentative' && m.reason && (
+   510→   510→                          <div className="mt-2 ml-[30px] text-[10.5px] text-blue-700">{m.reason}</div>
+   511→   511→                        )}
+   512→   512→                      </div>
+   513→   513→                    );
+   514→   514→                  })}
+   515→   515→                </div>
+   516→   516→              </>
+   517→   517→            )}
+   518→   518→          </section>
+   519→   519→        </div>
+   520→   520→
+   521→   521→        {/* ── RIGHT column: schedule + details ── */}
+   522→   522→        <div className="flex flex-col gap-3">
+   523→   523→          {/* 3 · schedule */}
+   524→   524→          <section className="rounded-xl border border-slate-200 bg-white shadow-sm p-4">
+   525→   525→            <h3 className="text-[13px] font-extrabold text-slate-800 flex items-center gap-2 mb-1">
+   526→   526→              <span className={`w-[22px] h-[22px] rounded-full flex items-center justify-center text-[11px] font-extrabold ${stepDone.schedule ? 'bg-green-600 text-white' : 'bg-slate-200 text-slate-500'}`}>
+   527→   527→                {stepDone.schedule ? <FiCheck className="w-3 h-3" /> : '3'}
+   528→   528→              </span>
+   529→   529→              Schedule
+   530→   530→              <span className="ml-auto text-[11px] font-bold text-slate-400">Round {autoRound}{planTotal > 0 ? ` of ${planTotal}` : ''} — automatic</span>
+   531→   531→            </h3>
+   532→   532→            <p className={`text-[11px] mb-3 ml-[30px] ${sameSlotConflict ? 'text-amber-700 font-bold' : 'text-slate-400'}`}>
+   533→   533→              {sameSlotConflict
+   534→   534→                ? 'This candidate already has a scheduled interview on this date — the API will reject a same-slot duplicate.'
+   535→   535→                : 'Candidate has no other scheduled interview on this day.'}
+   536→   536→            </p>
+   537→   537→            <div className="grid grid-cols-2 gap-3">
+   538→   538→              <div>
+   539→   539→                <label className={LABEL_CLS}>Date <span className="text-red-500">*</span></label>
+   540→   540→                <input type="date" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} className={INPUT_CLS + (pastDate ? ' border-red-400' : '')} />
+   541→   541→              </div>
+   542→   542→              <div>
+   543→   543→                <label className={LABEL_CLS}>Time <span className="text-red-500">*</span></label>
+   544→   544→                <input type="time" value={form.time} onChange={e => setForm({ ...form, time: e.target.value })} className={INPUT_CLS} />
+   545→   545→              </div>
+   546→   546→              <div>
+   547→   547→                <label className={LABEL_CLS}>Duration</label>
+   548→   548→                <select value={form.duration} onChange={e => setForm({ ...form, duration: Number(e.target.value) })} className={INPUT_CLS}>
+   549→   549→                  {[30, 45, 60, 90].map(d => <option key={d} value={d}>{d} min</option>)}
+   550→   550→                </select>
+   551→   551→              </div>
+   552→   552→              <div>
+   553→   553→                <label className={LABEL_CLS}>Mode</label>
+   554→   554→                <select value={form.mode} onChange={e => setForm({ ...form, mode: e.target.value })} className={INPUT_CLS}>
+   555→   555→                  <option value="online">Video</option>
+   556→   556→                  <option value="onsite">Onsite</option>
+   557→   557→                  <option value="phone">Phone</option>
+   558→   558→                </select>
+   559→   559→              </div>
+   560→   560→              <div className="col-span-2">
+   561→   561→                <label className={LABEL_CLS}>{form.mode === 'onsite' ? 'Location' : 'Meeting link'}</label>
+   562→   562→                <div className="relative">
+   563→   563→                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">
+   564→   564→                    {form.mode === 'onsite' ? <FiMapPin className="w-3.5 h-3.5" /> : <FiVideo className="w-3.5 h-3.5" />}
+   565→   565→                  </span>
+   566→   566→                  <input
+   567→   567→                    value={form.mode === 'onsite' ? form.location : form.meetingUrl}
+   568→   568→                    onChange={e => setForm(form.mode === 'onsite' ? { ...form, location: e.target.value } : { ...form, meetingUrl: e.target.value })}
+   569→   569→                    placeholder={form.mode === 'onsite' ? 'e.g. Bengaluru HQ, Floor 4' : 'https://meet.google.com/…'}
+   570→   570→                    className={INPUT_CLS + ' pl-8'}
+   571→   571→                  />
+   572→   572→                </div>
+   573→   573→              </div>
+   574→   574→              <div>
+   575→   575→                <label className={LABEL_CLS}>Panel confirm by</label>
+   576→   576→                <input type="datetime-local" value={form.confirmationDeadline} onChange={e => setForm({ ...form, confirmationDeadline: e.target.value })} className={INPUT_CLS} />
+   577→   577→              </div>
+   578→   578→              <div>
+   579→   579→                <label className={LABEL_CLS}>Feedback due by</label>
+   580→   580→                <input type="datetime-local" value={form.feedbackDeadline} onChange={e => setForm({ ...form, feedbackDeadline: e.target.value })} className={INPUT_CLS} />
+   581→   581→              </div>
+   582→   582→            </div>
+   583→   583→          </section>
+   584→   584→
+   585→   585→          {/* 4 · details */}
+   586→   586→          <section className="rounded-xl border border-slate-200 bg-white shadow-sm p-4">
+   587→   587→            <h3 className="text-[13px] font-extrabold text-slate-800 flex items-center gap-2 mb-1">
+   588→   588→              <span className="w-[22px] h-[22px] rounded-full bg-slate-200 text-slate-500 flex items-center justify-center text-[11px] font-extrabold">4</span>
+   589→   589→              Details for the panel
+   590→   590→            </h3>
+   591→   591→            <p className="text-[11px] text-slate-400 mb-3 ml-[30px]">Shown to panel members in My Interviews — what this round should cover.</p>
+   592→   592→            <label className={LABEL_CLS}>Instructions from HR</label>
+   593→   593→            <textarea
+   594→   594→              rows={4}
+   595→   595→              value={form.instructions}
+   596→   596→              onChange={e => setForm({ ...form, instructions: e.target.value })}
+   597→   597→              placeholder="Anything specific the panel should probe…"
+   598→   598→              className="w-full rounded-[8px] border border-slate-300 bg-white px-3 py-2 text-[12.5px] text-slate-800 outline-none resize-none focus:border-green-500 focus:ring-2 focus:ring-green-500/15"
+   599→   599→            />
+   600→   600→            <div className="mt-3 rounded-[10px] border border-blue-200 bg-blue-50 px-3 py-2.5 text-[11px] text-blue-800 leading-relaxed">
+   601→   601→              <b>What happens after you schedule:</b> every selected panel member is invited to accept. The candidate is emailed only after <b>all</b> interviewers accept — until then the interview shows &quot;Panel acceptance pending X of Y&quot; on the Scheduled Interviews screen.
+   602→   602→            </div>
+   603→   603→          </section>
+   604→   604→
+   605→   605→          {/* live validation + submit */}
+   606→   606→          <div className="rounded-xl border border-slate-200 bg-white shadow-sm p-4 flex flex-col gap-2.5">
+   607→   607→            {pastDate ? (
+   608→   608→              <p className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11.5px] font-semibold text-red-600">
+   609→   609→                <FiClock className="w-4 h-4 shrink-0" /> Date is in the past — pick a future date.
+   610→   610→              </p>
+   611→   611→            ) : !selectedAppId ? (
+   612→   612→              <p className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11.5px] font-semibold text-slate-500">
+   613→   613→                <FiCalendar className="w-4 h-4 shrink-0" /> Pick a candidate to begin.
+   614→   614→              </p>
+   615→   615→            ) : sameSlotConflict ? (
+   616→   616→              <p className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11.5px] font-semibold text-amber-700">
+   617→   617→                <FiClock className="w-4 h-4 shrink-0" /> Candidate already has an interview on this date — complete or cancel it first.
+   618→   618→              </p>
+   619→   619→            ) : (
+   620→   620→              <p className="flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-[11.5px] font-semibold text-green-700">
+   621→   621→                <FiCheck className="w-4 h-4 shrink-0" />
+   622→   622→                No conflicts — candidate is free{panelMembers.length > 0 && `, ${panelMembers.filter(m => selectedPanelIds.includes(m.userId) && m.availability === 'Available').length} of ${selectedPanelIds.length} selected panel available`}.
+   623→   623→                {unavailableSelected.length > 0 && <span className="text-amber-700">Remove busy members before scheduling.</span>}
+   624→   624→              </p>
+   625→   625→            )}
+   626→   626→            <div className="flex gap-2 justify-end">
+   627→   627→              <button onClick={onBack} className={BTN_GHOST}>Cancel</button>
+   628→   628→              <button onClick={handleSchedule} disabled={scheduling} className={BTN_PRI}>
+   629→   629→                <FiCalendar className="w-4 h-4" /> {scheduling ? 'Scheduling…' : 'Schedule Interview'}
+   630→   630→              </button>
+   631→   631→            </div>
+   632→   632→          </div>
+   633→   633→        </div>
+   634→   634→      </div>
+   635→   635→    </div>
+   636→   636→  );
+   637→   637→}
+   638→   638→
