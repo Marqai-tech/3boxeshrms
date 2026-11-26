@@ -1,0 +1,1007 @@
+     1→'use client';
+     2→
+     3→/* Task 4-c — Document Management (Preboarding BRD 5.8) — REWORKED per mock screens.
+     4→ *
+     5→ * Two-level flow (replaces the old single cross-candidate queue):
+     6→ *   Level 1  Candidates list — one row per candidate with a document summary
+     7→ *            ("2 approved · 3 pending review · 1 resubmit") + BGV chip +
+     8→ *            "View candidate" action.
+     9→ *   Level 2  Candidate workspace — opened by "View candidate":
+    10→ *            • candidate header (avatar, job · PRE-id, submitted date, Initiate BGV)
+    11→ *            • 4 summary cards (Required / Approved / Pending review / Resubmission requested)
+    12→ *            • Documents table (Document | Submitted | Status | Action: View/Review)
+    13→ *            • Right preview panel: universal viewer (image / PDF / Word),
+    14→ *              Download + Open full preview, Approve / Reject / Request
+    15→ *              resubmission with reason + due-date form.
+    16→ *            • Activity timeline.
+    17→ *
+    18→ * Verification & Approvals (BRD 5.9) is merged here — /preboarding/verification
+    19→ * redirects to this page.
+    20→ *
+    21→ * Uses live contracts:
+    22→ *   GET   /api/preboarding/brd/pipeline                       (level 1 candidates)
+    23→ *   GET   /api/preboarding/brd/documents?candidateId=<id>     (level 2 docs, light rows)
+    24→ *   PATCH /api/preboarding/brd/documents                      {documentId, action, remarks}
+    25→ *   GET   /api/preboarding/brd/activity?candidateEmail=<e>    (activity timeline)
+    26→ *   GET   /api/preboarding/brd/documents/<id>/file            (file bytes — viewer)
+    27→ */
+    28→
+    29→import { useCallback, useEffect, useMemo, useState } from 'react';
+    30→import { useRouter } from 'next/navigation';
+    31→import toast from 'react-hot-toast';
+    32→import {
+    33→  FiArrowLeft,
+    34→  FiCheckCircle,
+    35→  FiChevronRight,
+    36→  FiCornerUpLeft,
+    37→  FiDownload,
+    38→  FiFile,
+    39→  FiFileText,
+    40→  FiInfo,
+    41→  FiLock,
+    42→  FiRefreshCw,
+    43→  FiSearch,
+    44→  FiShield,
+    45→  FiUser,
+    46→  FiX,
+    47→  FiXCircle,
+    48→} from 'react-icons/fi';
+    49→import DocumentPreview from '@/components/preboarding/DocumentPreview';
+    50→import BgvPanel from '@/components/preboarding/BgvPanel';
+    51→
+    52→/* ── Auth helper ── */
+    53→function getAuthHeaders() {
+    54→  const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
+    55→  return { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+    56→}
+    57→
+    58→/* ── Types ── */
+    59→interface DocVersion {
+    60→  id: string;
+    61→  version: number;
+    62→  fileName: string | null;
+    63→  fileSize: number | null;
+    64→  status: string | null;
+    65→  uploadedAt: string | null;
+    66→  archivedAt: string;
+    67→  viewUrl: string;
+    68→  downloadUrl: string;
+    69→}
+    70→
+    71→interface PipelineDoc {
+    72→  id: string;
+    73→  documentType: string | null;
+    74→  documentLabel: string | null;
+    75→  status: string;
+    76→  reviewNotes: string | null;
+    77→  uploadedAt: string | null;
+    78→  fileName: string | null;
+    79→}
+    80→
+    81→interface PipelineCandidate {
+    82→  id: string;
+    83→  preboardingId: string | null;
+    84→  candidateName: string;
+    85→  candidateEmail: string | null;
+    86→  jobTitle: string | null;
+    87→  department: string | null;
+    88→  stageLabel: string;
+    89→  bgvStatus: string;
+    90→  portalSubmittedAt: string | null;
+    91→  joiningDate: string | null;
+    92→  documentStatus: string;
+    93→  readinessPercent: number;
+    94→  documents: PipelineDoc[];
+    95→}
+    96→
+    97→interface WorkspaceDoc {
+    98→  id: string;
+    99→  documentType: string;
+   100→  documentLabel: string;
+   101→  status: string;
+   102→  reviewNotes?: string | null;
+   103→  uploadedAt?: string | null;
+   104→  fileName?: string | null;
+   105→  fileSize?: number | null;
+   106→  mimeType?: string | null;
+   107→  fileMimeType?: string | null;
+   108→  reviewedAt?: string | null;
+   109→  reviewedBy?: string | null;
+   110→  documentNumber?: string | null;
+   111→  issueDate?: string | null;
+   112→  expiryDate?: string | null;
+   113→  version?: number | null;
+   114→  expired?: boolean;
+   115→  versions?: DocVersion[];
+   116→  hasFile: boolean;
+   117→  viewUrl?: string | null;
+   118→  downloadUrl?: string | null;
+   119→  candidateName?: string | null;
+   120→  candidateEmail?: string | null;
+   121→  preboardingId?: string | null;
+   122→  jobTitle?: string | null;
+   123→}
+   124→
+   125→interface ActivityItem {
+   126→  id: string;
+   127→  action: string;
+   128→  details: string | null;
+   129→  createdAt: string;
+   130→  userName?: string | null;
+   131→}
+   132→
+   133→/* ── Status presentation (mock vocabulary) ── */
+   134→const STATUS_META: Record<string, { label: string; chip: string }> = {
+   135→  approved: { label: 'Approved', chip: 'bg-emerald-100 text-emerald-700' },
+   136→  submitted: { label: 'Pending review', chip: 'bg-amber-100 text-amber-700' },
+   137→  pending: { label: 'Not submitted', chip: 'bg-slate-100 text-slate-500' },
+   138→  resubmission_requested: { label: 'Resubmission requested', chip: 'bg-orange-100 text-orange-700' },
+   139→  rejected: { label: 'Rejected', chip: 'bg-red-100 text-red-700' },
+   140→};
+   141→
+   142→function statusMeta(status: string) {
+   143→  return STATUS_META[status] || { label: status.replace(/_/g, ' '), chip: 'bg-slate-100 text-slate-600' };
+   144→}
+   145→
+   146→const BGV_META: Record<string, { label: string; chip: string }> = {
+   147→  pending: { label: 'Not initiated', chip: 'bg-slate-100 text-slate-600' },
+   148→  not_initiated: { label: 'Not initiated', chip: 'bg-slate-100 text-slate-600' },
+   149→  in_progress: { label: 'In progress', chip: 'bg-violet-100 text-violet-700' },
+   150→  completed: { label: 'Cleared', chip: 'bg-emerald-100 text-emerald-700' },
+   151→  approved_by_hr: { label: 'Cleared', chip: 'bg-emerald-100 text-emerald-700' },
+   152→  rejected_by_hr: { label: ' flagged', chip: 'bg-red-100 text-red-700' },
+   153→};
+   154→
+   155→function bgvMeta(status?: string | null) {
+   156→  const key = String(status || 'pending').toLowerCase();
+   157→  return BGV_META[key] || { label: key.replace(/_/g, ' '), chip: 'bg-slate-100 text-slate-600' };
+   158→}
+   159→
+   160→/* ── Date helpers ── */
+   161→function fmtDateTime(iso?: string | null): string {
+   162→  if (!iso) return '—';
+   163→  const d = new Date(iso);
+   164→  if (Number.isNaN(d.getTime())) return String(iso);
+   165→  return `${d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}, ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
+   166→}
+   167→
+   168→function fmtDate(iso?: string | null): string {
+   169→  if (!iso) return '—';
+   170→  const d = new Date(iso);
+   171→  if (Number.isNaN(d.getTime())) return String(iso);
+   172→  return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+   173→}
+   174→
+   175→function initials(name?: string | null): string {
+   176→  return String(name || '?')
+   177→    .split(/\s+/)
+   178→    .filter(Boolean)
+   179→    .slice(0, 2)
+   180→    .map((w) => w[0]?.toUpperCase())
+   181→    .join('') || '?';
+   182→}
+   183→
+   184→const AVATAR_COLORS = ['bg-teal-600', 'bg-violet-600', 'bg-rose-500', 'bg-amber-500', 'bg-emerald-600', 'bg-sky-600'];
+   185→function avatarColor(name?: string | null): string {
+   186→  let h = 0;
+   187→  for (const ch of String(name || '')) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+   188→  return AVATAR_COLORS[h % AVATAR_COLORS.length];
+   189→}
+   190→
+   191→/* ── Per-candidate document summary (mock wording) ── */
+   192→interface DocSummary { total: number; approved: number; pendingReview: number; resubmission: number; notSubmitted: number }
+   193→function summarize(docs: { status: string }[]): DocSummary {
+   194→  const s = { total: docs.length, approved: 0, pendingReview: 0, resubmission: 0, notSubmitted: 0 };
+   195→  for (const d of docs) {
+   196→    if (d.status === 'approved') s.approved += 1;
+   197→    else if (d.status === 'submitted') s.pendingReview += 1;
+   198→    else if (d.status === 'resubmission_requested' || d.status === 'rejected') s.resubmission += 1;
+   199→    else s.notSubmitted += 1;
+   200→  }
+   201→  return s;
+   202→}
+   203→function summaryText(s: DocSummary): string {
+   204→  if (s.total === 0) return 'No documents';
+   205→  const parts: string[] = [];
+   206→  if (s.approved) parts.push(`${s.approved} approved`);
+   207→  if (s.pendingReview) parts.push(`${s.pendingReview} pending review`);
+   208→  if (s.resubmission) parts.push(`${s.resubmission} resubmit`);
+   209→  if (s.notSubmitted) parts.push(`${s.notSubmitted} not submitted`);
+   210→  if (parts.length === 0) return `${s.total} required`;
+   211→  return parts.join(' · ');
+   212→}
+   213→
+   214→type ListFilter = 'all' | 'pending_review' | 'approved' | 'resubmission' | 'action_needed';
+   215→
+   216→const LIST_FILTERS: { key: ListFilter; label: string }[] = [
+   217→  { key: 'all', label: 'All candidates' },
+   218→  { key: 'action_needed', label: 'Action needed' },
+   219→  { key: 'pending_review', label: 'Pending review' },
+   220→  { key: 'approved', label: 'All approved' },
+   221→  { key: 'resubmission', label: 'Resubmission requested' },
+   222→];
+   223→
+   224→/* ════════════════════════════ PAGE ════════════════════════════ */
+   225→export default function PreboardingDocumentsPage() {
+   226→  const router = useRouter();
+   227→  const [view, setView] = useState<'list' | 'candidate'>('list');
+   228→  const [selectedCandidate, setSelectedCandidate] = useState<PipelineCandidate | null>(null);
+   229→
+   230→  return (
+   231→    <div className="max-w-[1500px] mx-auto px-4 sm:px-6 py-6">
+   232→      {view === 'list' || !selectedCandidate ? (
+   233→        <CandidatesList
+   234→          onOpen={(c) => {
+   235→            setSelectedCandidate(c);
+   236→            setView('candidate');
+   237→            window.setTimeout(() => window.scrollTo({ top: 0, behavior: 'smooth' }), 0);
+   238→          }}
+   239→        />
+   240→      ) : (
+   241→        <>
+   242→          <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-sm mb-3">
+   243→            <button onClick={() => { setView('list'); setSelectedCandidate(null); }} className="text-teal-700 hover:text-teal-800 font-medium">Documents</button>
+   244→            <FiChevronRight className="w-3.5 h-3.5 text-slate-400" />
+   245→            <span className="text-slate-500">{selectedCandidate.candidateName}</span>
+   246→          </nav>
+   247→          <CandidateWorkspace
+   248→            key={selectedCandidate.id}
+   249→            candidate={selectedCandidate}
+   250→            onBack={() => { setView('list'); setSelectedCandidate(null); }}
+   251→            onInitiateBgv={() => {
+   252→              // Per the vendor-access brief: BGV lives on the SAME candidate
+   253→              // workspace — scroll to the inline BGV panel.
+   254→              window.setTimeout(() => {
+   255→                document.querySelector('[data-testid="bgv-panel"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+   256→              }, 100);
+   257→            }}
+   258→          />
+   259→        </>
+   260→      )}
+   261→    </div>
+   262→  );
+   263→}
+   264→
+   265→/* ════════════════════ LEVEL 1 — CANDIDATES LIST ════════════════════ */
+   266→function CandidatesList({ onOpen }: { onOpen: (c: PipelineCandidate) => void }) {
+   267→  const [candidates, setCandidates] = useState<PipelineCandidate[]>([]);
+   268→  const [loading, setLoading] = useState(true);
+   269→  const [loadError, setLoadError] = useState<string | null>(null);
+   270→  const [search, setSearch] = useState('');
+   271→  const [filter, setFilter] = useState<ListFilter>('all');
+   272→
+   273→  const load = useCallback(async () => {
+   274→    setLoading(true);
+   275→    setLoadError(null);
+   276→    try {
+   277→      const res = await fetch('/api/preboarding/brd/pipeline', { headers: getAuthHeaders() });
+   278→      if (!res.ok) {
+   279→        const body = await res.json().catch(() => ({}));
+   280→        setLoadError(body.error || `Failed to load candidates (${res.status}).`);
+   281→        return;
+   282→      }
+   283→      const body = await res.json();
+   284→      setCandidates(Array.isArray(body.candidates) ? body.candidates : []);
+   285→    } catch {
+   286→      setLoadError('Network error — could not load candidates.');
+   287→    } finally {
+   288→      setLoading(false);
+   289→    }
+   290→  }, []);
+   291→
+   292→  useEffect(() => {
+   293→    queueMicrotask(() => void load());
+   294→  }, [load]);
+   295→
+   296→  const filtered = useMemo(() => {
+   297→    const q = search.trim().toLowerCase();
+   298→    return candidates.filter((c) => {
+   299→      const matchQ = !q ||
+   300→        c.candidateName?.toLowerCase().includes(q) ||
+   301→        c.candidateEmail?.toLowerCase().includes(q) ||
+   302→        c.preboardingId?.toLowerCase().includes(q) ||
+   303→        c.jobTitle?.toLowerCase().includes(q);
+   304→      const s = summarize(c.documents || []);
+   305→      const matchF =
+   306→        filter === 'all' ||
+   307→        (filter === 'pending_review' && s.pendingReview > 0) ||
+   308→        (filter === 'approved' && s.total > 0 && s.approved === s.total) ||
+   309→        (filter === 'resubmission' && s.resubmission > 0) ||
+   310→        (filter === 'action_needed' && (s.pendingReview > 0 || s.resubmission > 0));
+   311→      return matchQ && matchF;
+   312→    });
+   313→  }, [candidates, search, filter]);
+   314→
+   315→  const totalPendingReview = useMemo(
+   316→    () => candidates.reduce((acc, c) => acc + summarize(c.documents || []).pendingReview, 0),
+   317→    [candidates],
+   318→  );
+   319→  const totalResubmission = useMemo(
+   320→    () => candidates.reduce((acc, c) => acc + summarize(c.documents || []).resubmission, 0),
+   321→    [candidates],
+   322→  );
+   323→
+   324→  return (
+   325→    <div className="space-y-5">
+   326→      {/* Header */}
+   327→      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+   328→        <div>
+   329→          <h1 className="text-xl font-bold text-slate-800">Documents</h1>
+   330→          <p className="text-sm text-slate-500 mt-0.5">
+   331→            Review, approve or reject documents submitted by preboarding candidates — open a candidate to see their documents.
+   332→          </p>
+   333→        </div>
+   334→        <button
+   335→          onClick={() => void load()}
+   336→          className="inline-flex items-center gap-2 border border-slate-300 text-slate-700 hover:bg-slate-50 text-sm font-medium px-3.5 py-2 rounded-lg self-start sm:self-auto"
+   337→        >
+   338→          <FiRefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
+   339→        </button>
+   340→      </div>
+   341→
+   342→      {/* Overview strip */}
+   343→      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+   344→        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+   345→          <p className="text-xs text-slate-500">Candidates</p>
+   346→          <p className="text-2xl font-bold text-slate-800 mt-1">{candidates.length}</p>
+   347→        </div>
+   348→        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+   349→          <p className="text-xs text-slate-500">Documents pending review</p>
+   350→          <p className="text-2xl font-bold text-amber-600 mt-1">{loading ? '…' : totalPendingReview}</p>
+   351→        </div>
+   352→        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+   353→          <p className="text-xs text-slate-500">Resubmission requested</p>
+   354→          <p className="text-2xl font-bold text-orange-600 mt-1">{loading ? '…' : totalResubmission}</p>
+   355→        </div>
+   356→      </div>
+   357→
+   358→      {/* Filters */}
+   359→      <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 flex flex-col md:flex-row gap-3 md:items-center">
+   360→        <div className="relative flex-1 min-w-0">
+   361→          <FiSearch className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
+   362→          <input
+   363→            type="text"
+   364→            value={search}
+   365→            onChange={(e) => setSearch(e.target.value)}
+   366→            placeholder="Search candidates by name, email, PRE-id or job…"
+   367→            className="border border-slate-300 rounded-lg pl-9 pr-3 py-2 text-sm w-full"
+   368→            aria-label="Search candidates"
+   369→          />
+   370→        </div>
+   371→        <div className="flex flex-wrap gap-1.5">
+   372→          {LIST_FILTERS.map((f) => (
+   373→            <button
+   374→              key={f.key}
+   375→              onClick={() => setFilter(f.key)}
+   376→              className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${
+   377→                filter === f.key ? 'border-teal-600 bg-teal-600 text-white' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+   378→              }`}
+   379→            >
+   380→              {f.label}
+   381→            </button>
+   382→          ))}
+   383→        </div>
+   384→      </div>
+   385→
+   386→      {/* Table */}
+   387→      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+   388→        {loadError ? (
+   389→          <div className="p-12 text-center">
+   390→            <FiInfo className="w-10 h-10 text-red-300 mx-auto mb-3" />
+   391→            <p className="text-sm font-medium text-slate-700">{loadError}</p>
+   392→            <button onClick={() => void load()} className="mt-4 inline-flex items-center gap-2 bg-teal-600 hover:bg-teal-700 text-white text-sm font-medium px-3.5 py-2 rounded-lg">
+   393→              <FiRefreshCw className="w-4 h-4" /> Retry
+   394→            </button>
+   395→          </div>
+   396→        ) : loading ? (
+   397→          <div className="p-5 space-y-3" aria-label="Loading candidates">
+   398→            {[0, 1, 2, 3].map((i) => <div key={i} className="h-14 bg-slate-100 rounded-lg animate-pulse" />)}
+   399→          </div>
+   400→        ) : filtered.length === 0 ? (
+   401→          <div className="p-12 text-center">
+   402→            <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
+   403→              <FiUser className="w-6 h-6" />
+   404→            </div>
+   405→            <p className="text-sm font-medium text-slate-600">No candidates found</p>
+   406→            <p className="text-xs text-slate-400 mt-1">Try a different search term or filter.</p>
+   407→          </div>
+   408→        ) : (
+   409→          <div className="overflow-x-auto">
+   410→            <table className="min-w-[860px] w-full text-sm">
+   411→              <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+   412→                <tr>
+   413→                  <th className="text-left px-4 py-3 font-medium">Candidate</th>
+   414→                  <th className="text-left px-4 py-3 font-medium">Job</th>
+   415→                  <th className="text-left px-4 py-3 font-medium">Documents</th>
+   416→                  <th className="text-left px-4 py-3 font-medium">BGV</th>
+   417→                  <th className="text-right px-4 py-3 font-medium">Action</th>
+   418→                </tr>
+   419→              </thead>
+   420→              <tbody className="divide-y divide-slate-100">
+   421→                {filtered.map((c) => {
+   422→                  const s = summarize(c.documents || []);
+   423→                  const bgv = bgvMeta(c.bgvStatus);
+   424→                  return (
+   425→                    <tr key={c.id} className="hover:bg-slate-50/60">
+   426→                      <td className="px-4 py-3.5">
+   427→                        <div className="flex items-center gap-3">
+   428→                          <span className={`w-9 h-9 rounded-full text-white text-xs font-semibold flex items-center justify-center shrink-0 ${avatarColor(c.candidateName)}`}>
+   429→                            {initials(c.candidateName)}
+   430→                          </span>
+   431→                          <div className="min-w-0">
+   432→                            <p className="font-medium text-slate-800 truncate">{c.candidateName || 'Unknown candidate'}</p>
+   433→                            <p className="text-xs text-slate-400 truncate">{c.candidateEmail || c.preboardingId || '—'}</p>
+   434→                          </div>
+   435→                        </div>
+   436→                      </td>
+   437→                      <td className="px-4 py-3.5">
+   438→                        <p className="text-slate-700">{c.jobTitle || '—'}</p>
+   439→                        <p className="text-xs text-slate-400">{c.preboardingId || ''}</p>
+   440→                      </td>
+   441→                      <td className="px-4 py-3.5">
+   442→                        <div className="flex items-center gap-2 flex-wrap">
+   443→                          <span className="text-slate-700">{summaryText(s)}</span>
+   444→                          {s.resubmission > 0 ? <span className="w-2 h-2 rounded-full bg-orange-500" title="Resubmission requested" /> : null}
+   445→                        </div>
+   446→                        <p className="text-xs text-slate-400 mt-0.5">{s.total} document{s.total === 1 ? '' : 's'} required</p>
+   447→                      </td>
+   448→                      <td className="px-4 py-3.5">
+   449→                        <span className={`px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${bgv.chip}`}>{bgv.label}</span>
+   450→                      </td>
+   451→                      <td className="px-4 py-3.5 text-right">
+   452→                        <button
+   453→                          onClick={() => onOpen(c)}
+   454→                          className="inline-flex items-center gap-1.5 border border-teal-600 text-teal-700 hover:bg-teal-600 hover:text-white text-xs font-medium px-3 py-1.5 rounded-lg transition-colors"
+   455→                        >
+   456→                          View candidate <FiChevronRight className="w-3.5 h-3.5" />
+   457→                        </button>
+   458→                      </td>
+   459→                    </tr>
+   460→                  );
+   461→                })}
+   462→              </tbody>
+   463→            </table>
+   464→          </div>
+   465→        )}
+   466→      </div>
+   467→
+   468→      <p className="text-xs text-slate-400 flex items-center gap-1.5">
+   469→        <FiInfo className="w-3.5 h-3.5" /> Select <span className="font-medium text-slate-500">View candidate</span> to review that candidate&apos;s documents.
+   470→      </p>
+   471→    </div>
+   472→  );
+   473→}
+   474→
+   475→/* ════════════════ LEVEL 2 — CANDIDATE DOCUMENTS WORKSPACE ════════════════ */
+   476→function CandidateWorkspace({
+   477→  candidate,
+   478→  onBack,
+   479→  onInitiateBgv,
+   480→}: {
+   481→  candidate: PipelineCandidate;
+   482→  onBack: () => void;
+   483→  onInitiateBgv: () => void;
+   484→}) {
+   485→  const [docs, setDocs] = useState<WorkspaceDoc[]>([]);
+   486→  const [loading, setLoading] = useState(true);
+   487→  const [loadError, setLoadError] = useState<string | null>(null);
+   488→  const [selectedId, setSelectedId] = useState<string | null>(null);
+   489→  const [activity, setActivity] = useState<ActivityItem[]>([]);
+   490→  const [activityLoading, setActivityLoading] = useState(true);
+   491→
+   492→  /* action form: reject | resubmit */
+   493→  const [formMode, setFormMode] = useState<'reject' | 'resubmit' | null>(null);
+   494→  const [reason, setReason] = useState('');
+   495→  const [dueDate, setDueDate] = useState('');
+   496→  const [notify, setNotify] = useState(true);
+   497→  const [busy, setBusy] = useState(false);
+   498→
+   499→  const loadDocs = useCallback(async () => {
+   500→    setLoading(true);
+   501→    setLoadError(null);
+   502→    try {
+   503→      const res = await fetch(`/api/preboarding/brd/documents?candidateId=${encodeURIComponent(candidate.id)}`, { headers: getAuthHeaders() });
+   504→      if (!res.ok) {
+   505→        const body = await res.json().catch(() => ({}));
+   506→        setLoadError(body.error || `Failed to load documents (${res.status}).`);
+   507→        return;
+   508→      }
+   509→      const body = await res.json();
+   510→      const list: WorkspaceDoc[] = Array.isArray(body.documents) ? body.documents : [];
+   511→      setDocs(list);
+   512→      // keep a valid selection
+   513→      setSelectedId((prev) => (prev && list.some((d) => d.id === prev) ? prev : list[0]?.id || null));
+   514→    } catch {
+   515→      setLoadError('Network error — could not load documents.');
+   516→    } finally {
+   517→      setLoading(false);
+   518→    }
+   519→  }, [candidate.id]);
+   520→
+   521→  const loadActivity = useCallback(async () => {
+   522→    setActivityLoading(true);
+   523→    try {
+   524→      const res = await fetch(`/api/preboarding/brd/activity?candidateEmail=${encodeURIComponent(candidate.candidateEmail || '')}&limit=15`, { headers: getAuthHeaders() });
+   525→      if (res.ok) {
+   526→        const body = await res.json();
+   527→        setActivity(Array.isArray(body.activities) ? body.activities : Array.isArray(body.activity) ? body.activity : []);
+   528→      } else {
+   529→        setActivity([]);
+   530→      }
+   531→    } catch {
+   532→      setActivity([]);
+   533→    } finally {
+   534→      setActivityLoading(false);
+   535→    }
+   536→  }, [candidate.candidateEmail]);
+   537→
+   538→  useEffect(() => {
+   539→    queueMicrotask(() => {
+   540→      void loadDocs();
+   541→      void loadActivity();
+   542→    });
+   543→  }, [loadDocs, loadActivity]);
+   544→
+   545→  const summary = useMemo(() => summarize(docs), [docs]);
+   546→  const selected = useMemo(() => docs.find((d) => d.id === selectedId) || null, [docs, selectedId]);
+   547→  const allApproved = summary.total > 0 && summary.approved === summary.total;
+   548→  const bgv = bgvMeta(candidate.bgvStatus);
+   549→  const bgvActive = !['pending', 'not_initiated'].includes(String(candidate.bgvStatus || 'pending').toLowerCase());
+   550→
+   551→  /* selection handler — resets the action form so it never leaks across docs */
+   552→  const selectDoc = useCallback((id: string | null) => {
+   553→    setSelectedId(id);
+   554→    setFormMode(null);
+   555→    setReason('');
+   556→    setDueDate('');
+   557→  }, []);
+   558→
+   559→  const docAction = useCallback(
+   560→    async (documentId: string, action: 'approve' | 'reject' | 'request_resubmission', remarks: string): Promise<boolean> => {
+   561→      try {
+   562→        const res = await fetch('/api/preboarding/brd/documents', {
+   563→          method: 'PATCH',
+   564→          headers: getAuthHeaders(),
+   565→          body: JSON.stringify({ documentId, action, remarks }),
+   566→        });
+   567→        const body = await res.json().catch(() => ({}));
+   568→        if (!res.ok) {
+   569→          toast.error(body.error || 'Document action failed.');
+   570→          return false;
+   571→        }
+   572→        toast.success(body.message || 'Document updated.');
+   573→        await loadDocs();
+   574→        await loadActivity();
+   575→        return true;
+   576→      } catch {
+   577→        toast.error('Network error — document action failed.');
+   578→        return false;
+   579→      }
+   580→    },
+   581→    [loadDocs, loadActivity],
+   582→  );
+   583→
+   584→  const handleApprove = useCallback(async () => {
+   585→    if (!selected) return;
+   586→    setBusy(true);
+   587→    const ok = await docAction(selected.id, 'approve', '');
+   588→    setBusy(false);
+   589→    if (ok) setFormMode(null);
+   590→  }, [selected, docAction]);
+   591→
+   592→  const handleFormSubmit = useCallback(async () => {
+   593→    if (!selected || !formMode) return;
+   594→    if (!reason.trim()) {
+   595→      toast.error(formMode === 'reject' ? 'Rejection remarks are mandatory (BRD 5.8 F).' : 'Please describe what the candidate must correct.');
+   596→      return;
+   597→    }
+   598→    setBusy(true);
+   599→    const remarks = dueDate ? `${reason.trim()} [Resubmission due by: ${dueDate}]` : reason.trim();
+   600→    const ok = await docAction(selected.id, formMode === 'reject' ? 'reject' : 'request_resubmission', remarks);
+   601→    setBusy(false);
+   602→    if (ok) setFormMode(null);
+   603→  }, [selected, formMode, reason, dueDate, docAction]);
+   604→
+   605→  return (
+   606→    <div className="space-y-5">
+   607→      {/* ── Candidate header ── */}
+   608→      <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 sm:p-5">
+   609→        <div className="flex flex-col lg:flex-row lg:items-center gap-4">
+   610→          <div className="flex items-center gap-3.5 min-w-0 flex-1">
+   611→            <button onClick={onBack} className="lg:hidden w-9 h-9 rounded-lg border border-slate-300 flex items-center justify-center text-slate-600 hover:bg-slate-50 shrink-0" aria-label="Back to documents list">
+   612→              <FiArrowLeft className="w-4 h-4" />
+   613→            </button>
+   614→            <span className={`w-12 h-12 rounded-full text-white text-sm font-semibold flex items-center justify-center shrink-0 ${avatarColor(candidate.candidateName)}`}>
+   615→              {initials(candidate.candidateName)}
+   616→            </span>
+   617→            <div className="min-w-0">
+   618→              <h1 className="text-lg font-bold text-slate-800 truncate">{candidate.candidateName || 'Unknown candidate'}</h1>
+   619→              <p className="text-sm text-slate-500 truncate">
+   620→                {candidate.jobTitle || '—'}{candidate.preboardingId ? ` · ${candidate.preboardingId}` : ''}
+   621→              </p>
+   622→            </div>
+   623→            <div className="hidden sm:flex items-center gap-2 lg:ml-4 lg:pl-4 lg:border-l lg:border-slate-200">
+   624→              <FiFileText className="w-4 h-4 text-slate-400 shrink-0" />
+   625→              <div className="text-sm">
+   626→                <span className="text-slate-700">Submitted</span>{' '}
+   627→                <span className="text-slate-500">{candidate.portalSubmittedAt ? fmtDate(candidate.portalSubmittedAt) : '—'}</span>
+   628→              </div>
+   629→            </div>
+   630→          </div>
+   631→          <div className="flex flex-col sm:flex-row sm:items-center gap-2 shrink-0">
+   632→            {bgvActive ? (
+   633→              <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${bgv.chip}`}>BGV: {bgv.label}</span>
+   634→            ) : (
+   635→              <div className="text-right">
+   636→                <button
+   637→                  onClick={onInitiateBgv}
+   638→                  className="inline-flex items-center gap-2 text-sm font-medium px-4 py-2 rounded-lg border bg-teal-600 border-teal-600 text-white hover:bg-teal-700"
+   639→                  title="Initiate background verification — BGV section below"
+   640→                >
+   641→                  <FiShield className="w-4 h-4" /> Initiate BGV
+   642→                </button>
+   643→                <p className="text-[11px] text-slate-400 mt-1">{allApproved ? 'All documents approved — ready' : 'Required document approvals pending'}</p>
+   644→              </div>
+   645→            )}
+   646→            <button onClick={onBack} className="hidden lg:inline-flex items-center gap-1.5 border border-slate-300 text-slate-700 hover:bg-slate-50 text-sm font-medium px-3.5 py-2 rounded-lg">
+   647→              <FiArrowLeft className="w-4 h-4" /> Back
+   648→            </button>
+   649→          </div>
+   650→        </div>
+   651→      </div>
+   652→
+   653→      {/* ── Summary cards ── */}
+   654→      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+   655→        <SummaryCard icon={<FiFileText className="w-4 h-4" />} tint="bg-slate-100 text-slate-600" label="Required" value={loading ? '…' : summary.total} />
+   656→        <SummaryCard icon={<FiCheckCircle className="w-4 h-4" />} tint="bg-emerald-100 text-emerald-600" label="Approved" value={loading ? '…' : summary.approved} />
+   657→        <SummaryCard icon={<FiInfo className="w-4 h-4" />} tint="bg-amber-100 text-amber-600" label="Pending review" value={loading ? '…' : summary.pendingReview} />
+   658→        <SummaryCard icon={<FiCornerUpLeft className="w-4 h-4" />} tint="bg-orange-100 text-orange-600" label="Resubmission requested" value={loading ? '…' : summary.resubmission} />
+   659→      </div>
+   660→
+   661→      {/* ── Error bar ── */}
+   662→      {loadError ? (
+   663→        <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center justify-between gap-3">
+   664→          <p className="text-sm text-red-700">{loadError}</p>
+   665→          <button onClick={() => void loadDocs()} className="text-xs font-medium bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 rounded-lg">Retry</button>
+   666→        </div>
+   667→      ) : null}
+   668→
+   669→      {/* ── Main split: table+activity | preview panel ── */}
+   670→      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_460px] gap-5 items-start">
+   671→        {/* Left column */}
+   672→        <div className="space-y-5 min-w-0">
+   673→          {/* Documents table */}
+   674→          <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+   675→            <div className="px-4 py-3.5 border-b border-slate-100 flex items-center justify-between">
+   676→              <h2 className="text-sm font-semibold text-slate-800">Documents ({loading ? '…' : summary.total})</h2>
+   677→              <button onClick={() => void loadDocs()} className="text-teal-700 hover:text-teal-800 text-xs font-medium inline-flex items-center gap-1">
+   678→                <FiRefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
+   679→              </button>
+   680→            </div>
+   681→            {loading ? (
+   682→              <div className="p-4 space-y-3" aria-label="Loading documents">
+   683→                {[0, 1, 2, 3].map((i) => <div key={i} className="h-12 bg-slate-100 rounded-lg animate-pulse" />)}
+   684→              </div>
+   685→            ) : docs.length === 0 ? (
+   686→              <div className="p-10 text-center">
+   687→                <FiFileText className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+   688→                <p className="text-sm font-medium text-slate-600">No documents configured for this candidate</p>
+   689→                <p className="text-xs text-slate-400 mt-1">Required documents are defined in Onboarding settings.</p>
+   690→              </div>
+   691→            ) : (
+   692→              <div className="overflow-x-auto">
+   693→                <table className="min-w-[640px] w-full text-sm">
+   694→                  <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+   695→                    <tr>
+   696→                      <th className="text-left px-4 py-3 font-medium">Document</th>
+   697→                      <th className="text-left px-4 py-3 font-medium">Submitted</th>
+   698→                      <th className="text-left px-4 py-3 font-medium">Status</th>
+   699→                      <th className="text-right px-4 py-3 font-medium">Action</th>
+   700→                    </tr>
+   701→                  </thead>
+   702→                  <tbody className="divide-y divide-slate-100">
+   703→                    {docs.map((doc) => {
+   704→                      const meta = statusMeta(doc.status);
+   705→                      const isSelected = doc.id === selectedId;
+   706→                      return (
+   707→                        <tr
+   708→                          key={doc.id}
+   709→                          className={`cursor-pointer transition-colors ${isSelected ? 'bg-teal-50/70 border-l-2 border-l-teal-600' : 'hover:bg-slate-50/60'}`}
+   710→                          onClick={() => selectDoc(doc.id)}
+   711→                        >
+   712→                          <td className="px-4 py-3.5">
+   713→                            <div className="flex items-center gap-2.5">
+   714→                              <FiFile className={`w-4 h-4 shrink-0 ${isSelected ? 'text-teal-700' : 'text-slate-400'}`} />
+   715→                              <div className="min-w-0">
+   716→                                <p className={`font-medium truncate max-w-[240px] ${isSelected ? 'text-teal-900' : 'text-slate-800'}`}>
+   717→                                  {doc.documentLabel || doc.documentType}
+   718→                                  {doc.version ? <span className="ml-1.5 text-[10px] font-semibold text-teal-700 bg-teal-50 border border-teal-200 rounded px-1 py-px align-middle" title="Current version (re-uploads archive previous versions)">v{doc.version}</span> : null}
+   719→                                  {doc.expired ? <span className="ml-1.5 text-[10px] font-semibold text-red-700 bg-red-50 border border-red-200 rounded px-1 py-px align-middle" title={`Expired ${doc.expiryDate ? new Date(doc.expiryDate).toLocaleDateString('en-IN') : ''}`}>EXPIRED</span> : null}
+   720→                                </p>
+   721→                                {doc.fileName ? <p className="text-[11px] text-slate-400 truncate max-w-[240px]" title={doc.fileName}>{doc.fileName}</p> : null}
+   722→                                {doc.documentNumber ? <p className="text-[11px] text-slate-400 truncate max-w-[240px]">No. {doc.documentNumber}{doc.expiryDate ? ` · expires ${new Date(doc.expiryDate).toLocaleDateString('en-IN')}` : ''}</p> : null}
+   723→                              </div>
+   724→                            </div>
+   725→                          </td>
+   726→                          <td className="px-4 py-3.5">
+   727→                            <p className="text-slate-600">{doc.uploadedAt ? fmtDateTime(doc.uploadedAt) : '—'}</p>
+   728→                          </td>
+   729→                          <td className="px-4 py-3.5">
+   730→                            <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${meta.chip}`}>
+   731→                              {doc.status === 'approved' ? <FiCheckCircle className="w-3 h-3" /> : doc.status === 'pending' ? <FiInfo className="w-3 h-3" /> : doc.status === 'rejected' ? <FiXCircle className="w-3 h-3" /> : <FiInfo className="w-3 h-3" />}
+   732→                              {meta.label}
+   733→                            </span>
+   734→                          </td>
+   735→                          <td className="px-4 py-3.5 text-right">
+   736→                            {doc.status === 'approved' ? (
+   737→                              <button
+   738→                                onClick={(e) => { e.stopPropagation(); selectDoc(doc.id); }}
+   739→                                className="inline-flex items-center gap-1 border border-teal-600 text-teal-700 hover:bg-teal-600 hover:text-white text-xs font-medium px-3.5 py-1.5 rounded-lg transition-colors"
+   740→                              >
+   741→                                View
+   742→                              </button>
+   743→                            ) : !doc.hasFile ? (
+   744→                              <span className="inline-flex items-center gap-1 text-xs text-slate-400 px-2 py-1.5" title="Candidate has not uploaded this document yet">
+   745→                                <FiInfo className="w-3.5 h-3.5" /> No file
+   746→                              </span>
+   747→                            ) : (
+   748→                              <button
+   749→                                onClick={(e) => { e.stopPropagation(); selectDoc(doc.id); }}
+   750→                                className={`inline-flex items-center gap-1 text-xs font-medium px-3.5 py-1.5 rounded-lg transition-colors ${
+   751→                                  isSelected ? 'bg-teal-600 text-white' : 'border border-teal-600 text-teal-700 hover:bg-teal-600 hover:text-white'
+   752→                                }`}
+   753→                              >
+   754→                                Review
+   755→                              </button>
+   756→                            )}
+   757→                          </td>
+   758→                        </tr>
+   759→                      );
+   760→                    })}
+   761→                  </tbody>
+   762→                </table>
+   763→              </div>
+   764→            )}
+   765→          </div>
+   766→
+   767→          {/* Activity */}
+   768→          <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
+   769→            <h2 className="text-sm font-semibold text-slate-800 mb-3">Activity</h2>
+   770→            {activityLoading ? (
+   771→              <div className="space-y-2" aria-label="Loading activity">
+   772→                {[0, 1, 2].map((i) => <div key={i} className="h-8 bg-slate-100 rounded-lg animate-pulse" />)}
+   773→              </div>
+   774→            ) : activity.length === 0 ? (
+   775→              <p className="text-xs text-slate-400 py-4 text-center">No activity recorded for this candidate yet.</p>
+   776→            ) : (
+   777→              <ol className="space-y-2.5 max-h-56 overflow-y-auto pr-1">
+   778→                {activity.map((a) => (
+   779→                  <li key={a.id} className="flex items-start gap-2.5">
+   780→                    <span className="w-2 h-2 rounded-full bg-teal-500 mt-1.5 shrink-0" aria-hidden="true" />
+   781→                    <div className="min-w-0">
+   782→                      <p className="text-sm text-slate-700 break-words">{a.details || a.action}</p>
+   783→                      <p className="text-[11px] text-slate-400 mt-0.5">
+   784→                        {a.userName ? `${a.userName} · ` : ''}{fmtDateTime(a.createdAt)}
+   785→                      </p>
+   786→                    </div>
+   787→                  </li>
+   788→                ))}
+   789→              </ol>
+   790→            )}
+   791→          </div>
+   792→        </div>
+   793→
+   794→        {/* Right column — preview panel (sticky on desktop) */}
+   795→        <div className="xl:sticky xl:top-4 min-w-0">
+   796→          {selected ? (
+   797→            <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+   798→              {/* panel header */}
+   799→              <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2">
+   800→                <div className="min-w-0">
+   801→                  <h2 className="text-base font-bold text-slate-800 truncate">{selected.documentLabel || selected.documentType}</h2>
+   802→                  <p className="text-xs text-slate-400 truncate">{selected.candidateName || candidate.candidateName} · Uploaded {selected.uploadedAt ? fmtDateTime(selected.uploadedAt) : '—'}</p>
+   803→                </div>
+   804→                <button onClick={() => selectDoc(null)} className="xl:hidden w-8 h-8 rounded-lg border border-slate-300 flex items-center justify-center text-slate-500 hover:bg-slate-50 shrink-0" aria-label="Close preview">
+   805→                  <FiX className="w-4 h-4" />
+   806→                </button>
+   807→              </div>
+   808→
+   809→              <div className="p-4 space-y-4">
+   810→                {/* Viewer or empty state */}
+   811→                {selected.hasFile ? (
+   812→                  <DocumentPreview
+   813→                    documentId={selected.id}
+   814→                    fileName={selected.fileName}
+   815→                    fileSize={selected.fileSize}
+   816→                    mimeType={selected.mimeType || selected.fileMimeType}
+   817→                  />
+   818→                ) : (
+   819→                  <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 h-56 flex flex-col items-center justify-center gap-2 text-center px-6">
+   820→                    <FiFileText className="w-8 h-8 text-slate-300" />
+   821→                    <p className="text-sm font-medium text-slate-600">No file uploaded yet</p>
+   822→                    <p className="text-xs text-slate-400">The candidate has not submitted this document. Approving is blocked until a file is uploaded.</p>
+   823→                  </div>
+   824→                )}
+   825→
+   826→                {/* HR note (rejected / resubmission requested) */}
+   827→                {(selected.status === 'rejected' || selected.status === 'resubmission_requested') && selected.reviewNotes ? (
+   828→                  <div className="rounded-lg border border-orange-200 bg-orange-50 px-3.5 py-3">
+   829→                    <p className="text-xs font-semibold text-orange-700 mb-0.5">Request / rejection note sent to candidate</p>
+   830→                    <p className="text-sm text-orange-800 break-words">{selected.reviewNotes}</p>
+   831→                    {selected.reviewedAt ? <p className="text-[11px] text-orange-500 mt-1">{fmtDateTime(selected.reviewedAt)}{selected.reviewedBy ? ` · by ${selected.reviewedBy}` : ''}</p> : null}
+   832→                  </div>
+   833→                ) : null}
+   834→
+   835→                {/* Details & version history (BRD 5.8) */}
+   836→                {(selected.documentNumber || selected.issueDate || selected.expiryDate || (selected.versions && selected.versions.length > 0) || (selected.version || 0) > 1) ? (
+   837→                  <div className="rounded-lg border border-slate-200 bg-slate-50/60 px-3.5 py-3 space-y-2">
+   838→                    <p className="text-xs font-semibold text-slate-600">Document details</p>
+   839→                    <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
+   840→                      <span className="text-slate-500">Document number</span>
+   841→                      <span className="text-slate-800 font-medium text-right">{selected.documentNumber || '—'}</span>
+   842→                      <span className="text-slate-500">Issue date</span>
+   843→                      <span className="text-slate-800 font-medium text-right">{selected.issueDate ? new Date(selected.issueDate).toLocaleDateString('en-IN') : '—'}</span>
+   844→                      <span className="text-slate-500">Expiry date</span>
+   845→                      <span className={`font-medium text-right ${selected.expired ? 'text-red-600' : 'text-slate-800'}`}>
+   846→                        {selected.expiryDate ? new Date(selected.expiryDate).toLocaleDateString('en-IN') : '—'}{selected.expired ? ' · EXPIRED' : ''}
+   847→                      </span>
+   848→                      <span className="text-slate-500">Current version</span>
+   849→                      <span className="text-slate-800 font-medium text-right">v{selected.version || 0}</span>
+   850→                    </div>
+   851→                    {selected.versions && selected.versions.length > 0 ? (
+   852→                      <div className="pt-1">
+   853→                        <p className="text-xs font-semibold text-slate-600 mb-1.5">Version history</p>
+   854→                        <ul className="space-y-1">
+   855→                          {selected.versions.map((v) => (
+   856→                            <li key={v.id} className="flex items-center justify-between gap-2 text-xs bg-white border border-slate-200 rounded-lg px-2.5 py-1.5">
+   857→                              <span className="min-w-0">
+   858→                                <span className="font-semibold text-slate-700">v{v.version}</span>
+   859→                                <span className="text-slate-400 ml-1.5 truncate">{v.fileName || 'file'}</span>
+   860→                                <span className="text-slate-400 ml-1.5 whitespace-nowrap">· {v.uploadedAt ? new Date(v.uploadedAt).toLocaleDateString('en-IN') : '—'}</span>
+   861→                              </span>
+   862→                              <span className="flex items-center gap-2 shrink-0">
+   863→                                <a href={v.viewUrl} target="_blank" rel="noopener noreferrer" className="text-teal-700 hover:text-teal-900 font-medium" onClick={(e) => e.stopPropagation()}>View</a>
+   864→                                <a href={v.downloadUrl} className="text-slate-500 hover:text-slate-800 font-medium" onClick={(e) => e.stopPropagation()}>Download</a>
+   865→                              </span>
+   866→                            </li>
+   867→                          ))}
+   868→                        </ul>
+   869→                      </div>
+   870→                    ) : null}
+   871→                  </div>
+   872→                ) : null}
+   873→
+   874→                {/* Status + actions */}
+   875→                <div className="rounded-xl border border-slate-200 p-3.5 space-y-3">
+   876→                  <div className="flex items-center justify-between">
+   877→                    <span className="text-xs font-medium text-slate-500">Status</span>
+   878→                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${statusMeta(selected.status).chip}`}>
+   879→                      {statusMeta(selected.status).label}
+   880→                    </span>
+   881→                  </div>
+   882→
+   883→                  {selected.status === 'approved' ? (
+   884→                    <div className="flex items-center gap-2 text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2.5">
+   885→                      <FiLock className="w-4 h-4 shrink-0" /> Approved — locked. Approved documents cannot be re-reviewed.
+   886→                    </div>
+   887→                  ) : !selected.hasFile ? (
+   888→                    <p className="text-xs text-slate-400 px-1">Waiting for the candidate to upload this document. Use the reminder actions on the candidate profile to nudge them.</p>
+   889→                  ) : (
+   890→                    <>
+   891→                      <div className="grid grid-cols-3 gap-2">
+   892→                        <button
+   893→                          onClick={() => void handleApprove()}
+   894→                          disabled={busy}
+   895→                          className="inline-flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium px-3 py-2 rounded-lg disabled:opacity-60"
+   896→                        >
+   897→                          <FiCheckCircle className="w-4 h-4" /> {busy && formMode === null ? '…' : 'Approve'}
+   898→                        </button>
+   899→                        <button
+   900→                          onClick={() => setFormMode(formMode === 'reject' ? null : 'reject')}
+   901→                          className={`inline-flex items-center justify-center gap-1.5 text-sm font-medium px-3 py-2 rounded-lg border transition-colors ${
+   902→                            formMode === 'reject' ? 'bg-red-600 border-red-600 text-white' : 'border-red-300 text-red-600 hover:bg-red-50'
+   903→                          }`}
+   904→                        >
+   905→                          <FiXCircle className="w-4 h-4" /> Reject
+   906→                        </button>
+   907→                        <button
+   908→                          onClick={() => setFormMode(formMode === 'resubmit' ? null : 'resubmit')}
+   909→                          className={`inline-flex items-center justify-center gap-1.5 text-sm font-medium px-3 py-2 rounded-lg border transition-colors ${
+   910→                            formMode === 'resubmit' ? 'bg-amber-500 border-amber-500 text-white' : 'border-amber-300 text-amber-600 hover:bg-amber-50'
+   911→                          }`}
+   912→                        >
+   913→                          <FiCornerUpLeft className="w-4 h-4" /> Resubmit
+   914→                        </button>
+   915→                      </div>
+   916→
+   917→                      {/* Reject / resubmission form */}
+   918→                      {formMode ? (
+   919→                        <div className={`rounded-lg border p-3.5 space-y-3 ${formMode === 'reject' ? 'border-red-200 bg-red-50/60' : 'border-amber-200 bg-amber-50/60'}`}>
+   920→                          <p className={`text-sm font-semibold ${formMode === 'reject' ? 'text-red-700' : 'text-amber-700'}`}>
+   921→                            {formMode === 'reject' ? 'Reject document' : 'Request a replacement document'}
+   922→                          </p>
+   923→                          <div>
+   924→                            <label htmlFor="doc-reason" className="block text-xs font-medium text-slate-600 mb-1">
+   925→                              Reason {formMode === 'reject' ? '*' : '*'}
+   926→                            </label>
+   927→                            <textarea
+   928→                              id="doc-reason"
+   929→                              rows={3}
+   930→                              value={reason}
+   931→                              onChange={(e) => setReason(e.target.value)}
+   932→                              placeholder={formMode === 'reject' ? 'State the reason for rejection' : 'The certificate is blurry. Please upload a clear, complete copy.'}
+   933→                              className="border border-slate-300 rounded-lg px-3 py-2 text-sm w-full bg-white"
+   934→                            />
+   935→                          </div>
+   936→                          <div className="flex items-center gap-3">
+   937→                            <label htmlFor="doc-due" className="text-xs font-medium text-slate-600 whitespace-nowrap">Due date (optional)</label>
+   938→                            <input
+   939→                              id="doc-due"
+   940→                              type="date"
+   941→                              value={dueDate}
+   942→                              onChange={(e) => setDueDate(e.target.value)}
+   943→                              className="border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm bg-white"
+   944→                            />
+   945→                          </div>
+   946→                          <label className="flex items-center gap-2 text-xs text-slate-600 select-none">
+   947→                            <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} className="accent-teal-600 w-3.5 h-3.5" />
+   948→                            Notify candidate by email and in-app notification
+   949→                          </label>
+   950→                          <button
+   951→                            onClick={() => void handleFormSubmit()}
+   952→                            disabled={busy}
+   953→                            className={`w-full inline-flex items-center justify-center gap-2 text-sm font-semibold px-3 py-2.5 rounded-lg text-white disabled:opacity-60 ${
+   954→                              formMode === 'reject' ? 'bg-red-600 hover:bg-red-700' : 'bg-amber-500 hover:bg-amber-600'
+   955→                            }`}
+   956→                          >
+   957→                            {busy ? 'Sending…' : formMode === 'reject' ? 'Confirm rejection' : 'Send resubmission request'}
+   958→                          </button>
+   959→                          <p className="text-[11px] text-slate-400 flex items-center gap-1.5">
+   960→                            <FiInfo className="w-3 h-3 shrink-0" /> Only this document will be reopened. Approved documents remain unchanged.
+   961→                          </p>
+   962→                        </div>
+   963→                      ) : null}
+   964→                    </>
+   965→                  )}
+   966→                </div>
+   967→              </div>
+   968→            </div>
+   969→          ) : (
+   970→            <div className="bg-white rounded-xl border border-dashed border-slate-300 p-8 text-center">
+   971→              <FiFileText className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+   972→              <p className="text-sm font-medium text-slate-600">Select a document to preview</p>
+   973→              <p className="text-xs text-slate-400 mt-1">Choose <span className="font-medium">Review</span> or <span className="font-medium">View</span> beside a document in the table.</p>
+   974→              <div className="mt-4 inline-flex items-center gap-2 text-xs text-slate-400">
+   975→                <FiDownload className="w-3.5 h-3.5" /> Documents can be downloaded from the preview panel.
+   976→              </div>
+   977→            </div>
+   978→          )}
+   979→        </div>
+   980→      </div>
+   981→
+   982→      {/* ── BGV section (full width below the table+preview split) ── */}
+   983→      <BgvPanel
+   984→        candidateId={candidate.id}
+   985→        candidateName={candidate.candidateName || 'Unknown candidate'}
+   986→        candidateEmail={candidate.candidateEmail || ''}
+   987→        documents={docs.map((d) => ({ id: d.id, documentLabel: d.documentLabel || null, documentType: d.documentType || null, status: d.status }))}
+   988→        bgvStatus={candidate.bgvStatus}
+   989→        onCaseChanged={loadActivity}
+   990→      />
+   991→    </div>
+   992→  );
+   993→}
+   994→
+   995→/* ── Small presentational bits ── */
+   996→function SummaryCard({ icon, tint, label, value }: { icon: React.ReactNode; tint: string; label: string; value: number | '…' }) {
+   997→  return (
+   998→    <div className="bg-white rounded-xl border border-slate-200 shadow-sm px-4 py-3.5 flex items-center gap-3">
+   999→      <span className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${tint}`}>{icon}</span>
+  1000→      <div className="min-w-0">
+  1001→        <p className="text-2xl font-bold text-slate-800 leading-tight">{value}</p>
+  1002→        <p className="text-xs text-slate-500 truncate">{label}</p>
+  1003→      </div>
+  1004→    </div>
+  1005→  );
+  1006→}
+  1007→

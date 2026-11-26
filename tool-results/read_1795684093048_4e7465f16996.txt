@@ -1,0 +1,894 @@
+     1→'use client';
+     2→
+     3→/* ─────────────────────────────────────────────────────────────────────────────
+     4→ * Employee Creation / Convert Candidate to Employee (BRD Section 6 — the bridge)
+     5→ * Sections A–E, BRD 6.3 validation rules, validate → create flow.
+     6→ * APIs: GET/POST /api/preboarding/brd/employee-creation, /api/preboarding/brd/pipeline
+     7→ * ──────────────────────────────────────────────────────────────────────────── */
+     8→
+     9→import { Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+    10→import { useRouter, useSearchParams } from 'next/navigation';
+    11→import toast from 'react-hot-toast';
+    12→import {
+    13→  FiCheckCircle,
+    14→  FiXCircle,
+    15→  FiRefreshCw,
+    16→  FiSave,
+    17→  FiShield,
+    18→  FiFlag,
+    19→  FiAlertTriangle,
+    20→  FiLock,
+    21→  FiClock,
+    22→  FiUser,
+    23→  FiFolder,
+    24→  FiCreditCard,
+    25→  FiKey,
+    26→  FiFileText,
+    27→  FiArrowLeft,
+    28→  FiGrid,
+    29→  FiUserCheck,
+    30→} from 'react-icons/fi';
+    31→
+    32→/* ── Auth helper ── */
+    33→function getAuthHeaders() {
+    34→  const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
+    35→  return { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+    36→}
+    37→
+    38→/* ── Types ── */
+    39→interface PipelineCandidate {
+    40→  id: string;
+    41→  preboardingId: string | null;
+    42→  candidateName: string;
+    43→  candidateEmail: string;
+    44→  jobTitle: string | null;
+    45→  department: string | null;
+    46→  joiningDate: string | null;
+    47→  stage: string;
+    48→  stageLabel: string;
+    49→  joiningConfirmed: boolean | null;
+    50→  employeeId: string | null;
+    51→}
+    52→
+    53→interface EcValidation {
+    54→  rule: string;
+    55→  ok: boolean;
+    56→  detail: string;
+    57→}
+    58→
+    59→interface EcData {
+    60→  sectionA: {
+    61→    preboardingId: string | null;
+    62→    candidateId: string | null;
+    63→    fullName: string;
+    64→    personalEmail: string;
+    65→    mobileNumber: string | null;
+    66→    dateOfBirth: string | null;
+    67→    currentAddress: string | null;
+    68→    permanentAddress: string | null;
+    69→    emergencyContact: string | null;
+    70→  };
+    71→  sectionB: {
+    72→    departmentId: string | null;
+    73→    designationId: string | null;
+    74→    reportingManagerId: string | null;
+    75→    employmentType: string;
+    76→    dateOfJoining: string | null;
+    77→    workLocation: string | null;
+    78→    workMode: string;
+    79→    employeeStatus: string;
+    80→    confirmationDueDate: string | null;
+    81→    options: {
+    82→      departments: { id: string; name: string }[];
+    83→      designations: { id: string; title: string }[];
+    84→      managers: { id: string; name: string; employeeId: string | null }[];
+    85→    };
+    86→  };
+    87→  sectionC: {
+    88→    annualCtc: number | string | null;
+    89→    currency: string;
+    90→    bankDetails: {
+    91→      accountHolderName: string | null;
+    92→      bankName: string | null;
+    93→      accountNumber: string | null;
+    94→      ifscCode: string | null;
+    95→      panNumber: string | null;
+    96→    } | null;
+    97→  };
+    98→  sectionD: {
+    99→    companyEmail: string | null;
+   100→    loginActivation: string;
+   101→  };
+   102→  sectionE: {
+   103→    documents: { type: string; label: string; status: string }[];
+   104→  };
+   105→  validations: EcValidation[];
+   106→  employeeExists: boolean;
+   107→  linkedEmployeeId?: string | null;
+   108→  joiningConfirmed: boolean;
+   109→}
+   110→
+   111→interface EcDraft {
+   112→  departmentId: string;
+   113→  designationId: string;
+   114→  reportingManagerId: string;
+   115→  employmentType: string;
+   116→  dateOfJoining: string;
+   117→  workLocation: string;
+   118→  workMode: string;
+   119→  confirmationDueDate: string;
+   120→}
+   121→
+   122→interface CreateSuccess {
+   123→  message: string;
+   124→  employeeRowId: string;
+   125→  provisionalEmployeeId: string;
+   126→  preboardingId: string | null;
+   127→}
+   128→
+   129→interface ValidateResult {
+   130→  type: 'ok' | 'errors';
+   131→  message: string;
+   132→  errors: string[];
+   133→}
+   134→
+   135→/* ── Constants ── */
+   136→const EMPLOYMENT_TYPES = ['full_time', 'part_time', 'intern', 'contract'];
+   137→const WORK_MODES = ['office', 'remote', 'hybrid'];
+   138→
+   139→const EMPTY_FORM: EcDraft = {
+   140→  departmentId: '',
+   141→  designationId: '',
+   142→  reportingManagerId: '',
+   143→  employmentType: 'full_time',
+   144→  dateOfJoining: '',
+   145→  workLocation: '',
+   146→  workMode: 'office',
+   147→  confirmationDueDate: '',
+   148→};
+   149→
+   150→/* ── Helpers ── */
+   151→function initialsOf(name: string): string {
+   152→  const parts = name.trim().split(/\s+/).slice(0, 2);
+   153→  const ini = parts.map((p) => p[0]?.toUpperCase() || '').join('');
+   154→  return ini || '?';
+   155→}
+   156→
+   157→function fmtDay(d: string | null | undefined): string {
+   158→  if (!d) return '—';
+   159→  const dt = new Date(d);
+   160→  if (Number.isNaN(dt.getTime())) return '—';
+   161→  return dt.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+   162→}
+   163→
+   164→function fmtCtc(ctc: number | string | null, currency: string): string {
+   165→  if (ctc === null || ctc === undefined || ctc === '') return '—';
+   166→  const n = typeof ctc === 'string' ? Number(ctc) : ctc;
+   167→  if (Number.isNaN(n)) return String(ctc);
+   168→  try {
+   169→    return new Intl.NumberFormat('en-IN', { style: 'currency', currency: currency || 'INR', maximumFractionDigits: 0 }).format(n);
+   170→  } catch {
+   171→    return `${currency} ${n}`;
+   172→  }
+   173→}
+   174→
+   175→function initForm(d: EcData): EcDraft {
+   176→  return {
+   177→    departmentId: d.sectionB.departmentId || '',
+   178→    designationId: d.sectionB.designationId || '',
+   179→    reportingManagerId: d.sectionB.reportingManagerId || '',
+   180→    employmentType: d.sectionB.employmentType || 'full_time',
+   181→    dateOfJoining: (d.sectionB.dateOfJoining || '').slice(0, 10),
+   182→    workLocation: d.sectionB.workLocation || '',
+   183→    workMode: d.sectionB.workMode || 'office',
+   184→    confirmationDueDate: d.sectionB.confirmationDueDate ? String(d.sectionB.confirmationDueDate).slice(0, 10) : '',
+   185→  };
+   186→}
+   187→
+   188→function docChipCls(status: string): { cls: string; icon: ReactNode } {
+   189→  const s = (status || '').toLowerCase();
+   190→  if (s === 'approved') return { cls: 'bg-emerald-50 text-emerald-700', icon: <FiCheckCircle className="h-3.5 w-3.5" /> };
+   191→  if (s === 'rejected') return { cls: 'bg-red-50 text-red-700', icon: <FiXCircle className="h-3.5 w-3.5" /> };
+   192→  if (s === 'uploaded') return { cls: 'bg-teal-50 text-teal-700', icon: <FiClock className="h-3.5 w-3.5" /> };
+   193→  return { cls: 'bg-amber-50 text-amber-700', icon: <FiClock className="h-3.5 w-3.5" /> };
+   194→}
+   195→
+   196→/* ════════════════════════════════════════════════════════════════════════════
+   197→ * Inner component (uses useSearchParams → needs Suspense boundary)
+   198→ * ══════════════════════════════════════════════════════════════════════════ */
+   199→function EmployeeCreationInner() {
+   200→  const router = useRouter();
+   201→  const searchParams = useSearchParams();
+   202→  const candidateIdParam = searchParams.get('candidateId');
+   203→
+   204→  /* ── State ── */
+   205→  const [candidates, setCandidates] = useState<PipelineCandidate[]>([]);
+   206→  const [pickedId, setPickedId] = useState<string>('');
+   207→  const [data, setData] = useState<EcData | null>(null);
+   208→  const [loading, setLoading] = useState(false);
+   209→  const [error, setError] = useState<string | null>(null);
+   210→  const [form, setForm] = useState<EcDraft>(EMPTY_FORM);
+   211→  const [validateResult, setValidateResult] = useState<ValidateResult | null>(null);
+   212→  const [validating, setValidating] = useState(false);
+   213→  const [creating, setCreating] = useState(false);
+   214→  const [createErrors, setCreateErrors] = useState<string[] | null>(null);
+   215→  const [success, setSuccess] = useState<CreateSuccess | null>(null);
+   216→  const [draftRestored, setDraftRestored] = useState(false);
+   217→
+   218→  const activeId = candidateIdParam || (pickedId || null);
+   219→  const draftKey = activeId ? `preboarding-ec-draft-${activeId}` : null;
+   220→
+   221→  /* ── Candidate selector list (when no deep-link) ── */
+   222→  useEffect(() => {
+   223→    if (candidateIdParam) return;
+   224→    (async () => {
+   225→      try {
+   226→        const res = await fetch('/api/preboarding/brd/pipeline', { headers: getAuthHeaders() });
+   227→        const json = await res.json();
+   228→        if (!res.ok) throw new Error(json.error || 'Failed to load candidates');
+   229→        setCandidates(Array.isArray(json.candidates) ? (json.candidates as PipelineCandidate[]) : []);
+   230→      } catch {
+   231→        setCandidates([]);
+   232→      }
+   233→    })();
+   234→  }, [candidateIdParam]);
+   235→
+   236→  const preferredCandidates = useMemo(
+   237→    () => candidates.filter((c) => c.stage === 'ready_to_join' || c.joiningConfirmed),
+   238→    [candidates],
+   239→  );
+   240→
+   241→  /* ── Load employee-creation data for the active candidate ── */
+   242→  const load = useCallback(async (cid: string | null) => {
+   243→    if (!cid) { setData(null); setForm(EMPTY_FORM); return; }
+   244→    setLoading(true);
+   245→    setError(null);
+   246→    setValidateResult(null);
+   247→    setCreateErrors(null);
+   248→    setSuccess(null);
+   249→    setDraftRestored(false);
+   250→    try {
+   251→      const res = await fetch(`/api/preboarding/brd/employee-creation?candidateId=${encodeURIComponent(cid)}`, { headers: getAuthHeaders() });
+   252→      const json = await res.json();
+   253→      if (!res.ok) throw new Error(json.error || 'Failed to load candidate data');
+   254→      const d = json as EcData;
+   255→      setData(d);
+   256→
+   257→      /* start from server values, then apply locally saved draft (if any) */
+   258→      let next = initForm(d);
+   259→      try {
+   260→        const raw = localStorage.getItem(`preboarding-ec-draft-${cid}`);
+   261→        if (raw) {
+   262→          const saved = JSON.parse(raw) as Partial<EcDraft>;
+   263→          next = { ...next, ...saved };
+   264→          setDraftRestored(true);
+   265→        }
+   266→      } catch { /* ignore malformed drafts */ }
+   267→      setForm(next);
+   268→    } catch (e) {
+   269→      setData(null);
+   270→      setError(e instanceof Error ? e.message : 'Failed to load candidate data');
+   271→    } finally {
+   272→      setLoading(false);
+   273→    }
+   274→  }, []);
+   275→
+   276→  useEffect(() => {
+   277→    // eslint-disable-next-line react-hooks/set-state-in-effect -- load data for the active candidate
+   278→    load(activeId);
+   279→  }, [activeId, load]);
+   280→
+   281→  /* ── Action bar handlers ── */
+   282→  const saveDraft = () => {
+   283→    if (!draftKey) return;
+   284→    try {
+   285→      localStorage.setItem(draftKey, JSON.stringify(form));
+   286→      toast.success('Draft saved locally (Section B edits)');
+   287→      setDraftRestored(false);
+   288→    } catch {
+   289→      toast.error('Could not save draft locally');
+   290→    }
+   291→  };
+   292→
+   293→  const employmentPayload = () => ({
+   294→    departmentId: form.departmentId || undefined,
+   295→    designationId: form.designationId || undefined,
+   296→    reportingManagerId: form.reportingManagerId || undefined,
+   297→    dateOfJoining: form.dateOfJoining || undefined,
+   298→    employmentType: form.employmentType || undefined,
+   299→    workMode: form.workMode || undefined,
+   300→  });
+   301→
+   302→  const runValidate = async (silent = false): Promise<{ canCreate: boolean; errors: string[] }> => {
+   303→    if (!activeId) return { canCreate: false, errors: ['No candidate selected'] };
+   304→    if (!silent) setValidating(true);
+   305→    try {
+   306→      const res = await fetch('/api/preboarding/brd/employee-creation', {
+   307→        method: 'POST',
+   308→        headers: getAuthHeaders(),
+   309→        body: JSON.stringify({ candidateId: activeId, employment: employmentPayload(), action: 'validate' }),
+   310→      });
+   311→      const json = await res.json();
+   312→      if (!res.ok) throw new Error(json.error || 'Validation request failed');
+   313→      if (json.canCreate) {
+   314→        if (!silent) {
+   315→          setValidateResult({ type: 'ok', message: json.message || 'All BRD 6.3 validations passed.', errors: [] });
+   316→          toast.success('All BRD 6.3 validations passed.');
+   317→        }
+   318→        return { canCreate: true, errors: [] };
+   319→      }
+   320→      const errs: string[] = Array.isArray(json.errors) ? json.errors : ['Validation failed'];
+   321→      if (!silent) setValidateResult({ type: 'errors', message: json.error || 'Validation failed (BRD 6.3)', errors: errs });
+   322→      return { canCreate: false, errors: errs };
+   323→    } catch (e) {
+   324→      const msg = e instanceof Error ? e.message : 'Validation request failed';
+   325→      if (!silent) setValidateResult({ type: 'errors', message: msg, errors: [msg] });
+   326→      return { canCreate: false, errors: [msg] };
+   327→    } finally {
+   328→      if (!silent) setValidating(false);
+   329→    }
+   330→  };
+   331→
+   332→  const handleCreate = async () => {
+   333→    if (!activeId || !data) return;
+   334→    if (data.employeeExists) {
+   335→      toast.error('Employee record already exists for this candidate.');
+   336→      return;
+   337→    }
+   338→    setCreating(true);
+   339→    setCreateErrors(null);
+   340→    try {
+   341→      /* silent validation first (BRD 6.1 flow) */
+   342→      const v = await runValidate(true);
+   343→      if (!v.canCreate) {
+   344→        setValidateResult({ type: 'errors', message: 'Validation failed (BRD 6.3)', errors: v.errors });
+   345→        toast.error('Validation issues must be resolved before employee creation.');
+   346→        return;
+   347→      }
+   348→      const res = await fetch('/api/preboarding/brd/employee-creation', {
+   349→        method: 'POST',
+   350→        headers: getAuthHeaders(),
+   351→        body: JSON.stringify({ candidateId: activeId, employment: employmentPayload(), action: 'create' }),
+   352→      });
+   353→      const json = await res.json();
+   354→      if (res.status === 201) {
+   355→        setSuccess({
+   356→          message: json.message || 'Employee created successfully (provisional).',
+   357→          employeeRowId: json.employeeRowId,
+   358→          provisionalEmployeeId: json.provisionalEmployeeId,
+   359→          preboardingId: json.preboardingId,
+   360→        });
+   361→        toast.success('Employee created — candidate converted.');
+   362→        await load(activeId);
+   363→      } else {
+   364→        const errs: string[] = Array.isArray(json.errors) ? json.errors : [json.error || 'Employee creation failed'];
+   365→        setCreateErrors(errs);
+   366→        toast.error(json.error || 'Employee creation failed');
+   367→      }
+   368→    } catch (e) {
+   369→      const msg = e instanceof Error ? e.message : 'Employee creation failed';
+   370→      setCreateErrors([msg]);
+   371→      toast.error(msg);
+   372→    } finally {
+   373→      setCreating(false);
+   374→    }
+   375→  };
+   376→
+   377→  const submitForApproval = () => {
+   378→    /* Simulated approval request + audit note (visual only) */
+   379→    toast('Approval request submitted to HR Admin. Audit note: EMPLOYEE_CREATION_APPROVAL_REQUESTED.', { duration: 4500 });
+   380→  };
+   381→
+   382→  const failedValidations = data?.validations.filter((v) => !v.ok) ?? [];
+   383→
+   384→  /* ── Small render helpers ── */
+   385→  const renderReadOnly = (label: string, value: string | null | undefined, full = false) => (
+   386→    <div className={full ? 'sm:col-span-2' : ''}>
+   387→      <p className="text-xs uppercase tracking-wide text-slate-400 font-medium">{label}</p>
+   388→      <p className="text-sm text-slate-800 mt-0.5 break-words">{value || '—'}</p>
+   389→    </div>
+   390→  );
+   391→
+   392→  const secIcon = (icon: ReactNode, color: string) => (
+   393→    <span className={`h-8 w-8 rounded-lg flex items-center justify-center shrink-0 ${color}`}>{icon}</span>
+   394→  );
+   395→
+   396→  /* ── Candidate picker (no ?candidateId= deep-link) ── */
+   397→  if (!candidateIdParam && !pickedId) {
+   398→    return (
+   399→      <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-6 space-y-6">
+   400→        <div>
+   401→          <h1 className="text-xl sm:text-2xl font-bold text-slate-900">Employee Creation</h1>
+   402→          <p className="text-sm text-slate-500 mt-0.5">Convert Candidate to Employee — the bridge between Preboarding and Onboarding</p>
+   403→        </div>
+   404→        <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 sm:p-6">
+   405→          <label htmlFor="ec-candidate-select" className="block text-sm font-medium text-slate-700 mb-2">
+   406→            Select Candidate to Convert
+   407→          </label>
+   408→          <select
+   409→            id="ec-candidate-select"
+   410→            value={pickedId}
+   411→            onChange={(e) => setPickedId(e.target.value)}
+   412→            className="border border-slate-300 rounded-lg px-3 py-2 text-sm w-full"
+   413→          >
+   414→            <option value="">— Select a candidate —</option>
+   415→            {preferredCandidates.length > 0 && (
+   416→              <optgroup label="Ready to Join / Awaiting Confirmation">
+   417→                {preferredCandidates.map((c) => (
+   418→                  <option key={c.id} value={c.id}>
+   419→                    {c.candidateName}{c.preboardingId ? ` (${c.preboardingId})` : ''}{c.jobTitle ? ` — ${c.jobTitle}` : ''}
+   420→                  </option>
+   421→                ))}
+   422→              </optgroup>
+   423→            )}
+   424→            {candidates.length > 0 && (
+   425→              <optgroup label="All Preboarding Candidates">
+   426→                {candidates.map((c) => (
+   427→                  <option key={c.id} value={c.id}>
+   428→                    {c.candidateName}{c.preboardingId ? ` (${c.preboardingId})` : ''}{c.jobTitle ? ` — ${c.jobTitle}` : ''} [{c.stageLabel}]
+   429→                  </option>
+   430→                ))}
+   431→              </optgroup>
+   432→            )}
+   433→          </select>
+   434→          {candidates.length === 0 && (
+   435→            <p className="mt-3 text-sm text-slate-500">No preboarding candidates found. Candidates appear here after offer acceptance.</p>
+   436→          )}
+   437→        </div>
+   438→      </div>
+   439→    );
+   440→  }
+   441→
+   442→  return (
+   443→    <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-6 space-y-6">
+   444→      {/* ── Loading skeleton ── */}
+   445→      {loading && (
+   446→        <div className="space-y-4" aria-hidden>
+   447→          <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6">
+   448→            <div className="flex items-center gap-4">
+   449→              <div className="h-14 w-14 rounded-full bg-slate-100 animate-pulse" />
+   450→              <div className="space-y-2">
+   451→                <div className="h-5 w-56 bg-slate-100 rounded animate-pulse" />
+   452→                <div className="h-3 w-72 bg-slate-100 rounded animate-pulse" />
+   453→              </div>
+   454→            </div>
+   455→          </div>
+   456→          {[0, 1, 2, 3].map((i) => (
+   457→            <div key={i} className="bg-white rounded-xl border border-slate-200 shadow-sm p-6 space-y-3">
+   458→              <div className="h-5 w-40 bg-slate-100 rounded animate-pulse" />
+   459→              <div className="h-24 bg-slate-100 rounded animate-pulse" />
+   460→            </div>
+   461→          ))}
+   462→        </div>
+   463→      )}
+   464→
+   465→      {/* ── Error state ── */}
+   466→      {!loading && error && (
+   467→        <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-10 text-center">
+   468→          <FiAlertTriangle className="h-10 w-10 text-red-400 mx-auto mb-3" />
+   469→          <h3 className="text-sm font-semibold text-slate-700">Failed to load candidate data</h3>
+   470→          <p className="text-sm text-slate-500 mt-1">{error}</p>
+   471→          <button
+   472→            onClick={() => activeId && load(activeId)}
+   473→            className="mt-4 bg-teal-600 hover:bg-teal-700 text-white text-sm font-medium px-3.5 py-2 rounded-lg inline-flex items-center gap-2"
+   474→          >
+   475→            <FiRefreshCw className="h-4 w-4" /> Retry
+   476→          </button>
+   477→        </div>
+   478→      )}
+   479→
+   480→      {!loading && !error && data && (
+   481→        <>
+   482→          {/* ── Header + identity strip ── */}
+   483→          <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 sm:p-6">
+   484→            <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+   485→              <span className="h-14 w-14 rounded-full bg-teal-50 text-teal-700 text-lg font-bold flex items-center justify-center shrink-0" aria-hidden>
+   486→                {initialsOf(data.sectionA.fullName || '?')}
+   487→              </span>
+   488→              <div className="min-w-0">
+   489→                <h1 className="text-xl sm:text-2xl font-bold text-slate-900 truncate">{data.sectionA.fullName || '—'}</h1>
+   490→                <p className="text-sm text-slate-500 mt-0.5">
+   491→                  Convert Candidate to Employee — the bridge between Preboarding and Onboarding
+   492→                </p>
+   493→                <div className="flex flex-wrap gap-2 mt-2">
+   494→                  {data.sectionA.preboardingId && (
+   495→                    <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600">{data.sectionA.preboardingId}</span>
+   496→                  )}
+   497→                  <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600">{data.sectionA.personalEmail || '—'}</span>
+   498→                  {data.joiningConfirmed && (
+   499→                    <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700">Joining confirmed</span>
+   500→                  )}
+   501→                </div>
+   502→              </div>
+   503→              <div className="sm:ml-auto">
+   504→                <h2 className="text-base font-semibold text-slate-800">Employee Creation</h2>
+   505→                <p className="text-xs text-slate-400">Section 6 of the Preboarding BRD</p>
+   506→              </div>
+   507→            </div>
+   508→          </div>
+   509→
+   510→          {/* ── Success card (after 201 create) ── */}
+   511→          {success && (
+   512→            <div className="bg-white rounded-xl border-2 border-emerald-300 shadow-sm p-6 sm:p-8">
+   513→              <div className="flex items-start gap-4">
+   514→                <span className="h-14 w-14 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+   515→                  <FiCheckCircle className="h-8 w-8" />
+   516→                </span>
+   517→                <div className="min-w-0">
+   518→                  <h2 className="text-lg font-bold text-slate-900">Employee created successfully</h2>
+   519→                  <p className="text-sm text-slate-600 mt-1">{success.message}</p>
+   520→                  <div className="mt-4 grid sm:grid-cols-3 gap-3">
+   521→                    <div className="bg-emerald-50 rounded-lg px-3 py-2.5">
+   522→                      <p className="text-xs uppercase tracking-wide text-emerald-600 font-semibold">Provisional Employee ID</p>
+   523→                      <p className="text-sm font-bold text-emerald-800 mt-0.5">{success.provisionalEmployeeId}</p>
+   524→                    </div>
+   525→                    <div className="bg-slate-50 rounded-lg px-3 py-2.5">
+   526→                      <p className="text-xs uppercase tracking-wide text-slate-400 font-semibold">Employee Row</p>
+   527→                      <p className="text-sm text-slate-700 mt-0.5 break-all">{success.employeeRowId}</p>
+   528→                    </div>
+   529→                    <div className="bg-slate-50 rounded-lg px-3 py-2.5">
+   530→                      <p className="text-xs uppercase tracking-wide text-slate-400 font-semibold">Preboarding ID</p>
+   531→                      <p className="text-sm text-slate-700 mt-0.5">{success.preboardingId || '—'}</p>
+   532→                    </div>
+   533→                  </div>
+   534→                  <p className="text-xs text-slate-400 mt-3">
+   535→                    Formal Employee ID (MarqNNN) is issued after BGV clearance. Assigned policies, templates and training are handled by the Onboarding module from here.
+   536→                  </p>
+   537→                  <div className="flex flex-wrap gap-2 mt-4">
+   538→                    <button
+   539→                      onClick={() => router.push('/preboarding')}
+   540→                      className="border border-slate-300 text-slate-700 hover:bg-slate-50 inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium"
+   541→                    >
+   542→                      <FiUser className="h-4 w-4" /> View Candidate Profile
+   543→                    </button>
+   544→                    <button
+   545→                      onClick={() => router.push('/dashboard')}
+   546→                      className="border border-slate-300 text-slate-700 hover:bg-slate-50 inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium"
+   547→                    >
+   548→                      <FiGrid className="h-4 w-4" /> Back to Dashboard
+   549→                    </button>
+   550→                  </div>
+   551→                </div>
+   552→              </div>
+   553→            </div>
+   554→          )}
+   555→
+   556→          {/* ── employeeExists amber banner ── */}
+   557→          {data.employeeExists && (
+   558→            <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-start gap-3">
+   559→              <FiAlertTriangle className="h-5 w-5 text-amber-600 mt-0.5 shrink-0" />
+   560→              <p className="text-sm text-amber-800">
+   561→                Employee record already exists
+   562→                {data.linkedEmployeeId ? <> — linked employee ID <span className="font-semibold">{data.linkedEmployeeId}</span></> : ''}.
+   563→                {' '}Creation is disabled to prevent duplication (BRD 6.3 rule 6).
+   564→              </p>
+   565→            </div>
+   566→          )}
+   567→
+   568→          {/* ── BRD 6.3 validation banner ── */}
+   569→          <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 sm:p-6">
+   570→            <div className="flex items-center justify-between mb-3">
+   571→              <h3 className="font-semibold text-slate-900 flex items-center gap-2">
+   572→                <FiShield className="h-4 w-4 text-teal-600" /> Validation Rules (BRD 6.3)
+   573→              </h3>
+   574→              {validateResult && validateResult.type === 'ok' && (
+   575→                <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 inline-flex items-center gap-1.5">
+   576→                  <FiCheckCircle className="h-3.5 w-3.5" /> Server validation passed
+   577→                </span>
+   578→              )}
+   579→            </div>
+   580→            {failedValidations.length > 0 && (
+   581→              <div className="mb-3 bg-red-50 border border-red-200 rounded-lg px-3 py-2.5 flex items-center gap-2">
+   582→                <FiAlertTriangle className="h-4 w-4 text-red-600 shrink-0" />
+   583→                <p className="text-sm text-red-700 font-medium">Validation issues must be resolved before employee creation.</p>
+   584→              </div>
+   585→            )}
+   586→            <ul className="space-y-2">
+   587→              {data.validations.map((v) => (
+   588→                <li key={v.rule} className="flex items-start gap-3 text-sm">
+   589→                  {v.ok
+   590→                    ? <FiCheckCircle className="h-4 w-4 text-emerald-600 mt-0.5 shrink-0" />
+   591→                    : <FiXCircle className="h-4 w-4 text-red-500 mt-0.5 shrink-0" />}
+   592→                  <span>
+   593→                    <span className={v.ok ? 'text-slate-700 font-medium' : 'text-red-700 font-medium'}>{v.rule}</span>
+   594→                    <span className="text-slate-500"> — {v.detail}</span>
+   595→                  </span>
+   596→                </li>
+   597→              ))}
+   598→            </ul>
+   599→            {validateResult && validateResult.type === 'errors' && (
+   600→              <div className="mt-4 bg-red-50 border border-red-200 rounded-lg p-3 space-y-1.5">
+   601→                <p className="text-xs font-semibold text-red-700 uppercase tracking-wide">{validateResult.message}</p>
+   602→                <ul className="space-y-1">
+   603→                  {validateResult.errors.map((er, i) => (
+   604→                    <li key={i} className="text-sm text-red-700 flex items-start gap-2">
+   605→                      <FiXCircle className="h-3.5 w-3.5 mt-0.5 shrink-0" /> {er}
+   606→                    </li>
+   607→                  ))}
+   608→                </ul>
+   609→              </div>
+   610→            )}
+   611→          </div>
+   612→
+   613→          {/* ── Section A: Candidate Information (read-only) ── */}
+   614→          <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 sm:p-6">
+   615→            <h3 className="font-semibold text-slate-900 flex items-center gap-3 mb-4">
+   616→              {secIcon(<FiUser className="h-4 w-4 text-teal-600" />, 'bg-teal-50')}
+   617→              <span>Section A — Candidate Information <span className="text-xs font-normal text-slate-400">(auto-populated, read-only)</span></span>
+   618→            </h3>
+   619→            <div className="grid sm:grid-cols-2 gap-x-8 gap-y-4">
+   620→              {renderReadOnly('Preboarding ID', data.sectionA.preboardingId)}
+   621→              {renderReadOnly('Candidate ID', data.sectionA.candidateId)}
+   622→              {renderReadOnly('Full Name', data.sectionA.fullName)}
+   623→              {renderReadOnly('Personal Email', data.sectionA.personalEmail)}
+   624→              {renderReadOnly('Mobile Number', data.sectionA.mobileNumber)}
+   625→              {renderReadOnly('Date of Birth', data.sectionA.dateOfBirth ? fmtDay(data.sectionA.dateOfBirth) : null)}
+   626→              {renderReadOnly('Current Address', data.sectionA.currentAddress, true)}
+   627→              {renderReadOnly('Permanent Address', data.sectionA.permanentAddress, true)}
+   628→              {renderReadOnly('Emergency Contact', data.sectionA.emergencyContact, true)}
+   629→              <div>
+   630→                <p className="text-xs uppercase tracking-wide text-slate-400 font-medium">Profile Photo</p>
+   631→                <div className="mt-1 h-16 w-16 rounded-lg border border-dashed border-slate-300 bg-slate-50 flex items-center justify-center text-slate-300">
+   632→                  <FiUser className="h-6 w-6" />
+   633→                </div>
+   634→              </div>
+   635→            </div>
+   636→          </div>
+   637→
+   638→          {/* ── Section B: Employment Information (editable) ── */}
+   639→          <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 sm:p-6">
+   640→            <h3 className="font-semibold text-slate-900 flex items-center gap-3 mb-4">
+   641→              {secIcon(<FiFolder className="h-4 w-4 text-violet-600" />, 'bg-violet-50')}
+   642→              <span>Section B — Employment Information</span>
+   643→            </h3>
+   644→            <div className="grid sm:grid-cols-2 gap-x-8 gap-y-4">
+   645→              <div>
+   646→                <label htmlFor="ec-dept" className="block text-sm font-medium text-slate-700 mb-1">Department</label>
+   647→                <select
+   648→                  id="ec-dept"
+   649→                  value={form.departmentId}
+   650→                  onChange={(e) => setForm({ ...form, departmentId: e.target.value })}
+   651→                  className="border border-slate-300 rounded-lg px-3 py-2 text-sm w-full"
+   652→                >
+   653→                  <option value="">— Select department —</option>
+   654→                  {data.sectionB.options.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+   655→                </select>
+   656→              </div>
+   657→              <div>
+   658→                <label htmlFor="ec-desig" className="block text-sm font-medium text-slate-700 mb-1">Designation</label>
+   659→                <select
+   660→                  id="ec-desig"
+   661→                  value={form.designationId}
+   662→                  onChange={(e) => setForm({ ...form, designationId: e.target.value })}
+   663→                  className="border border-slate-300 rounded-lg px-3 py-2 text-sm w-full"
+   664→                >
+   665→                  <option value="">— Select designation —</option>
+   666→                  {data.sectionB.options.designations.map((d) => <option key={d.id} value={d.id}>{d.title}</option>)}
+   667→                </select>
+   668→              </div>
+   669→              <div>
+   670→                <label htmlFor="ec-mgr" className="block text-sm font-medium text-slate-700 mb-1">Reporting Manager</label>
+   671→                <select
+   672→                  id="ec-mgr"
+   673→                  value={form.reportingManagerId}
+   674→                  onChange={(e) => setForm({ ...form, reportingManagerId: e.target.value })}
+   675→                  className="border border-slate-300 rounded-lg px-3 py-2 text-sm w-full"
+   676→                >
+   677→                  <option value="">— Select reporting manager —</option>
+   678→                  {data.sectionB.options.managers.map((m) => (
+   679→                    <option key={m.id} value={m.id}>{m.name}{m.employeeId ? ` (${m.employeeId})` : ''}</option>
+   680→                  ))}
+   681→                </select>
+   682→              </div>
+   683→              <div>
+   684→                <label htmlFor="ec-etype" className="block text-sm font-medium text-slate-700 mb-1">Employment Type</label>
+   685→                <select
+   686→                  id="ec-etype"
+   687→                  value={form.employmentType}
+   688→                  onChange={(e) => setForm({ ...form, employmentType: e.target.value })}
+   689→                  className="border border-slate-300 rounded-lg px-3 py-2 text-sm w-full"
+   690→                >
+   691→                  {EMPLOYMENT_TYPES.map((t) => <option key={t} value={t}>{t.replace(/_/g, ' ')}</option>)}
+   692→                </select>
+   693→              </div>
+   694→              <div>
+   695→                <label htmlFor="ec-doj" className="block text-sm font-medium text-slate-700 mb-1">Date of Joining</label>
+   696→                <input
+   697→                  id="ec-doj"
+   698→                  type="date"
+   699→                  value={form.dateOfJoining}
+   700→                  onChange={(e) => setForm({ ...form, dateOfJoining: e.target.value })}
+   701→                  className="border border-slate-300 rounded-lg px-3 py-2 text-sm w-full"
+   702→                />
+   703→              </div>
+   704→              <div>
+   705→                <label htmlFor="ec-wloc" className="block text-sm font-medium text-slate-700 mb-1">Work Location</label>
+   706→                <input
+   707→                  id="ec-wloc"
+   708→                  type="text"
+   709→                  value={form.workLocation}
+   710→                  onChange={(e) => setForm({ ...form, workLocation: e.target.value })}
+   711→                  placeholder="e.g. Marqai HQ — Whitefield, BLR"
+   712→                  className="border border-slate-300 rounded-lg px-3 py-2 text-sm w-full"
+   713→                />
+   714→              </div>
+   715→              <div>
+   716→                <label htmlFor="ec-wmode" className="block text-sm font-medium text-slate-700 mb-1">Work Mode</label>
+   717→                <select
+   718→                  id="ec-wmode"
+   719→                  value={form.workMode}
+   720→                  onChange={(e) => setForm({ ...form, workMode: e.target.value })}
+   721→                  className="border border-slate-300 rounded-lg px-3 py-2 text-sm w-full"
+   722→                >
+   723→                  {WORK_MODES.map((m) => <option key={m} value={m}>{m}</option>)}
+   724→                </select>
+   725→              </div>
+   726→              <div>
+   727→                <p className="block text-sm font-medium text-slate-700 mb-1">Employee Status</p>
+   728→                <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-700">
+   729→                  <FiClock className="h-3.5 w-3.5" /> probation (fixed until confirmation)
+   730→                </span>
+   731→              </div>
+   732→              <div>
+   733→                <label htmlFor="ec-conf-due" className="block text-sm font-medium text-slate-700 mb-1">Confirmation Due Date <span className="text-slate-400 font-normal">(optional)</span></label>
+   734→                <input
+   735→                  id="ec-conf-due"
+   736→                  type="date"
+   737→                  value={form.confirmationDueDate}
+   738→                  onChange={(e) => setForm({ ...form, confirmationDueDate: e.target.value })}
+   739→                  className="border border-slate-300 rounded-lg px-3 py-2 text-sm w-full"
+   740→                />
+   741→              </div>
+   742→              <div>
+   743→                <p className="block text-sm font-medium text-slate-700 mb-1">Employee ID</p>
+   744→                <p className="text-xs text-slate-400 italic pt-2">
+   745→                  Auto-generated on creation (PROV-XXXXXXXX provisional → MarqNNN after BGV)
+   746→                </p>
+   747→              </div>
+   748→            </div>
+   749→          </div>
+   750→
+   751→          {/* ── Section C: Payroll Information (read-only) ── */}
+   752→          <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 sm:p-6">
+   753→            <h3 className="font-semibold text-slate-900 flex items-center gap-3 mb-4">
+   754→              {secIcon(<FiCreditCard className="h-4 w-4 text-emerald-600" />, 'bg-emerald-50')}
+   755→              <span>Section C — Payroll Information <span className="text-xs font-normal text-slate-400">(read-only)</span></span>
+   756→            </h3>
+   757→            <div className="grid sm:grid-cols-2 gap-x-8 gap-y-4">
+   758→              {renderReadOnly('Annual CTC', data.sectionC.annualCtc != null ? `${fmtCtc(data.sectionC.annualCtc, data.sectionC.currency)} (${data.sectionC.currency})` : null)}
+   759→              {data.sectionC.bankDetails ? (
+   760→                <>
+   761→                  {renderReadOnly('Account Holder', data.sectionC.bankDetails.accountHolderName)}
+   762→                  {renderReadOnly('Bank', data.sectionC.bankDetails.bankName)}
+   763→                  {renderReadOnly('Account Number (masked)', data.sectionC.bankDetails.accountNumber)}
+   764→                  {renderReadOnly('IFSC Code', data.sectionC.bankDetails.ifscCode)}
+   765→                  {renderReadOnly('PAN Number', data.sectionC.bankDetails.panNumber)}
+   766→                </>
+   767→              ) : (
+   768→                <div className="sm:col-span-2 text-sm text-slate-500 bg-slate-50 rounded-lg px-3 py-2.5">
+   769→                  Bank details not submitted yet — verified by Payroll per BRD 5.7.
+   770→                </div>
+   771→              )}
+   772→            </div>
+   773→            <p className="mt-4 text-xs text-slate-400 flex items-center gap-1.5">
+   774→              <FiLock className="h-3.5 w-3.5" /> Verified by Payroll per BRD 5.7. Account numbers are masked in the HR view.
+   775→            </p>
+   776→          </div>
+   777→
+   778→          {/* ── Section D: Access & Permissions (read-only) ── */}
+   779→          <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 sm:p-6">
+   780→            <h3 className="font-semibold text-slate-900 flex items-center gap-3 mb-4">
+   781→              {secIcon(<FiKey className="h-4 w-4 text-slate-600" />, 'bg-slate-100')}
+   782→              <span>Section D — Access &amp; Permissions <span className="text-xs font-normal text-slate-400">(read-only)</span></span>
+   783→            </h3>
+   784→            <div className="grid sm:grid-cols-2 gap-x-8 gap-y-4">
+   785→              {renderReadOnly('Company Email', data.sectionD.companyEmail)}
+   786→              {renderReadOnly('Login Activation', data.sectionD.loginActivation)}
+   787→            </div>
+   788→          </div>
+   789→
+   790→          {/* ── Section E: Joining Checklist Mapping (read-only) ── */}
+   791→          <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 sm:p-6">
+   792→            <h3 className="font-semibold text-slate-900 flex items-center gap-3 mb-4">
+   793→              {secIcon(<FiFileText className="h-4 w-4 text-teal-600" />, 'bg-teal-50')}
+   794→              <span>Section E — Joining Checklist Mapping <span className="text-xs font-normal text-slate-400">(read-only)</span></span>
+   795→            </h3>
+   796→            {data.sectionE.documents.length === 0 ? (
+   797→              <p className="text-sm text-slate-500 bg-slate-50 rounded-lg px-3 py-2.5">No documents uploaded against this preboarding record.</p>
+   798→            ) : (
+   799→              <div className="flex flex-wrap gap-2">
+   800→                {data.sectionE.documents.map((doc, i) => {
+   801→                  const chip = docChipCls(doc.status);
+   802→                  return (
+   803→                    <span key={`${doc.type}-${i}`} className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${chip.cls}`}>
+   804→                      {chip.icon}
+   805→                      {doc.label || doc.type}
+   806→                      <span className="opacity-70">({doc.status})</span>
+   807→                    </span>
+   808→                  );
+   809→                })}
+   810→              </div>
+   811→            )}
+   812→            <p className="mt-4 text-xs text-slate-400 flex items-center gap-1.5">
+   813→              <FiUserCheck className="h-3.5 w-3.5" /> Assigned policies, templates and training come from the Onboarding module after employee creation.
+   814→            </p>
+   815→          </div>
+   816→
+   817→          {/* ── Action bar (BRD 6.1) ── */}
+   818→          <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 sm:p-6 sticky bottom-4">
+   819→            {createErrors && createErrors.length > 0 && (
+   820→              <div className="mb-3 bg-red-50 border border-red-200 rounded-lg p-3 space-y-1.5">
+   821→                <p className="text-xs font-semibold text-red-700 uppercase tracking-wide">Employee creation blocked (409)</p>
+   822→                <ul className="space-y-1">
+   823→                  {createErrors.map((er, i) => (
+   824→                    <li key={i} className="text-sm text-red-700 flex items-start gap-2">
+   825→                      <FiXCircle className="h-3.5 w-3.5 mt-0.5 shrink-0" /> {er}
+   826→                    </li>
+   827→                  ))}
+   828→                </ul>
+   829→              </div>
+   830→            )}
+   831→            {draftRestored && (
+   832→              <p className="mb-3 text-xs text-teal-700 bg-teal-50 border border-teal-200 rounded-lg px-3 py-2 inline-flex items-center gap-1.5">
+   833→                <FiCheckCircle className="h-3.5 w-3.5" /> Saved draft restored from your last session.
+   834→              </p>
+   835→            )}
+   836→            <div className="flex flex-wrap gap-2">
+   837→              <button
+   838→                onClick={saveDraft}
+   839→                className="border border-slate-300 text-slate-700 hover:bg-slate-50 inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium"
+   840→              >
+   841→                <FiSave className="h-4 w-4" /> Save Draft
+   842→              </button>
+   843→              <button
+   844→                onClick={() => runValidate(false)}
+   845→                disabled={validating}
+   846→                className="border border-slate-300 text-slate-700 hover:bg-slate-50 inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium disabled:opacity-60"
+   847→              >
+   848→                <FiShield className="h-4 w-4" /> {validating ? 'Validating…' : 'Validate Details'}
+   849→              </button>
+   850→              <button
+   851→                onClick={submitForApproval}
+   852→                className="border border-slate-300 text-slate-700 hover:bg-slate-50 inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium"
+   853→              >
+   854→                <FiFlag className="h-4 w-4" /> Submit for HR Approval
+   855→              </button>
+   856→              <button
+   857→                onClick={handleCreate}
+   858→                disabled={creating || data.employeeExists}
+   859→                className="bg-teal-600 hover:bg-teal-700 text-white text-sm font-medium px-3.5 py-2 rounded-lg inline-flex items-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
+   860→              >
+   861→                <FiCheckCircle className="h-4 w-4" /> {creating ? 'Creating…' : 'Approve and Create Employee'}
+   862→              </button>
+   863→              <button
+   864→                onClick={() => router.back()}
+   865→                className="border border-red-300 text-red-700 hover:bg-red-50 inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium"
+   866→              >
+   867→                <FiArrowLeft className="h-4 w-4" /> Cancel
+   868→              </button>
+   869→            </div>
+   870→          </div>
+   871→        </>
+   872→      )}
+   873→    </div>
+   874→  );
+   875→}
+   876→
+   877→/* ════════════════════════════════════════════════════════════════════════════
+   878→ * Page (Suspense boundary required for useSearchParams)
+   879→ * ══════════════════════════════════════════════════════════════════════════ */
+   880→export default function EmployeeCreationPage() {
+   881→  return (
+   882→    <Suspense
+   883→      fallback={(
+   884→        <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-6 space-y-4" aria-busy="true">
+   885→          <div className="h-8 w-56 bg-slate-100 rounded animate-pulse" />
+   886→          <div className="h-24 bg-white rounded-xl border border-slate-200 shadow-sm animate-pulse" />
+   887→        </div>
+   888→      )}
+   889→    >
+   890→      <EmployeeCreationInner />
+   891→    </Suspense>
+   892→  );
+   893→}
+   894→

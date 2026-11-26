@@ -1,0 +1,743 @@
+     1→'use client';
+     2→
+     3→/**
+     4→ * BgvPanel — HR-side BGV section inside the preboarding candidate workspace
+     5→ * (mock screens 07, 16, 15).
+     6→ *
+     7→ * Three states driven by the candidate's BGV case:
+     8→ *  1. No active case  → "Initiate Background Verification" form: vendor
+     9→ *     select, required checks, explicit document selection (approved only),
+    10→ *     due date, instructions + confirmation note that the case goes to the
+    11→ *     vendor admin's unassigned queue. Gate: required documents approved.
+    12→ *     Unmet requirements are shown explicitly; an existing case replaces the
+    13→ *     action with "View BGV Case".
+    14→ *  2. Active case (before submission) → progress-only view: status, vendor,
+    15→ *     investigator, due date, progress bar + "Report available after vendor
+    16→ *     submission. Draft findings are private to the vendor."
+    17→ *  3. Submitted → report review: exact submitted standard form (snapshot),
+    18→ *     check results + evidence, Download Standard PDF, optional vendor PDF,
+    19→ *     version history, and the final decision buttons (Approve / Request
+    20→ *     Rework / Reject with mandatory reason).
+    21→ */
+    22→
+    23→import { useCallback, useEffect, useMemo, useState, Fragment, type ReactNode } from 'react';
+    24→import toast from 'react-hot-toast';
+    25→import {
+    26→  FiShield, FiRefreshCw, FiLoader, FiAlertCircle, FiCheckCircle, FiXCircle,
+    27→  FiCornerUpLeft, FiInfo, FiDownload, FiEye, FiClock, FiFileText, FiChevronDown,
+    28→  FiChevronUp, FiList,
+    29→} from 'react-icons/fi';
+    30→import { structuredFieldsFor } from '@/lib/bgv-check-forms';
+    31→
+    32→function getAuthHeaders() {
+    33→  const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
+    34→  return { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+    35→}
+    36→
+    37→const HR_ROLES_OK = true;
+    38→
+    39→const STANDARD_CHECKS = [
+    40→  { type: 'identity', label: 'Identity Verification (Aadhaar/PAN)' },
+    41→  { type: 'address', label: 'Address Verification' },
+    42→  { type: 'education', label: 'Education Verification' },
+    43→  { type: 'employment', label: 'Previous Employment Verification' },
+    44→  { type: 'criminal', label: 'Criminal Record Check' },
+    45→  { type: 'reference', label: 'Reference Check' },
+    46→];
+    47→
+    48→const CASE_STATUS_META: Record<string, { label: string; chip: string }> = {
+    49→  awaiting_assignment: { label: 'Awaiting Assignment', chip: 'bg-amber-100 text-amber-800' },
+    50→  assigned: { label: 'Assigned', chip: 'bg-blue-100 text-blue-800' },
+    51→  in_progress: { label: 'In Progress', chip: 'bg-blue-100 text-blue-800' },
+    52→  submitted_for_hr_review: { label: 'Submitted for HR Review', chip: 'bg-violet-100 text-violet-800' },
+    53→  awaiting_information: { label: 'Awaiting Information', chip: 'bg-amber-100 text-amber-800' },
+    54→  rework_required: { label: 'Rework Required', chip: 'bg-orange-100 text-orange-800' },
+    55→  approved_by_hr: { label: 'Approved by HR', chip: 'bg-emerald-100 text-emerald-800' },
+    56→  rejected_by_hr: { label: 'Rejected by HR', chip: 'bg-red-100 text-red-700' },
+    57→  cancelled: { label: 'Cancelled', chip: 'bg-slate-100 text-slate-600' },
+    58→};
+    59→
+    60→const RESULT_META: Record<string, { chip: string; icon: ReactNode }> = {
+    61→  Clear: { chip: 'bg-emerald-100 text-emerald-700', icon: <FiCheckCircle className="w-3 h-3" /> },
+    62→  'Discrepancy Found': { chip: 'bg-red-100 text-red-700', icon: <FiXCircle className="w-3 h-3" /> },
+    63→  'Unable to Verify': { chip: 'bg-slate-200 text-slate-700', icon: <FiInfo className="w-3 h-3" /> },
+    64→};
+    65→
+    66→interface CaseSummary {
+    67→  id: string; caseNumber?: string; status: string; vendorName?: string;
+    68→  assigneeName?: string; assigneeEmail?: string; dueDate?: string;
+    69→  createdAt?: string; updatedAt?: string; version?: number;
+    70→  checkStates?: { id: string; status: string }[];
+    71→  reportCount?: number;
+    72→}
+    73→
+    74→interface SharedDoc { id: string; documentType: string | null; documentLabel: string | null }
+    75→
+    76→export interface BgvPanelDoc {
+    77→  id: string;
+    78→  documentLabel: string | null;
+    79→  documentType: string | null;
+    80→  status: string;
+    81→}
+    82→
+    83→interface ReportView {
+    84→  id: string; version: number; summary?: string; overallResult?: string;
+    85→  submittedAt?: string; investigatorName?: string; investigatorEmail?: string;
+    86→  pdfStatus?: string; pdfError?: string; hasStandardPdf?: boolean; hasVendorPdf?: boolean;
+    87→  vendorPdfName?: string; hrDecision?: string | null; hrDecisionAt?: string; hrDecisionReason?: string;
+    88→  checks: Array<{
+    89→    checkId: string; checkLabel: string; checkType: string; result: string | null;
+    90→    findings: string | null; verificationDate: string | null;
+    91→    verificationMethod?: string | null;
+    92→    structuredData?: Record<string, string>;
+    93→    evidenceIds: string[]; evidenceFiles: { id: string; fileName: string; evidenceType?: string | null }[];
+    94→  }>;
+    95→}
+    96→
+    97→interface CaseDetail {
+    98→  request: CaseSummary & { instructions?: string; reworkReason?: string | null; reworkDueDate?: string | null; initiatedByName?: string; candidateName?: string; candidateEmail?: string };
+    99→  checks: { id: string; checkType: string; checkLabel: string; status: string }[];
+   100→  progress: { total: number; pending: number; inProgress: number; completed: number };
+   101→  progressPercent: number;
+   102→  reports: ReportView[];
+   103→  sharedDocuments: SharedDoc[];
+   104→  hasSubmittedReport: boolean;
+   105→}
+   106→
+   107→interface Vendor { id: string; name: string; status?: string }
+   108→
+   109→export default function BgvPanel({
+   110→  candidateId,
+   111→  candidateName,
+   112→  candidateEmail,
+   113→  documents,
+   114→  bgvStatus,
+   115→  onCaseChanged,
+   116→}: {
+   117→  candidateId: string;
+   118→  candidateName: string;
+   119→  candidateEmail: string;
+   120→  documents: BgvPanelDoc[];
+   121→  /** Candidate-level BGV outcome from earlier cycles (cleared / failed / …). */
+   122→  bgvStatus?: string | null;
+   123→  onCaseChanged?: () => void;
+   124→}) {
+   125→  const [cases, setCases] = useState<CaseSummary[]>([]);
+   126→  const [loading, setLoading] = useState(true);
+   127→  const [detail, setDetail] = useState<CaseDetail | null>(null);
+   128→  const [vendors, setVendors] = useState<Vendor[]>([]);
+   129→  const [vendorsLoading, setVendorsLoading] = useState(false);
+   130→
+   131→  // initiate form state
+   132→  const [vendorId, setVendorId] = useState('');
+   133→  const [selChecks, setSelChecks] = useState<string[]>(STANDARD_CHECKS.slice(0, 3).map((c) => c.type));
+   134→  const [selDocs, setSelDocs] = useState<string[] | null>(null); // null = auto (all approved)
+   135→  const [dueDate, setDueDate] = useState('');
+   136→  const [instructions, setInstructions] = useState('');
+   137→  const [confirmOpen, setConfirmOpen] = useState(false);
+   138→  const [initiating, setInitiating] = useState(false);
+   139→
+   140→  // review state
+   141→  const [decision, setDecision] = useState<'approve' | 'rework' | 'reject' | null>(null);
+   142→  const [reason, setReason] = useState('');
+   143→  const [reworkDue, setReworkDue] = useState('');
+   144→  const [reworkCheckIds, setReworkCheckIds] = useState<string[]>([]);
+   145→  const [deciding, setDeciding] = useState(false);
+   146→  const [expandedCheck, setExpandedCheck] = useState<string | null>(null);
+   147→
+   148→  const approvedDocs = useMemo(() => documents.filter((d) => d.status === 'approved'), [documents]);
+   149→  const activeCase = cases.find((c) => !['approved_by_hr', 'rejected_by_hr', 'cancelled'].includes(c.status));
+   150→  // A terminal BGV outcome (cleared/failed) from an earlier cycle blocks a new
+   151→  // case — the server enforces this; show a notice instead of the form.
+   152→  const bgvSettled = ['cleared', 'failed'].includes(String(bgvStatus || '').toLowerCase());
+   153→  const latestTerminalCase = cases.length > 0 ? cases[0] : null;
+   154→  const latestSubmitted = detail?.reports?.length ? detail.reports[detail.reports.length - 1] : null;
+   155→
+   156→  const loadCases = useCallback(async () => {
+   157→    setLoading(true);
+   158→    try {
+   159→      const res = await fetch(`/api/bgv/requests?preboardingCandidateId=${encodeURIComponent(candidateId)}`, { headers: getAuthHeaders() });
+   160→      const d = await res.json().catch(() => ({}));
+   161→      setCases(res.ok ? (d.requests || []) : []);
+   162→    } catch { setCases([]); }
+   163→    finally { setLoading(false); }
+   164→  }, [candidateId]);
+   165→
+   166→  const loadDetail = useCallback(async (caseId: string) => {
+   167→    try {
+   168→      const res = await fetch(`/api/bgv/requests/${caseId}`, { headers: getAuthHeaders() });
+   169→      const d = await res.json().catch(() => ({}));
+   170→      if (res.ok) setDetail(d);
+   171→      else setDetail(null);
+   172→    } catch { setDetail(null); }
+   173→  }, []);
+   174→
+   175→  const loadVendors = useCallback(async () => {
+   176→    setVendorsLoading(true);
+   177→    try {
+   178→      const res = await fetch('/api/vendors', { headers: getAuthHeaders() });
+   179→      const d = await res.json().catch(() => ({}));
+   180→      setVendors((d.vendors || []).filter((v: Vendor) => !v.status || v.status === 'active'));
+   181→    } catch { setVendors([]); }
+   182→    finally { setVendorsLoading(false); }
+   183→  }, []);
+   184→
+   185→  useEffect(() => {
+   186→    queueMicrotask(() => {
+   187→      void loadCases();
+   188→      void loadVendors();
+   189→    });
+   190→  }, [loadCases, loadVendors]);
+   191→
+   192→  useEffect(() => {
+   193→    queueMicrotask(() => {
+   194→      if (activeCase?.id) void loadDetail(activeCase.id);
+   195→      else setDetail(null);
+   196→    });
+   197→  }, [activeCase?.id, loadDetail]);
+   198→
+   199→  // Pre-select all approved documents (mock 07) — derived, not an effect.
+   200→  const selectedDocIds = selDocs ?? approvedDocs.map((d) => d.id);
+   201→
+   202→  // Only one active vendor exists? Treat it as the default selection — an
+   203→  // untouched "Select vendor…" dropdown otherwise leaves the Initiate BGV
+   204→  // button disabled with no explanation (HR dead-end reported 2026-11).
+   205→  // Derived (not an effect) so there is no render cascade.
+   206→  const effectiveVendorId = vendorId || (!vendorsLoading && vendors.length === 1 ? vendors[0].id : '');
+   207→
+   208→  const unmet: string[] = [];
+   209→  if (approvedDocs.length === 0) unmet.push('No approved documents yet — approve the required documents first.');
+   210→  if (selChecks.length === 0 && !confirmOpen) unmet.push(''); // shown inline
+   211→  const allApprovedGate = approvedDocs.length > 0 && approvedDocs.length === documents.filter((d) => d.status !== 'pending').length;
+   212→
+   213→  // Exact reason the Initiate BGV button is disabled — shown under the button
+   214→  // so HR never sees a silently grayed-out action again.
+   215→  const initiateDisabledReasons: string[] = [];
+   216→  if (!effectiveVendorId) initiateDisabledReasons.push('select the vendor company above');
+   217→  if (selChecks.length === 0) initiateDisabledReasons.push('tick at least one verification check');
+   218→  if (selectedDocIds.length === 0) initiateDisabledReasons.push('share at least one approved document');
+   219→  const canInitiate = initiateDisabledReasons.length === 0;
+   220→
+   221→  const initiate = async () => {
+   222→    if (!effectiveVendorId) { toast.error('Select the vendor company'); return; }
+   223→    if (selChecks.length === 0) { toast.error('Select at least one verification check'); return; }
+   224→    if (selectedDocIds.length === 0) { toast.error('Select at least one approved document to share'); return; }
+   225→    setInitiating(true);
+   226→    try {
+   227→      const res = await fetch('/api/bgv/initiate', {
+   228→        method: 'POST', headers: getAuthHeaders(),
+   229→        body: JSON.stringify({
+   230→          preboardingCandidateId: candidateId,
+   231→          vendorCompanyId: effectiveVendorId,
+   232→          checks: selChecks.map((t) => ({ type: t, label: STANDARD_CHECKS.find((s) => s.type === t)?.label || t })),
+   233→          documents: selectedDocIds,
+   234→          dueDate: dueDate || undefined,
+   235→          instructions: instructions || undefined,
+   236→        }),
+   237→      });
+   238→      const d = await res.json().catch(() => ({}));
+   239→      if (!res.ok) throw new Error(d.error || 'Failed to initiate BGV');
+   240→      toast.success(d.message || 'BGV case created — vendor admin notified.');
+   241→      setConfirmOpen(false);
+   242→      setDecision(null); setReason('');
+   243→      await loadCases();
+   244→      onCaseChanged?.();
+   245→    } catch (e: any) {
+   246→      toast.error(e instanceof Error ? e.message : 'Failed to initiate BGV');
+   247→    } finally { setInitiating(false); }
+   248→  };
+   249→
+   250→  const decide = async (kind: 'approve' | 'reject' | 'rework') => {
+   251→    if (!activeCase) return;
+   252→    if (kind !== 'approve' && !reason.trim()) {
+   253→      toast.error(kind === 'reject' ? 'A rejection reason is mandatory.' : 'A rework reason is mandatory.');
+   254→      return;
+   255→    }
+   256→    if (!confirm(kind === 'approve' ? 'Approve BGV for this candidate? This is the final decision.' : kind === 'reject' ? 'Reject BGV for this candidate? This is the final decision.' : 'Send the case back to the vendor for rework?')) return;
+   257→    setDeciding(true);
+   258→    try {
+   259→      const url = `/api/bgv/requests/${activeCase.id}/${kind}`;
+   260→      const res = await fetch(url, {
+   261→        method: 'POST', headers: getAuthHeaders(),
+   262→        body: JSON.stringify(
+   263→          kind === 'approve'
+   264→            ? { reason: reason || undefined }
+   265→            : kind === 'reject'
+   266→              ? { reason }
+   267→              : { action: 'rework_required', reason, checkIds: reworkCheckIds, dueDate: reworkDue || undefined },
+   268→        ),
+   269→      });
+   270→      const d = await res.json().catch(() => ({}));
+   271→      if (!res.ok) throw new Error(d.error || 'Decision failed');
+   272→      toast.success(d.message || 'Decision recorded.');
+   273→      setDecision(null); setReason(''); setReworkCheckIds([]);
+   274→      await loadCases();
+   275→      await loadDetail(activeCase.id);
+   276→      onCaseChanged?.();
+   277→    } catch (e: any) {
+   278→      toast.error(e instanceof Error ? e.message : 'Decision failed');
+   279→    } finally { setDeciding(false); }
+   280→  };
+   281→
+   282→  const downloadPdf = async (version: number) => {
+   283→    try {
+   284→      const res = await fetch(`/api/bgv/requests/${activeCase?.id}/report-pdf?version=${version}`, { headers: getAuthHeaders() });
+   285→      if (!res.ok) { const b = await res.json().catch(() => ({})); throw new Error(b.error || 'PDF download failed'); }
+   286→      const blob = await res.blob();
+   287→      const url = URL.createObjectURL(blob);
+   288→      const a = document.createElement('a');
+   289→      a.href = url;
+   290→      a.download = `Marqaitech-Standard-BGV-Report-v${version}.pdf`;
+   291→      document.body.appendChild(a); a.click(); a.remove();
+   292→      setTimeout(() => URL.revokeObjectURL(url), 4000);
+   293→    } catch (e: any) { toast.error(e instanceof Error ? e.message : 'PDF download failed'); }
+   294→  };
+   295→
+   296→  const viewEvidence = async (evidenceId: string) => {
+   297→    try {
+   298→      const res = await fetch(`/api/bgv/evidence/${evidenceId}/file`, { headers: getAuthHeaders() });
+   299→      if (!res.ok) { const b = await res.json().catch(() => ({})); throw new Error(b.error || 'Evidence unavailable'); }
+   300→      const blob = await res.blob();
+   301→      const url = URL.createObjectURL(blob);
+   302→      window.open(url, '_blank', 'noopener');
+   303→      setTimeout(() => URL.revokeObjectURL(url), 30000);
+   304→    } catch (e: any) { toast.error(e instanceof Error ? e.message : 'Evidence unavailable'); }
+   305→  };
+   306→
+   307→  /* ─────────────── render ─────────────── */
+   308→  return (
+   309→    <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden" data-testid="bgv-panel">
+   310→      <div className="px-4 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50/60">
+   311→        <h2 className="text-sm font-semibold text-slate-800 inline-flex items-center gap-2">
+   312→          <FiShield className="text-teal-600" /> Background Verification (BGV)
+   313→        </h2>
+   314→        <button onClick={() => { loadCases(); if (activeCase?.id) loadDetail(activeCase.id); }} className="text-teal-700 hover:text-teal-800 text-xs font-medium inline-flex items-center gap-1">
+   315→          <FiRefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
+   316→        </button>
+   317→      </div>
+   318→
+   319→      <div className="p-4">
+   320→        {loading ? (
+   321→          <div className="space-y-2" aria-label="Loading BGV status">
+   322→            {[0, 1].map((i) => <div key={i} className="h-10 bg-slate-100 rounded-lg animate-pulse" />)}
+   323→          </div>
+   324→        ) : activeCase ? (
+   325→          /* ── CASE EXISTS ── */
+   326→          detail ? (
+   327→            <div className="space-y-4">
+   328→              {/* status header (screen 16) */}
+   329→              <div className="flex flex-wrap items-center gap-2.5">
+   330→                <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${CASE_STATUS_META[detail.request.status]?.chip || 'bg-slate-100 text-slate-700'}`}>
+   331→                  {CASE_STATUS_META[detail.request.status]?.label || detail.request.status}
+   332→                </span>
+   333→                {detail.request.caseNumber && <span className="font-mono text-xs text-slate-500 bg-slate-100 px-2 py-1 rounded">{detail.request.caseNumber}</span>}
+   334→                <span className="text-xs text-slate-500">Vendor: <b className="text-slate-700">{detail.request.vendorName || '—'}</b></span>
+   335→                <span className="text-xs text-slate-500">Investigator: <b className="text-slate-700">{detail.request.assigneeName || 'Not assigned yet'}</b></span>
+   336→                {detail.request.dueDate && <span className="text-xs text-slate-500 inline-flex items-center gap-1"><FiClock /> Due {new Date(detail.request.dueDate).toLocaleDateString('en-GB')}</span>}
+   337→              </div>
+   338→
+   339→              {detail.request.instructions && <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">Instructions to vendor: {detail.request.instructions}</p>}
+   340→              {detail.request.reworkReason && (
+   341→                <div className="border border-orange-200 bg-orange-50 rounded-lg px-3 py-2.5">
+   342→                  <p className="text-xs font-semibold text-orange-700">Rework in progress — HR reason sent to vendor</p>
+   343→                  <p className="text-sm text-orange-800 mt-0.5">{detail.request.reworkReason}</p>
+   344→                  {detail.request.reworkDueDate && <p className="text-[11px] text-orange-500 mt-0.5">Correct by {new Date(detail.request.reworkDueDate).toLocaleDateString('en-GB')}</p>}
+   345→                </div>
+   346→              )}
+   347→
+   348→              {/* progress bar */}
+   349→              <div>
+   350→                <div className="flex items-center justify-between text-xs mb-1.5">
+   351→                  <span className="text-slate-500">Progress</span>
+   352→                  <span className="text-slate-700 font-medium">{detail.progress.completed} of {detail.progress.total} checks completed · {detail.progressPercent}%</span>
+   353→                </div>
+   354→                <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
+   355→                  <div className="h-full bg-teal-500 rounded-full transition-all" style={{ width: `${detail.progressPercent}%` }} />
+   356→                </div>
+   357→              </div>
+   358→
+   359→              {!detail.hasSubmittedReport ? (
+   360→                <div className="border border-slate-200 bg-slate-50 rounded-lg px-4 py-3 text-sm text-slate-600 flex items-start gap-2">
+   361→                  <FiInfo className="mt-0.5 text-slate-400 shrink-0" />
+   362→                  <span><b>Report available after vendor submission.</b> Draft findings are private to the vendor — HR sees progress only until the investigator submits.</span>
+   363→                </div>
+   364→              ) : null}
+   365→
+   366→              {/* submitted report review (screen 15) */}
+   367→              {latestSubmitted ? (
+   368→                <div className="space-y-4">
+   369→                  <div className="bg-white border rounded-xl overflow-hidden">
+   370→                    <div className="px-4 py-3 bg-slate-50/60 border-b flex flex-wrap items-center justify-between gap-2">
+   371→                      <div className="text-sm">
+   372→                        <p className="font-semibold text-slate-800">Submitted Report — {candidateName} <span className="text-slate-400 font-normal">(v{latestSubmitted.version})</span></p>
+   373→                        <p className="text-xs text-slate-500 mt-0.5">
+   374→                          Vendor {detail.request.vendorName} · Investigator {latestSubmitted.investigatorName || '—'}
+   375→                          {latestSubmitted.submittedAt ? ` · submitted ${new Date(latestSubmitted.submittedAt).toLocaleString('en-GB')}` : ''}
+   376→                        </p>
+   377→                      </div>
+   378→                      <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${latestSubmitted.hrDecision === 'approved' ? 'bg-emerald-100 text-emerald-700' : latestSubmitted.hrDecision === 'rejected' ? 'bg-red-100 text-red-700' : latestSubmitted.hrDecision === 'rework_required' ? 'bg-orange-100 text-orange-700' : 'bg-violet-100 text-violet-700'}`}>
+   379→                        {latestSubmitted.hrDecision || 'Awaiting decision'}
+   380→                      </span>
+   381→                    </div>
+   382→                    <table className="w-full text-sm">
+   383→                      <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+   384→                        <tr>
+   385→                          <th className="text-left px-4 py-2.5 font-medium w-8">#</th>
+   386→                          <th className="text-left px-4 py-2.5 font-medium">Check</th>
+   387→                          <th className="text-left px-4 py-2.5 font-medium">Result</th>
+   388→                          <th className="text-left px-4 py-2.5 font-medium">Why (findings)</th>
+   389→                          <th className="text-left px-4 py-2.5 font-medium">Proof</th>
+   390→                        </tr>
+   391→                      </thead>
+   392→                      <tbody className="divide-y divide-slate-100">
+   393→                        {latestSubmitted.checks.map((c, i) => {
+   394→                          const expanded = expandedCheck === c.checkId;
+   395→                          const fields = structuredFieldsFor(c.checkType);
+   396→                          const structured = (c.structuredData && typeof c.structuredData === 'object') ? c.structuredData : {};
+   397→                          const structuredEntries = fields
+   398→                            .map((f) => ({ label: f.label, value: String(structured[f.key] ?? '').trim() }))
+   399→                            .filter((e) => e.value);
+   400→                          const typedEvidence = (c.evidenceFiles || []).filter((e) => e.evidenceType);
+   401→                          const untypedEvidence = (c.evidenceFiles || []).filter((e) => !e.evidenceType);
+   402→                          return (
+   403→                            <Fragment key={c.checkId}>
+   404→                              <tr className={expanded ? 'bg-slate-50/60' : ''}>
+   405→                                <td className="px-4 py-3 text-slate-400">{i + 1}</td>
+   406→                                <td className="px-4 py-3 font-medium text-slate-700">
+   407→                                  {c.checkLabel || c.checkType}
+   408→                                  {c.verificationMethod && (
+   409→                                    <p className="text-[10px] text-slate-500 font-normal mt-0.5 inline-flex items-center gap-1">
+   410→                                      <FiList className="w-3 h-3 text-slate-400" /> Method: {c.verificationMethod}
+   411→                                    </p>
+   412→                                  )}
+   413→                                </td>
+   414→                                <td className="px-4 py-3">
+   415→                                  <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${RESULT_META[c.result || '']?.chip || 'bg-amber-100 text-amber-700'}`}>
+   416→                                    {RESULT_META[c.result || '']?.icon}{c.result || 'Pending'}
+   417→                                  </span>
+   418→                                  {c.verificationDate && <p className="text-[10px] text-slate-400 mt-0.5">{new Date(c.verificationDate).toLocaleDateString('en-GB')}</p>}
+   419→                                </td>
+   420→                                <td className="px-4 py-3 text-xs text-slate-600 max-w-[260px]">
+   421→                                  {c.result === 'Clear'
+   422→                                    ? <span className="text-emerald-700">Verified — no adverse findings.</span>
+   423→                                    : (c.findings || '—')}
+   424→                                </td>
+   425→                                <td className="px-4 py-3">
+   426→                                  <button onClick={() => setExpandedCheck(expanded ? null : c.checkId)}
+   427→                                    className="inline-flex items-center gap-1 text-xs font-medium border border-teal-600 text-teal-700 hover:bg-teal-50 px-2.5 py-1.5 rounded-lg">
+   428→                                    {expanded ? <><FiChevronUp /> Hide</> : <><FiChevronDown /> Details & proof</>}
+   429→                                  </button>
+   430→                                  <p className="text-[10px] text-slate-400 mt-1">
+   431→                                    {(c.evidenceFiles || []).length} file(s){structuredEntries.length > 0 ? ` · ${structuredEntries.length} details` : ''}
+   432→                                  </p>
+   433→                                </td>
+   434→                              </tr>
+   435→                              {expanded && (
+   436→                                <tr className="bg-slate-50/60">
+   437→                                  <td colSpan={5} className="px-4 pb-4">
+   438→                                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-1">
+   439→                                      {/* Structured verification details */}
+   440→                                      <div className="bg-white border border-slate-200 rounded-lg p-3">
+   441→                                        <p className="text-xs font-semibold text-slate-600 uppercase tracking-wide mb-2">Verification details</p>
+   442→                                        {structuredEntries.length > 0 ? (
+   443→                                          <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5">
+   444→                                            {structuredEntries.map((e) => (
+   445→                                              <div key={e.label} className="min-w-0">
+   446→                                                <dt className="text-[10px] text-slate-400">{e.label}</dt>
+   447→                                                <dd className="text-xs text-slate-700 break-words">{e.value}</dd>
+   448→                                              </div>
+   449→                                            ))}
+   450→                                          </dl>
+   451→                                        ) : (
+   452→                                          <p className="text-xs text-slate-400">No structured details recorded (older report version).</p>
+   453→                                        )}
+   454→                                        <div className="mt-2 pt-2 border-t border-slate-100">
+   455→                                          <p className="text-[10px] text-slate-400">Investigator findings</p>
+   456→                                          <p className="text-xs text-slate-700 whitespace-pre-wrap">{c.findings || '—'}</p>
+   457→                                        </div>
+   458→                                      </div>
+   459→                                      {/* Proof documents */}
+   460→                                      <div className="bg-white border border-slate-200 rounded-lg p-3">
+   461→                                        <p className="text-xs font-semibold text-slate-600 uppercase tracking-wide mb-2">Proof documents ({(c.evidenceFiles || []).length})</p>
+   462→                                        {(c.evidenceFiles || []).length === 0 ? (
+   463→                                          <p className="text-xs text-slate-400">No proof files were attached for this check.</p>
+   464→                                        ) : (
+   465→                                          <div className="space-y-1.5">
+   466→                                            {typedEvidence.map((e) => (
+   467→                                              <div key={e.id} className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
+   468→                                                <FiFileText className="text-teal-600 shrink-0" />
+   469→                                                <div className="min-w-0 flex-1">
+   470→                                                  <p className="text-xs font-medium text-slate-700 truncate">{String(e.evidenceType).replace(/_/g, ' ')}</p>
+   471→                                                  <p className="text-[10px] text-slate-400 truncate">{e.fileName}</p>
+   472→                                                </div>
+   473→                                                <button onClick={() => viewEvidence(e.id)}
+   474→                                                  className="text-xs text-teal-700 hover:underline inline-flex items-center gap-1 shrink-0">
+   475→                                                  <FiEye className="w-3.5 h-3.5" /> View
+   476→                                                </button>
+   477→                                              </div>
+   478→                                            ))}
+   479→                                            {untypedEvidence.map((e) => (
+   480→                                              <div key={e.id} className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
+   481→                                                <FiFileText className="text-slate-400 shrink-0" />
+   482→                                                <p className="text-xs text-slate-600 truncate flex-1">{e.fileName}</p>
+   483→                                                <button onClick={() => viewEvidence(e.id)}
+   484→                                                  className="text-xs text-teal-700 hover:underline inline-flex items-center gap-1 shrink-0">
+   485→                                                  <FiEye className="w-3.5 h-3.5" /> View
+   486→                                                </button>
+   487→                                              </div>
+   488→                                            ))}
+   489→                                          </div>
+   490→                                        )}
+   491→                                      </div>
+   492→                                    </div>
+   493→                                  </td>
+   494→                                </tr>
+   495→                              )}
+   496→                            </Fragment>
+   497→                          );
+   498→                        })}
+   499→                      </tbody>
+   500→                    </table>
+   501→                    <div className="px-4 py-3 border-t bg-slate-50/60">
+   502→                      <p className="text-xs text-slate-500"><b>Overall findings:</b> {latestSubmitted.summary || '—'}</p>
+   503→                    </div>
+   504→                  </div>
+   505→
+   506→                  {/* PDFs */}
+   507→                  <div className="flex flex-wrap gap-2">
+   508→                    <button onClick={() => downloadPdf(latestSubmitted.version)} disabled={latestSubmitted.pdfStatus === 'failed'}
+   509→                      className="inline-flex items-center gap-1.5 text-xs font-medium border border-slate-300 text-slate-700 hover:bg-slate-50 px-3 py-2 rounded-lg disabled:opacity-40">
+   510→                      <FiDownload /> Download Standard PDF (v{latestSubmitted.version})
+   511→                    </button>
+   512→                    {latestSubmitted.pdfStatus === 'failed' && (
+   513→                      <span className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">Standard PDF failed ({latestSubmitted.pdfError || 'error'}) — recorded, retry from the report endpoint.</span>
+   514→                    )}
+   515→                    {latestSubmitted.hasVendorPdf && (
+   516→                      <button onClick={async () => {
+   517→                        const res = await fetch(`/api/bgv/requests/${activeCase.id}/report-pdf?version=${latestSubmitted.version}&vendor=1`, { headers: getAuthHeaders() });
+   518→                        if (res.ok) { const blob = await res.blob(); const url = URL.createObjectURL(blob); window.open(url, '_blank', 'noopener'); setTimeout(() => URL.revokeObjectURL(url), 30000); }
+   519→                        else toast.error('Vendor PDF unavailable');
+   520→                      }} className="inline-flex items-center gap-1.5 text-xs font-medium border border-slate-300 text-slate-700 hover:bg-slate-50 px-3 py-2 rounded-lg">
+   521→                        <FiEye /> View Vendor PDF{latestSubmitted.vendorPdfName ? ` (${latestSubmitted.vendorPdfName})` : ''}
+   522→                      </button>
+   523→                    )}
+   524→                  </div>
+   525→
+   526→                  {/* version history */}
+   527→                  {detail.reports.length > 1 && (
+   528→                    <div className="text-xs text-slate-500">
+   529→                      Version history: {detail.reports.map((r) => `v${r.version} (${new Date(r.submittedAt || '').toLocaleDateString('en-GB')}${r.hrDecision ? `, ${r.hrDecision}` : ''})`).join(' → ')}
+   530→                    </div>
+   531→                  )}
+   532→
+   533→                  {/* decision block (screen 12) */}
+   534→                  {['approved_by_hr', 'rejected_by_hr', 'cancelled'].includes(detail.request.status) ? (
+   535→                    <div className="border border-slate-200 bg-slate-50 rounded-lg px-4 py-3 text-sm text-slate-600 flex items-center gap-2">
+   536→                      <FiCheckCircle className={detail.request.status === 'approved_by_hr' ? 'text-emerald-600' : 'text-slate-400'} />
+   537→                      Final decision recorded: <b>{CASE_STATUS_META[detail.request.status]?.label}</b>. The case is closed.
+   538→                    </div>
+   539→                  ) : (
+   540→                    <div className="rounded-xl border border-slate-200 p-4 space-y-3">
+   541→                      <p className="text-sm font-semibold text-slate-800">Final Decision</p>
+   542→                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+   543→                        <button onClick={() => setDecision(decision === 'approve' ? null : 'approve')}
+   544→                          className={`inline-flex items-center justify-center gap-1.5 text-sm font-medium px-3 py-2 rounded-lg border transition-colors ${
+   545→                            decision === 'approve' ? 'bg-emerald-600 border-emerald-600 text-white' : 'border-emerald-300 text-emerald-700 hover:bg-emerald-50'}`}>
+   546→                          <FiCheckCircle className="w-4 h-4" /> Approve BGV
+   547→                        </button>
+   548→                        <button onClick={() => setDecision(decision === 'rework' ? null : 'rework')}
+   549→                          className={`inline-flex items-center justify-center gap-1.5 text-sm font-medium px-3 py-2 rounded-lg border transition-colors ${
+   550→                            decision === 'rework' ? 'bg-amber-500 border-amber-500 text-white' : 'border-amber-300 text-amber-600 hover:bg-amber-50'}`}>
+   551→                          <FiCornerUpLeft className="w-4 h-4" /> Request Rework
+   552→                        </button>
+   553→                        <button onClick={() => setDecision(decision === 'reject' ? null : 'reject')}
+   554→                          className={`inline-flex items-center justify-center gap-1.5 text-sm font-medium px-3 py-2 rounded-lg border transition-colors ${
+   555→                            decision === 'reject' ? 'bg-red-600 border-red-600 text-white' : 'border-red-300 text-red-600 hover:bg-red-50'}`}>
+   556→                          <FiXCircle className="w-4 h-4" /> Reject
+   557→                        </button>
+   558→                      </div>
+   559→
+   560→                      {decision && decision !== 'approve' && (
+   561→                        <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 space-y-3">
+   562→                          <div>
+   563→                            <label className="text-xs font-medium text-slate-600 mb-1 block">Reason * {decision === 'reject' ? '(mandatory)' : '(mandatory — sent to the investigator)'}</label>
+   564→                            <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3}
+   565→                              placeholder={decision === 'reject' ? 'State the reason for rejection' : 'Explain exactly what must be corrected…'}
+   566→                              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white" />
+   567→                          </div>
+   568→                          {decision === 'rework' && (
+   569→                            <>
+   570→                              <div>
+   571→                                <p className="text-xs font-medium text-slate-600 mb-1.5">Checks to correct (default: all)</p>
+   572→                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-32 overflow-y-auto border rounded-md p-2">
+   573→                                  {detail.reports[detail.reports.length - 1]?.checks.map((c) => (
+   574→                                    <label key={c.checkId} className="flex items-center gap-2 text-xs cursor-pointer">
+   575→                                      <input type="checkbox" className="accent-teal-600"
+   576→                                        checked={reworkCheckIds.includes(c.checkId)}
+   577→                                        onChange={() => setReworkCheckIds((p) => (p.includes(c.checkId) ? p.filter((x) => x !== c.checkId) : [...p, c.checkId]))} />
+   578→                                      {c.checkLabel || c.checkType}
+   579→                                    </label>
+   580→                                  ))}
+   581→                                </div>
+   582→                                <p className="text-[11px] text-slate-400 mt-1">Leave all unchecked to ask the vendor to re-verify everything.</p>
+   583→                              </div>
+   584→                              <div className="flex items-center gap-3">
+   585→                                <label className="text-xs font-medium text-slate-600 whitespace-nowrap">Correct by (optional)</label>
+   586→                                <input type="date" value={reworkDue} onChange={(e) => setReworkDue(e.target.value)} className="border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm bg-white" />
+   587→                              </div>
+   588→                            </>
+   589→                          )}
+   590→                        </div>
+   591→                      )}
+   592→
+   593→                      {decision && (
+   594→                        <button onClick={() => decide(decision)} disabled={deciding}
+   595→                          className={`w-full inline-flex items-center justify-center gap-2 text-sm font-semibold px-3 py-2.5 rounded-lg text-white disabled:opacity-60 ${
+   596→                            decision === 'approve' ? 'bg-emerald-600 hover:bg-emerald-700' : decision === 'rework' ? 'bg-amber-500 hover:bg-amber-600' : 'bg-red-600 hover:bg-red-700'}`}>
+   597→                          {deciding ? 'Recording…' : decision === 'approve' ? 'Confirm Approval' : decision === 'rework' ? 'Send rework request' : 'Confirm Rejection'}
+   598→                        </button>
+   599→                      )}
+   600→                      <p className="text-[11px] text-slate-400 flex items-center gap-1.5">
+   601→                        <FiInfo className="w-3 h-3 shrink-0" /> A vendor Clear result never auto-approves BGV — only HR decides. Employment/joining state is untouched by vendor actions.
+   602→                      </p>
+   603→                    </div>
+   604→                  )}
+   605→                </div>
+   606→              ) : null}
+   607→            </div>
+   608→          ) : (
+   609→            <div className="flex items-center gap-2 text-sm text-slate-600 py-3">
+   610→              <FiLoader className="animate-spin text-teal-600" /> Loading case {activeCase.caseNumber || ''}…
+   611→            </div>
+   612→          )
+   613→        ) : bgvSettled ? (
+   614→          /* ── BGV already settled in an earlier cycle — server rejects re-initiation ── */
+   615→          <div className={`border rounded-lg px-3.5 py-3 text-sm flex items-start gap-2 ${String(bgvStatus).toLowerCase() === 'failed' ? 'border-red-200 bg-red-50 text-red-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>
+   616→            {String(bgvStatus).toLowerCase() === 'failed' ? <FiXCircle className="mt-0.5 shrink-0" /> : <FiCheckCircle className="mt-0.5 shrink-0" />}
+   617→            <div>
+   618→              <p className="font-medium">Background verification is already {String(bgvStatus).toLowerCase() === 'failed' ? 'marked failed' : 'cleared'} for this candidate.</p>
+   619→              <p className="text-xs mt-0.5 opacity-80">A new BGV case can only be opened after HR explicitly resets the candidate&apos;s BGV status in the candidate record. {latestTerminalCase ? `Most recent case: ${latestTerminalCase.caseNumber || latestTerminalCase.id}.` : ''}</p>
+   620→            </div>
+   621→          </div>
+   622→        ) : (
+   623→          /* ── NO CASE → initiation form (screen 07) ── */
+   624→          <div className="space-y-4">
+   625→            {!allApprovedGate && unmet.length > 0 && (
+   626→              <div className="border border-amber-200 bg-amber-50 rounded-lg px-3.5 py-3 text-sm text-amber-800 flex items-start gap-2">
+   627→                <FiAlertCircle className="mt-0.5 shrink-0" />
+   628→                <div>
+   629→                  <p className="font-medium">BGV initiation requirements not met yet:</p>
+   630→                  <ul className="list-disc ml-4 mt-1 text-xs space-y-0.5">
+   631→                    {unmet.filter(Boolean).map((u, i) => <li key={i}>{u}</li>)}
+   632→                  </ul>
+   633→                  <p className="text-[11px] text-amber-600 mt-1">Documents pending: {documents.filter((d) => d.status !== 'approved' && d.status !== 'pending').length} in review · {approvedDocs.length}/{documents.filter((d) => d.status !== 'pending').length} approved</p>
+   634→                </div>
+   635→              </div>
+   636→            )}
+   637→
+   638→            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+   639→              <div className="space-y-3">
+   640→                <div>
+   641→                  <label className="text-xs font-medium text-slate-500 mb-1 block">Vendor *</label>
+   642→                  {vendorsLoading ? (
+   643→                    <div className="text-xs text-slate-400 flex items-center gap-2 py-2"><FiLoader className="animate-spin" /> Loading vendors…</div>
+   644→                  ) : vendors.length === 0 ? (
+   645→                    <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md p-2.5">No active vendors. Add one under Vendor Management first.</p>
+   646→                  ) : (
+   647→                    <select value={effectiveVendorId} onChange={(e) => setVendorId(e.target.value)} className="w-full text-sm border border-slate-300 rounded-lg px-3 py-2 bg-white">
+   648→                      <option value="">Select vendor…</option>
+   649→                      {vendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+   650→                    </select>
+   651→                  )}
+   652→                </div>
+   653→                <div>
+   654→                  <label className="text-xs font-medium text-slate-500 mb-1 block">Checks to include *</label>
+   655→                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 border border-slate-200 rounded-lg p-2.5 max-h-40 overflow-y-auto">
+   656→                    {STANDARD_CHECKS.map((c) => (
+   657→                      <label key={c.type} className="flex items-center gap-2 text-xs cursor-pointer text-slate-700">
+   658→                        <input type="checkbox" className="accent-teal-600" checked={selChecks.includes(c.type)}
+   659→                          onChange={() => setSelChecks((p) => (p.includes(c.type) ? p.filter((x) => x !== c.type) : [...p, c.type]))} />
+   660→                        {c.label}
+   661→                      </label>
+   662→                    ))}
+   663→                  </div>
+   664→                </div>
+   665→                <div className="grid grid-cols-2 gap-3">
+   666→                  <div>
+   667→                    <label className="text-xs font-medium text-slate-500 mb-1 block">Due date</label>
+   668→                    <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="w-full text-sm border border-slate-300 rounded-lg px-3 py-2 bg-white" />
+   669→                  </div>
+   670→                  <div>
+   671→                    <label className="text-xs font-medium text-slate-500 mb-1 block">Instructions</label>
+   672→                    <input type="text" value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="e.g. Complete within 7 days" className="w-full text-sm border border-slate-300 rounded-lg px-3 py-2 bg-white" />
+   673→                  </div>
+   674→                </div>
+   675→              </div>
+   676→
+   677→              <div className="space-y-3">
+   678→                <div>
+   679→                  <label className="text-xs font-medium text-slate-500 mb-1 block">Documents shared with vendor * (approved only)</label>
+   680→                  <div className="border border-slate-200 rounded-lg p-2.5 max-h-40 overflow-y-auto space-y-1.5">
+   681→                    {approvedDocs.length === 0 ? (
+   682→                      <p className="text-xs text-slate-400 py-2 text-center">No approved documents yet.</p>
+   683→                    ) : approvedDocs.map((d) => (
+   684→                      <label key={d.id} className="flex items-center gap-2 text-xs cursor-pointer text-slate-700">
+   685→                        <input type="checkbox" className="accent-teal-600" checked={selectedDocIds.includes(d.id)}
+   686→                          onChange={() => setSelDocs((p) => {
+   687→                            const cur = p ?? approvedDocs.map((x) => x.id);
+   688→                            return cur.includes(d.id) ? cur.filter((x) => x !== d.id) : [...cur, d.id];
+   689→                          })} />
+   690→                        <FiFileText className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+   691→                        <span className="truncate">{d.documentLabel || d.documentType}</span>
+   692→                      </label>
+   693→                    ))}
+   694→                  </div>
+   695→                </div>
+   696→                <div className="bg-blue-50 border border-blue-200 rounded-lg p-2.5 text-xs text-blue-800 flex items-start gap-2">
+   697→                  <FiInfo className="mt-0.5 shrink-0" />
+   698→                  <span>The request goes to the selected vendor company&apos;s <b>admin</b> unassigned queue — they assign one of their active employees. HR never picks the investigator.</span>
+   699→                </div>
+   700→                {!canInitiate && (
+   701→                  <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5">
+   702→                    To enable Initiate BGV: {initiateDisabledReasons.join(' and ')}.
+   703→                  </p>
+   704→                )}
+   705→                <button
+   706→                  onClick={() => setConfirmOpen(true)}
+   707→                  disabled={!canInitiate}
+   708→                  title={canInitiate ? 'Open confirmation — the case goes to the vendor admin' : `Cannot initiate yet: ${initiateDisabledReasons.join(', ')}`}
+   709→                  className="w-full inline-flex items-center justify-center gap-2 bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold px-4 py-2.5 rounded-lg disabled:opacity-40 disabled:cursor-not-allowed">
+   710→                  <FiShield /> Initiate BGV
+   711→                </button>
+   712→              </div>
+   713→            </div>
+   714→
+   715→            {/* confirm dialog */}
+   716→            {confirmOpen && (
+   717→              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => !initiating && setConfirmOpen(false)}>
+   718→                <div className="bg-white rounded-xl shadow-xl w-full max-w-md" onClick={(e) => e.stopPropagation()}>
+   719→                  <div className="px-4 py-3.5 border-b"><h3 className="font-semibold text-slate-800">Confirm BGV initiation</h3></div>
+   720→                  <div className="p-4 space-y-2 text-sm text-slate-700">
+   721→                    <p><b>Candidate:</b> {candidateName} ({candidateEmail})</p>
+   722→                    <p><b>Vendor:</b> {vendors.find((v) => v.id === vendorId)?.name || '—'}</p>
+   723→                    <p><b>Checks:</b> {selChecks.map((t) => STANDARD_CHECKS.find((s) => s.type === t)?.label || t).join(', ')}</p>
+   724→                    <p><b>Documents:</b> {selectedDocIds.length} approved file(s)</p>
+   725→                    <p><b>Due:</b> {dueDate || '—'}{instructions ? ` · ${instructions}` : ''}</p>
+   726→                    <p className="text-xs text-slate-500 bg-slate-50 border rounded-lg px-3 py-2 mt-2">After confirmation the case appears as <b>Awaiting Assignment</b> in the vendor admin&apos;s dashboard and they are notified by email.</p>
+   727→                  </div>
+   728→                  <div className="px-4 py-3 border-t flex justify-end gap-2">
+   729→                    <button onClick={() => setConfirmOpen(false)} disabled={initiating} className="px-3.5 py-2 text-sm border rounded-lg hover:bg-slate-50">Cancel</button>
+   730→                    <button onClick={initiate} disabled={initiating} className="px-4 py-2 text-sm bg-teal-600 text-white rounded-lg hover:bg-teal-700 disabled:opacity-50 inline-flex items-center gap-2">
+   731→                      {initiating ? <FiLoader className="animate-spin" /> : <FiShield />} Confirm & Send
+   732→                    </button>
+   733→                  </div>
+   734→                </div>
+   735→              </div>
+   736→            )}
+   737→          </div>
+   738→        )}
+   739→      </div>
+   740→    </div>
+   741→  );
+   742→}
+   743→
