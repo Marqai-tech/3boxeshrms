@@ -1,0 +1,388 @@
+"use client";
+
+import * as React from "react";
+import { toast } from "sonner";
+import {
+  BriefcaseBusiness,
+  Search,
+  Star,
+  Users,
+  Inbox,
+  X,
+} from "lucide-react";
+import {
+  Badge,
+  Btn,
+  Card,
+  Chip,
+  Crumb,
+  EmptyState,
+  Micro,
+  PageHeader,
+  SkillChip,
+} from "./ui";
+import {
+  fmtDate,
+  stageBadgeClass,
+  type ApplicationRecord,
+  type CandidateRecord,
+  type PostingRecord,
+} from "@/lib/hrms/types";
+import { cn } from "@/lib/utils";
+
+// ───────────────────────────── shared table scaffolding ─────────────────────────────
+
+function Th({ children, className }: { children: React.ReactNode; className?: string }) {
+  return (
+    <div className={cn("px-3 py-2 text-[9px] font-extrabold uppercase tracking-[0.04em] text-slate-500", className)}>
+      {children}
+    </div>
+  );
+}
+
+// ──────────────────────────────────────── Jobs ────────────────────────────────────────
+
+export function JobsScreen({
+  postings,
+  onStatusChange,
+}: {
+  postings: PostingRecord[];
+  onStatusChange: (id: string, status: PostingRecord["status"]) => Promise<boolean>;
+}) {
+  const [busyId, setBusyId] = React.useState<string | null>(null);
+
+  const change = async (id: string, status: PostingRecord["status"]) => {
+    setBusyId(id);
+    const ok = await onStatusChange(id, status);
+    setBusyId(null);
+    if (ok) toast.success(`Posting marked ${status}.`);
+  };
+
+  return (
+    <div className="flex flex-col gap-3">
+      <Crumb
+        items={[
+          <span key="mod">Recruitment</span>,
+          <span key="grp">Create Jobs</span>,
+          <span key="cur" className="font-bold text-green-700">Jobs</span>,
+        ]}
+      />
+      <PageHeader
+        title="Jobs"
+        sub="Openings published from approved requisitions — change a posting's status inline"
+      />
+
+      {postings.length === 0 ? (
+        <EmptyState
+          icon={<BriefcaseBusiness className="h-8 w-8" aria-hidden />}
+          title="No job postings yet"
+          sub="Open an approved requisition and use “Create Job Posting” to publish it here."
+        />
+      ) : (
+        <Card className="overflow-hidden">
+          <div className="min-w-[720px] border-b border-slate-100 bg-slate-50/90">
+            <div className="grid grid-cols-[minmax(0,1.4fr)_110px_minmax(0,1fr)_64px_84px_minmax(0,1fr)_92px] items-center">
+              <Th>Position</Th>
+              <Th>Req ID</Th>
+              <Th>Department</Th>
+              <Th className="text-center">Openings</Th>
+              <Th>Type</Th>
+              <Th>Location</Th>
+              <Th className="text-center">Status</Th>
+            </div>
+          </div>
+          {postings.map((p) => (
+            <div
+              key={p.id}
+              data-testid={`posting-${p.title.replace(/\s+/g, "-").toLowerCase()}`}
+              className="grid min-w-[720px] grid-cols-[minmax(0,1.4fr)_110px_minmax(0,1fr)_64px_84px_minmax(0,1fr)_92px] items-center border-b border-slate-50 px-3 py-2.5 text-[11px] last:border-0 hover:bg-slate-50"
+            >
+              <span className="min-w-0 pr-2">
+                <span className="block truncate font-extrabold text-slate-900">{p.title}</span>
+                <span className="block text-[9px] text-slate-400">Created {fmtDate(p.createdAt)}</span>
+              </span>
+              <span className="font-bold text-slate-600">{p.reqNumber ?? "—"}</span>
+              <span className="break-words pr-2 text-slate-600">{p.department}</span>
+              <span className="text-center text-slate-700">{p.openings}</span>
+              <span className="capitalize text-slate-600">{p.employmentType}</span>
+              <span className="break-words pr-2 text-slate-600">{p.location ?? "—"}</span>
+              <span className="flex justify-center">
+                <select
+                  aria-label={`Status for ${p.title}`}
+                  disabled={busyId === p.id}
+                  value={p.status}
+                  onChange={(e) => change(p.id, e.target.value as PostingRecord["status"])}
+                  className={cn(
+                    "h-[28px] w-full rounded-md border border-slate-300 bg-white px-1.5 text-[10px] font-bold capitalize text-slate-700 outline-none focus:border-green-500",
+                    p.status === "open" && "border-green-200 text-green-700",
+                    p.status === "paused" && "border-amber-200 text-amber-700",
+                    p.status === "closed" && "border-slate-200 text-slate-500",
+                  )}
+                >
+                  <option value="open">Open</option>
+                  <option value="paused">Paused</option>
+                  <option value="closed">Closed</option>
+                </select>
+              </span>
+            </div>
+          ))}
+        </Card>
+      )}
+    </div>
+  );
+}
+
+// ─────────────────────────────────── Find Candidate ───────────────────────────────────
+
+export function FindCandidateScreen({
+  candidates,
+  onTogglePool,
+}: {
+  candidates: CandidateRecord[];
+  onTogglePool: (id: string, add: boolean) => Promise<boolean>;
+}) {
+  const [q, setQ] = React.useState("");
+  const [busyId, setBusyId] = React.useState<string | null>(null);
+
+  const filtered = React.useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    if (!needle) return candidates;
+    return candidates.filter(
+      (c) =>
+        c.name.toLowerCase().includes(needle) ||
+        (c.title ?? "").toLowerCase().includes(needle) ||
+        c.skills.some((s) => s.toLowerCase().includes(needle)),
+    );
+  }, [candidates, q]);
+
+  const toggle = async (c: CandidateRecord) => {
+    setBusyId(c.id);
+    const ok = await onTogglePool(c.id, !c.inTalentPool);
+    setBusyId(null);
+    if (ok) {
+      toast.success(c.inTalentPool ? `${c.name} removed from Talent Pool.` : `${c.name} added to Talent Pool.`);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-3">
+      <Crumb
+        items={[
+          <span key="mod">Recruitment</span>,
+          <span key="grp">Create Jobs</span>,
+          <span key="cur" className="font-bold text-green-700">Find Candidate</span>,
+        ]}
+      />
+      <PageHeader title="Find Candidate" sub="Search the candidate database by name, designation, or skill" />
+
+      <Card className="p-3">
+        <div className="relative max-w-sm">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3 w-3 -translate-y-1/2 text-slate-400" aria-hidden />
+          <input
+            aria-label="Search candidates"
+            placeholder="Search by name, title, or skill..."
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            className="h-[30px] w-full rounded-md border border-slate-300 bg-white pl-7 pr-2.5 text-[11px] font-medium text-slate-800 outline-none placeholder:font-normal placeholder:text-slate-400 focus:border-green-500 focus:ring-2 focus:ring-green-500/25"
+          />
+        </div>
+      </Card>
+
+      {filtered.length === 0 ? (
+        <EmptyState icon={<Search className="h-8 w-8" aria-hidden />} title="No candidates match your search" />
+      ) : (
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {filtered.map((c) => (
+            <Card key={c.id} className="flex min-w-0 flex-col gap-2 p-4">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="break-words text-[12px] font-extrabold text-slate-900">{c.name}</p>
+                  <p className="break-words text-[10px] text-slate-500">{c.title ?? "—"}</p>
+                  <p className="break-words text-[10px] text-slate-400">
+                    {c.experience ?? "—"} · {c.email}
+                  </p>
+                </div>
+                <Badge className="bg-slate-100 capitalize text-slate-600">{c.source}</Badge>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {c.skills.map((s) => (
+                  <SkillChip key={s}>{s}</SkillChip>
+                ))}
+              </div>
+              <div className="mt-auto flex justify-end border-t border-slate-100 pt-2">
+                {c.inTalentPool ? (
+                  <Btn variant="danger" disabled={busyId === c.id} onClick={() => toggle(c)}>
+                    <X className="h-3.5 w-3.5" aria-hidden /> Remove from Pool
+                  </Btn>
+                ) : (
+                  <Btn variant="outlineGreen" disabled={busyId === c.id} onClick={() => toggle(c)}>
+                    <Star className="h-3.5 w-3.5" aria-hidden /> Add to Talent Pool
+                  </Btn>
+                )}
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ────────────────────────────────────── Applicants ──────────────────────────────────────
+
+export function ApplicantsScreen({
+  applications,
+  candidates,
+  postings,
+}: {
+  applications: ApplicationRecord[];
+  candidates: CandidateRecord[];
+  postings: PostingRecord[];
+}) {
+  const [filter, setFilter] = React.useState<string>("all");
+  const byId = React.useMemo(() => new Map(candidates.map((c) => [c.id, c])), [candidates]);
+  const postingById = React.useMemo(() => new Map(postings.map((p) => [p.id, p])), [postings]);
+
+  const stages = React.useMemo(() => ["all", ...Array.from(new Set(applications.map((a) => a.stage)))], [applications]);
+
+  const filtered = React.useMemo(
+    () => applications.filter((a) => (filter === "all" ? true : a.stage === filter)),
+    [applications, filter],
+  );
+
+  return (
+    <div className="flex flex-col gap-3">
+      <Crumb
+        items={[
+          <span key="mod">Recruitment</span>,
+          <span key="grp">Create Jobs</span>,
+          <span key="cur" className="font-bold text-green-700">Applicants</span>,
+        ]}
+      />
+      <PageHeader title="Applicants" sub="Candidates who applied to your published jobs" />
+
+      <div className="flex flex-wrap gap-1.5">
+        {stages.map((s) => (
+          <Chip key={s} on={filter === s} onClick={() => setFilter(s)}>
+            <span className="capitalize">{s}</span>
+          </Chip>
+        ))}
+      </div>
+
+      {filtered.length === 0 ? (
+        <EmptyState icon={<Inbox className="h-8 w-8" aria-hidden />} title="No applicants for this filter" />
+      ) : (
+        <Card className="overflow-hidden">
+          <div className="min-w-[640px] border-b border-slate-100 bg-slate-50/90">
+            <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_90px_64px_110px] items-center">
+              <Th>Candidate</Th>
+              <Th>Applied for</Th>
+              <Th className="text-center">Stage</Th>
+              <Th className="text-center">Rating</Th>
+              <Th className="text-right">Applied</Th>
+            </div>
+          </div>
+          {filtered.map((a) => {
+            const c = byId.get(a.candidateId);
+            const p = a.postingId ? postingById.get(a.postingId) : null;
+            return (
+              <div
+                key={a.id}
+                className="grid min-w-[640px] grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_90px_64px_110px] items-center border-b border-slate-50 px-3 py-2.5 text-[11px] last:border-0 hover:bg-slate-50"
+              >
+                <span className="min-w-0 pr-2">
+                  <span className="block truncate font-extrabold text-slate-900">{c?.name ?? "Candidate"}</span>
+                  <span className="block break-words text-[9px] text-slate-400">{c?.title ?? "—"}</span>
+                </span>
+                <span className="break-words pr-2 text-slate-600">{p ? p.title : "General application"}</span>
+                <span className="text-center">
+                  <Badge className={stageBadgeClass(a.stage)}>
+                    <span className="capitalize">{a.stage}</span>
+                  </Badge>
+                </span>
+                <span className="text-center text-amber-500" aria-label={`Rating ${a.rating ?? 0} of 5`}>
+                  {"★".repeat(a.rating ?? 0) || "—"}
+                </span>
+                <span className="text-right text-[10px] text-slate-500">{fmtDate(a.appliedAt)}</span>
+              </div>
+            );
+          })}
+        </Card>
+      )}
+      <Micro>
+        {filtered.length} of {applications.length} applications
+      </Micro>
+    </div>
+  );
+}
+
+// ────────────────────────────────────── Talent Pool ──────────────────────────────────────
+
+export function TalentPoolScreen({
+  candidates,
+  onTogglePool,
+}: {
+  candidates: CandidateRecord[];
+  onTogglePool: (id: string, add: boolean) => Promise<boolean>;
+}) {
+  const pool = candidates.filter((c) => c.inTalentPool);
+  const [busyId, setBusyId] = React.useState<string | null>(null);
+
+  const remove = async (c: CandidateRecord) => {
+    setBusyId(c.id);
+    const ok = await onTogglePool(c.id, false);
+    setBusyId(null);
+    if (ok) toast.success(`${c.name} removed from Talent Pool.`);
+  };
+
+  return (
+    <div className="flex flex-col gap-3">
+      <Crumb
+        items={[
+          <span key="mod">Recruitment</span>,
+          <span key="grp">Create Jobs</span>,
+          <span key="cur" className="font-bold text-green-700">Talent Pool</span>,
+        ]}
+      />
+      <PageHeader
+        title="Talent Pool"
+        sub="Candidates saved for future openings — removing a candidate returns them to the database only"
+      />
+
+      {pool.length === 0 ? (
+        <EmptyState
+          icon={<Users className="h-8 w-8" aria-hidden />}
+          title="Your talent pool is empty"
+          sub="Use Find Candidate → “Add to Talent Pool” to shortlist people here."
+        />
+      ) : (
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {pool.map((c) => (
+            <Card key={c.id} className="flex min-w-0 flex-col gap-2 p-4">
+              <div className="flex min-w-0 items-start gap-2">
+                <span className="flex h-9 w-9 flex-none items-center justify-center rounded-lg bg-green-50 text-[11px] font-extrabold text-green-700">
+                  {c.name.split(" ").map((p) => p[0]).slice(0, 2).join("")}
+                </span>
+                <div className="min-w-0">
+                  <p className="break-words text-[12px] font-extrabold text-slate-900">{c.name}</p>
+                  <p className="break-words text-[10px] text-slate-500">{c.title ?? "—"}</p>
+                  <p className="break-words text-[10px] text-slate-400">{c.experience ?? "—"}</p>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {c.skills.map((s) => (
+                  <SkillChip key={s}>{s}</SkillChip>
+                ))}
+              </div>
+              <div className="mt-auto flex justify-end border-t border-slate-100 pt-2">
+                <Btn variant="danger" disabled={busyId === c.id} onClick={() => remove(c)}>
+                  <X className="h-3.5 w-3.5" aria-hidden /> Remove
+                </Btn>
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
