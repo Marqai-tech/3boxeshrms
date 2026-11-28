@@ -17,8 +17,19 @@ import {
   CandidateProfileScreen,
   CandidateDashboard,
 } from "@/components/hrms/jobs-candidates";
+import {
+  PortalAuthScreen,
+  PortalJobsScreen,
+  PortalApplicationsScreen,
+} from "@/components/hrms/candidate-portal";
 import { BackBtn, Card } from "@/components/hrms/ui";
-import type { BootstrapData, CandidateStatus, PostingRecord, RequisitionRecord } from "@/lib/hrms/types";
+import type {
+  BootstrapData,
+  CandidateStatus,
+  PortalSession,
+  PostingRecord,
+  RequisitionRecord,
+} from "@/lib/hrms/types";
 
 const CURRENT_USER = { name: "Priya Sharma", role: "HR Lead · approvals: HR Team / Finance Team", initials: "PS" };
 
@@ -32,6 +43,12 @@ export default function Home() {
     "create-jobs": true,
     requisition: true,
   });
+  // Candidate Portal session (cookie-backed) + the posting the user wanted to apply to
+  const [portal, setPortal] = React.useState<PortalSession | null>(null);
+  const [pendingApplyId, setPendingApplyId] = React.useState<string | null>(null);
+  const [portalAuth, setPortalAuth] = React.useState<{ mode: "register" | "login"; startAtVerify?: boolean }>({
+    mode: "register",
+  });
 
   const refresh = React.useCallback(async () => {
     const res = await fetch("/api/bootstrap", { cache: "no-store" });
@@ -41,6 +58,11 @@ export default function Home() {
 
   React.useEffect(() => {
     refresh().catch((e) => setLoadErr(e instanceof Error ? e.message : "Failed to load"));
+    // restore the Candidate Portal session (httpOnly cookie → server lookup)
+    fetch("/api/candidate-auth/session", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setPortal((d?.candidate as PortalSession | null) ?? null))
+      .catch(() => undefined);
   }, [refresh]);
 
   const navigate = (s: Screen, opts?: { replace?: boolean }) => {
@@ -165,6 +187,68 @@ export default function Home() {
       toast.error("Network error — please try again.");
       return false;
     }
+  };
+
+  // ─────────────────────── candidate portal actions ───────────────────────
+
+  /** Direct apply — only called when a verified portal session exists. */
+  const applyToJob = async (postingId: string): Promise<boolean> => {
+    try {
+      const res = await fetch(`/api/postings/${postingId}/apply`, { method: "POST" });
+      const d = await res.json();
+      if (!res.ok) {
+        toast.error(d.error ?? "Could not submit the application.");
+        return false;
+      }
+      toast.success(`Application submitted for ${d.posting.title}.`);
+      await refresh();
+      return true;
+    } catch {
+      toast.error("Network error — please try again.");
+      return false;
+    }
+  };
+
+  /** Apply button gate: guests → account creation, unverified → verify email. */
+  const handlePortalApply = (postingId: string) => {
+    if (!portal) {
+      setPendingApplyId(postingId);
+      setPortalAuth({ mode: "register" });
+      navigate({ kind: "portal-auth" });
+      return;
+    }
+    if (!portal.emailVerified) {
+      setPendingApplyId(postingId);
+      setPortalAuth({ mode: "login", startAtVerify: true });
+      navigate({ kind: "portal-auth" });
+      return;
+    }
+    void applyToJob(postingId);
+  };
+
+  /** After account creation / verification — continue the pending application. */
+  const onPortalAuthenticated = async (candidate: PortalSession) => {
+    setPortal(candidate);
+    const jobId = pendingApplyId;
+    setPendingApplyId(null);
+    if (jobId && candidate.emailVerified) {
+      const ok = await applyToJob(jobId);
+      navigate({ kind: ok ? "portal-applications" : "portal-jobs" }, { replace: true });
+    } else {
+      navigate({ kind: "portal-jobs" }, { replace: true });
+    }
+  };
+
+  const signOutPortal = async () => {
+    try {
+      await fetch("/api/candidate-auth/logout", { method: "POST" });
+    } catch {
+      /* cookie is cleared server-side; ignore network hiccups */
+    }
+    setPortal(null);
+    setPendingApplyId(null);
+    toast.success("Signed out of the Candidate Portal.");
+    navigate({ kind: "portal-jobs" });
   };
 
   // ─────────────────────── render ───────────────────────
@@ -347,6 +431,62 @@ export default function Home() {
           />
         );
         break;
+
+      case "portal-jobs":
+        content = (
+          <PortalJobsScreen
+            postings={data.postings}
+            applications={data.applications}
+            session={portal}
+            onApply={handlePortalApply}
+            onCreateAccount={() => {
+              setPendingApplyId(null);
+              setPortalAuth({ mode: "register" });
+              navigate({ kind: "portal-auth" });
+            }}
+            onSignIn={() => {
+              setPendingApplyId(null);
+              setPortalAuth({ mode: "login" });
+              navigate({ kind: "portal-auth" });
+            }}
+            onVerifyNow={() => {
+              setPortalAuth({ mode: "login", startAtVerify: true });
+              navigate({ kind: "portal-auth" });
+            }}
+            onMyApplications={() => navigate({ kind: "portal-applications" })}
+            onSignOut={signOutPortal}
+            onBack={goBack}
+          />
+        );
+        break;
+
+      case "portal-auth":
+        content = (
+          <PortalAuthScreen
+            key={`${portalAuth.mode}-${portalAuth.startAtVerify ? "verify" : "account"}-${portal?.id ?? "guest"}`}
+            initialMode={portalAuth.mode}
+            startAtVerify={portalAuth.startAtVerify}
+            session={portal}
+            pendingJobTitle={
+              pendingApplyId ? (data.postings.find((p) => p.id === pendingApplyId)?.title ?? null) : null
+            }
+            onAuthenticated={onPortalAuthenticated}
+            onBack={goBack}
+          />
+        );
+        break;
+
+      case "portal-applications":
+        content = (
+          <PortalApplicationsScreen
+            applications={data.applications}
+            postings={data.postings}
+            session={portal}
+            onBrowse={() => navigate({ kind: "portal-jobs" })}
+            onBack={goBack}
+          />
+        );
+        break;
     }
   }
 
@@ -391,7 +531,7 @@ export default function Home() {
 
       {/* sticky footer — sits at the bottom on short screens, pushed down on long ones */}
       <footer className="mt-auto border-t border-slate-200 bg-white">
-        <div className="mx-auto flex w-full max-w-[1180px] flex-wrap items-center justify-between gap-2 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-[10px] text-slate-400">
+        <div className="mx-auto flex w-full max-w-[1180px] flex-wrap items-center justify-between gap-2 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 text-[10px] text-slate-400">
           <span>3Boxes HRMS — Recruitment module</span>
           <span>Requisition · Approval chain · Job postings · Interviews</span>
         </div>

@@ -1,0 +1,663 @@
+     1→import { NextResponse } from 'next/server';
+     2→import { getDb, getPlatformDb } from '@/lib/tenant-db';
+     3→import { verifyToken, getTokenFromHeaders } from '@/lib/auth';
+     4→import { createNotification } from '@/lib/notifications';
+     5→import { isTestPlatformHost } from '@/lib/tenant-filter';
+     6→import { validateEmail, validatePhone } from '@/lib/validators';
+     7→import { isSuperAdminWithoutScope } from '@/lib/superAdminGuard';
+     8→import { resolveRecruitmentConfig } from '@/lib/recruitment-workflow';
+     9→import { ensureJobApprovalColumns, submitJobForApproval } from '@/lib/job-approval';
+    10→
+    11→function corsHeaders() {
+    12→  return {
+    13→    'Access-Control-Allow-Origin': '*',
+    14→    'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+    15→    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    16→  };
+    17→}
+    18→
+    19→/**
+    20→ * Build a Prisma `where` clause that restricts JobPosting results to the
+    21→ * authenticated user's tenant. This enforces REQ-SEC-CAND-05 (Cross-Tenant
+    22→ * Blindness) so an HR user from Company A cannot list / read / edit job
+    23→ * postings belonging to Company B (a different tenant).
+    24→ *
+    25→ * The chain is:
+    26→ *   JobPosting → Department → Company → CompanyGroup → Tenant
+    27→ *
+    28→ * Super admins bypass the filter (they can see all tenants).
+    29→ */
+    30→function tenantWhere(decoded: Record<string, any> | null, request?: Request): Record<string, unknown> {
+    31→  if (!decoded) return {};
+    32→  if (decoded.role === 'super_admin') return {};
+    33→  // Test platform hosts (beta/QA) — bypass tenant chain filter. The HR user's
+    34→  // JWT tenantId may point at a different tenant DB than where the data lives.
+    35→  if (request) {
+    36→    const host = request.headers.get('x-tenant-domain') || request.headers.get('host') || '';
+    37→    try {
+    38→      if (isTestPlatformHost(host.split(':')[0])) return {};
+    39→    } catch {}
+    40→  }
+    41→  return {
+    42→    department: {
+    43→      company: {
+    44→        companyGroup: { tenantId: decoded.tenantId as string },
+    45→      },
+    46→    },
+    47→  };
+    48→}
+    49→
+    50→/** Same filter but for a single-record lookup by id. */
+    51→function tenantScopedJobPostingFilter(id: string, decoded: Record<string, any> | null, request?: Request) {
+    52→  return {
+    53→    id,
+    54→    ...tenantWhere(decoded, request),
+    55→  };
+    56→}
+    57→
+    58→export async function OPTIONS() {
+    59→  return NextResponse.json({}, { headers: corsHeaders() });
+    60→}
+    61→
+    62→function emptyStats() {
+    63→  return {
+    64→    openPositions: 0,
+    65→    totalApplications: 0,
+    66→    interviewsScheduled: 0,
+    67→    offersPending: 0,
+    68→    hiresThisMonth: 0,
+    69→    avgTimeToHire: null as number | null,
+    70→  };
+    71→}
+    72→
+    73→export async function GET(request: Request) {
+    74→  const db = await getDb(request);
+    75→  try {
+    76→    const token = getTokenFromHeaders(request);
+    77→    if (!token) {
+    78→      return NextResponse.json(
+    79→        { error: 'No token provided' },
+    80→        { status: 401, headers: corsHeaders() }
+    81→      );
+    82→    }
+    83→
+    84→    const decoded = await verifyToken(token);
+    85→    if (!decoded) {
+    86→      return NextResponse.json(
+    87→        { error: 'Invalid or expired token' },
+    88→        { status: 401, headers: corsHeaders() }
+    89→      );
+    90→    }
+    91→    const decodedRec = decoded as unknown as Record<string, any>;
+    92→
+    93→    // Persist deadline-based closure so HR and candidates see the same status.
+    94→    await db.jobPosting.updateMany({
+    95→      where: { status: 'open', closingDate: { lte: new Date() }, ...tenantWhere(decodedRec, request) },
+    96→      data: { status: 'closed' },
+    97→    }).catch(() => null);
+    98→
+    99→    const { searchParams } = new URL(request.url);
+   100→    const page = parseInt(searchParams.get('page') || '1');
+   101→    const limit = parseInt(searchParams.get('limit') || '20');
+   102→    const status = searchParams.get('status');
+   103→    const departmentId = searchParams.get('departmentId');
+   104→    const companyId = searchParams.get('companyId');
+   105→    const tenantId = searchParams.get('tenantId');
+   106→
+   107→    // ─── GOLDEN RULE: No dummy/seed data on LIVE for super_admin ───
+   108→    if (isSuperAdminWithoutScope(decoded, companyId, tenantId, request)) {
+   109→      return NextResponse.json({
+   110→        jobPostings: [],
+   111→        stats: emptyStats(),
+   112→        pipelineData: [],
+   113→        sourceData: [],
+   114→        monthlyTrend: [],
+   115→        recentApplications: [],
+   116→        upcomingInterviews: [],
+   117→        pagination: { page, limit, total: 0, totalPages: 0 },
+   118→      }, { headers: corsHeaders() });
+   119→    }
+   120→
+   121→    // Start with the tenant filter (critical for cross-tenant blindness)
+   122→    const where: Record<string, unknown> = tenantWhere(decodedRec, request);
+   123→    if (status) where.status = status;
+   124→    if (departmentId) where.departmentId = departmentId;
+   125→
+   126→    const [jobPostings, total] = await Promise.all([
+   127→      db.jobPosting.findMany({
+   128→        where,
+   129→        include: {
+   130→          department: {
+   131→            select: { id: true, name: true },
+   132→          },
+   133→          applications: {
+   134→            select: {
+   135→              id: true,
+   136→              // Phase 7 fix: PII masking — mask candidate email and phone for non-HR users
+   137→              candidateName: true,
+   138→              candidateEmail: true,
+   139→              candidatePhone: true,
+   140→              source: true,
+   141→              status: true,
+   142→              appliedDate: true,
+   143→              rating: true,
+   144→              expectedSalary: true,
+   145→              notes: true,
+   146→              jobPostingId: true,
+   147→              // Resume data URL — the actual file the candidate uploaded (PDF/DOCX/TXT).
+   148→              // Stored as a base64 data URL so it works on serverless (Vercel) without
+   149→              // external storage. The Resume tab uses this to show a Download button.
+   150→              resume: true,
+   151→              coverLetter: true,
+   152→            },
+   153→            orderBy: { appliedDate: 'desc' },
+   154→          },
+   155→          _count: {
+   156→            select: { applications: true },
+   157→          },
+   158→        },
+   159→        orderBy: { postedDate: 'desc' },
+   160→        skip: (page - 1) * limit,
+   161→        take: limit,
+   162→      }),
+   163→      db.jobPosting.count({ where }),
+   164→    ]);
+   165→
+   166→    // Phase 7 fix: Server-side PII masking for non-HR users
+   167→    const HR_ROLES_FOR_PII = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin'];
+   168→    const canSeePII = HR_ROLES_FOR_PII.includes(decodedRec.role as string);
+   169→    if (!canSeePII) {
+   170→      for (const job of jobPostings) {
+   171→        if (job.applications) {
+   172→          for (const app of job.applications as any[]) {
+   173→            if (app.candidateEmail) app.candidateEmail = app.candidateEmail.replace(/^(.{2}).*(@.*)$/, '$1***$2');
+   174→            if (app.candidatePhone) app.candidatePhone = String(app.candidatePhone).replace(/(\d{2})\d+(\d{2})/, '$1***$2');
+   175→          }
+   176→        }
+   177→      }
+   178→    }
+   179→
+   180→    // ─── Dashboard aggregates (real data only — no fallbacks) ───
+   181→    const appWhere = { jobPosting: where };
+   182→    const now = new Date();
+   183→    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+   184→    const sixMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 5, 1);
+   185→
+   186→    const [
+   187→      openCount,
+   188→      totalApplications,
+   189→      statusGroups,
+   190→      sourceGroups,
+   191→      interviewsScheduled,
+   192→      offersPending,
+   193→      hiresThisMonth,
+   194→      recentHired,
+   195→      recentInterviews,
+   196→      trendApps,
+   197→    ] = await Promise.all([
+   198→      db.jobPosting.count({ where: { ...where, status: 'open' } }),
+   199→      db.jobApplication.count({ where: appWhere }),
+   200→      db.jobApplication.groupBy({ by: ['status'], where: appWhere, _count: { _all: true } }).catch(() => []),
+   201→      db.jobApplication.groupBy({ by: ['source'], where: appWhere, _count: { _all: true } }).catch(() => []),
+   202→      db.interview.count({ where: { jobApplication: { jobPosting: where }, status: 'scheduled' } }).catch(() => 0),
+   203→      db.offer.count({ where: { status: { in: ['pending_approval', 'approved', 'sent'] } } }).catch(() => 0),
+   204→      db.jobApplication.count({ where: { ...appWhere, status: 'hired', updatedAt: { gte: monthStart } } }).catch(() => 0),
+   205→      db.jobApplication.findMany({
+   206→        where: { ...appWhere, status: 'hired' },
+   207→        select: { appliedDate: true, updatedAt: true },
+   208→        orderBy: { updatedAt: 'desc' },
+   209→        take: 20,
+   210→      }).catch(() => []),
+   211→      db.interview.findMany({
+   212→        where: { jobApplication: { jobPosting: where }, status: 'scheduled', date: { gte: now } },
+   213→        include: {
+   214→          jobApplication: { select: { candidateName: true, jobPosting: { select: { title: true } } } },
+   215→        },
+   216→        orderBy: { date: 'asc' },
+   217→        take: 5,
+   218→      }).catch(() => []),
+   219→      db.jobApplication.findMany({
+   220→        where: { ...appWhere, appliedDate: { gte: sixMonthsAgo } },
+   221→        select: { appliedDate: true, status: true },
+   222→        take: 5000,
+   223→      }).catch(() => []),
+   224→    ]);
+   225→
+   226→    // Upcoming-interviews fallback: the company-scoped query can miss
+   227→    // interviews whose job posting carries a different/null company marker.
+   228→    // If nothing came back, retry tenant-wide so the dashboard reflects the
+   229→    // real scheduled interviews instead of an empty card.
+   230→    if ((recentInterviews as Array<Record<string, unknown>>).length === 0) {
+   231→      const fallbackInterviews = await db.interview.findMany({
+   232→        where: { status: 'scheduled', date: { gte: now } },
+   233→        include: { jobApplication: { select: { candidateName: true, jobPosting: { select: { title: true } } } } },
+   234→        orderBy: { date: 'asc' },
+   235→        take: 5,
+   236→      }).catch(() => []);
+   237→      (recentInterviews as unknown[]).push(...(fallbackInterviews as unknown[]));
+   238→    }
+   239→
+   240→    // Dynamic pipeline config → stage labels/order come from workflow config
+   241→    const wfConfig = await resolveRecruitmentConfig(db, decodedRec.tenantId as string, companyId || null).catch(() => null);
+   242→    const countByStatus = new Map<string, number>(
+   243→      (statusGroups as Array<{ status: string; _count: { _all: number } }>).map((g) => [g.status, g._count._all])
+   244→    );
+   245→    const pipelineData = (wfConfig?.stages || [])
+   246→      .filter((s) => s.enabled !== false)
+   247→      .map((s) => ({ stage: s.label, key: s.key, count: countByStatus.get(s.key) || 0 }));
+   248→
+   249→    const sourceData = (sourceGroups as Array<{ source: string | null; _count: { _all: number } }>).map((g) => ({
+   250→      source: g.source || 'other',
+   251→      count: g._count._all,
+   252→    }));
+   253→
+   254→    // Last-6-month application/hire trend
+   255→    const monthlyTrend: Array<{ month: string; applications: number; hires: number }> = [];
+   256→    for (let i = 5; i >= 0; i--) {
+   257→      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+   258→      monthlyTrend.push({ month: d.toLocaleString('en-US', { month: 'short' }), applications: 0, hires: 0 });
+   259→    }
+   260→    for (const a of trendApps as Array<{ appliedDate: Date | string | null; status: string }>) {
+   261→      if (!a.appliedDate) continue;
+   262→      const d = new Date(a.appliedDate);
+   263→      const idx = (now.getFullYear() - d.getFullYear()) * 12 + (now.getMonth() - d.getMonth());
+   264→      if (idx >= 0 && idx <= 5) {
+   265→        monthlyTrend[5 - idx].applications += 1;
+   266→        if (a.status === 'hired') monthlyTrend[5 - idx].hires += 1;
+   267→      }
+   268→    }
+   269→
+   270→    // Average time-to-hire (applied → marked hired), last 20 hires
+   271→    let avgTimeToHire: number | null = null;
+   272→    if ((recentHired as Array<{ appliedDate: Date | string | null; updatedAt: Date | string }>).length) {
+   273→      const samples = (recentHired as Array<{ appliedDate: Date | string | null; updatedAt: Date | string }>)
+   274→        .filter((h) => h.appliedDate)
+   275→        .map((h) => (new Date(h.updatedAt).getTime() - new Date(h.appliedDate as Date).getTime()) / 86_400_000)
+   276→        .filter((days) => days >= 0);
+   277→      if (samples.length) avgTimeToHire = Math.round(samples.reduce((a, b) => a + b, 0) / samples.length);
+   278→    }
+   279→
+   280→    const recentApplications = jobPostings
+   281→      .flatMap((j: any) => (j.applications || []).map((a: any) => ({ ...a, jobTitle: j.title })))
+   282→      .sort((a: any, b: any) => new Date(b.appliedDate || 0).getTime() - new Date(a.appliedDate || 0).getTime())
+   283→      .slice(0, 5);
+   284→
+   285→    const upcomingInterviews = (recentInterviews as Array<Record<string, any>>).map((iv) => ({
+   286→      id: iv.id,
+   287→      candidateName: iv.jobApplication?.candidateName || 'Candidate',
+   288→      jobTitle: iv.jobApplication?.jobPosting?.title || '—',
+   289→      date: iv.date,
+   290→      time: iv.time,
+   291→      type: iv.type,
+   292→      interviewer: iv.interviewer,
+   293→      meetingUrl: iv.meetingUrl,
+   294→    }));
+   295→
+   296→    return NextResponse.json(
+   297→      {
+   298→        jobPostings,
+   299→        stats: {
+   300→          openPositions: openCount,
+   301→          totalApplications,
+   302→          interviewsScheduled,
+   303→          offersPending,
+   304→          hiresThisMonth,
+   305→          avgTimeToHire,
+   306→        },
+   307→        pipelineData,
+   308→        sourceData,
+   309→        monthlyTrend,
+   310→        recentApplications,
+   311→        upcomingInterviews,
+   312→        workflowStages: wfConfig?.stages || [],
+   313→        pagination: {
+   314→          page,
+   315→          limit,
+   316→          total,
+   317→          totalPages: Math.ceil(total / limit),
+   318→        },
+   319→      },
+   320→      { headers: corsHeaders() }
+   321→    );
+   322→  } catch (error) {
+   323→    console.error('Get recruitment error:', error);
+   324→    return NextResponse.json(
+   325→      { error: 'Internal server error' },
+   326→      { status: 500, headers: corsHeaders() }
+   327→    );
+   328→  }
+   329→}
+   330→
+   331→export async function POST(request: Request) {
+   332→  const db = await getDb(request);
+   333→  try {
+   334→    const token = getTokenFromHeaders(request);
+   335→    if (!token) {
+   336→      return NextResponse.json(
+   337→        { error: 'No token provided' },
+   338→        { status: 401, headers: corsHeaders() }
+   339→      );
+   340→    }
+   341→
+   342→    const decoded = await verifyToken(token);
+   343→    if (!decoded) {
+   344→      return NextResponse.json(
+   345→        { error: 'Invalid or expired token' },
+   346→        { status: 401, headers: corsHeaders() }
+   347→      );
+   348→    }
+   349→    const decodedRec = decoded as unknown as Record<string, any>;
+   350→
+   351→    const body = await request.json();
+   352→
+   353→    // Handle application submission (HR-side manual apply on behalf of candidate)
+   354→    if (body.action === 'apply') {
+   355→      const { jobPostingId, candidateName, candidateEmail, candidatePhone, source, expectedSalary } = body;
+   356→
+   357→      if (!jobPostingId || !candidateName || !candidateEmail) {
+   358→        return NextResponse.json(
+   359→          { error: 'Missing required fields: jobPostingId, candidateName, candidateEmail' },
+   360→          { status: 400, headers: corsHeaders() }
+   361→        );
+   362→      }
+   363→
+   364→      // ─── Server-side validation ───
+   365→      if (candidatePhone && typeof candidatePhone === 'string') {
+   366→        const phoneResult = validatePhone(candidatePhone);
+   367→        if (!phoneResult.valid) {
+   368→          return NextResponse.json({ error: phoneResult.error }, { status: 400, headers: corsHeaders() });
+   369→        }
+   370→      }
+   371→      if (candidateEmail && typeof candidateEmail === 'string') {
+   372→        const emailResult = validateEmail(candidateEmail);
+   373→        if (!emailResult.valid) {
+   374→          return NextResponse.json({ error: emailResult.error }, { status: 400, headers: corsHeaders() });
+   375→        }
+   376→      }
+   377→
+   378→      // Verify job posting exists AND belongs to the caller's tenant
+   379→      const jobExists = await db.jobPosting.findFirst({
+   380→        where: tenantScopedJobPostingFilter(jobPostingId, decodedRec, request),
+   381→      });
+   382→      if (!jobExists) {
+   383→        return NextResponse.json(
+   384→          { error: 'Job posting not found' },
+   385→          { status: 404, headers: corsHeaders() }
+   386→        );
+   387→      }
+   388→
+   389→      const application = await db.jobApplication.create({
+   390→        data: {
+   391→          jobPostingId,
+   392→          candidateName,
+   393→          candidateEmail,
+   394→          candidatePhone,
+   395→          source: source || 'website',
+   396→          expectedSalary,
+   397→          status: 'applied',
+   398→        },
+   399→      });
+   400→
+   401→      // ─── Notification Center (Task 36): recruiter alert + candidate acknowledgment ───
+   402→      try {
+   403→        const tenantIdRec = decodedRec.tenantId as string;
+   404→        if (tenantIdRec) {
+   405→          const { dispatchNotification, resolveRoleRecipients } = await import('@/lib/notification-center');
+   406→          const recruiterIds = await resolveRoleRecipients(db, ['admin', 'hr_admin', 'company_hr_admin', 'hr_manager', 'tenant_admin', 'ceo'], 10);
+   407→          await dispatchNotification({
+   408→            tenantId: tenantIdRec,
+   409→            module: 'recruitment',
+   410→            eventKey: 'recruitment.candidate.applied',
+   411→            recipients: recruiterIds.map((id) => ({ userId: id })),
+   412→            vars: { Candidate_Name: candidateName, Job_Title: jobExists.title },
+   413→            entity: { type: 'job_application', id: application.id, link: '/recruitment' },
+   414→            origin: request.headers.get('origin') || undefined,
+   415→          });
+   416→          // Candidate acknowledgment (email-only, external)
+   417→          await dispatchNotification({
+   418→            tenantId: tenantIdRec,
+   419→            module: 'recruitment',
+   420→            eventKey: 'recruitment.candidate.acknowledgment',
+   421→            recipients: [{ email: candidateEmail, name: candidateName }],
+   422→            vars: { Candidate_Name: candidateName, Job_Title: jobExists.title },
+   423→            suppressInApp: true,
+   424→            origin: request.headers.get('origin') || undefined,
+   425→          });
+   426→        }
+   427→      } catch (e) {
+   428→        console.warn('[recruitment] application notifications failed (non-fatal):', (e as Error).message);
+   429→      }
+   430→
+   431→      await db.auditLog.create({
+   432→        data: {
+   433→          userId: decoded.userId as string,
+   434→          action: 'SUBMIT_APPLICATION',
+   435→          module: 'recruitment',
+   436→          details: `Application submitted by ${candidateName} for job: ${jobExists.title}`,
+   437→        },
+   438→      }).catch(() => null);
+   439→
+   440→      return NextResponse.json(
+   441→        { application },
+   442→        { status: 201, headers: corsHeaders() }
+   443→      );
+   444→    }
+   445→
+   446→    // Handle job posting creation
+   447→    // Phase 2 fix: Enforce HR/Admin role check for job posting creation
+   448→    const HR_ROLES = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin'];
+   449→    if (!HR_ROLES.includes(decodedRec.role as string)) {
+   450→      return NextResponse.json(
+   451→        { error: 'Only HR/Admin can create job postings' },
+   452→        { status: 403, headers: corsHeaders() }
+   453→      );
+   454→    }
+   455→
+   456→    let {
+   457→      title,
+   458→      departmentId,
+   459→      position,
+   460→      location,
+   461→      type,
+   462→      experience,
+   463→      salary,
+   464→      description,
+   465→      requirements,
+   466→      closingDate,
+   467→      vacancies,
+   468→      interviewPlan,
+   469→      requisitionId,
+   470→      hiringTeam,
+   471→      status,
+   472→    } = body;
+   473→
+   474→    // Requisition auto-map + gate (mirrors /api/jobs): when the form is driven
+   475→    // by a requisition, it must be fully approved before a posting can be
+   476→    // created, and the posting INHERITS the requisition's data — the department
+   477→    // is always the requisition's department (single source of truth), and the
+   478→    // other fields fall back to the requisition when not provided by the caller.
+   479→    // Absent requisitionId → allowed (manual posting).
+   480→    let reqRow: any = null;
+   481→    if (requisitionId) {
+   482→      let reqRows: any[] = [];
+   483→      try {
+   484→        reqRows = await db.$queryRawUnsafe(
+   485→          `SELECT * FROM "Requisition" WHERE "id" = $1 LIMIT 1`,
+   486→          requisitionId,
+   487→        ) as any[];
+   488→      } catch { /* Requisition table might not exist on an old tenant */ }
+   489→      if (!reqRows[0]) {
+   490→        return NextResponse.json(
+   491→          { error: 'Requisition not found' },
+   492→          { status: 404, headers: corsHeaders() }
+   493→        );
+   494→      }
+   495→      reqRow = reqRows[0];
+   496→      if (reqRow.approvalStatus !== 'budget_approved' || reqRow.status !== 'approved') {
+   497→        return NextResponse.json(
+   498→          { error: 'Requisition must be fully approved before creating a job posting' },
+   499→          { status: 400, headers: corsHeaders() }
+   500→        );
+   501→      }
+   502→      // ── Inheritance: requisition is the source of truth ──
+   503→      if (reqRow.departmentId) departmentId = reqRow.departmentId; // department auto-map
+   504→      if (!title && reqRow.positionTitle) title = reqRow.positionTitle;
+   505→      if (!description && (reqRow.reason || reqRow.positionTitle)) description = reqRow.reason || `Open position: ${reqRow.positionTitle}`;
+   506→      if (!experience && reqRow.experienceRequired) experience = reqRow.experienceRequired;
+   507→      if (!requirements && reqRow.skillsRequired) requirements = reqRow.skillsRequired;
+   508→      if (!salary && reqRow.salaryBudget != null && reqRow.salaryBudget !== '') salary = String(reqRow.salaryBudget);
+   509→      if (!vacancies && reqRow.numberOfOpenings) vacancies = reqRow.numberOfOpenings;
+   510→      if (!type && reqRow.employmentType) type = reqRow.employmentType;
+   511→      if (!interviewPlan && reqRow.interviewPlan) interviewPlan = reqRow.interviewPlan;
+   512→    }
+   513→
+   514→    if (!title || !departmentId || !description) {
+   515→      return NextResponse.json(
+   516→        { error: 'Missing required fields: title, departmentId, description' },
+   517→        { status: 400, headers: corsHeaders() }
+   518→      );
+   519→    }
+   520→
+   521→    // Verify the department belongs to the caller's tenant (prevent cross-tenant job creation)
+   522→    // Phase 4 fix: Use exact ID match only (was using findFirst which could match wrong dept)
+   523→    const department = await db.department.findUnique({
+   524→      where: { id: departmentId },
+   525→    }).catch(async () => {
+   526→      // Fallback: try exact name match if ID is not a CUID
+   527→      const rows = await db.$queryRawUnsafe(
+   528→        `SELECT * FROM "Department" WHERE LOWER("name") = LOWER($1) LIMIT 1`, departmentId,
+   529→      ) as any[];
+   530→      return rows[0] || null;
+   531→    });
+   532→    if (!department) {
+   533→      return NextResponse.json(
+   534→        { error: 'Department not found in your tenant' },
+   535→        { status: 404, headers: corsHeaders() }
+   536→      );
+   537→    }
+   538→
+   539→    let normalizedInterviewPlan: string | null = null;
+   540→    if (interviewPlan !== undefined && interviewPlan !== null && String(interviewPlan).trim()) {
+   541→      try {
+   542→        const parsed = typeof interviewPlan === 'string' ? JSON.parse(interviewPlan) : interviewPlan;
+   543→        if (!Array.isArray(parsed) || parsed.length === 0 || parsed.some((r: any, i: number) => !String(r?.name || '').trim() || !['technical', 'hr', 'ai', 'client'].includes(r?.type) || Number(r?.sequence || i + 1) !== i + 1)) {
+   544→          return NextResponse.json({ error: 'Interview plan must be an ordered array with name and valid type for every round.' }, { status: 400, headers: corsHeaders() });
+   545→        }
+   546→        normalizedInterviewPlan = JSON.stringify(parsed.map((r: any, i: number) => ({ sequence: i + 1, name: String(r.name).trim(), type: r.type })));
+   547→      } catch {
+   548→        return NextResponse.json({ error: 'Interview plan must be valid JSON.' }, { status: 400, headers: corsHeaders() });
+   549→      }
+   550→    }
+   551→
+   552→    // Runtime column safety: hiringTeam is a new additive column; create it
+   553→    // if the tenant DB hasn't been schema-synced yet (P2022 guard).
+   554→    try {
+   555→      await db.$executeRawUnsafe(`ALTER TABLE "JobPosting" ADD COLUMN IF NOT EXISTS "hiringTeam" TEXT`);
+   556→    } catch { /* already exists */ }
+   557→    await ensureJobApprovalColumns(db);
+   558→
+   559→    // ─── Dynamic job approval flow ───
+   560→    // Jobs go through the tenant-configured approval chain (Recruitment →
+   561→    // Settings → Job Approval) before going live. Drafts ('on_hold') skip
+   562→    // approval until they are activated (setting status to 'open' from the
+   563→    // list or the form re-routes them into the approval chain).
+   564→    const requestedStatus = typeof status === 'string' && status ? status : 'open';
+   565→    let jobConfig: import('@/lib/recruitment-workflow').JobApprovalWorkflowConfig | null = null;
+   566→    try {
+   567→      jobConfig = await (async () => {
+   568→        const mod = await import('@/lib/recruitment-workflow');
+   569→        return await mod.resolveJobApprovalConfig(db, decodedRec.tenantId as string, null);
+   570→      })();
+   571→    } catch { jobConfig = null; }
+   572→    const approvalApplies = !!jobConfig && jobConfig.enabled !== false && Array.isArray(jobConfig.tiers) && jobConfig.tiers.length > 0 && requestedStatus !== 'on_hold';
+   573→
+   574→    const jobPosting = await db.jobPosting.create({
+   575→      data: {
+   576→        title,
+   577→        departmentId,
+   578→        position: position || title,
+   579→        location,
+   580→        type: type || 'full-time',
+   581→        experience,
+   582→        salary,
+   583→        description,
+   584→        requirements,
+   585→        closingDate: closingDate ? new Date(closingDate) : null,
+   586→        vacancies: vacancies || 1,
+   587→        interviewPlan: normalizedInterviewPlan,
+   588→        hiringTeam: hiringTeam ? (typeof hiringTeam === 'string' ? hiringTeam : JSON.stringify(hiringTeam)) : null,
+   589→        status: approvalApplies ? 'pending_approval' : requestedStatus,
+   590→        jobApprovalStatus: approvalApplies ? 'pending' : null,
+   591→        jobApprovalChain: approvalApplies ? JSON.stringify(jobConfig!.tiers.map((t, i) => ({ ...t, tier: i + 1 }))) : null,
+   592→      },
+   593→      include: {
+   594→        department: {
+   595→          select: { name: true },
+   596→        },
+   597→      },
+   598→    });
+   599→
+   600→    // Notify Tier 1 approvers that a job is waiting for them
+   601→    if (approvalApplies && jobConfig) {
+   602→      await submitJobForApproval(
+   603→        db,
+   604→        decodedRec.tenantId as string,
+   605→        { id: (jobPosting as any).id, title, departmentId },
+   606→        jobConfig,
+   607→      ).catch(() => null);
+   608→    }
+   609→
+   610→    // Link the approved requisition back to the new posting (non-fatal).
+   611→    // status → 'in_progress' marks it as converted so the "From Requisition"
+   612→    // sub-tab in Create Jobs only lists requisitions still waiting for a job.
+   613→    if (requisitionId) {
+   614→      try {
+   615→        await db.$executeRawUnsafe(
+   616→          `UPDATE "Requisition" SET "jobPostingId" = $1, "status" = 'in_progress', "updatedAt" = NOW() WHERE "id" = $2`,
+   617→          (jobPosting as any).id, requisitionId,
+   618→        );
+   619→      } catch { /* non-fatal */ }
+   620→    }
+   621→
+   622→    // Notify HR admins about the new job posting
+   623→    const hrAdmins = await db.user.findMany({
+   624→      where: {
+   625→        tenantId: decodedRec.tenantId as string,
+   626→        role: { in: ['super_admin', 'tenant_admin', 'ceo', 'admin'] },
+   627→      },
+   628→    });
+   629→
+   630→    for (const admin of hrAdmins) {
+   631→      await createNotification({
+   632→        tenantId: decodedRec.tenantId as string,
+   633→        userId: admin.id,
+   634→        title: 'New Job Posting Created',
+   635→        message: `A new job posting "${title}" has been created for ${jobPosting.department.name} department.`,
+   636→        type: 'info',
+   637→        category: 'recruitment',
+   638→        link: `/recruitment/${jobPosting.id}`,
+   639→      });
+   640→    }
+   641→
+   642→    await db.auditLog.create({
+   643→      data: {
+   644→        userId: decoded.userId as string,
+   645→        action: 'CREATE_JOB_POSTING',
+   646→        module: 'recruitment',
+   647→        details: `Created job posting: ${title}`,
+   648→      },
+   649→    }).catch(() => null);
+   650→
+   651→    return NextResponse.json(
+   652→      { jobPosting },
+   653→      { status: 201, headers: corsHeaders() }
+   654→    );
+   655→  } catch (error) {
+   656→    console.error('Create job posting error:', error);
+   657→    return NextResponse.json(
+   658→      { error: 'Internal server error' },
+   659→      { status: 500, headers: corsHeaders() }
+   660→    );
+   661→  }
+   662→}
+   663→

@@ -89,8 +89,9 @@ export interface CandidateRecord {
   experience: string | null;
   skills: string[];
   source: string;
-  status: string; // applied | screening | shortlisted | interview | hired | rejected
+  status: string; // applied | screening | shortlisted | interview | offered | hired | rejected
   inTalentPool: boolean;
+  resumeName: string | null; // file name when the candidate uploaded a resume
   createdAt: string;
 }
 
@@ -100,10 +101,26 @@ export const CANDIDATE_STATUSES = [
   "screening",
   "shortlisted",
   "interview",
+  "offered",
   "hired",
   "rejected",
 ] as const;
 export type CandidateStatus = (typeof CANDIDATE_STATUSES)[number];
+
+/** Pipeline order shown as a stepper on the candidate profile. */
+export const PIPELINE_STAGES = ["applied", "screening", "shortlisted", "interview", "offered", "hired"] as const;
+
+/** One-click status buttons: each stage knows the single next action.
+ *  The card/profile show one clear button instead of a dropdown. */
+export const STAGE_FLOW: Record<CandidateStatus, { next: CandidateStatus | null; action: string }> = {
+  applied: { next: "screening", action: "Move to Screening" },
+  screening: { next: "shortlisted", action: "Shortlist" },
+  shortlisted: { next: "interview", action: "Move to Interview" },
+  interview: { next: "offered", action: "Make Offer" },
+  offered: { next: "hired", action: "Mark Hired" },
+  hired: { next: null, action: "" },
+  rejected: { next: null, action: "" },
+};
 
 export function candidateStatusLabel(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
@@ -119,32 +136,14 @@ export function candidateStatusBadgeClass(s: string): string {
       return "bg-violet-100 text-violet-700";
     case "interview":
       return "bg-orange-100 text-orange-700";
+    case "offered":
+      return "bg-pink-100 text-pink-700";
     case "hired":
       return "bg-green-100 text-green-700";
     case "rejected":
       return "bg-red-100 text-red-700";
     default:
       return "bg-slate-100 text-slate-600";
-  }
-}
-
-/** Colored inline status dropdown on candidate cards (same pattern as Jobs). */
-export function candidateStatusSelectClass(s: string): string {
-  switch (s) {
-    case "applied":
-      return "border-teal-200 text-teal-700";
-    case "screening":
-      return "border-amber-200 text-amber-700";
-    case "shortlisted":
-      return "border-violet-200 text-violet-700";
-    case "interview":
-      return "border-orange-200 text-orange-700";
-    case "hired":
-      return "border-green-200 text-green-700";
-    case "rejected":
-      return "border-red-200 text-red-700";
-    default:
-      return "border-slate-200 text-slate-600";
   }
 }
 
@@ -156,6 +155,24 @@ export interface ApplicationRecord {
   stage: string;
   rating: number | null;
   appliedAt: string;
+}
+
+/** Signed-in Candidate Portal account (never exposes passwordHash). */
+export interface PortalSession {
+  id: string;
+  name: string;
+  email: string;
+  phone: string | null;
+  title: string | null;
+  emailVerified: boolean;
+}
+
+/** Response payload when a verification email is "delivered" (sandbox: code shown in Demo Inbox). */
+export interface PortalDeliveryDTO {
+  devCode: string;
+  expiresAt: string;
+  cooldownSec: number;
+  reused: boolean;
 }
 
 export interface InterviewRecord {

@@ -13,6 +13,8 @@ import {
   ClipboardList,
   CalendarCheck,
   CheckCheck,
+  UserRound,
+  Inbox,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Micro } from "./ui";
@@ -28,7 +30,10 @@ export type Screen =
   | { kind: "req-list" }
   | { kind: "req-approval" }
   | { kind: "req-detail"; id: string }
-  | { kind: "interviews" };
+  | { kind: "interviews" }
+  | { kind: "portal-jobs" }
+  | { kind: "portal-auth" }
+  | { kind: "portal-applications" };
 
 export type GroupKey = "create-jobs" | "requisition";
 
@@ -57,6 +62,11 @@ function activeItemFor(screen: Screen): string {
       return "req-approval";
     case "interviews":
       return "interviews";
+    case "portal-jobs":
+    case "portal-auth":
+      return "portal-jobs";
+    case "portal-applications":
+      return "portal-applications";
   }
 }
 
@@ -202,7 +212,7 @@ export function Sidebar({
         <NavItem
           active={active === "req-list"}
           icon={<ClipboardList className={ICON_CLS} aria-hidden />}
-          label="Requisition List"
+          label="Requisition"
           onClick={() => onNavigate({ kind: "req-list" })}
         />
         <NavItem
@@ -218,6 +228,23 @@ export function Sidebar({
         icon={<CalendarCheck className={ICON_CLS} aria-hidden />}
         label="Interviews"
         onClick={() => onNavigate({ kind: "interviews" })}
+      />
+
+      <div className="my-1 border-t border-slate-100" aria-hidden />
+      <div className="hidden lg:block">
+        <Micro className="px-2 pb-1 pt-1">Candidate Portal</Micro>
+      </div>
+      <NavItem
+        active={active === "portal-jobs"}
+        icon={<UserRound className={ICON_CLS} aria-hidden />}
+        label="Browse Jobs"
+        onClick={() => onNavigate({ kind: "portal-jobs" })}
+      />
+      <NavItem
+        active={active === "portal-applications"}
+        icon={<Inbox className={ICON_CLS} aria-hidden />}
+        label="My Applications"
+        onClick={() => onNavigate({ kind: "portal-applications" })}
       />
     </aside>
   );

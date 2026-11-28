@@ -9,6 +9,8 @@ import {
   Check,
   ChevronRight,
   Clock,
+  Download,
+  FileText,
   Inbox,
   Mail,
   Search,
@@ -33,18 +35,19 @@ import {
   Stat,
 } from "./ui";
 import {
-  CANDIDATE_STATUSES,
   candidateStatusBadgeClass,
   candidateStatusLabel,
-  candidateStatusSelectClass,
   fmtDate,
   fmtDateTime,
+  PIPELINE_STAGES,
   stageBadgeClass,
+  STAGE_FLOW,
   type ApplicationRecord,
   type CandidateRecord,
   type CandidateStatus,
   type PostingRecord,
 } from "@/lib/hrms/types";
+import { makeResumeDataUrl } from "@/lib/hrms/resume-sample";
 import { cn } from "@/lib/utils";
 
 // ───────────────────────────── shared table scaffolding ─────────────────────────────
@@ -80,12 +83,16 @@ function CandidateCardShell({
     setBusy(false);
   };
 
+  const flow = STAGE_FLOW[c.status as CandidateStatus];
+  const next: CandidateStatus | null = flow ? flow.next : null;
+  const nextAction: string | null = flow && flow.next ? flow.action : null;
+
   const sourceTxt = c.source === "applied" ? "Portal" : c.source === "sourced" ? "Sourced" : c.source === "referral" ? "Referral" : c.source;
   const detail = [c.experience, sourceTxt].filter(Boolean).join(" · ");
 
   return (
     <Card className="flex min-w-0 flex-col p-4">
-      {/* Identity row — avatar + name/role left, status dropdown right */}
+      {/* Identity row — avatar + name/role left, status badge right */}
       <div className="flex items-start gap-2.5">
         <span className="flex h-10 w-10 flex-none items-center justify-center rounded-full bg-green-50 text-[12px] font-extrabold text-green-700">
           {initials}
@@ -95,22 +102,9 @@ function CandidateCardShell({
           <p className="line-clamp-2 break-words text-[11px] leading-4 text-slate-500" title={c.title ?? ""}>{c.title ?? "—"}</p>
         </div>
         {onStatusChange ? (
-          <select
-            aria-label={`Change status for ${c.name}`}
-            disabled={busy}
-            value={c.status}
-            onChange={(e) => setStatus(e.target.value as CandidateStatus)}
-            className={cn(
-              "h-[28px] w-[104px] flex-none rounded-md border bg-white px-1.5 text-[10px] font-bold capitalize outline-none focus:border-green-500",
-              candidateStatusSelectClass(c.status),
-            )}
-          >
-            {CANDIDATE_STATUSES.map((s) => (
-              <option key={s} value={s} className="capitalize">
-                {candidateStatusLabel(s)}
-              </option>
-            ))}
-          </select>
+          <Badge className={cn("flex-none capitalize", candidateStatusBadgeClass(c.status))}>
+            {candidateStatusLabel(c.status)}
+          </Badge>
         ) : (
           <Badge className="flex-none bg-slate-100 capitalize text-slate-600">{c.source}</Badge>
         )}
@@ -133,8 +127,19 @@ function CandidateCardShell({
         ) : null}
       </div>
 
-      {/* Footer — full email on its own line, actions below, always bottom-aligned */}
+      {/* Footer — one-click status button on top, then email + card actions, always bottom-aligned */}
       <div className="mt-auto pt-3">
+        {onStatusChange && next && nextAction ? (
+          <Btn
+            variant="primary"
+            className="mb-2 w-full justify-center"
+            disabled={busy}
+            onClick={() => setStatus(next)}
+          >
+            {nextAction}
+            <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+          </Btn>
+        ) : null}
         <p className="truncate text-[10px] text-slate-400" title={c.email}>{c.email}</p>
         <div className="mt-2 flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
           {footer}
@@ -561,6 +566,18 @@ export function CandidateProfileScreen({
   const initials = candidate.name.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
   const postingById = React.useMemo(() => new Map(postings.map((p) => [p.id, p])), [postings]);
 
+  const flow = STAGE_FLOW[candidate.status as CandidateStatus];
+  const next: CandidateStatus | null = flow ? flow.next : null;
+  const nextAction: string | null = flow && flow.next ? flow.action : null;
+  const curIdx = PIPELINE_STAGES.indexOf(candidate.status as (typeof PIPELINE_STAGES)[number]);
+
+  const resumeUrl = React.useMemo(
+    () => makeResumeDataUrl(candidate.name, candidate.title, candidate.experience, candidate.skills),
+    [candidate.name, candidate.title, candidate.experience, candidate.skills],
+  );
+  const [resumeOpenFor, setResumeOpenFor] = React.useState<string | null>(null);
+  const resumeOpen = resumeOpenFor === candidate.id;
+
   const setStatus = async (s: CandidateStatus) => {
     if (s === candidate.status) return;
     setBusy(true);
@@ -602,22 +619,20 @@ export function CandidateProfileScreen({
           </div>
         </div>
         <div className="flex flex-none flex-wrap items-center gap-2">
-          <select
-            aria-label="Change status"
-            disabled={busy}
-            value={candidate.status}
-            onChange={(e) => setStatus(e.target.value as CandidateStatus)}
-            className={cn(
-              "h-[30px] rounded-md border bg-white px-2 text-[11px] font-bold capitalize outline-none focus:border-green-500",
-              candidateStatusSelectClass(candidate.status),
-            )}
-          >
-            {CANDIDATE_STATUSES.map((s) => (
-              <option key={s} value={s} className="capitalize">
-                {candidateStatusLabel(s)}
-              </option>
-            ))}
-          </select>
+          <Badge className={cn("capitalize", candidateStatusBadgeClass(candidate.status))}>
+            {candidateStatusLabel(candidate.status)}
+          </Badge>
+          {next && nextAction ? (
+            <Btn variant="primary" disabled={busy} onClick={() => setStatus(next)}>
+              {nextAction}
+              <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+            </Btn>
+          ) : null}
+          {candidate.status !== "rejected" && candidate.status !== "hired" ? (
+            <Btn variant="danger" disabled={busy} onClick={() => setStatus("rejected")}>
+              <X className="h-3.5 w-3.5" aria-hidden /> Reject
+            </Btn>
+          ) : null}
           {candidate.inTalentPool ? (
             <Btn variant="primary" disabled={busy} onClick={save}>
               <Check className="h-3.5 w-3.5" aria-hidden /> Saved
@@ -627,6 +642,34 @@ export function CandidateProfileScreen({
               <Star className="h-3.5 w-3.5" aria-hidden /> Save
             </Btn>
           )}
+        </div>
+
+        {/* Pipeline stepper — where the candidate is right now */}
+        <div className="flex w-full flex-wrap items-center gap-1.5 border-t border-slate-100 pt-3">
+          <Micro className="mr-1">Pipeline</Micro>
+          {PIPELINE_STAGES.map((s, i) => (
+            <React.Fragment key={s}>
+              {i > 0 ? <ChevronRight className="h-3 w-3 flex-none text-slate-300" aria-hidden /> : null}
+              <span
+                className={cn(
+                  "rounded-full px-2 py-0.5 text-[9px] font-extrabold capitalize",
+                  s === candidate.status
+                    ? candidateStatusBadgeClass(s)
+                    : curIdx >= 0 && i < curIdx
+                      ? "bg-green-50 text-green-600"
+                      : "bg-slate-100 text-slate-400",
+                )}
+              >
+                {candidateStatusLabel(s)}
+              </span>
+            </React.Fragment>
+          ))}
+          {candidate.status === "rejected" ? (
+            <>
+              <ChevronRight className="h-3 w-3 flex-none text-slate-300" aria-hidden />
+              <span className="rounded-full bg-red-100 px-2 py-0.5 text-[9px] font-extrabold text-red-700">Rejected</span>
+            </>
+          ) : null}
         </div>
       </Card>
 
@@ -664,6 +707,45 @@ export function CandidateProfileScreen({
                 <SkillChip key={s}>{s}</SkillChip>
               ))}
             </div>
+          )}
+        </Card>
+
+        {/* Resume — HR can preview it right here or download a copy */}
+        <Card className="p-4 lg:col-span-2">
+          <CardHead
+            icon={<FileText className="h-4 w-4" aria-hidden />}
+            title="Resume"
+            right={
+              candidate.resumeName ? (
+                <div className="flex items-center gap-1.5">
+                  <Btn variant="default" onClick={() => setResumeOpenFor(resumeOpen ? null : candidate.id)}>
+                    {resumeOpen ? "Hide Resume" : "View Resume"}
+                  </Btn>
+                  <a
+                    href={resumeUrl}
+                    download={candidate.resumeName}
+                    className="inline-flex h-[28px] items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 text-[10px] font-extrabold text-slate-700 transition-colors hover:bg-slate-50"
+                  >
+                    <Download className="h-3 w-3" aria-hidden /> Download
+                  </a>
+                </div>
+              ) : null
+            }
+          />
+          {candidate.resumeName ? (
+            resumeOpen ? (
+              <iframe
+                title={`Resume of ${candidate.name}`}
+                src={resumeUrl}
+                className="mt-3 h-[440px] w-full rounded-lg border border-slate-200 bg-white"
+              />
+            ) : (
+              <p className="mt-3 text-[11px] text-slate-500">
+                {candidate.resumeName} — click “View Resume” to preview it here, or download a copy.
+              </p>
+            )
+          ) : (
+            <p className="mt-3 text-[11px] text-slate-400">No resume uploaded yet.</p>
           )}
         </Card>
 

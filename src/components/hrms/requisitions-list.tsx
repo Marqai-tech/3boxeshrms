@@ -129,7 +129,7 @@ export function RequisitionsList({ requisitions, onOpen, onBack, showBack }: Pro
 
       <Card className="overflow-hidden">
         <div className="border-b border-slate-100 p-3">
-          <h3 className="text-[12px] font-extrabold text-slate-900">Requisition List</h3>
+          <h3 className="text-[12px] font-extrabold text-slate-900">Requisition</h3>
           <div className="relative mt-2 max-w-sm">
             <Search
               className="pointer-events-none absolute left-2.5 top-1/2 h-3 w-3 -translate-y-1/2 text-slate-400"

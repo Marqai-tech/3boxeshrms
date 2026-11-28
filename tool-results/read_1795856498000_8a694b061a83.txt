@@ -1,0 +1,2002 @@
+     1→'use client';
+     2→
+     3→import { useEffect, useState, useCallback, Fragment, useMemo, useRef } from 'react';
+     4→import Link from 'next/link';
+     5→import { useSearchParams } from 'next/navigation';
+     6→import { FindCandidates } from '@/components/hrms/find-candidates';
+     7→import {
+     8→  FiBriefcase,
+     9→  FiPlus,
+    10→  FiUsers,
+    11→  FiMapPin,
+    12→  FiCalendar,
+    13→  FiX,
+    14→  FiStar,
+    15→  FiChevronDown,
+    16→  FiChevronUp,
+    17→  FiEdit2,
+    18→  FiTrash2,
+    19→  FiFileText,
+    20→  FiRefreshCw,
+    21→  FiMove,
+    22→  FiUpload,
+    23→  FiActivity,
+    24→  FiMail,
+    25→  FiPhone,
+    26→  FiAward,
+    27→  FiBriefcase as FiWork,
+    28→  FiShield,
+    29→  FiLock,
+    30→  FiBarChart2,
+    31→  FiExternalLink,
+    32→  FiSearch,
+    33→  FiFilter,
+    34→  FiEye,
+    35→  FiCheckCircle,
+    36→  FiTarget,
+    37→  FiGrid,
+    38→  FiList,
+    39→  FiUserCheck,
+    40→  FiXCircle,
+    41→  FiClock,
+    42→} from 'react-icons/fi';
+    43→import toast from 'react-hot-toast';
+    44→import { validateEmail, validatePhone, phoneInputFilter } from '@/lib/validators';
+    45→import { useAuthStore } from '@/store/authStore';
+    46→import { useCompanyContextStore } from '@/store/companyContextStore';
+    47→import { BackButton } from '@/components/hrms/BackButton';
+    48→import {
+    49→  maskCandidateFields,
+    50→  buildPiiMaskTooltip,
+    51→  PiiPolicyEntry,
+    52→} from '@/lib/pii-mask';
+    53→
+    54→/* ── Types ── */
+    55→interface JobPosting {
+    56→  id: string;
+    57→  title: string;
+    58→  position: string;
+    59→  location?: string | null;
+    60→  type: string;
+    61→  experience?: string | null;
+    62→  salary?: string | null;
+    63→  description: string;
+    64→  requirements?: string | null;
+    65→  status: string;
+    66→  postedDate: string;
+    67→  closingDate?: string | null;
+    68→  vacancies: number;
+    69→  interviewPlan?: string | null;
+    70→  department?: { id: string; name: string } | null;
+    71→  applications?: JobApplication[];
+    72→  _count?: { applications: number };
+    73→}
+    74→
+    75→interface JobApplication {
+    76→  id: string;
+    77→  candidateName: string;
+    78→  candidateEmail: string;
+    79→  candidatePhone?: string | null;
+    80→  source: string;
+    81→  status: string;
+    82→  appliedDate: string;
+    83→  rating?: number | null;
+    84→  expectedSalary?: string | null;
+    85→  notes?: string | null;
+    86→  resume?: string | null;
+    87→  coverLetter?: string | null;
+    88→  jobPosting?: { id: string; title: string; departmentId?: string; department?: { id: string; name: string } | null };
+    89→  jobPostingId: string;
+    90→}
+    91→
+    92→interface ParsedResume {
+    93→  name: string;
+    94→  email: string;
+    95→  phone: string;
+    96→  location?: string;
+    97→  summary?: string;
+    98→  skills: string[];
+    99→  education: { institution: string; degree: string; year?: string }[];
+   100→  experience: { company: string; role: string; duration: string; description?: string }[];
+   101→  certifications: string[];
+   102→  languages: string[];
+   103→}
+   104→
+   105→interface ResumeParseRow {
+   106→  id: string;
+   107→  language: string | null;
+   108→  parsedData: string;
+   109→  confidence: number;
+   110→  sourceFormat: string;
+   111→  parseError: string | null;
+   112→  createdAt: string;
+   113→  matchScore?: number | null;
+   114→  matchedSkills?: string[];
+   115→  unmatchedSkills?: string[];
+   116→}
+   117→
+   118→interface SentimentRow {
+   119→  id: string;
+   120→  sentiment: 'positive' | 'neutral' | 'negative' | 'mixed';
+   121→  engagementScore: number;
+   122→  dropoffRisk: number;
+   123→  rationale: string | null;
+   124→  source: string;
+   125→  createdAt: string;
+   126→}
+   127→
+   128→interface Department { id: string; name: string }
+   129→
+   130→/* ── Helpers ── */
+   131→function getAuthHeaders() {
+   132→  const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
+   133→  return { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+   134→}
+   135→
+   136→function formatDate(d: string | null | undefined) {
+   137→  if (!d) return '—';
+   138→  return new Date(d).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+   139→}
+   140→
+   141→function getJobStatusBadge(status: string) {
+   142→  const map: Record<string, string> = {
+   143→    open: 'thb-badge thb-badge-success',
+   144→    closed: 'thb-badge thb-badge-error',
+   145→    on_hold: 'thb-badge thb-badge-warning',
+   146→    filled: 'thb-badge thb-badge-info',
+   147→    pending_approval: 'bg-amber-50 text-amber-700 thb-badge ring-1 ring-amber-200',
+   148→  };
+   149→  const labels: Record<string, string> = { open: 'Open', closed: 'Closed', on_hold: 'On Hold', filled: 'Filled', pending_approval: 'Pending Approval' };
+   150→  return { className: map[status] || 'thb-badge thb-badge-info', label: labels[status] || status };
+   151→}
+   152→
+   153→function getAppStatusBadge(status: string) {
+   154→  const map: Record<string, string> = {
+   155→    applied: 'thb-badge thb-badge-info',
+   156→    screening: 'bg-teal-50 text-teal-700 thb-badge',
+   157→    shortlisted: 'bg-violet-50 text-violet-700 thb-badge',
+   158→    interview: 'bg-amber-50 text-amber-700 thb-badge',
+   159→    interview_completed: 'bg-violet-50 text-violet-700 thb-badge',
+   160→    offered: 'thb-badge thb-badge-success',
+   161→    offer_accepted: 'bg-indigo-50 text-indigo-700 thb-badge',
+   162→    offer_declined: 'bg-red-50 text-red-700 thb-badge',
+   163→    offer_expired: 'bg-slate-100 text-slate-700 thb-badge',
+   164→    preboarding: 'bg-sky-50 text-sky-700 thb-badge',
+   165→    bgv_in_progress: 'bg-orange-50 text-orange-700 thb-badge',
+   166→    bgv_passed: 'bg-emerald-50 text-emerald-700 thb-badge',
+   167→    hired: 'bg-emerald-50 text-emerald-700 thb-badge',
+   168→    rejected: 'thb-badge thb-badge-error',
+   169→  };
+   170→  const labels: Record<string, string> = { applied: 'Applied', screening: 'Screening', shortlisted: 'Shortlisted', interview: 'Interview', interview_completed: 'Interview Completed', offered: 'Offered', offer_accepted: 'Offer Accepted', offer_declined: 'Offer Declined', offer_expired: 'Offer Expired', preboarding: 'Preboarding', bgv_in_progress: 'BGV In Progress', bgv_passed: 'BGV Passed', hired: 'Hired', rejected: 'Rejected' };
+   171→  return { className: map[status] || 'thb-badge thb-badge-info', label: labels[status] || status };
+   172→}
+   173→
+   174→function getSentimentBadge(s: SentimentRow | null | undefined) {
+   175→  if (!s) return { className: 'bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full text-[10px] font-semibold', label: 'No sentiment', title: 'No sentiment analysis run yet' };
+   176→  const map: Record<string, string> = {
+   177→    positive: 'bg-emerald-100 text-emerald-700',
+   178→    neutral: 'bg-slate-100 text-slate-600',
+   179→    negative: 'bg-red-100 text-red-700',
+   180→    mixed: 'bg-amber-100 text-amber-700',
+   181→  };
+   182→  const label = `${s.sentiment} · ${s.engagementScore}/100`;
+   183→  return {
+   184→    className: `${map[s.sentiment] || map.neutral} px-2 py-0.5 rounded-full text-[10px] font-semibold`,
+   185→    label,
+   186→    title: s.rationale || `Engagement ${s.engagementScore}, dropoff risk ${s.dropoffRisk}`,
+   187→  };
+   188→}
+   189→
+   190→function formatTimestamp(sec: number | null | undefined) {
+   191→  if (sec === null || sec === undefined) return '—';
+   192→  const m = Math.floor(sec / 60);
+   193→  const s = sec % 60;
+   194→  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+   195→}
+   196→// eslint-disable-next-line @typescript-eslint/no-unused-vars
+   197→const _formatTimestamp = formatTimestamp;
+   198→
+   199→function getJobTypeBadge(type: string) {
+   200→  const map: Record<string, { className: string; label: string }> = {
+   201→    'full-time': { className: 'bg-emerald-50 text-emerald-700 border border-emerald-200', label: 'Full-time' },
+   202→    'part-time': { className: 'bg-sky-50 text-sky-700 border border-sky-200', label: 'Part-time' },
+   203→    'contract': { className: 'bg-amber-50 text-amber-700 border border-amber-200', label: 'Contract' },
+   204→    'internship': { className: 'bg-teal-50 text-teal-700 border border-teal-200', label: 'Internship' },
+   205→  };
+   206→  return map[type] || { className: 'bg-slate-50 text-slate-700 border border-slate-200', label: type };
+   207→}
+   208→
+   209→function getInitials(name: string) {
+   210→  return name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
+   211→}
+   212→
+   213→function getAvatarColor(name: string) {
+   214→  const colors = [
+   215→    'bg-rose-100 text-rose-700',
+   216→    'bg-emerald-100 text-emerald-700',
+   217→    'bg-amber-100 text-amber-700',
+   218→    'bg-sky-100 text-sky-700',
+   219→    'bg-teal-100 text-teal-700',
+   220→    'bg-pink-100 text-pink-700',
+   221→    'bg-teal-100 text-teal-700',
+   222→    'bg-orange-100 text-orange-700',
+   223→  ];
+   224→  let hash = 0;
+   225→  for (let i = 0; i < name.length; i++) hash = name.charCodeAt(i) + ((hash << 5) - hash);
+   226→  return colors[Math.abs(hash) % colors.length];
+   227→}
+   228→
+   229→function getAvatarGradient(name: string) {
+   230→  const gradients = [
+   231→    'from-rose-400 to-rose-600',
+   232→    'from-emerald-400 to-emerald-600',
+   233→    'from-amber-400 to-amber-600',
+   234→    'from-sky-400 to-sky-600',
+   235→    'from-teal-400 to-teal-600',
+   236→    'from-pink-400 to-pink-600',
+   237→    'from-teal-400 to-teal-600',
+   238→    'from-orange-400 to-orange-600',
+   239→  ];
+   240→  let hash = 0;
+   241→  for (let i = 0; i < name.length; i++) hash = name.charCodeAt(i) + ((hash << 5) - hash);
+   242→  return gradients[Math.abs(hash) % gradients.length];
+   243→}
+   244→
+   245→/* ── Sample / Demo Data removed — data comes from API only ── */
+   246→
+   247→const initialJobForm = {
+   248→  title: '',
+   249→  departmentId: '',
+   250→  position: '',
+   251→  location: '',
+   252→  workMode: 'hybrid',
+   253→  type: 'full-time',
+   254→  experience: '',
+   255→  salary: '',
+   256→  description: '',
+   257→  requirements: '',
+   258→  vacancies: '1',
+   259→  closingDate: '',
+   260→  status: 'open',
+   261→  interviewPlan: '[{"name":"Technical Interview Round 1","type":"technical"},{"name":"Technical Interview Round 2","type":"technical"},{"name":"HR Interview Round 3","type":"hr"}]',
+   262→};
+   263→
+   264→type InterviewPlanRow = { name: string; type: 'technical' | 'hr' | 'ai' | 'client' };
+   265→function parseInterviewPlan(value: string): InterviewPlanRow[] {
+   266→  try {
+   267→    const parsed = JSON.parse(value);
+   268→    if (Array.isArray(parsed)) return parsed.map((r: any) => ({ name: String(r?.name || ''), type: r?.type === 'offline_panel' ? 'client' : ['technical', 'hr', 'ai', 'client'].includes(r?.type) ? r.type : 'technical' }));
+   269→  } catch { /* use default */ }
+   270→  return [];
+   271→}
+   272→function serializeInterviewPlan(rows: InterviewPlanRow[]) { return JSON.stringify(rows.map((row, i) => ({ sequence: i + 1, ...row }))); }
+   273→
+   274→/* Shape of a fully-approved requisition row as returned by /api/requisitions.
+   275→   Used by the "From Requisition" sub-tab inside the Jobs tab. */
+   276→type ApprovedRequisition = {
+   277→  id: string;
+   278→  requisitionId: string;
+   279→  departmentId?: string;
+   280→  positionTitle?: string | null;
+   281→  department?: { id: string; name: string; code?: string | null } | null;
+   282→  designation?: { id: string; title: string } | null;
+   283→  numberOfOpenings: number;
+   284→  employmentType: string;
+   285→  priority: string;
+   286→  skillsRequired?: string | null;
+   287→  experienceRequired?: string | null;
+   288→  qualification?: string | null;
+   289→  salaryBudget?: string | null;
+   290→  expectedJoiningDate?: string | null;
+   291→  interviewPlan?: string | null;
+   292→  status: string;
+   293→  jobPostingId?: string | null;
+   294→};
+   295→
+   296→/* Convert a requisition's interview plan JSON into the job form's plan JSON.
+   297→   Same round schema, but falls back to the default 3-round plan when the
+   298→   requisition has no usable rounds stored. */
+   299→function requisitionPlanToJobForm(value: string | null | undefined): string {
+   300→  try {
+   301→    const parsed = typeof value === 'string' && value.trim() ? JSON.parse(value) : null;
+   302→    if (Array.isArray(parsed) && parsed.length > 0) {
+   303→      const rows: InterviewPlanRow[] = parsed
+   304→        .map((r: any) => ({
+   305→          name: String(r?.name || ''),
+   306→          type: r?.type === 'offline_panel' ? 'client' : (['technical', 'hr', 'ai', 'client'].includes(r?.type) ? r.type : 'technical'),
+   307→        }))
+   308→        .filter((r: InterviewPlanRow) => r.name.trim().length > 0);
+   309→      if (rows.length > 0) return serializeInterviewPlan(rows);
+   310→    }
+   311→  } catch { /* fall through to the default plan */ }
+   312→  return initialJobForm.interviewPlan;
+   313→}
+   314→
+   315→const initialAppForm = {
+   316→  jobPostingId: '',
+   317→  candidateName: '',
+   318→  candidateEmail: '',
+   319→  candidatePhone: '',
+   320→  expectedSalary: '',
+   321→  source: 'website',
+   322→};
+   323→
+   324→/* ═══════════════════════════════════════════════════════════════ */
+   325→/* InterviewSyncView — candidates in 'interview' status synced    */
+   326→/* with the Interview table (round + type + panel + date).        */
+   327→/* ═══════════════════════════════════════════════════════════════ */
+   328→function InterviewSyncView({ applications, jobPostings, departments, loading }: {
+   329→  applications: JobApplication[];
+   330→  jobPostings: JobPosting[];
+   331→  departments: Department[];
+   332→  loading: boolean;
+   333→}) {
+   334→  const [interviews, setInterviews] = useState<any[]>([]);
+   335→  const [loadingInts, setLoadingInts] = useState(true);
+   336→
+   337→  useEffect(() => {
+   338→    const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
+   339→    if (!token) { setLoadingInts(false); return; }
+   340→    fetch('/api/interviews?limit=100', { headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` } })
+   341→      .then(r => r.ok ? r.json() : { data: [] })
+   342→      .then(d => setInterviews(d.data || []))
+   343→      .catch(() => setInterviews([]))
+   344→      .finally(() => setLoadingInts(false));
+   345→  }, []);
+   346→
+   347→  // Map of jobApplicationId → interviews array (latest first)
+   348→  const interviewsByApp = useMemo(() => {
+   349→    const m = new Map<string, any[]>();
+   350→    for (const i of interviews) {
+   351→      const arr = m.get(i.jobApplicationId) || [];
+   352→      arr.push(i);
+   353→      m.set(i.jobApplicationId, arr);
+   354→    }
+   355→    return m;
+   356→  }, [interviews]);
+   357→
+   358→  // Candidates in 'interview' status
+   359→  const interviewCandidates = applications.filter(a => a.status === 'interview');
+   360→
+   361→  const typeLabels: Record<string, string> = {
+   362→    ai: 'AI Interview', technical: 'Technical', hr: 'HR', offline_panel: 'Panel',
+   363→  };
+   364→  const interviewDisplayLabel = (type: string, round?: number | null) =>
+   365→    `${typeLabels[type] || type || 'Interview'} — Round ${round && round > 0 ? round : 1}`;
+   366→  const typeColors: Record<string, string> = {
+   367→    ai: 'bg-violet-50 text-violet-700 border-violet-200',
+   368→    technical: 'bg-blue-50 text-blue-700 border-blue-200',
+   369→    hr: 'bg-amber-50 text-amber-700 border-amber-200',
+   370→    offline_panel: 'bg-cyan-50 text-cyan-700 border-cyan-200',
+   371→  };
+   372→
+   373→  return (
+   374→    <div className="thb-card p-4 space-y-4">
+   375→      <div className="flex items-center justify-between">
+   376→        <div>
+   377→          <h2 className="text-lg font-bold text-thb-text-primary">Interview Sync</h2>
+   378→          <p className="text-sm text-thb-text-secondary mt-0.5">
+   379→            Candidates currently in &quot;Interview&quot; stage — synced with the Interview table.
+   380→            Shows round number + interview type (HR / Technical / AI).
+   381→          </p>
+   382→        </div>
+   383→        <span className="text-xs font-semibold px-3 py-1.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+   384→          {interviewCandidates.length} in interview stage
+   385→        </span>
+   386→      </div>
+   387→
+   388→      {loading || loadingInts ? (
+   389→        <div className="p-8 text-center text-sm text-thb-text-muted">Loading interviews...</div>
+   390→      ) : interviewCandidates.length === 0 ? (
+   391→        <div className="p-10 text-center">
+   392→          <FiCalendar className="w-10 h-10 text-thb-text-muted mx-auto mb-3" />
+   393→          <p className="text-thb-text-secondary font-medium">No candidates in interview stage</p>
+   394→          <p className="text-xs text-thb-text-muted mt-1">
+   395→            Move candidates to the &quot;Interview&quot; stage in the pipeline to see them here with their scheduled interview details.
+   396→          </p>
+   397→        </div>
+   398→      ) : (
+   399→        <div className="overflow-x-auto">
+   400→          <table className="w-full">
+   401→            <thead>
+   402→              <tr className="border-b border-thb-border bg-slate-50/80">
+   403→                <th className="text-left px-4 py-3 text-xs font-semibold text-thb-text-secondary uppercase tracking-wider">Candidate</th>
+   404→                <th className="text-left px-4 py-3 text-xs font-semibold text-thb-text-secondary uppercase tracking-wider">Applied Role</th>
+   405→                <th className="text-left px-4 py-3 text-xs font-semibold text-thb-text-secondary uppercase tracking-wider">Department</th>
+   406→                <th className="text-left px-4 py-3 text-xs font-semibold text-thb-text-secondary uppercase tracking-wider">Round</th>
+   407→                <th className="text-left px-4 py-3 text-xs font-semibold text-thb-text-secondary uppercase tracking-wider">Type</th>
+   408→                <th className="text-left px-4 py-3 text-xs font-semibold text-thb-text-secondary uppercase tracking-wider">Scheduled Date</th>
+   409→                <th className="text-left px-4 py-3 text-xs font-semibold text-thb-text-secondary uppercase tracking-wider">Panel</th>
+   410→                <th className="text-left px-4 py-3 text-xs font-semibold text-thb-text-secondary uppercase tracking-wider">Status</th>
+   411→              </tr>
+   412→            </thead>
+   413→            <tbody>
+   414→              {interviewCandidates.map(app => {
+   415→                const appInterviews = interviewsByApp.get(app.id) || [];
+   416→                const latest = appInterviews[0];
+   417→                const job = jobPostings.find(j => j.id === app.jobPostingId);
+   418→                const dept = departments.find(d => d.id === job?.department?.id);
+   419→                const initials = getInitials(app.candidateName);
+   420→                return (
+   421→                  <tr key={app.id} className="border-b border-thb-border/50 hover:bg-slate-50/50 transition-colors">
+   422→                    <td className="px-4 py-3">
+   423→                      <div className="flex items-center gap-2">
+   424→                        <div className="w-8 h-8 rounded-full bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center text-white text-xs font-bold">
+   425→                          {initials}
+   426→                        </div>
+   427→                        <div>
+   428→                          <p className="text-sm font-medium text-thb-text-primary">{app.candidateName || 'Unknown'}</p>
+   429→                          <p className="text-xs text-thb-text-muted">{app.candidateEmail}</p>
+   430→                        </div>
+   431→                      </div>
+   432→                    </td>
+   433→                    <td className="px-4 py-3 text-sm text-thb-text-secondary">{app.jobPosting?.title || '—'}</td>
+   434→                    <td className="px-4 py-3 text-sm text-thb-text-secondary">{dept?.name || '—'}</td>
+   435→                    <td className="px-4 py-3">
+   436→                      {latest?.round ? (
+   437→                        <span className="inline-flex px-2 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">
+   438→                          Round {latest.round}
+   439→                        </span>
+   440→                      ) : appInterviews.length > 0 ? (
+   441→                        <span className="inline-flex px-2 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">
+   442→                          Round {appInterviews.length}
+   443→                        </span>
+   444→                      ) : (
+   445→                        <span className="text-xs text-thb-text-muted">Not scheduled yet</span>
+   446→                      )}
+   447→                    </td>
+   448→                    <td className="px-4 py-3">
+   449→                      {latest?.type ? (
+   450→                        <span className={`inline-flex px-2 py-1 rounded-full text-xs font-semibold border ${typeColors[latest.type] || 'bg-slate-100 text-slate-700 border-slate-200'}`}>
+   451→                          {interviewDisplayLabel(latest.type, latest.round || appInterviews.length)}
+   452→                        </span>
+   453→                      ) : (
+   454→                        <span className="text-xs text-thb-text-muted">—</span>
+   455→                      )}
+   456→                    </td>
+   457→                    <td className="px-4 py-3 text-sm text-thb-text-secondary whitespace-nowrap">
+   458→                      {latest?.date ? (
+   459→                        <>
+   460→                          {new Date(latest.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+   461→                          {latest.time && <span className="text-thb-text-muted ml-1">{latest.time}</span>}
+   462→                        </>
+   463→                      ) : (
+   464→                        <span className="text-xs text-thb-text-muted">—</span>
+   465→                      )}
+   466→                    </td>
+   467→                    <td className="px-4 py-3 text-sm text-thb-text-secondary">
+   468→                      {latest?.panelMembers && latest.panelMembers.length > 0 ? (
+   469→                        <div className="flex items-center gap-1">
+   470→                          <span>{latest.panelMembers.length} panelist{latest.panelMembers.length !== 1 ? 's' : ''}</span>
+   471→                          <div className="flex -space-x-1">
+   472→                            {latest.panelMembers.slice(0, 3).map((pm: any, i: number) => (
+   473→                              <div key={i} className="w-6 h-6 rounded-full bg-teal-100 text-teal-700 flex items-center justify-center text-[10px] font-bold border-2 border-white" title={pm.name}>
+   474→                                {(pm.name || '?').charAt(0).toUpperCase()}
+   475→                              </div>
+   476→                            ))}
+   477→                          </div>
+   478→                        </div>
+   479→                      ) : (
+   480→                        <span className="text-xs text-thb-text-muted">—</span>
+   481→                      )}
+   482→                    </td>
+   483→                    <td className="px-4 py-3">
+   484→                      {latest ? (
+   485→                        <span className={`inline-flex px-2 py-1 rounded-full text-xs font-medium capitalize ${
+   486→                          latest.status === 'scheduled' ? 'bg-amber-50 text-amber-700' :
+   487→                          latest.status === 'completed' ? 'bg-emerald-50 text-emerald-700' :
+   488→                          latest.status === 'cancelled' ? 'bg-red-50 text-red-700' :
+   489→                          'bg-slate-100 text-slate-700'
+   490→                        }`}>
+   491→                          {latest.status}
+   492→                        </span>
+   493→                      ) : (
+   494→                        <span className="text-xs text-thb-text-muted">No interview scheduled</span>
+   495→                      )}
+   496→                    </td>
+   497→                  </tr>
+   498→                );
+   499→              })}
+   500→            </tbody>
+   501→          </table>
+   502→        </div>
+   503→      )}
+   504→    </div>
+   505→  );
+   506→}
+   507→
+   508→/* ═══════════════════════════════════════════════════════════════ */
+   509→/* ResumeFilterView — filter bar (type/role/department) + resume   */
+   510→/* list for all candidates who applied for jobs.                   */
+   511→/* ═══════════════════════════════════════════════════════════════ */
+   512→function ResumeFilterView({ applications, jobPostings, departments, loading, search, setSearch }: {
+   513→  applications: JobApplication[];
+   514→  jobPostings: JobPosting[];
+   515→  departments: Department[];
+   516→  loading: boolean;
+   517→  search: string;
+   518→  setSearch: (s: string) => void;
+   519→}) {
+   520→  const [typeFilter, setTypeFilter] = useState<string>('');
+   521→  const [roleFilter, setRoleFilter] = useState<string>('');
+   522→  const [deptFilter, setDeptFilter] = useState<string>('');
+   523→  const [resumeDataByApp, setResumeDataByApp] = useState<Record<string, { skills: string[]; matchScore: number; matchedSkills: string[]; unmatchedSkills: string[]; confidence: number; sourceFormat: string }>>({});
+   524→  const [loadingResumes, setLoadingResumes] = useState(true);
+   525→  const [expandedApp, setExpandedApp] = useState<string | null>(null);
+   526→  const [expandedDetails, setExpandedDetails] = useState<Record<string, any>>({});
+   527→
+   528→  // Fetch parsed resume data for each application
+   529→  // Also fetch the raw resume file URL for apps that don't have a parsed resume.
+   530→  useEffect(() => {
+   531→    if (loading || applications.length === 0) {
+   532→      setLoadingResumes(false);
+   533→      return;
+   534→    }
+   535→    let cancelled = false;
+   536→    setLoadingResumes(true);
+   537→    const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
+   538→    const headers = { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+   539→    Promise.all(
+   540→      applications.map(app =>
+   541→        fetch(`/api/ats/parse-resume?jobApplicationId=${app.id}`, { headers })
+   542→          .then(r => r.ok ? r.json() : null)
+   543→          .then(d => ({ appId: app.id, data: d, rawResume: app.resume }))
+   544→          .catch(() => ({ appId: app.id, data: null, rawResume: app.resume }))
+   545→      )
+   546→    ).then(results => {
+   547→      if (cancelled) return;
+   548→      const map: Record<string, any> = {};
+   549→      for (const r of results) {
+   550→        // Include apps that have EITHER a parsed resume OR a raw resume file URL
+   551→        const hasParse = r.data && r.data.parse;
+   552→        const hasRawResume = r.rawResume;
+   553→        if (hasParse || hasRawResume) {
+   554→          map[r.appId] = {
+   555→            skills: r.data?.parsedData?.skills || [],
+   556→            matchScore: r.data?.matchScore ?? 0,
+   557→            matchedSkills: r.data?.matchedSkills || [],
+   558→            unmatchedSkills: r.data?.unmatchedSkills || [],
+   559→            confidence: r.data?.parse?.confidence ?? 0,
+   560→            sourceFormat: r.data?.parse?.sourceFormat || (hasRawResume ? 'file' : 'unknown'),
+   561→            rawResumeUrl: r.rawResume || null,
+   562→            parseId: r.data?.parse?.id || null,
+   563→          };
+   564→        }
+   565→      }
+   566→      setResumeDataByApp(map);
+   567→      setLoadingResumes(false);
+   568→    });
+   569→    return () => { cancelled = true; };
+   570→  }, [applications, loading]);
+   571→
+   572→  // Distinct list of roles (job titles) and types from jobPostings
+   573→  const roles = useMemo(() => {
+   574→    const s = new Set<string>();
+   575→    for (const j of jobPostings) if (j.title) s.add(j.title);
+   576→    return Array.from(s).sort();
+   577→  }, [jobPostings]);
+   578→  const types = useMemo(() => {
+   579→    const s = new Set<string>();
+   580→    for (const j of jobPostings) if (j.type) s.add(j.type);
+   581→    return Array.from(s).sort();
+   582→  }, [jobPostings]);
+   583→
+   584→  // Only show applications that HAVE a parsed resume
+   585→  const filtered = useMemo(() => {
+   586→    return applications.filter(a => {
+   587→      // Must have a parsed resume to show in this view
+   588→      if (!resumeDataByApp[a.id]) return false;
+   589→      if (search) {
+   590→        const q = search.toLowerCase();
+   591→        const matches = (a.candidateName || '').toLowerCase().includes(q) ||
+   592→                        (a.candidateEmail || '').toLowerCase().includes(q) ||
+   593→                        (resumeDataByApp[a.id].skills || []).some(s => s.toLowerCase().includes(q));
+   594→        if (!matches) return false;
+   595→      }
+   596→      // Look up the full job posting to get type/department
+   597→      const job = jobPostings.find(j => j.id === a.jobPostingId);
+   598→      if (typeFilter && (job?.type || '') !== typeFilter) return false;
+   599→      if (roleFilter && (job?.title || '') !== roleFilter) return false;
+   600→      if (deptFilter && (job?.department?.id || '') !== deptFilter) return false;
+   601→      return true;
+   602→    });
+   603→  }, [applications, jobPostings, search, typeFilter, roleFilter, deptFilter, resumeDataByApp]);
+   604→
+   605→  const getInitialsLocal = (name: string) =>
+   606→    (name || '?').split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
+   607→
+   608→  const toggleExpand = async (appId: string) => {
+   609→    if (expandedApp === appId) {
+   610→      setExpandedApp(null);
+   611→      return;
+   612→    }
+   613→    setExpandedApp(appId);
+   614→    if (!expandedDetails[appId]) {
+   615→      const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
+   616→      const headers = { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+   617→      try {
+   618→        const r = await fetch(`/api/ats/parse-resume?jobApplicationId=${appId}`, { headers });
+   619→        if (r.ok) {
+   620→          const d = await r.json();
+   621→          setExpandedDetails(prev => ({ ...prev, [appId]: d }));
+   622→        }
+   623→      } catch { /* non-fatal */ }
+   624→    }
+   625→  };
+   626→
+   627→  return (
+   628→    <div className="space-y-4">
+   629→      {/* Filter Bar */}
+   630→      <div className="thb-card p-4">
+   631→        <div className="flex flex-col lg:flex-row lg:items-center gap-3">
+   632→          <div className="relative flex-1 min-w-0">
+   633→            <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-thb-text-muted" />
+   634→            <input
+   635→              type="text"
+   636→              placeholder="Search by candidate name, email, or skill..."
+   637→              value={search}
+   638→              onChange={e => setSearch(e.target.value)}
+   639→              className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400"
+   640→            />
+   641→          </div>
+   642→          <select
+   643→            value={typeFilter}
+   644→            onChange={e => setTypeFilter(e.target.value)}
+   645→            className="px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400 bg-white min-w-[140px]"
+   646→          >
+   647→            <option value="">All Types</option>
+   648→            {types.map(t => <option key={t} value={t}>{t}</option>)}
+   649→          </select>
+   650→          <select
+   651→            value={roleFilter}
+   652→            onChange={e => setRoleFilter(e.target.value)}
+   653→            className="px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400 bg-white min-w-[180px]"
+   654→          >
+   655→            <option value="">All Roles</option>
+   656→            {roles.map(r => <option key={r} value={r}>{r}</option>)}
+   657→          </select>
+   658→          <select
+   659→            value={deptFilter}
+   660→            onChange={e => setDeptFilter(e.target.value)}
+   661→            className="px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400 bg-white min-w-[160px]"
+   662→          >
+   663→            <option value="">All Departments</option>
+   664→            {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+   665→          </select>
+   666→          {(typeFilter || roleFilter || deptFilter) && (
+   667→            <button
+   668→              onClick={() => { setTypeFilter(''); setRoleFilter(''); setDeptFilter(''); }}
+   669→              className="px-3 py-2.5 rounded-lg border border-thb-border text-xs font-medium text-thb-text-secondary hover:bg-slate-50 transition-colors"
+   670→            >
+   671→              Clear
+   672→            </button>
+   673→          )}
+   674→          <span className="text-xs text-thb-text-muted ml-auto">
+   675→            {filtered.length} of {Object.keys(resumeDataByApp).length} parsed resumes
+   676→          </span>
+   677→        </div>
+   678→      </div>
+   679→
+   680→      {/* Resume List */}
+   681→      <div className="thb-card overflow-hidden">
+   682→        {loading || loadingResumes ? (
+   683→          <div className="p-10 text-center text-sm text-thb-text-muted">Loading resumes...</div>
+   684→        ) : filtered.length === 0 ? (
+   685→          <div className="p-12 text-center">
+   686→            <FiFileText className="w-12 h-12 text-thb-text-muted mx-auto mb-3" />
+   687→            <p className="text-thb-text-secondary font-medium">
+   688→              {Object.keys(resumeDataByApp).length === 0
+   689→                ? 'No parsed resumes yet'
+   690→                : 'No resumes match your filters'}
+   691→            </p>
+   692→            <p className="text-sm text-thb-text-muted mt-1">
+   693→              {Object.keys(resumeDataByApp).length === 0
+   694→                ? 'Upload resumes from the Find Candidates view (expand a candidate row → Upload & Parse).'
+   695→                : 'Try adjusting your filters or search.'}
+   696→            </p>
+   697→          </div>
+   698→        ) : (
+   699→          <div className="overflow-x-auto">
+   700→            <table className="w-full">
+   701→              <thead>
+   702→                <tr className="border-b border-thb-border bg-slate-50/80">
+   703→                  <th className="text-left px-4 py-3 text-xs font-semibold text-thb-text-secondary uppercase tracking-wider">Candidate</th>
+   704→                  <th className="text-left px-4 py-3 text-xs font-semibold text-thb-text-secondary uppercase tracking-wider">Applied Role</th>
+   705→                  <th className="text-left px-4 py-3 text-xs font-semibold text-thb-text-secondary uppercase tracking-wider">Department</th>
+   706→                  <th className="text-left px-4 py-3 text-xs font-semibold text-thb-text-secondary uppercase tracking-wider">Skills</th>
+   707→                  <th className="text-left px-4 py-3 text-xs font-semibold text-thb-text-secondary uppercase tracking-wider">Match</th>
+   708→                  <th className="text-left px-4 py-3 text-xs font-semibold text-thb-text-secondary uppercase tracking-wider">Status</th>
+   709→                  <th className="text-right px-4 py-3 text-xs font-semibold text-thb-text-secondary uppercase tracking-wider">Action</th>
+   710→                </tr>
+   711→              </thead>
+   712→              <tbody>
+   713→                {filtered.map(app => {
+   714→                  const initials = getInitialsLocal(app.candidateName);
+   715→                  const job = jobPostings.find(j => j.id === app.jobPostingId);
+   716→                  const dept = departments.find(d => d.id === job?.department?.id);
+   717→                  const resume = resumeDataByApp[app.id];
+   718→                  const matchScore = resume?.matchScore ?? 0;
+   719→                  const skills = resume?.skills || [];
+   720→                  return (
+   721→                    <>
+   722→                      <tr key={app.id} className="border-b border-thb-border/50 hover:bg-slate-50/50 transition-colors">
+   723→                        <td className="px-4 py-3">
+   724→                          <div className="flex items-center gap-2">
+   725→                            <div className="w-8 h-8 rounded-full bg-gradient-to-br from-teal-400 to-cyan-500 flex items-center justify-center text-white text-xs font-bold">
+   726→                              {initials}
+   727→                            </div>
+   728→                            <div>
+   729→                              <p className="text-sm font-medium text-thb-text-primary">{app.candidateName || 'Unknown'}</p>
+   730→                              <p className="text-xs text-thb-text-muted">{app.candidateEmail}</p>
+   731→                            </div>
+   732→                          </div>
+   733→                        </td>
+   734→                        <td className="px-4 py-3 text-sm text-thb-text-secondary">{job?.title || app.jobPosting?.title || '—'}</td>
+   735→                        <td className="px-4 py-3 text-sm text-thb-text-secondary">{dept?.name || job?.department?.name || '—'}</td>
+   736→                        <td className="px-4 py-3">
+   737→                          <div className="flex flex-wrap gap-1 max-w-[300px]">
+   738→                            {skills.slice(0, 4).map((s, i) => {
+   739→                              const isMatched = (resume?.matchedSkills || []).some(m => m.toLowerCase() === s.toLowerCase());
+   740→                              return (
+   741→                                <span key={i} className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${isMatched ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>
+   742→                                  {s}
+   743→                                </span>
+   744→                              );
+   745→                            })}
+   746→                            {skills.length > 4 && (
+   747→                              <span className="px-1.5 py-0.5 rounded text-[10px] text-thb-text-muted">+{skills.length - 4} more</span>
+   748→                            )}
+   749→                          </div>
+   750→                        </td>
+   751→                        <td className="px-4 py-3">
+   752→                          <span className={`inline-flex px-2 py-1 rounded-full text-xs font-bold border ${
+   753→                            matchScore >= 75 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
+   754→                            matchScore >= 50 ? 'bg-amber-50 text-amber-700 border-amber-200' :
+   755→                            'bg-rose-50 text-rose-700 border-rose-200'
+   756→                          }`}>
+   757→                            ★ {matchScore}%
+   758→                          </span>
+   759→                        </td>
+   760→                        <td className="px-4 py-3">
+   761→                          <span className="inline-flex px-2 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-700 capitalize">
+   762→                            {app.status || 'applied'}
+   763→                          </span>
+   764→                        </td>
+   765→                        <td className="px-4 py-3 text-right">
+   766→                          <div className="flex items-center justify-end gap-2">
+   767→                            {/* Download raw resume file (PDF/DOCX) if available */}
+   768→                            {resume?.rawResumeUrl && (
+   769→                              <a
+   770→                                href={resume.rawResumeUrl}
+   771→                                target="_blank"
+   772→                                rel="noopener noreferrer"
+   773→                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-medium hover:bg-emerald-100 transition-colors"
+   774→                                title="Download resume file (PDF/DOCX)"
+   775→                              >
+   776→                                <FiUpload className="w-3.5 h-3.5 rotate-180" />
+   777→                                Download
+   778→                              </a>
+   779→                            )}
+   780→                            {/* View parsed resume details */}
+   781→                            {resume?.parseId && (
+   782→                              <button
+   783→                                onClick={() => toggleExpand(app.id)}
+   784→                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-teal-50 text-teal-700 text-xs font-medium hover:bg-teal-100 transition-colors"
+   785→                              >
+   786→                                <FiFileText className="w-3.5 h-3.5" />
+   787→                                {expandedApp === app.id ? 'Hide' : 'View'}
+   788→                              </button>
+   789→                            )}
+   790→                          </div>
+   791→                        </td>
+   792→                      </tr>
+   793→                      {expandedApp === app.id && expandedDetails[app.id] && (
+   794→                        <tr className="bg-slate-50/40">
+   795→                          <td colSpan={7} className="px-6 py-5">
+   796→                            <div className="space-y-4">
+   797→                              {/* Match summary */}
+   798→                              <div className="flex items-center gap-4">
+   799→                                <div>
+   800→                                  <p className="text-xs font-semibold text-thb-text-muted uppercase">Match Score</p>
+   801→                                  <p className={`text-2xl font-bold ${matchScore >= 75 ? 'text-emerald-600' : matchScore >= 50 ? 'text-amber-600' : 'text-rose-600'}`}>{matchScore}%</p>
+   802→                                </div>
+   803→                                <div>
+   804→                                  <p className="text-xs font-semibold text-thb-text-muted uppercase">Confidence</p>
+   805→                                  <p className="text-sm font-medium text-thb-text-primary">{Math.round((expandedDetails[app.id].parse?.confidence ?? 0) * 100)}%</p>
+   806→                                </div>
+   807→                                <div>
+   808→                                  <p className="text-xs font-semibold text-thb-text-muted uppercase">Source</p>
+   809→                                  <p className="text-sm font-medium text-thb-text-primary capitalize">{expandedDetails[app.id].parse?.sourceFormat || '—'}</p>
+   810→                                </div>
+   811→                                <div>
+   812→                                  <p className="text-xs font-semibold text-thb-text-muted uppercase">Language</p>
+   813→                                  <p className="text-sm font-medium text-thb-text-primary">{expandedDetails[app.id].parse?.language || '—'}</p>
+   814→                                </div>
+   815→                              </div>
+   816→                              {/* All skills with match/unmatch tags */}
+   817→                              <div>
+   818→                                <p className="text-xs font-semibold text-thb-text-muted uppercase mb-2">All Skills ({skills.length})</p>
+   819→                                <div className="flex flex-wrap gap-1.5">
+   820→                                  {skills.map((s, i) => {
+   821→                                    const isMatched = (resume?.matchedSkills || []).some(m => m.toLowerCase() === s.toLowerCase());
+   822→                                    const isUnmatched = (resume?.unmatchedSkills || []).some(m => m.toLowerCase() === s.toLowerCase());
+   823→                                    return (
+   824→                                      <span key={i} className={`px-2 py-0.5 rounded-full text-xs font-medium border ${
+   825→                                        isMatched ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
+   826→                                        isUnmatched ? 'bg-rose-50 text-rose-600 border-rose-200' :
+   827→                                        'bg-sky-50 text-sky-700 border-sky-100'
+   828→                                      }`}>
+   829→                                        {isMatched && '✓ '}{isUnmatched && '✗ '}{s}
+   830→                                      </span>
+   831→                                    );
+   832→                                  })}
+   833→                                </div>
+   834→                                <p className="text-[11px] text-thb-text-muted mt-2">
+   835→                                  <span className="text-emerald-600 font-medium">{(resume?.matchedSkills || []).length} matched</span>
+   836→                                  {' · '}
+   837→                                  <span className="text-rose-600 font-medium">{(resume?.unmatchedSkills || []).length} not in job reqs</span>
+   838→                                </p>
+   839→                              </div>
+   840→                              {/* Job requirements */}
+   841→                              {job?.requirements && (
+   842→                                <div>
+   843→                                  <p className="text-xs font-semibold text-thb-text-muted uppercase mb-1">Job Requirements</p>
+   844→                                  <p className="text-sm text-thb-text-secondary bg-white p-3 rounded border border-thb-border">{job.requirements}</p>
+   845→                                </div>
+   846→                              )}
+   847→                              {/* Parsed summary */}
+   848→                              {expandedDetails[app.id].parsedData?.summary && (
+   849→                                <div>
+   850→                                  <p className="text-xs font-semibold text-thb-text-muted uppercase mb-1">Resume Summary</p>
+   851→                                  <p className="text-sm text-thb-text-secondary bg-white p-3 rounded border border-thb-border">{expandedDetails[app.id].parsedData.summary}</p>
+   852→                                </div>
+   853→                              )}
+   854→                            </div>
+   855→                          </td>
+   856→                        </tr>
+   857→                      )}
+   858→                    </>
+   859→                  );
+   860→                })}
+   861→              </tbody>
+   862→            </table>
+   863→          </div>
+   864→        )}
+   865→      </div>
+   866→    </div>
+   867→  );
+   868→}
+   869→
+   870→/* ═══════════════════════════════════════════════════════════════ */
+   871→/* KanbanPipelineView — drag-and-drop candidate cards between     */
+   872→/* 6 funnel stages. Calls onMove(appId, newStatus) on drop, which */
+   873→/* routes to the existing PATCH /api/recruitment/[id] endpoint    */
+   874→/* (which fires email notifications + in-app notifications).      */
+   875→/* ═══════════════════════════════════════════════════════════════ */
+   876→function KanbanPipelineView({ applications, onMove, isAdmin, onSchedule }: {
+   877→  applications: JobApplication[];
+   878→  onMove: (appId: string, overrideStatus?: string) => Promise<void>;
+   879→  isAdmin: boolean;
+   880→  /** Opens the Schedule Interview modal in the parent — the department is auto-selected from the candidate's job there. */
+   881→  onSchedule: (app: JobApplication) => void;
+   882→}) {
+   883→  const [draggedAppId, setDraggedAppId] = useState<string | null>(null);
+   884→  const [dragOverCol, setDragOverCol] = useState<string | null>(null);
+   885→  const [pendingMove, setPendingMove] = useState<{ appId: string; fromStatus: string; toStatus: string; candidateName: string } | null>(null);
+   886→  const [moving, setMoving] = useState(false);
+   887→
+   888→  const columns = [
+   889→    { key: 'applied', label: 'Sourced', color: 'bg-blue-500', headerBg: 'bg-blue-50', headerText: 'text-blue-700', border: 'border-blue-200', dragBorder: 'border-blue-400' },
+   890→    { key: 'screening', label: 'Screening', color: 'bg-cyan-500', headerBg: 'bg-cyan-50', headerText: 'text-cyan-700', border: 'border-cyan-200', dragBorder: 'border-cyan-400' },
+   891→    { key: 'shortlisted', label: 'Shortlisted', color: 'bg-violet-500', headerBg: 'bg-violet-50', headerText: 'text-violet-700', border: 'border-violet-200', dragBorder: 'border-violet-400' },
+   892→    { key: 'interview', label: 'Interview', color: 'bg-amber-500', headerBg: 'bg-amber-50', headerText: 'text-amber-700', border: 'border-amber-200', dragBorder: 'border-amber-400' },
+   893→    { key: 'offered', label: 'Offer', color: 'bg-emerald-500', headerBg: 'bg-emerald-50', headerText: 'text-emerald-700', border: 'border-emerald-200', dragBorder: 'border-emerald-400' },
+   894→    { key: 'hired', label: 'Hired', color: 'bg-green-600', headerBg: 'bg-green-50', headerText: 'text-green-700', border: 'border-green-200', dragBorder: 'border-green-400' },
+   895→  ];
+   896→
+   897→  const handleDragStart = (e: React.DragEvent, appId: string) => {
+   898→    if (!isAdmin) { e.preventDefault(); return; }
+   899→    setDraggedAppId(appId);
+   900→    e.dataTransfer.effectAllowed = 'move';
+   901→    e.dataTransfer.setData('text/plain', appId);
+   902→  };
+   903→
+   904→  const handleDragOver = (e: React.DragEvent, colKey: string) => {
+   905→    if (!isAdmin) return;
+   906→    e.preventDefault();
+   907→    e.dataTransfer.dropEffect = 'move';
+   908→    if (dragOverCol !== colKey) setDragOverCol(colKey);
+   909→  };
+   910→
+   911→  const handleDragLeave = () => {
+   912→    setDragOverCol(null);
+   913→  };
+   914→
+   915→  const handleDrop = (e: React.DragEvent, toStatus: string) => {
+   916→    if (!isAdmin) return;
+   917→    e.preventDefault();
+   918→    const appId = draggedAppId || e.dataTransfer.getData('text/plain');
+   919→    setDragOverCol(null);
+   920→    setDraggedAppId(null);
+   921→    if (!appId) return;
+   922→    const app = applications.find(a => a.id === appId);
+   923→    if (!app || app.status === toStatus) return;
+   924→    // Show confirmation dialog
+   925→    setPendingMove({
+   926→      appId,
+   927→      fromStatus: app.status,
+   928→      toStatus,
+   929→      candidateName: app.candidateName || 'Unknown',
+   930→    });
+   931→  };
+   932→
+   933→  const confirmMove = async () => {
+   934→    if (!pendingMove) return;
+   935→    setMoving(true);
+   936→    try {
+   937→      await onMove(pendingMove.appId, pendingMove.toStatus);
+   938→      toast.success(`${pendingMove.candidateName} moved to ${columns.find(c => c.key === pendingMove.toStatus)?.label || pendingMove.toStatus}`);
+   939→    } catch (err) {
+   940→      toast.error(err instanceof Error ? err.message : 'Failed to move candidate');
+   941→    } finally {
+   942→      setMoving(false);
+   943→      setPendingMove(null);
+   944→    }
+   945→  };
+   946→
+   947→  const cancelMove = () => {
+   948→    setPendingMove(null);
+   949→  };
+   950→
+   951→  const getStatusLabel = (key: string) => columns.find(c => c.key === key)?.label || key;
+   952→
+   953→  return (
+   954→    <div className="thb-card p-4">
+   955→      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-4 gap-2">
+   956→        <div>
+   957→          <h2 className="text-lg font-bold text-thb-text-primary">Recruitment Pipeline</h2>
+   958→          <p className="text-xs text-thb-text-secondary mt-0.5">
+   959→            {isAdmin
+   960→              ? 'Drag candidate cards between columns to change their stage. Email notifications fire automatically on move.'
+   961→              : 'View-only — only HR/Admins can move candidates between stages.'}
+   962→          </p>
+   963→        </div>
+   964→        <span className="text-xs text-thb-text-secondary">
+   965→          {applications.length} candidate{applications.length !== 1 ? 's' : ''} total
+   966→        </span>
+   967→      </div>
+   968→      <div className="overflow-x-auto pb-2">
+   969→        <div className="flex gap-3 min-w-max">
+   970→          {columns.map((col) => {
+   971→            const colCandidates = applications.filter(a => a.status === col.key);
+   972→            const isDragOver = dragOverCol === col.key;
+   973→            return (
+   974→              <div
+   975→                key={col.key}
+   976→                className={`w-64 shrink-0 rounded-xl border-2 bg-white transition-colors ${isDragOver ? col.dragBorder : col.border + ' border-dashed'}`}
+   977→                onDragOver={(e) => handleDragOver(e, col.key)}
+   978→                onDragLeave={handleDragLeave}
+   979→                onDrop={(e) => handleDrop(e, col.key)}
+   980→              >
+   981→                <div className={`px-3 py-2.5 rounded-t-xl ${col.headerBg} border-b ${col.border}`}>
+   982→                  <div className="flex items-center justify-between">
+   983→                    <div className="flex items-center gap-2">
+   984→                      <span className={`w-2 h-2 rounded-full ${col.color}`} />
+   985→                      <span className={`text-sm font-semibold ${col.headerText}`}>{col.label}</span>
+   986→                    </div>
+   987→                    <span className="text-xs font-bold text-thb-text-secondary bg-white px-2 py-0.5 rounded-full border border-thb-border">
+   988→                      {colCandidates.length}
+   989→                    </span>
+   990→                  </div>
+   991→                </div>
+   992→                <div className={`p-2 space-y-2 min-h-[200px] max-h-[60vh] overflow-y-auto ${isDragOver ? 'bg-slate-50' : ''}`}>
+   993→                  {colCandidates.length === 0 ? (
+   994→                    <p className="text-center text-xs text-thb-text-muted py-6">
+   995→                      {isDragOver ? 'Drop here' : 'No candidates'}
+   996→                    </p>
+   997→                  ) : (
+   998→                    colCandidates.map((app) => {
+   999→                      const initials = (app.candidateName || '?').split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
+  1000→                      const isDragging = draggedAppId === app.id;
+  1001→                      return (
+  1002→                        <div
+  1003→                          key={app.id}
+  1004→                          draggable={isAdmin}
+  1005→                          onDragStart={(e) => handleDragStart(e, app.id)}
+  1006→                          onDragEnd={() => { setDraggedAppId(null); setDragOverCol(null); }}
+  1007→                          className={`p-2.5 rounded-lg border bg-white hover:shadow-md transition-all ${isAdmin ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'} ${isDragging ? 'opacity-40 border-teal-400' : 'border-thb-border hover:border-teal-300'}`}
+  1008→                          title={isAdmin ? 'Drag to change stage' : ''}
+  1009→                        >
+  1010→                          <div className="flex items-center gap-2 mb-1.5">
+  1011→                            <div className="w-7 h-7 rounded-full bg-gradient-to-br from-teal-400 to-cyan-500 flex items-center justify-center text-white text-[10px] font-bold flex-shrink-0">
+  1012→                              {initials}
+  1013→                            </div>
+  1014→                            <div className="min-w-0 flex-1">
+  1015→                              <p className="text-xs font-semibold text-thb-text-primary truncate">{app.candidateName || 'Unknown'}</p>
+  1016→                              <p className="text-[10px] text-thb-text-secondary truncate">{app.jobPosting?.title || '—'}</p>
+  1017→                            </div>
+  1018→                          </div>
+  1019→                          {app.expectedSalary && (
+  1020→                            <p className="text-[10px] text-thb-text-muted">Expected: {app.expectedSalary}</p>
+  1021→                          )}
+  1022→                          {isAdmin && (
+  1023→                            <div className="mt-1.5 flex items-center gap-1.5">
+  1024→                              <p className="text-[9px] text-thb-text-muted/60 flex items-center gap-0.5 flex-1">
+  1025→                                <FiMove className="w-2.5 h-2.5" /> drag to move
+  1026→                              </p>
+  1027→                              {app.status === 'interview' && (
+  1028→                                <button
+  1029→                                  onClick={(e) => {
+  1030→                                    e.stopPropagation();
+  1031→                                    // Delegated to the parent: auto-selects the job's department
+  1032→                                    // and loads the department dropdown + panel list.
+  1033→                                    onSchedule(app);
+  1034→                                  }}
+  1035→                                  onDragStart={(e) => e.preventDefault()}
+  1036→                                  className="text-[9px] font-semibold text-teal-600 hover:text-teal-700 hover:bg-teal-50 px-1.5 py-0.5 rounded transition-colors flex items-center gap-0.5"
+  1037→                                  title="Schedule an interview for this candidate"
+  1038→                                >
+  1039→                                  <FiClock className="w-2.5 h-2.5" /> Schedule
+  1040→                                </button>
+  1041→                              )}
+  1042→                            </div>
+  1043→                          )}
+  1044→                        </div>
+  1045→                      );
+  1046→                    })
+  1047→                  )}
+  1048→                </div>
+  1049→              </div>
+  1050→            );
+  1051→          })}
+  1052→        </div>
+  1053→      </div>
+  1054→
+  1055→      {/* Confirmation Modal */}
+  1056→      {pendingMove && (
+  1057→        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+  1058→          <div className="bg-white rounded-xl shadow-2xl max-w-md w-full p-6">
+  1059→            <h3 className="text-lg font-bold text-thb-text-primary mb-2">Confirm Stage Change</h3>
+  1060→            <p className="text-sm text-thb-text-secondary mb-4">
+  1061→              Move <span className="font-semibold text-thb-text-primary">{pendingMove.candidateName}</span> from{' '}
+  1062→              <span className="font-medium text-thb-text-primary">{getStatusLabel(pendingMove.fromStatus)}</span> to{' '}
+  1063→              <span className="font-medium text-teal-600">{getStatusLabel(pendingMove.toStatus)}</span>?
+  1064→            </p>
+  1065→            <p className="text-xs text-thb-text-muted mb-4 bg-slate-50 p-3 rounded-lg">
+  1066→              ℹ️ Email notifications will be sent to the candidate automatically.
+  1067→            </p>
+  1068→            <div className="flex gap-2 justify-end">
+  1069→              <button
+  1070→                onClick={cancelMove}
+  1071→                disabled={moving}
+  1072→                className="px-4 py-2 rounded-lg border border-thb-border text-sm font-medium text-thb-text-secondary hover:bg-slate-50 disabled:opacity-50 transition-colors"
+  1073→              >
+  1074→                Cancel
+  1075→              </button>
+  1076→              <button
+  1077→                onClick={confirmMove}
+  1078→                disabled={moving}
+  1079→                className="px-4 py-2 rounded-lg bg-teal-600 text-white text-sm font-medium hover:bg-teal-700 disabled:opacity-50 transition-colors flex items-center gap-2"
+  1080→              >
+  1081→                {moving ? (
+  1082→                  <>
+  1083→                    <FiRefreshCw className="w-3.5 h-3.5 animate-spin" />
+  1084→                    Moving...
+  1085→                  </>
+  1086→                ) : (
+  1087→                  'Confirm Move'
+  1088→                )}
+  1089→              </button>
+  1090→            </div>
+  1091→          </div>
+  1092→        </div>
+  1093→      )}
+  1094→    </div>
+  1095→  );
+  1096→}
+  1097→
+  1098→/* ═══════════════════════════════════════════════════════════════ */
+  1099→/* ApprovedRequisitionsPanel — sub-tab inside the Jobs tab: fully    */
+  1100→/* approved requisitions that don't have a job posting yet. Clicking */
+  1101→/* one opens the Create Job form auto-filled from the requisition.   */
+  1102→/* ═══════════════════════════════════════════════════════════════ */
+  1103→function ApprovedRequisitionsPanel({ requisitions, loading, onConvert, onRefresh }: {
+  1104→  requisitions: ApprovedRequisition[];
+  1105→  loading: boolean;
+  1106→  onConvert: (req: ApprovedRequisition) => void;
+  1107→  onRefresh: () => void;
+  1108→}) {
+  1109→  return (
+  1110→    <div className="flex flex-col gap-4">
+  1111→      <div className="thb-card p-3">
+  1112→        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+  1113→          <div>
+  1114→            <h2 className="text-base font-bold text-thb-text-primary">Approved Requisitions</h2>
+  1115→            <p className="text-[11px] text-thb-text-muted">Fully approved requisitions ready to become job postings — click one and the job form auto-fills.</p>
+  1116→          </div>
+  1117→          <div className="flex items-center gap-2">
+  1118→            <span className="text-[11px] text-thb-text-muted">{requisitions.length} waiting</span>
+  1119→            <button type="button" onClick={onRefresh} className="px-3 py-1.5 rounded-lg border border-thb-border text-xs font-semibold text-slate-700 hover:bg-slate-50">Refresh</button>
+  1120→          </div>
+  1121→        </div>
+  1122→      </div>
+  1123→      {loading ? (
+  1124→        <div className="thb-card p-10 text-center text-sm text-thb-text-muted">Loading approved requisitions…</div>
+  1125→      ) : requisitions.length === 0 ? (
+  1126→        <div className="thb-card p-10 text-center">
+  1127→          <p className="text-sm font-semibold text-thb-text-primary">No approved requisitions waiting</p>
+  1128→          <p className="mt-1 text-xs text-thb-text-muted">Requisitions appear here once they are fully approved in the Requisitions module and don't have a job posting yet.</p>
+  1129→        </div>
+  1130→      ) : (
+  1131→        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+  1132→          {requisitions.map((req) => {
+  1133→            const role = req.positionTitle || req.designation?.title || 'Untitled position';
+  1134→            return (
+  1135→              <div key={req.id} className="thb-card flex flex-col gap-3 p-4">
+  1136→                <div className="flex items-start justify-between gap-2">
+  1137→                  <div className="min-w-0">
+  1138→                    <p className="text-[11px] font-bold tracking-wide text-teal-700">{req.requisitionId}</p>
+  1139→                    <h3 className="truncate text-sm font-bold text-thb-text-primary">{role}</h3>
+  1140→                    <p className="truncate text-xs text-thb-text-muted">{req.department?.name || 'Department'}{req.designation?.title ? ` · ${req.designation.title}` : ''}</p>
+  1141→                  </div>
+  1142→                  <span className="shrink-0 rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-200">Approved</span>
+  1143→                </div>
+  1144→                <div className="flex flex-wrap gap-1.5 text-[10px] font-semibold">
+  1145→                  <span className="rounded-full bg-slate-100 px-2 py-1 text-slate-700">{req.numberOfOpenings} opening(s)</span>
+  1146→                  <span className="rounded-full bg-slate-100 px-2 py-1 capitalize text-slate-700">{req.employmentType}</span>
+  1147→                  <span className="rounded-full bg-amber-50 px-2 py-1 capitalize text-amber-700">{req.priority} priority</span>
+  1148→                  {req.experienceRequired && <span className="rounded-full bg-slate-100 px-2 py-1 text-slate-700">Exp: {req.experienceRequired}</span>}
+  1149→                  {req.salaryBudget && <span className="rounded-full bg-slate-100 px-2 py-1 text-slate-700">Budget: {req.salaryBudget}</span>}
+  1150→                  {req.expectedJoiningDate && <span className="rounded-full bg-slate-100 px-2 py-1 text-slate-700">Join by {String(req.expectedJoiningDate).split('T')[0]}</span>}
+  1151→                </div>
+  1152→                {req.skillsRequired && <p className="text-xs leading-5 text-slate-600"><b className="text-slate-800">Skills:</b> {req.skillsRequired}</p>}
+  1153→                <button type="button" onClick={() => onConvert(req)} className="mt-auto inline-flex items-center justify-center gap-2 rounded-lg bg-teal-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-teal-700">
+  1154→                  Create Job from Requisition
+  1155→                </button>
+  1156→              </div>
+  1157→            );
+  1158→          })}
+  1159→        </div>
+  1160→      )}
+  1161→    </div>
+  1162→  );
+  1163→}
+  1164→
+  1165→/* ── Component ── */
+  1166→export default function RecruitmentPage() {
+  1167→  const { user } = useAuthStore();
+  1168→  // HR/admin roles — matches the canonical HR_ROLES list (src/lib/preboarding.ts)
+  1169→  // and roleAccess isHRRole(). The previous narrow list hid the Create Job /
+  1170→  // Create Job Posting buttons from company_hr_admin, hr_admin and hrhead, so
+  1171→  // real HR users could not open the posting wizard at all.
+  1172→  const isAdmin = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin', 'hrhead'].includes(user?.role || '');
+  1173→  const scopeQuery = useCompanyContextStore(s => s.scopeQuery);
+  1174→  const selectedTenantId = useCompanyContextStore(s => s.selectedTenantId);
+  1175→
+  1176→  // ── URL-driven tab + visibility (sidebar deep links) ──
+  1177→  // ?tab=jobs|candidates|analytics → initial active tab
+  1178→  // ?single=jobs|candidates|analytics → show ONLY that tab button (hide others)
+  1179→  // ?view=kanban|resumes|submissions → hint for the candidates view mode
+  1180→  const searchParams = useSearchParams();
+  1181→  const urlTab = (searchParams?.get('tab') as 'jobs' | 'candidates' | 'analytics' | null) || null;
+  1182→  const urlSingle = (searchParams?.get('single') as 'jobs' | 'candidates' | 'analytics' | null) || null;
+  1183→  const urlView = searchParams?.get('view') || null; // 'kanban' | 'resumes' | 'submissions'
+  1184→
+  1185→  const [activeTab, setActiveTab] = useState<'jobs' | 'candidates' | 'analytics'>(
+  1186→    urlTab === 'candidates' ? 'candidates' : urlTab === 'analytics' ? 'analytics' : 'jobs'
+  1187→  );
+  1188→
+  1189→  // Sync activeTab when URL ?tab= changes (e.g. user clicks a different sidebar item)
+  1190→  useEffect(() => {
+  1191→    if (urlTab === 'candidates') setActiveTab('candidates');
+  1192→    else if (urlTab === 'analytics') setActiveTab('analytics');
+  1193→    else if (urlTab === 'jobs') setActiveTab('jobs');
+  1194→  }, [urlTab]);
+  1195→
+  1196→  // Determine which tab buttons to render.
+  1197→  // - If ?single=X is set → render ONLY that tab.
+  1198→  // - Else (Recruitment sidebar, default) → render jobs + analytics (candidates is hidden,
+  1199→  //   it's now reached via the dedicated "Find Candidates" sidebar item).
+  1200→  // NOTE: the tab strip itself was removed from the page (Create Jobs is
+  1201→  // single-purpose now); visibleTabs is kept as the URL-tab parser source.
+  1202→  const visibleTabs: Array<{ key: 'jobs' | 'candidates' | 'analytics'; label: string; icon: typeof FiBriefcase }> = useMemo(() => {
+  1203→    if (urlSingle === 'jobs') {
+  1204→      return [{ key: 'jobs', label: 'Jobs', icon: FiBriefcase }];
+  1205→    }
+  1206→    if (urlSingle === 'candidates') {
+  1207→      return [{ key: 'candidates', label: 'Candidates', icon: FiUsers }];
+  1208→    }
+  1209→    if (urlSingle === 'analytics') {
+  1210→      return [{ key: 'analytics', label: 'Analytics', icon: FiBarChart2 }];
+  1211→    }
+  1212→    // Default (Recruitment sidebar item): jobs + analytics only (no candidates)
+  1213→    return [
+  1214→      { key: 'jobs', label: 'Jobs', icon: FiBriefcase },
+  1215→      { key: 'analytics', label: 'Analytics', icon: FiBarChart2 },
+  1216→    ];
+  1217→  }, [urlSingle]);
+  1218→  void visibleTabs;
+  1219→  const [jobPostings, setJobPostings] = useState<JobPosting[]>([]);
+  1220→  const [applications, setApplications] = useState<JobApplication[]>([]);
+  1221→  const [loading, setLoading] = useState(true);
+  1222→  const [departments, setDepartments] = useState<Department[]>([]);
+  1223→
+  1224→  // "From Requisition" sub-tab inside the Jobs tab
+  1225→  const [jobsSubTab, setJobsSubTab] = useState<'list' | 'requisitions'>('list');
+  1226→  const [approvedRequisitions, setApprovedRequisitions] = useState<ApprovedRequisition[]>([]);
+  1227→  const [loadingApprovedReqs, setLoadingApprovedReqs] = useState(false);
+  1228→  // Requisition driving the open job form (set by "Create Job from Requisition")
+  1229→  const [jobRequisitionId, setJobRequisitionId] = useState<string | null>(null);
+  1230→
+  1231→  // Filters
+  1232→  const [jobSearch, setJobSearch] = useState('');
+  1233→  const [jobTypeFilter, setJobTypeFilter] = useState('');
+  1234→  const [jobStatusFilter, setJobStatusFilter] = useState('');
+  1235→  const [jobDeptFilter, setJobDeptFilter] = useState('');
+  1236→  const [candidateSearch, setCandidateSearch] = useState('');
+  1237→  const [candidateStatusFilter, setCandidateStatusFilter] = useState('');
+  1238→  const [candidateViewMode, setCandidateViewMode] = useState<'list' | 'grid'>('list');
+  1239→
+  1240→  // Job form state
+  1241→  const [showJobForm, setShowJobForm] = useState(false);
+  1242→  const [editingJobId, setEditingJobId] = useState<string | null>(null);
+  1243→  const [jobForm, setJobForm] = useState(initialJobForm);
+  1244→  const [jobFormStep, setJobFormStep] = useState(1);
+  1245→  const [hiringTeamEnabled, setHiringTeamEnabled] = useState(true);
+  1246→  const [hiringTeam, setHiringTeam] = useState<Array<{ id: string; name: string; role: string; round?: number }>>([]);
+  1247→  // Employees of the job form's selected department — the Hiring Team picker's
+  1248→  // source. (The old picker read `panelMembers`, which is only populated by the
+  1249→  // Schedule Interview modal, so inside the job form the dropdown was empty.)
+  1250→  const [jobTeamMembers, setJobTeamMembers] = useState<Array<{ id: string; name: string; department: string }>>([]);
+  1251→  // ─── Simplified job form (Description & Requirements step) ───
+  1252→  // Skills are kept as editable chips; on save they are written as the first
+  1253→  // "Key Skills:" line of the requirements field (single column, no schema
+  1254→  // change) and parsed back out when the posting is opened for editing.
+  1255→  const [jobSkills, setJobSkills] = useState<string[]>([]);
+  1256→  const [skillInput, setSkillInput] = useState('');
+  1257→  // Full-screen candidate-view preview opened from step 4 ("Apply Now (Preview)").
+  1258→  const [showJobPreview, setShowJobPreview] = useState(false);
+  1259→
+  1260→  const parseSkillsFromRequirements = (requirements: string): { skills: string[]; rest: string } => {
+  1261→    const lines = String(requirements || '').split('\n');
+  1262→    const first = (lines[0] || '').trim();
+  1263→    if (/^key skills\s*:/i.test(first)) {
+  1264→      const skills = first.replace(/^key skills\s*:/i, '').split(',').map(s => s.trim()).filter(Boolean);
+  1265→      return { skills, rest: lines.slice(1).join('\n').replace(/^\n+/, '') };
+  1266→    }
+  1267→    return { skills: [], rest: String(requirements || '') };
+  1268→  };
+  1269→  const buildRequirementsWithSkills = (skills: string[], requirements: string): string => {
+  1270→    const { rest } = parseSkillsFromRequirements(requirements);
+  1271→    return skills.length > 0 ? `Key Skills: ${skills.join(', ')}\n${rest}`.trim() : rest;
+  1272→  };
+  1273→  const addSkill = () => {
+  1274→    const value = skillInput.trim();
+  1275→    if (!value) return;
+  1276→    setJobSkills(list => (list.some(s => s.toLowerCase() === value.toLowerCase()) ? list : [...list, value]));
+  1277→    setSkillInput('');
+  1278→  };
+  1279→
+  1280→  // Load the department's employees for the Hiring Team picker whenever the
+  1281→  // job form is open AND a department is chosen. Clearing on close / empty
+  1282→  // department keeps the dropdown from showing stale options. The employees
+  1283→  // API supports ?departmentId= and requires the same Bearer auth as every
+  1284→  // other call in this file (getAuthHeaders). Response: { employees: [...] }
+  1285→  // with firstName/lastName/email and department: { id, name } per row.
+  1286→  useEffect(() => {
+  1287→    if (!showJobForm || !jobForm.departmentId) { setJobTeamMembers([]); return; }
+  1288→    let cancelled = false;
+  1289→    (async () => {
+  1290→      try {
+  1291→        const res = await fetch(`/api/employees?departmentId=${encodeURIComponent(jobForm.departmentId)}&limit=200`, { headers: getAuthHeaders() });
+  1292→        if (!res.ok) throw new Error(`Employees fetch failed with status ${res.status}`);
+  1293→        const data = await res.json();
+  1294→        const rows: any[] = Array.isArray(data?.employees) ? data.employees : [];
+  1295→        if (cancelled) return;
+  1296→        setJobTeamMembers(rows.map((e: any) => ({
+  1297→          id: e.id,
+  1298→          name: e.name || [e.firstName, e.lastName].filter(Boolean).join(' ') || e.email,
+  1299→          department: e.department?.name || e.department || '',
+  1300→        })));
+  1301→      } catch (err) {
+  1302→        console.warn('[recruitment] Failed to load department employees for hiring team:', err);
+  1303→        if (!cancelled) setJobTeamMembers([]);
+  1304→      }
+  1305→    })();
+  1306→    return () => { cancelled = true; };
+  1307→  }, [showJobForm, jobForm.departmentId]);
+  1308→
+  1309→  const [submittingJob, setSubmittingJob] = useState(false);
+  1310→  const [resettingCandidate, setResettingCandidate] = useState(false);
+  1311→
+  1312→  const handleResetTestCandidate = async () => {
+  1313→    const email = window.prompt('Enter the test candidate email whose recruitment, offer, preboarding, employee and user data must be deleted:')?.trim().toLowerCase();
+  1314→    if (!email) return;
+  1315→    const confirmation = window.prompt(`This permanently deletes ALL data for ${email} (applications, offers, preboarding, BGV, interviews, employee record, HR history and the login user). Type DELETE ${email} to confirm:`);
+  1316→    if (confirmation !== `DELETE ${email}`) { toast.error('Confirmation did not match. Nothing was deleted.'); return; }
+  1317→    setResettingCandidate(true);
+  1318→    try {
+  1319→      // Carry the company-switcher scope so a super admin wipes the SAME
+  1320→      // tenant database the data lives in (mirrors the departments route).
+  1321→      const sq = scopeQuery();
+  1322→      const res = await fetch(`/api/recruitment/test-candidate-reset${sq ? `?${sq}` : ''}`, { method: 'DELETE', headers: getAuthHeaders(), body: JSON.stringify({ email, confirmation }) });
+  1323→      const data = await res.json();
+  1324→      if (!res.ok) throw new Error(data.error || 'Reset failed');
+  1325→      const deleted: Record<string, number> = data.deleted || {};
+  1326→      const failed: Record<string, string> = data.failed || {};
+  1327→      const total = Object.values(deleted).reduce((a, b) => a + Number(b), 0);
+  1328→      const summary = Object.entries(deleted).map(([t, n]) => `${t}×${n}`).join(', ');
+  1329→      const failedTables = Object.keys(failed);
+  1330→      if (failedTables.length) {
+  1331→        toast.error(`${total} records deleted for ${email}, but these tables failed: ${failedTables.join(', ')}. Run the delete again to retry.`);
+  1332→      } else if (summary) {
+  1333→        toast.success(`Deleted ${total} records for ${email} (${summary})`);
+  1334→      } else {
+  1335→        toast.success(`No records found for ${email} — nothing to delete`);
+  1336→      }
+  1337→      fetchData();
+  1338→    } catch (error) { toast.error(error instanceof Error ? error.message : 'Reset failed'); }
+  1339→    finally { setResettingCandidate(false); }
+  1340→  };
+  1341→
+  1342→  // Application form state
+  1343→  const [showAppForm, setShowAppForm] = useState(false);
+  1344→  const [appForm, setAppForm] = useState(initialAppForm);
+  1345→  const [submittingApp, setSubmittingApp] = useState(false);
+  1346→
+  1347→  // Application edit state (inline status change)
+  1348→  const [editingAppId, setEditingAppId] = useState<string | null>(null);
+  1349→  const [editAppStatus, setEditAppStatus] = useState('');
+  1350→
+  1351→  // Task 167: Interview scheduling state
+  1352→  const [scheduleAppId, setScheduleAppId] = useState<string | null>(null);
+  1353→  const [scheduleAppDept, setScheduleAppDept] = useState<string>('');
+  1354→  // Department-dropdown list for the schedule-interview modal. Lets the user
+  1355→  // switch which department to draw panel members from (defaults to the job's
+  1356→  // own department). Loaded on first modal open.
+  1357→  const [modalDepartments, setModalDepartments] = useState<Array<{ id: string; name: string; companyName?: string }>>([]);
+  1358→  const [modalDepartmentsLoaded, setModalDepartmentsLoaded] = useState(false);
+  1359→  const [interviewForm, setInterviewForm] = useState({
+  1360→    type: 'technical', date: '', time: '10:00', duration: 60, location: '', meetingUrl: '',
+  1361→  });
+  1362→  const [panelMembers, setPanelMembers] = useState<Array<{id: string; userId: string; name: string; email: string; designation: string; department: string; role: string; availability: string; reason: string; conflictTime: string}>>([]);
+  1363→  const [selectedPanelIds, setSelectedPanelIds] = useState<string[]>([]); // user IDs
+  1364→  const [loadingPanel, setLoadingPanel] = useState(false);
+  1365→  const [schedulingInterview, setSchedulingInterview] = useState(false);
+  1366→
+  1367→  // Task 167: Schedule interview handler
+  1368→  const handleScheduleInterview = async () => {
+  1369→    if (!scheduleAppId || !interviewForm.date) { toast.error('Date is required'); return; }
+  1370→    // RD-018 fix: Validate date is not in the past
+  1371→    const today = new Date();
+  1372→    today.setHours(0, 0, 0, 0);
+  1373→    const selectedDate = new Date(interviewForm.date);
+  1374→    if (selectedDate < today) { toast.error('Interview date cannot be in the past'); return; }
+  1375→    if (!scheduleAppDept) { toast.error('Please select a department'); return; }
+  1376→    if (selectedPanelIds.length === 0) { toast.error('Select at least one panel member'); return; }
+  1377→    // Task 167: BLOCK Busy/On Leave from being selected (not just warn)
+  1378→    const unavailableMembers = selectedPanelIds.filter(uid => {
+  1379→      const m = panelMembers.find(p => p.userId === uid);
+  1380→      return m && (m.availability === 'Busy' || m.availability === 'On Leave');
+  1381→    });
+  1382→    if (unavailableMembers.length > 0) {
+  1383→      const names = unavailableMembers.map(uid => panelMembers.find(p => p.userId === uid)?.name).join(', ');
+  1384→      toast.error(`Cannot select unavailable members: ${names}. Please remove them and try again.`);
+  1385→      return;
+  1386→    }
+  1387→    setSchedulingInterview(true);
+  1388→    try {
+  1389→      const res = await fetch('/api/interviews', {
+  1390→        method: 'POST',
+  1391→        headers: getAuthHeaders(),
+  1392→        body: JSON.stringify({
+  1393→          jobApplicationId: scheduleAppId,
+  1394→          type: interviewForm.type,
+  1395→          date: interviewForm.date,
+  1396→          time: interviewForm.time,
+  1397→          duration: Number(interviewForm.duration) || 60,
+  1398→          location: interviewForm.location || undefined,
+  1399→          meetingUrl: interviewForm.meetingUrl || undefined,
+  1400→          panelMemberIds: selectedPanelIds, // send user IDs, not emails
+  1401→        }),
+  1402→      });
+  1403→      const data = await res.json();
+  1404→      if (!res.ok) throw new Error(data.error || 'Failed to schedule interview');
+  1405→      toast.success(`Interview scheduled — ${selectedPanelIds.length} panel member(s) notified`);
+  1406→      setScheduleAppId(null);
+  1407→      setSelectedPanelIds([]);
+  1408→      setPanelMembers([]);
+  1409→      setInterviewForm({ type: 'technical', date: '', time: '10:00', duration: 60, location: '', meetingUrl: '' });
+  1410→      fetchData();
+  1411→    } catch (err) {
+  1412→      toast.error(err instanceof Error ? err.message : 'Failed to schedule interview');
+  1413→    } finally {
+  1414→      setSchedulingInterview(false);
+  1415→    }
+  1416→  };
+  1417→
+  1418→  // Task 167: Fetch panel members with availability when date/time changes.
+  1419→  // Date is now OPTIONAL — the list populates as soon as a department is
+  1420→  // selected, and date/time changes only refresh availability badges.
+  1421→  const fetchPanelAvailability = useCallback(async () => {
+  1422→    if (!scheduleAppDept) { setPanelMembers([]); return; }
+  1423→    setLoadingPanel(true);
+  1424→    try {
+  1425→      const params = new URLSearchParams({
+  1426→        departmentId: scheduleAppDept,
+  1427→        duration: String(interviewForm.duration || 60),
+  1428→        interviewType: interviewForm.type,
+  1429→      });
+  1430→      // Date and time are optional — when omitted, the API returns the
+  1431→      // department's employees with availability='No Date Set' so the user
+  1432→      // can see the list before picking a date.
+  1433→      if (interviewForm.date) {
+  1434→        params.set('date', interviewForm.date);
+  1435→        if (interviewForm.time) params.set('time', interviewForm.time);
+  1436→      }
+  1437→      const res = await fetch(`/api/interviews/panel-availability?${params}`, { headers: getAuthHeaders() });
+  1438→      if (res.ok) {
+  1439→        const data = await res.json();
+  1440→        setPanelMembers(data.employees || []);
+  1441→      }
+  1442→    } catch { /* non-fatal */ }
+  1443→    finally { setLoadingPanel(false); }
+  1444→  }, [scheduleAppDept, interviewForm.date, interviewForm.time, interviewForm.duration, interviewForm.type]);
+  1445→
+  1446→  useEffect(() => {
+  1447→    if (scheduleAppId && scheduleAppDept) {
+  1448→      fetchPanelAvailability();
+  1449→    } else {
+  1450→      setPanelMembers([]);
+  1451→    }
+  1452→  }, [scheduleAppId, scheduleAppDept, interviewForm.date, interviewForm.time, interviewForm.duration, interviewForm.type, fetchPanelAvailability]);
+  1453→
+  1454→  // Load the full department list for the modal dropdown. Fires once per
+  1455→  // recruitment-page mount (idempotent — `modalDepartmentsLoaded` guards a
+  1456→  // refetch). Falls back to the in-page `departments` state already built
+  1457→  // from jobPostings if the API call fails.
+  1458→  //
+  1459→  // C-31: pass scopeQuery() so non-admins (or admins who have picked a
+  1460→  // company in the switcher) only see their own company's departments. For
+  1461→  // tenant_admins with NO company selected, scopeQuery is empty — in that
+  1462→  // case we also pass `noDedupe=1` so ALL departments from ALL companies
+  1463→  // are returned (the dropdown shows "Department — CompanyName" labels,
+  1464→  // so duplicates are visually distinguishable). Without `noDedupe`, the
+  1465→  // server-side dedup would silently keep only the first row per name —
+  1466→  // which might NOT be the company HR is trying to schedule panel members
+  1467→  // for (e.g. "Software Development — Acme Global" would be hidden behind
+  1468→  // "Software Development — Marqaitech"). With noDedupe, HR sees all of
+  1469→  // them and can pick the right one. The panel-availability API then
+  1470→  // filters by the selected dept's ID, so only employees of THAT
+  1471→  // company's department are returned (Manoj + Siraj for Acme Global's
+  1472→  // Software Development, for example).
+  1473→  const fetchModalDepartments = useCallback(async () => {
+  1474→    if (modalDepartmentsLoaded) return;
+  1475→    try {
+  1476→      const sq = scopeQuery();
+  1477→      const scopeParam = sq ? `&${sq}` : '';
+  1478→      // Same request as the Employee module: company scope + server-side
+  1479→      // name-dedupe. Other companies' same-named departments must not leak
+  1480→      // into this dropdown (they caused wrong-department panel links).
+  1481→      const res = await fetch(`/api/departments?limit=200${scopeParam}`, { headers: getAuthHeaders() });
+  1482→      if (res.ok) {
+  1483→        const data = await res.json();
+  1484→        const list = (data.data || []).map((d: { id: string; name: string; company?: { name?: string } }) => ({
+  1485→          id: d.id,
+  1486→          name: d.name,
+  1487→          companyName: d.company?.name,
+  1488→        }));
+  1489→        if (list.length > 0) {
+  1490→          setModalDepartments(list);
+  1491→          setModalDepartmentsLoaded(true);
+  1492→          return;
+  1493→        }
+  1494→      }
+  1495→    } catch { /* non-fatal — fall back to the in-page departments state */ }
+  1496→    // Fallback: reuse the departments already in scope from jobPostings.
+  1497→    setModalDepartments(departments.map(d => ({ id: d.id, name: d.name })));
+  1498→    setModalDepartmentsLoaded(true);
+  1499→  }, [modalDepartmentsLoaded, departments, scopeQuery]);
+  1500→
+  1501→  // Delete confirmation
+  1502→  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  1503→  const [deleting, setDeleting] = useState(false);
+  1504→
+  1505→  // ─── Inline status editing in the Job Posting List ───
+  1506→  // The pencil icon opens a status dropdown right in the row (no redirect to
+  1507→  // the create-jobs form). Changing to 'open' re-enters the approval chain
+  1508→  // server-side when the posting hasn't been approved yet.
+  1509→  /* Inline status editing removed (user request): job status now updates
+  1510→     automatically from the approval flow — no manual pencil editing. */
+  1511→  // Job approval chain: which pending jobs the current user can approve/reject
+  1512→  const [jobApprovalMap, setJobApprovalMap] = useState<Record<string, { canApprove: boolean; currentTier?: { label: string; index: number; total: number } }>>({});
+  1513→  const [jobActionBusyId, setJobActionBusyId] = useState<string | null>(null);
+  1514→
+  1515→  const fetchJobApprovals = useCallback(async () => {
+  1516→    try {
+  1517→      const res = await fetch('/api/recruitment/job-approval', { headers: getAuthHeaders() });
+  1518→      if (!res.ok) return;
+  1519→      const data = await res.json();
+  1520→      const map: Record<string, { canApprove: boolean; currentTier?: { label: string; index: number; total: number } }> = {};
+  1521→      for (const row of data.pending || []) {
+  1522→        map[row.id] = { canApprove: !!row.canApprove, currentTier: row.currentTier || undefined };
+  1523→      }
+  1524→      setJobApprovalMap(map);
+  1525→    } catch {
+  1526→      /* approval banner is non-critical */
+  1527→    }
+  1528→  }, []);
+  1529→
+  1530→  /* Inline job info panel removed (user request) — the eye icon opens the
+  1531→     full detail page, so no per-row expand state is needed anymore. */
+  1532→
+  1533→  /* ─── Job Search Matrix (talent-acquisition candidate shortlisting) ─── */
+  1534→  const [searchFilters, setSearchFilters] = useState({
+  1535→    skills: '',
+  1536→    minExperienceYears: '',
+  1537→    maxExperienceYears: '',
+  1538→    minSalary: '',
+  1539→    maxSalary: '',
+  1540→    status: '',
+  1541→    jobPostingId: '',
+  1542→    q: '',
+  1543→  });
+  1544→  const [searchResults, setSearchResults] = useState<{
+  1545→    candidates: Record<string, unknown>[];
+  1546→    summary: { totalMatches: number; avgExperienceYears: number; avgExpectedSalaryLpa: number | null; uniqueSkills: string[] };
+  1547→    filters: Record<string, unknown>;
+  1548→  } | null>(null);
+  1549→  const [searching, setSearching] = useState(false);
+  1550→
+  1551→  const runCandidateSearch = useCallback(async () => {
+  1552→    setSearching(true);
+  1553→    try {
+  1554→      const params = new URLSearchParams();
+  1555→      if (searchFilters.skills) params.set('skills', searchFilters.skills);
+  1556→      if (searchFilters.minExperienceYears) params.set('minExperienceYears', searchFilters.minExperienceYears);
+  1557→      if (searchFilters.maxExperienceYears) params.set('maxExperienceYears', searchFilters.maxExperienceYears);
+  1558→      if (searchFilters.minSalary) params.set('minSalary', searchFilters.minSalary);
+  1559→      if (searchFilters.maxSalary) params.set('maxSalary', searchFilters.maxSalary);
+  1560→      if (searchFilters.status) params.set('status', searchFilters.status);
+  1561→      if (searchFilters.jobPostingId) params.set('jobPostingId', searchFilters.jobPostingId);
+  1562→      if (searchFilters.q) params.set('q', searchFilters.q);
+  1563→      params.set('limit', '100');
+  1564→      const r = await fetch(`/api/recruitment/candidate-search?${params.toString()}`, { headers: getAuthHeaders() });
+  1565→      const d = await r.json();
+  1566→      if (!r.ok) throw new Error(d.error || 'Search failed');
+  1567→      setSearchResults(d);
+  1568→    } catch (e: unknown) {
+  1569→      toast.error(e instanceof Error ? e.message : 'Search failed');
+  1570→      setSearchResults(null);
+  1571→    } finally {
+  1572→      setSearching(false);
+  1573→    }
+  1574→  }, [searchFilters]);
+  1575→
+  1576→  /* ─── WAVE2-A: PII masking policies (REQ-SEC-REC-03) ─── */
+  1577→  const [piiPolicies, setPiiPolicies] = useState<PiiPolicyEntry[]>([]);
+  1578→
+  1579→  const isRecruiterOrAdmin = ['super_admin', 'tenant_admin', 'ceo', 'recruiter', 'recruiter_admin'].includes(user?.role || '');
+  1580→
+  1581→  useEffect(() => {
+  1582→    let cancelled = false;
+  1583→    (async () => {
+  1584→      try {
+  1585→        const r = await fetch('/api/ats/pii-policy', { headers: getAuthHeaders() });
+  1586→        if (!r.ok) {
+  1587→          if (!cancelled) setPiiPolicies([]);
+  1588→          return;
+  1589→        }
+  1590→        const d = await r.json();
+  1591→        if (!cancelled) setPiiPolicies(d.policies || []);
+  1592→      } catch {
+  1593→        if (!cancelled) setPiiPolicies([]);
+  1594→      }
+  1595→    })();
+  1596→    return () => { cancelled = true; };
+  1597→  }, []);
+  1598→
+  1599→  const maskedApplications = useMemo(() => {
+  1600→    const source = applications;
+  1601→    if (!source || source.length === 0) return [];
+  1602→    return source.map(a =>
+  1603→      maskCandidateFields(
+  1604→        a as unknown as Record<string, unknown>,
+  1605→        user?.role,
+  1606→        piiPolicies,
+  1607→      ) as unknown as JobApplication & { __piiMaskedFields?: string[] }
+  1608→    );
+  1609→  }, [applications, loading, piiPolicies, user?.role]);
+  1610→
+  1611→  /* ─── WAVE2-C: Resume parser + sentiment state ─── */
+  1612→  const [expandedAppId, setExpandedAppId] = useState<string | null>(null);
+  1613→  const [parseByApp, setParseByApp] = useState<Record<string, { parse: ResumeParseRow | null; parsed: ParsedResume | null; loading: boolean }>>({});
+  1614→  const [sentimentByApp, setSentimentByApp] = useState<Record<string, SentimentRow | null>>({});
+  1615→  const [parsingAppId, setParsingAppId] = useState<string | null>(null);
+  1616→  const [runningSentimentAppId, setRunningSentimentAppId] = useState<string | null>(null);
+  1617→
+  1618→  const fetchData = useCallback(async () => {
+  1619→    try {
+  1620→      setLoading(true);
+  1621→      const headers = getAuthHeaders();
+  1622→      const sq = scopeQuery();
+  1623→      const [jobsRes] = await Promise.allSettled([
+  1624→        fetch(`/api/recruitment?limit=50${sq ? `&${sq}` : ''}`, { headers }),
+  1625→      ]);
+  1626→
+  1627→      if (jobsRes.status === 'fulfilled' && jobsRes.value.ok) {
+  1628→        const data = await jobsRes.value.json();
+  1629→        setJobPostings(data.jobPostings || []);
+  1630→        // NOTE: departments are NOT derived from job postings here — the
+  1631→        // department dropdowns (Create Job wizard + page filter) load from
+  1632→        // company master data in the dedicated effect below, exactly like
+  1633→        // the Employee module.
+  1634→
+  1635→        const allApps: JobApplication[] = [];
+  1636→        (data.jobPostings || []).forEach((j: JobPosting) => {
+  1637→          if (j.applications) {
+  1638→            // Carry the job's department onto every flattened application — the
+  1639→            // Schedule Interview modal auto-selects the department from it.
+  1640→            allApps.push(...j.applications.map(a => ({
+  1641→              ...a,
+  1642→              jobPosting: {
+  1643→                id: j.id,
+  1644→                title: j.title,
+  1645→                departmentId: (j as unknown as { departmentId?: string }).departmentId,
+  1646→                department: (j as unknown as { department?: { id: string; name: string } | null }).department,
+  1647→              },
+  1648→            })));
+  1649→          }
+  1650→        });
+  1651→        setApplications(allApps);
+  1652→
+  1653→        Promise.all(
+  1654→          allApps.slice(0, 30).map(async (a) => {
+  1655→            try {
+  1656→              const r = await fetch(`/api/ats/sentiment?jobApplicationId=${a.id}`, { headers });
+  1657→              if (!r.ok) return [a.id, null] as const;
+  1658→              const d = await r.json();
+  1659→              return [a.id, d.sentiment || null] as const;
+  1660→            } catch {
+  1661→              return [a.id, null] as const;
+  1662→            }
+  1663→          }),
+  1664→        ).then((entries) => {
+  1665→          const map: Record<string, SentimentRow | null> = {};
+  1666→          entries.forEach(([id, s]) => { map[id] = s; });
+  1667→          setSentimentByApp(map);
+  1668→        }).catch(() => { /* ignore */ });
+  1669→      }
+  1670→    } catch (err) {
+  1671→      console.error(err);
+  1672→      toast.error('Failed to load recruitment data');
+  1673→    } finally {
+  1674→      setLoading(false);
+  1675→    }
+  1676→  }, [scopeQuery, selectedTenantId]);
+  1677→
+  1678→  useEffect(() => { queueMicrotask(() => fetchData()); }, [fetchData]);
+  1679→  useEffect(() => { queueMicrotask(() => fetchJobApprovals()); }, [fetchData, fetchJobApprovals]);
+  1680→
+  1681→  /* Inline status update removed from the Job Posting List (user request) —
+  1682→     the job status is driven automatically by the approval flow. */
+  1683→
+  1684→  /* Approve / reject the current tier of a pending job from the list. */
+  1685→  const handleJobApprovalAction = async (jobId: string, jobTitle: string, action: 'approve' | 'reject') => {
+  1686→    try {
+  1687→      setJobActionBusyId(jobId);
+  1688→      let remarks: string | null = null;
+  1689→      if (action === 'reject') {
+  1690→        remarks = window.prompt(`Reason for rejecting "${jobTitle}"? (optional)`) || null;
+  1691→        if (remarks === null) { setJobActionBusyId(null); return; }
+  1692→      }
+  1693→      const res = await fetch('/api/recruitment/job-approval', {
+  1694→        method: 'POST',
+  1695→        headers: getAuthHeaders(),
+  1696→        body: JSON.stringify({ jobId, action, remarks }),
+  1697→      });
+  1698→      const data = await res.json().catch(() => null);
+  1699→      if (!res.ok) throw new Error(data?.error || 'Approval action failed');
+  1700→      if (action === 'approve') {
+  1701→        toast.success(data?.final ? `"${jobTitle}" fully approved and published` : `Approval recorded — moved to the next tier`);
+  1702→      } else {
+  1703→        toast.success(`"${jobTitle}" rejected`);
+  1704→      }
+  1705→      fetchData();
+  1706→      fetchJobApprovals();
+  1707→    } catch (err: unknown) {
+  1708→      toast.error(err instanceof Error ? err.message : 'Approval action failed');
+  1709→    } finally {
+  1710→      setJobActionBusyId(null);
+  1711→    }
+  1712→  };
+  1713→
+  1714→  /* Departments come ONLY from company master data (Company → Departments)
+  1715→     via /api/departments — same source, company scope (scopeQuery) and
+  1716→     server-side name-dedupe as the Employee module dropdown. Never derive
+  1717→     this list from job postings or employees: those only cover departments
+  1718→     that already have a posting or a hire, so they diverge from master data
+  1719→     (that was the source of the "Finance"/"Accounts" mismatch). */
+  1720→  useEffect(() => {
+  1721→    queueMicrotask(async () => {
+  1722→      try {
+  1723→        const sq = scopeQuery();
+  1724→        const deptRes = await fetch(`/api/departments?limit=500${sq ? `&${sq}` : ''}`, { headers: getAuthHeaders() });
+  1725→        if (deptRes.ok) {
+  1726→          const data = await deptRes.json();
+  1727→          const list: Department[] = ((data.data || data.departments || []) as Array<{ id: string; name: string }>)
+  1728→            .filter(d => d?.id && d?.name)
+  1729→            .map(d => ({ id: d.id, name: d.name }));
+  1730→          if (list.length > 0) setDepartments(list);
+  1731→        }
+  1732→      } catch { /* ignore */ }
+  1733→    });
+  1734→  }, [scopeQuery, selectedTenantId]);
+  1735→
+  1736→  /* Approved requisitions for the "From Requisition" sub-tab inside the Jobs
+  1737→     tab. Fully approved = approvalStatus 'budget_approved' AND status 'approved'
+  1738→     (both set together by the approval engine on the final tier). Requisitions
+  1739→     that already have a jobPostingId were converted — they live in My Jobs. */
+  1740→  const fetchApprovedRequisitions = useCallback(async () => {
+  1741→    setLoadingApprovedReqs(true);
+  1742→    try {
+  1743→      const sq = scopeQuery();
+  1744→      const res = await fetch(`/api/requisitions?approvalStatus=budget_approved&status=approved&limit=100${sq ? `&${sq}` : ''}`, { headers: getAuthHeaders() });
+  1745→      if (res.ok) {
+  1746→        const data = await res.json();
+  1747→        const rows: ApprovedRequisition[] = (data.requisitions || []).filter((r: any) => r?.status === 'approved' && !r?.jobPostingId);
+  1748→        setApprovedRequisitions(rows);
+  1749→      } else {
+  1750→        setApprovedRequisitions([]);
+  1751→      }
+  1752→    } catch {
+  1753→      setApprovedRequisitions([]);
+  1754→    } finally {
+  1755→      setLoadingApprovedReqs(false);
+  1756→    }
+  1757→  }, [scopeQuery, selectedTenantId]);
+  1758→  // Refresh when the Jobs tab mounts and again whenever the job form closes
+  1759→  // (a successful save converts one requisition → it disappears from the list).
+  1760→  useEffect(() => {
+  1761→    queueMicrotask(() => { fetchApprovedRequisitions(); });
+  1762→  }, [fetchApprovedRequisitions, showJobForm]);
+  1763→
+  1764→  // Deep-link from the Requisitions screen: /recruitment?fromRequisition=<id>
+  1765→  // opens the NEW create-job wizard pre-filled from the approved requisition
+  1766→  // (replaces the old /job-portal redirect). Runs once per requisition id.
+  1767→  const fromRequisitionParam = searchParams?.get('fromRequisition') || '';
+  1768→  useEffect(() => {
+  1769→    if (!fromRequisitionParam) return;
+  1770→    let cancelled = false;
+  1771→    (async () => {
+  1772→      try {
+  1773→        const res = await fetch(`/api/requisitions/${encodeURIComponent(fromRequisitionParam)}`, { headers: getAuthHeaders() });
+  1774→        if (!res.ok) { toast.error('Requisition not found — open it from Requisitions again'); return; }
+  1775→        const data = await res.json();
+  1776→        const r = data?.requisition;
+  1777→        if (!r || cancelled) return;
+  1778→        if ((r.approvalStatus || '') !== 'budget_approved' || (r.status || '') !== 'approved') {
+  1779→          toast.error('Requisition must be fully approved before creating a job posting');
+  1780→          return;
+  1781→        }
+  1782→        if (r.jobPostingId) { toast.error('A job posting was already created from this requisition'); return; }
+  1783→        setActiveTab('jobs');
+  1784→        handleCreateJobFromRequisition({
+  1785→          id: r.id,
+  1786→          requisitionId: r.requisitionId,
+  1787→          departmentId: r.departmentId || undefined,
+  1788→          positionTitle: r.designation?.title || null,
+  1789→          department: r.department ? { id: r.department.id, name: r.department.name, code: r.department.code ?? null } : null,
+  1790→          designation: r.designation ? { id: r.designation.id, title: r.designation.title } : null,
+  1791→          numberOfOpenings: r.numberOfOpenings ?? 1,
+  1792→          employmentType: r.employmentType || 'full-time',
+  1793→          priority: r.priority || 'medium',
+  1794→          skillsRequired: r.skillsRequired ?? null,
+  1795→          experienceRequired: r.experienceRequired ?? null,
+  1796→          qualification: r.qualification ?? null,
+  1797→          salaryBudget: r.salaryBudget ?? null,
+  1798→          expectedJoiningDate: r.expectedJoiningDate ?? null,
+  1799→          interviewPlan: r.interviewPlan ?? null,
+  1800→          status: r.status,
+  1801→          jobPostingId: r.jobPostingId ?? null,
+  1802→        });
+  1803→      } catch {
+  1804→        toast.error('Failed to load requisition details');
+  1805→      }
+  1806→    })();
+  1807→    return () => { cancelled = true; };
+  1808→    // eslint-disable-next-line react-hooks/exhaustive-deps
+  1809→  }, [fromRequisitionParam]);
+  1810→
+  1811→  /* Open Job Form - Add: jobs can no longer be created free-form — every job
+  1812→     starts from a fully approved requisition (user requirement), so this opens
+  1813→     the "From Requisition" picker instead of an empty form. */
+  1814→  const handleOpenAddJobForm = () => {
+  1815→    setJobsSubTab('requisitions');
+  1816→    toast.success('Jobs are created from approved requisitions — pick one below');
+  1817→  };
+  1818→
+  1819→  /* Job edit entry removed from the list (user request) — jobs are managed
+  1820→     from their detail page; the list keeps view / approve / delete only. */
+  1821→
+  1822→  /* Create Job from an approved requisition: auto-fill everything the
+  1823→     requisition already knows (department, role, skills, experience,
+  1824→     interview rounds, openings, employment type, salary budget). HR only
+  1825→     completes the remaining fields (description, location, closing date…).
+  1826→     The payload carries requisitionId so /api/recruitment links the new
+  1827→     posting back to the requisition (jobPostingId + status in_progress). */
+  1828→  const handleCreateJobFromRequisition = (req: ApprovedRequisition) => {
+  1829→    setEditingJobId(null);
+  1830→    setJobRequisitionId(req.id);
+  1831→    const role = req.positionTitle || req.designation?.title || '';
+  1832→    const experience = req.experienceRequired
+  1833→      ? (/^\d+(\.\d+)?$/.test(String(req.experienceRequired).trim()) ? `${String(req.experienceRequired).trim()} years` : String(req.experienceRequired))
+  1834→      : '';
+  1835→    const requirementParts: string[] = [];
+  1836→    if (req.qualification) requirementParts.push(`Qualification: ${req.qualification}`);
+  1837→    const requisitionSkills = String(req.skillsRequired || '')
+  1838→      .split(/[,;]/).map(s => s.trim()).filter(Boolean);
+  1839→    setJobSkills(requisitionSkills);
+  1840→    setSkillInput('');
+  1841→    setJobForm({
+  1842→      ...initialJobForm,
+  1843→      title: role || `${req.department?.name || 'New'} Opening (${req.requisitionId})`,
+  1844→      departmentId: req.departmentId || req.department?.id || '',
+  1845→      position: role,
+  1846→      type: ['full-time', 'part-time', 'contract', 'internship'].includes(req.employmentType) ? req.employmentType : 'full-time',
+  1847→      experience,
+  1848→      salary: req.salaryBudget || '',
+  1849→      vacancies: String(req.numberOfOpenings || 1),
+  1850→      requirements: requirementParts.join('\n'),
+  1851→      interviewPlan: requisitionPlanToJobForm(req.interviewPlan),
+  1852→    });
+  1853→    setHiringTeam([]);
+  1854→    setHiringTeamEnabled(true);
+  1855→    setJobFormStep(1);
+  1856→    setShowJobForm(true);
+  1857→    setShowAppForm(false);
+  1858→    setDeleteConfirmId(null);
+  1859→    toast.success(`Auto-filled from ${req.requisitionId} — review and complete the remaining fields`);
+  1860→    setTimeout(() => document.getElementById('crud-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
+  1861→  };
+  1862→
+  1863→  const handleCancelJobForm = () => {
+  1864→    setShowJobForm(false);
+  1865→    setEditingJobId(null);
+  1866→    setJobRequisitionId(null);
+  1867→    setJobForm(initialJobForm);
+  1868→    setJobFormStep(1);
+  1869→    setJobSkills([]);
+  1870→    setSkillInput('');
+  1871→    setShowJobPreview(false);
+  1872→  };
+  1873→
+  1874→  const goToNextJobStep = () => {
+  1875→    if (jobFormStep === 1 && (!jobForm.title.trim() || !jobForm.departmentId)) {
+  1876→      toast.error('Job title and department are required');
+  1877→      return;
+  1878→    }
+  1879→    if (jobFormStep === 2 && !jobForm.description.trim()) {
+  1880→      toast.error('Role summary is required');
+  1881→      return;
+  1882→    }
+  1883→    if (jobFormStep === 3) {
+  1884→      const rounds = parseInterviewPlan(jobForm.interviewPlan);
+  1885→      if (rounds.length === 0 || rounds.some((round) => !round.name.trim())) {
+  1886→        toast.error('Add at least one named interview round');
+  1887→        return;
+  1888→      }
+  1889→    }
+  1890→    setJobFormStep((step) => Math.min(5, step + 1));
+  1891→  };
+  1892→
+  1893→  /* Create / Update Job Posting */
+  1894→  const handleSaveJob = async (statusOverride?: string) => {
+  1895→    if (!jobForm.title || !jobForm.departmentId || !jobForm.description) {
+  1896→      toast.error('Please fill in required fields: title, department, description');
+  1897→      return;
+  1898→    }
+  1899→    const interviewRounds = parseInterviewPlan(jobForm.interviewPlan);
+  1900→    if (interviewRounds.length === 0 || interviewRounds.some(round => !round.name.trim())) {
+  1901→      toast.error('Add at least one interview round and enter a name for every round');
+  1902→      return;
+  1903→    }
+  1904→    try {
+  1905→      setSubmittingJob(true);
+  1906→      // Skills chips are persisted as the leading "Key Skills:" line of the
+  1907→      // requirements field so the candidate portal shows them without any
+  1908→      // schema change.
+  1909→      const payload = { ...jobForm, requirements: buildRequirementsWithSkills(jobSkills, jobForm.requirements), status: statusOverride || jobForm.status, vacancies: parseInt(jobForm.vacancies) || 1, hiringTeam: hiringTeamEnabled ? JSON.stringify(hiringTeam) : '[]', requisitionId: jobRequisitionId || undefined };
+  1910→
+  1911→      if (editingJobId) {
+  1912→        const res = await fetch(`/api/recruitment/${editingJobId}`, {
+  1913→          method: 'PUT',
+  1914→          headers: getAuthHeaders(),
+  1915→          body: JSON.stringify(payload),
+  1916→        });
+  1917→        if (!res.ok) { const d = await res.json(); throw new Error(d.error || 'Failed'); }
+  1918→        toast.success(statusOverride === 'on_hold' ? 'Job saved for later' : 'Job posting updated successfully');
+  1919→      } else {
+  1920→        const res = await fetch('/api/recruitment', {
+  1921→          method: 'POST',
+  1922→          headers: getAuthHeaders(),
+  1923→          body: JSON.stringify(payload),
+  1924→        });
+  1925→        if (!res.ok) { const d = await res.json(); throw new Error(d.error || 'Failed'); }
+  1926→        toast.success(statusOverride === 'on_hold' ? 'Job saved for later' : 'Job posting created successfully');
+  1927→      }
+  1928→      handleCancelJobForm();
+  1929→      fetchData();
+  1930→      fetchJobApprovals();
+  1931→    } catch (err: unknown) {
+  1932→      toast.error(err instanceof Error ? err.message : 'Failed to save job posting');
+  1933→    } finally {
+  1934→      setSubmittingJob(false);
+  1935→    }
+  1936→  };
+  1937→
+  1938→  /* Delete Job Posting */
+  1939→  const handleDeleteJob = async (id: string) => {
+  1940→    try {
+  1941→      setDeleting(true);
+  1942→      const res = await fetch(`/api/recruitment/${id}`, {
+  1943→        method: 'DELETE',
+  1944→        headers: getAuthHeaders(),
+  1945→      });
+  1946→      if (!res.ok) { const d = await res.json(); throw new Error(d.error || 'Failed'); }
+  1947→      toast.success('Job posting deleted successfully');
+  1948→      setDeleteConfirmId(null);
+  1949→      fetchData();
+  1950→    } catch (err: unknown) {
+  1951→      toast.error(err instanceof Error ? err.message : 'Failed to delete job posting');
+  1952→    } finally {
+  1953→      setDeleting(false);
+  1954→    }
+  1955→  };
+  1956→
+  1957→  /* Open Application Form */
+  1958→  const handleOpenApplyForm = (jobId: string) => {
+  1959→    setAppForm(prev => ({ ...prev, jobPostingId: jobId }));
+  1960→    setShowAppForm(true);
+  1961→    setShowJobForm(false);
+  1962→    setDeleteConfirmId(null);
+  1963→    setTimeout(() => document.getElementById('crud-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
+  1964→  };
+  1965→
+  1966→  const handleCancelAppForm = () => {
+  1967→    setShowAppForm(false);
+  1968→    setAppForm(initialAppForm);
+  1969→  };
+  1970→
+  1971→  /* Submit Application */
+  1972→  const handleSubmitApp = async () => {
+  1973→    if (!appForm.candidateName || !appForm.candidateEmail || !appForm.jobPostingId) {
+  1974→      toast.error('Please fill in required fields');
+  1975→      return;
+  1976→    }
+  1977→    { const r = validateEmail(appForm.candidateEmail); if (!r.valid) { toast.error(r.error); return } }
+  1978→    if (appForm.candidatePhone) { const r = validatePhone(appForm.candidatePhone); if (!r.valid) { toast.error(r.error); return } }
+  1979→    try {
+  1980→      setSubmittingApp(true);
+  1981→      // Phase 7 fix: Check response.ok before showing success
+  1982→      const res = await fetch('/api/recruitment', {
+  1983→        method: 'POST',
+  1984→        headers: getAuthHeaders(),
+  1985→        body: JSON.stringify({ action: 'apply', ...appForm }),
+  1986→      });
+  1987→      if (!res.ok) {
+  1988→        const d = await res.json().catch(() => ({}));
+  1989→        throw new Error(d.error || 'Failed to submit application');
+  1990→      }
+  1991→      toast.success('Application submitted successfully');
+  1992→      handleCancelAppForm();
+  1993→      fetchData();
+  1994→    } catch (err: unknown) {
+  1995→      toast.error(err instanceof Error ? err.message : 'Failed to submit application');
+  1996→    } finally {
+  1997→      setSubmittingApp(false);
+  1998→    }
+  1999→  };
+  2000→
+
+[showing lines 1-2000 of 3827; use offset=2001 with limit to continue reading]

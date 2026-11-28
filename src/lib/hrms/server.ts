@@ -81,6 +81,7 @@ export function toCandidate(c: Row): CandidateRecord {
     source: c.source as string,
     status: (c.status as string) || "applied",
     inTalentPool: c.inTalentPool as boolean,
+    resumeName: (c.resumeName as string) ?? null,
     createdAt: (c.createdAt as Date).toISOString(),
   };
 }
@@ -339,16 +340,16 @@ export async function ensureSeed(): Promise<void> {
     ] as never,
   });
 
-  // Candidates
+  // Candidates — resumeName marks that the candidate uploaded a resume (profile shows View Resume)
   const candData = [
-    { name: "Aarav Mehta", email: "aarav.mehta@example.com", phone: "+91 98450 11223", title: "Senior Accountant", experience: "4 years", skills: ["Tally", "GST Filing", "Excel Automation"], source: "applied", status: "screening", inTalentPool: false },
-    { name: "Diya Kapoor", email: "diya.kapoor@example.com", phone: "+91 99001 44556", title: "Payroll Specialist", experience: "5 years", skills: ["Payroll", "Tally", "Compliance"], source: "applied", status: "interview", inTalentPool: false },
-    { name: "Rohan Iyer", email: "rohan.iyer@example.com", phone: "+91 97654 78900", title: "Financial Analyst", experience: "3 years", skills: ["Budgeting", "Excel Automation"], source: "sourced", status: "applied", inTalentPool: false },
-    { name: "Sneha Reddy", email: "sneha.reddy@example.com", phone: "+91 90080 33445", title: "Talent Acquisition Executive", experience: "3 years", skills: ["Sourcing", "ATS", "Screening"], source: "applied", status: "interview", inTalentPool: false },
-    { name: "Karthik Rao", email: "karthik.rao@example.com", phone: "+91 91230 55667", title: "DevOps Engineer", experience: "6 years", skills: ["Kubernetes", "Python", "Airflow"], source: "sourced", status: "applied", inTalentPool: false },
-    { name: "Meera Nair", email: "meera.nair@example.com", phone: "+91 99870 22334", title: "HR Generalist", experience: "4 years", skills: ["Onboarding", "Employee Relations"], source: "referral", status: "shortlisted", inTalentPool: true },
-    { name: "Arjun Das", email: "arjun.das@example.com", phone: "+91 98200 99001", title: "Support Engineer", experience: "2 years", skills: ["Ticketing", "Networking"], source: "applied", status: "shortlisted", inTalentPool: true },
-    { name: "Ishita Bose", email: "ishita.bose@example.com", phone: "+91 97760 88112", title: "Payroll Analyst", experience: "4 years", skills: ["Tally", "Payroll", "Excel Automation"], source: "applied", status: "hired", inTalentPool: false },
+    { name: "Aarav Mehta", email: "aarav.mehta@example.com", phone: "+91 98450 11223", title: "Senior Accountant", experience: "4 years", skills: ["Tally", "GST Filing", "Excel Automation"], source: "applied", status: "screening", inTalentPool: false, resumeName: "Aarav_Mehta_Resume.pdf" },
+    { name: "Diya Kapoor", email: "diya.kapoor@example.com", phone: "+91 99001 44556", title: "Payroll Specialist", experience: "5 years", skills: ["Payroll", "Tally", "Compliance"], source: "applied", status: "interview", inTalentPool: false, resumeName: "Diya_Kapoor_Resume.pdf" },
+    { name: "Rohan Iyer", email: "rohan.iyer@example.com", phone: "+91 97654 78900", title: "Financial Analyst", experience: "3 years", skills: ["Budgeting", "Excel Automation"], source: "sourced", status: "applied", inTalentPool: false, resumeName: "Rohan_Iyer_Resume.pdf" },
+    { name: "Sneha Reddy", email: "sneha.reddy@example.com", phone: "+91 90080 33445", title: "Talent Acquisition Executive", experience: "3 years", skills: ["Sourcing", "ATS", "Screening"], source: "applied", status: "interview", inTalentPool: false, resumeName: "Sneha_Reddy_Resume.pdf" },
+    { name: "Karthik Rao", email: "karthik.rao@example.com", phone: "+91 91230 55667", title: "DevOps Engineer", experience: "6 years", skills: ["Kubernetes", "Python", "Airflow"], source: "sourced", status: "applied", inTalentPool: false, resumeName: null },
+    { name: "Meera Nair", email: "meera.nair@example.com", phone: "+91 99870 22334", title: "HR Generalist", experience: "4 years", skills: ["Onboarding", "Employee Relations"], source: "referral", status: "shortlisted", inTalentPool: true, resumeName: "Meera_Nair_Resume.pdf" },
+    { name: "Arjun Das", email: "arjun.das@example.com", phone: "+91 98200 99001", title: "Support Engineer", experience: "2 years", skills: ["Ticketing", "Networking"], source: "applied", status: "shortlisted", inTalentPool: true, resumeName: "Arjun_Das_Resume.pdf" },
+    { name: "Ishita Bose", email: "ishita.bose@example.com", phone: "+91 97760 88112", title: "Payroll Analyst", experience: "4 years", skills: ["Tally", "Payroll", "Excel Automation"], source: "applied", status: "hired", inTalentPool: false, resumeName: "Ishita_Bose_Resume.pdf" },
   ];
   await db.candidate.createMany({ data: candData.map((c) => ({ ...c, skills: JSON.stringify(c.skills) })) as never });
 

@@ -60,11 +60,40 @@ model Candidate {
   experience    String?
   skills        String   @default("[]") // JSON string[]
   source        String   @default("sourced") // sourced | applied | referral
-  status        String   @default("applied") // applied | screening | shortlisted | interview | hired | rejected
+  status        String   @default("applied") // applied | screening | shortlisted | interview | offered | hired | rejected
   inTalentPool  Boolean  @default(false)
+  resumeName    String? // file name when the candidate uploaded a resume
+  passwordHash  String? // set when the candidate creates a portal account
+  emailVerified Boolean  @default(false)
   createdAt     DateTime @default(now())
   applications  Application[]
   interviews    Interview[]
+  sessions      CandidateSession[]
+}
+
+// Candidate Portal sessions — httpOnly cookie token → candidate
+model CandidateSession {
+  id          String    @id @default(cuid())
+  token       String    @unique
+  candidateId String
+  candidate   Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  createdAt   DateTime  @default(now())
+  expiresAt   DateTime
+
+  @@index([candidateId])
+}
+
+// Email verification codes (6-digit OTP) for the Candidate Portal
+model VerificationCode {
+  id        String   @id @default(cuid())
+  email     String
+  code      String
+  attempts  Int      @default(0)
+  consumed  Boolean  @default(false)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([email])
 }
 
 model Application {
@@ -92,3 +121,4 @@ model Interview {
   status           String   @default("scheduled") // scheduled | completed | cancelled
   createdAt        DateTime @default(now())
 }
+
