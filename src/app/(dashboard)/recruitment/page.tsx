@@ -83,7 +83,10 @@ interface JobApplication {
   rating?: number | null;
   expectedSalary?: string | null;
   notes?: string | null;
-  resume?: string | null;
+  /* Availability flag — the raw data URL is no longer shipped by /api/recruitment
+     (multi-MB payloads broke the response). The file streams from
+     /api/recruitment/applications/[id]/resume as a Blob for preview/download. */
+  resumeAvailable?: boolean;
   coverLetter?: string | null;
   jobPosting?: { id: string; title: string; departmentId?: string; department?: { id: string; name: string } | null };
   jobPostingId: string;
@@ -522,6 +525,36 @@ function ResumeFilterView({ applications, jobPostings, departments, loading, sea
   const [deptFilter, setDeptFilter] = useState<string>('');
   const [resumeDataByApp, setResumeDataByApp] = useState<Record<string, { skills: string[]; matchScore: number; matchedSkills: string[]; unmatchedSkills: string[]; confidence: number; sourceFormat: string }>>({});
   const [loadingResumes, setLoadingResumes] = useState(true);
+  const [downloadingResumeId, setDownloadingResumeId] = useState<string | null>(null);
+
+  /* Stream the resume file through /api/recruitment/applications/[id]/resume
+     (Blob download). The old <a href={dataURL}> link was dead in Chrome —
+     top-level navigation to `data:` URLs is blocked, so HR never got the file. */
+  const downloadApplicationResume = async (appId: string, candidateName?: string) => {
+    setDownloadingResumeId(appId);
+    try {
+      const res = await fetch(`/api/recruitment/applications/${appId}/resume?download=1`, { headers: getAuthHeaders() });
+      if (!res.ok) {
+        let msg = 'Failed to download resume';
+        try { const d = await res.json(); if (d?.error) msg = d.error; } catch { /* status only */ }
+        throw new Error(msg);
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${(candidateName || 'candidate').replace(/[^a-zA-Z0-9]+/g, '_').toLowerCase()}_resume.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      toast.success('Resume downloaded');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Download failed');
+    } finally {
+      setDownloadingResumeId(null);
+    }
+  };
   const [expandedApp, setExpandedApp] = useState<string | null>(null);
   const [expandedDetails, setExpandedDetails] = useState<Record<string, any>>({});
 
@@ -540,8 +573,8 @@ function ResumeFilterView({ applications, jobPostings, departments, loading, sea
       applications.map(app =>
         fetch(`/api/ats/parse-resume?jobApplicationId=${app.id}`, { headers })
           .then(r => r.ok ? r.json() : null)
-          .then(d => ({ appId: app.id, data: d, rawResume: app.resume }))
-          .catch(() => ({ appId: app.id, data: null, rawResume: app.resume }))
+          .then(d => ({ appId: app.id, data: d, rawResume: app.resumeAvailable }))
+          .catch(() => ({ appId: app.id, data: null, rawResume: app.resumeAvailable }))
       )
     ).then(results => {
       if (cancelled) return;
@@ -764,18 +797,18 @@ function ResumeFilterView({ applications, jobPostings, departments, loading, sea
                         </td>
                         <td className="px-4 py-3 text-right">
                           <div className="flex items-center justify-end gap-2">
-                            {/* Download raw resume file (PDF/DOCX) if available */}
+                            {/* Download raw resume file (PDF/DOCX) if available —
+                                streamed as a Blob (data: URL navigation is blocked by Chrome) */}
                             {resume?.rawResumeUrl && (
-                              <a
-                                href={resume.rawResumeUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-medium hover:bg-emerald-100 transition-colors"
+                              <button
+                                onClick={() => downloadApplicationResume(app.id, app.candidateName)}
+                                disabled={downloadingResumeId === app.id}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-medium hover:bg-emerald-100 transition-colors disabled:opacity-60"
                                 title="Download resume file (PDF/DOCX)"
                               >
-                                <FiUpload className="w-3.5 h-3.5 rotate-180" />
-                                Download
-                              </a>
+                                <FiUpload className={`w-3.5 h-3.5 rotate-180 ${downloadingResumeId === app.id ? 'animate-pulse' : ''}`} />
+                                {downloadingResumeId === app.id ? 'Downloading…' : 'Download'}
+                              </button>
                             )}
                             {/* View parsed resume details */}
                             {resume?.parseId && (

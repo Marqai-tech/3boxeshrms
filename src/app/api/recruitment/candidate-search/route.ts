@@ -224,9 +224,26 @@ export async function GET(request: NextRequest) {
         // Find Candidates redesign — expose existing application fields so the
         // screening screen can show source, resume availability, cover letter
         // and recruiter notes without a second query.
+        //
+        // RESUME FIX: the raw `resume` data URL is intentionally NOT returned
+        // here — multi-MB base64 strings in this JSON blew past Vercel's 4.5 MB
+        // response cap (whole payload truncated → HR saw "no resume" even when
+        // one existed). The frontend now streams the file from
+        // /api/recruitment/applications/[id]/resume and previews it via a Blob
+        // URL, which also fixes Chrome blocking PDF data URLs in iframes.
         source: app.source,
         notes: app.notes,
-        resume: app.resume,
+        resumeAvailable: !!app.resume,
+        resumeIsPdf: !!app.resume && (
+          app.resume.startsWith('data:application/pdf') ||
+          /\.pdf($|[?#])/i.test(app.resume)
+        ),
+        resumeName: (() => {
+          const n = app.notes || '';
+          const raw = n.startsWith('{') ? (() => { try { return (JSON.parse(n) as { raw?: string }).raw || ''; } catch { return ''; } })() : n;
+          const m = raw.match(/Resume file:\s*([^\n]+)/i);
+          return m?.[1]?.trim() || null;
+        })(),
         coverLetter: app.coverLetter,
         rating: app.rating,
         updatedAt: app.updatedAt,

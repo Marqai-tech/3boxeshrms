@@ -177,8 +177,21 @@ export async function GET(
         certifications: Array.isArray(parsed?.certifications)
           ? (parsed?.certifications as Array<Record<string, unknown> | string>)
           : [],
-        // Raw resume file + parse metadata
-        resumeUrl: app.resume || null,
+        // Raw resume file + parse metadata.
+        // RESUME FIX: the multi-MB base64 data URL is no longer shipped in
+        // this JSON (it slowed the slide-over to a crawl and could truncate
+        // the whole response). The frontend streams the file from
+        // /api/recruitment/applications/[id]/resume via a Blob URL, which
+        // also fixes Chrome blocking PDF data URLs in iframes / new tabs.
+        applicationId: app.id,
+        resumeAvailable: !!app.resume,
+        resumeName: (() => {
+          const n = app.notes || '';
+          if (!n) return null;
+          const raw = n.startsWith('{') ? (() => { try { return (JSON.parse(n) as { raw?: string }).raw || ''; } catch { return ''; } })() : n;
+          const m = raw.match(/Resume file:\s*([^\n]+)/i);
+          return m?.[1]?.trim() || null;
+        })(),
         resumeFormat: parse?.sourceFormat || null,
         resumeParsedAt: parse?.createdAt || null,
         resumeConfidence: typeof parse?.confidence === 'number' ? parse.confidence : null,

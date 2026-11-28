@@ -17,7 +17,7 @@ import {
   FiClock, FiVideo, FiMapPin, FiCheck, FiStar, FiX,
   FiAlertCircle, FiRefreshCw, FiChevronDown, FiSearch, FiPlus, FiUser,
   FiFileText, FiDownload, FiMail, FiPhone, FiBriefcase,
-  FiBookOpen, FiAward, FiCalendar,
+  FiBookOpen, FiAward, FiCalendar, FiLoader,
 } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 import { useAuthStore } from '@/store/authStore';
@@ -99,7 +99,12 @@ interface CandidateProfile {
   experience?: Array<Record<string, unknown>>;
   education?: Array<Record<string, unknown>>;
   certifications?: Array<Record<string, unknown> | string>;
-  resumeUrl?: string | null;
+  /* Resume file is streamed from /api/recruitment/applications/[id]/resume
+     as a Blob (Chrome blocks PDF data: URLs in iframes / new tabs, and the
+     multi-MB data URL bloated this API response). */
+  applicationId?: string | null;
+  resumeAvailable?: boolean;
+  resumeName?: string | null;
   resumeFormat?: string | null;
   resumeParsedAt?: string | null;
   resumeConfidence?: number | null;
@@ -255,6 +260,13 @@ export default function MyInterviewsPage() {
   const [profileError, setProfileError] = useState('');
   const [profileFor, setProfileFor] = useState<Interview | null>(null);
   const [profile, setProfile] = useState<CandidateProfile | null>(null);
+  /* Resume file streaming — Blob URL from /api/recruitment/applications/[id]/resume.
+     Chrome blocks PDF `data:` URLs in iframes and top-level navigation, so the
+     old "Open Resume" data-URL links silently did nothing for the interviewer. */
+  const [resumeBlobUrl, setResumeBlobUrl] = useState<string | null>(null);
+  const [resumeLoading, setResumeLoading] = useState(false);
+  const [resumeError, setResumeError] = useState('');
+  const [resumePreviewOpen, setResumePreviewOpen] = useState(false);
 
   /* ── data ── */
   const fetchInterviews = useCallback(async () => {
@@ -320,6 +332,10 @@ export default function MyInterviewsPage() {
     setProfileLoading(true);
     setProfileError('');
     setProfile(null);
+    setResumePreviewOpen(false);
+    setResumeLoading(false);
+    setResumeError('');
+    setResumeBlobUrl(prev => { if (prev) URL.revokeObjectURL(prev); return null; });
     try {
       const res = await fetch(`/api/interviews/${i.id}/candidate-profile`, { headers: getAuthHeaders() });
       const data = await res.json();
@@ -337,6 +353,53 @@ export default function MyInterviewsPage() {
     setProfileFor(null);
     setProfile(null);
     setProfileError('');
+    setResumePreviewOpen(false);
+    setResumeLoading(false);
+    setResumeError('');
+    setResumeBlobUrl(prev => { if (prev) URL.revokeObjectURL(prev); return null; });
+  };
+
+  /* Fetch the resume file (Authorization header required) as a Blob. */
+  const loadResumeBlob = async (download: boolean): Promise<boolean> => {
+    const appId = profile?.applicationId;
+    if (!appId) return false;
+    setResumeError('');
+    try {
+      const res = await fetch(`/api/recruitment/applications/${appId}/resume${download ? '?download=1' : ''}`, { headers: getAuthHeaders() });
+      if (!res.ok) {
+        let msg = 'Failed to load resume';
+        try { const d = await res.json(); if (d?.error) msg = d.error; } catch { /* status only */ }
+        setResumeError(msg);
+        return false;
+      }
+      const blob = await res.blob();
+      if (download) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = profile?.resumeName || 'resume.pdf';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        toast.success('Resume downloaded');
+        return true;
+      }
+      setResumeBlobUrl(prev => { if (prev) URL.revokeObjectURL(prev); return URL.createObjectURL(blob); });
+      return true;
+    } catch {
+      setResumeError('Failed to load resume');
+      return false;
+    }
+  };
+
+  const toggleResumePreview = async () => {
+    if (resumePreviewOpen) { setResumePreviewOpen(false); return; }
+    setResumePreviewOpen(true);
+    if (resumeBlobUrl) return; // already streamed for this profile
+    setResumeLoading(true);
+    await loadResumeBlob(false);
+    setResumeLoading(false);
   };
 
   /* Close the slide-over with Escape. */
@@ -962,16 +1025,41 @@ export default function MyInterviewsPage() {
                     </div>
                   </div>
 
-                  {/* resume actions */}
-                  {profile.resumeUrl ? (
-                    <div className="flex gap-2">
-                      <a href={profile.resumeUrl} target="_blank" rel="noopener noreferrer" className={BTN_PRI + ' flex-1'}>
-                        <FiFileText className="w-3 h-3" /> Open Resume{profile.resumeFormat ? ` (${profile.resumeFormat})` : ''}
-                      </a>
-                      <a href={profile.resumeUrl} download target="_blank" rel="noopener noreferrer" className={BTN_GHOST}>
-                        <FiDownload className="w-3 h-3" /> Download
-                      </a>
-                    </div>
+                  {/* resume actions — the file streams as a Blob through
+                      /api/recruitment/applications/[id]/resume (PDF data: URLs
+                      are blocked by Chrome in new tabs and iframes) */}
+                  {profile.resumeAvailable && profile.applicationId ? (
+                    <>
+                      <div className="flex gap-2">
+                        <button
+                          onClick={toggleResumePreview}
+                          disabled={resumeLoading}
+                          className={BTN_PRI + ' flex-1 disabled:opacity-60'}
+                        >
+                          {resumeLoading ? <FiLoader className="w-3 h-3 animate-spin" /> : <FiFileText className="w-3 h-3" />}
+                          {resumePreviewOpen ? 'Hide Resume' : 'View Resume'}{profile.resumeFormat ? ` (${profile.resumeFormat})` : ''}
+                        </button>
+                        <button onClick={() => loadResumeBlob(true)} className={BTN_GHOST}>
+                          <FiDownload className="w-3 h-3" /> Download
+                        </button>
+                      </div>
+                      {resumeError && (
+                        <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11.5px] font-semibold text-red-600">{resumeError}</p>
+                      )}
+                      {resumePreviewOpen && (
+                        resumeBlobUrl ? (
+                          <iframe
+                            src={resumeBlobUrl}
+                            title={`${profile.name || 'Candidate'} resume`}
+                            className="h-[520px] w-full rounded-xl border border-slate-200 bg-white"
+                          />
+                        ) : resumeLoading ? (
+                          <div className="flex h-40 items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 text-[12px] font-semibold text-slate-500">
+                            Loading resume preview…
+                          </div>
+                        ) : null
+                      )}
+                    </>
                   ) : null}
 
                   {/* contact + application details */}
@@ -1113,7 +1201,7 @@ export default function MyInterviewsPage() {
                   ) : null}
 
                   {/* no resume uploaded */}
-                  {!profile.resumeUrl && (profile.skills?.length || 0) === 0 && (profile.experience?.length || 0) === 0 && (
+                  {!profile.resumeAvailable && (profile.skills?.length || 0) === 0 && (profile.experience?.length || 0) === 0 && (
                     <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-center">
                       <FiFileText className="w-8 h-8 text-slate-300 mx-auto mb-2" />
                       <p className="text-[11.5px] font-bold text-slate-600">No resume uploaded yet</p>

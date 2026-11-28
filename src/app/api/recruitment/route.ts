@@ -144,10 +144,13 @@ export async function GET(request: Request) {
               expectedSalary: true,
               notes: true,
               jobPostingId: true,
-              // Resume data URL — the actual file the candidate uploaded (PDF/DOCX/TXT).
-              // Stored as a base64 data URL so it works on serverless (Vercel) without
-              // external storage. The Resume tab uses this to show a Download button.
-              resume: true,
+              // RESUME FIX: the raw base64 data URL is no longer shipped in this
+              // list — multi-MB strings per application blew past Vercel's 4.5 MB
+              // response cap, so the whole recruitment page failed to load once
+              // candidates started uploading resumes. Availability comes back as
+              // `resumeAvailable` and the file streams from
+              // /api/recruitment/applications/[id]/resume (Blob preview/download —
+              // also fixes Chrome blocking PDF data: URLs in iframes/new tabs).
               coverLetter: true,
             },
             orderBy: { appliedDate: 'desc' },
@@ -162,6 +165,29 @@ export async function GET(request: Request) {
       }),
       db.jobPosting.count({ where }),
     ]);
+
+    // RESUME FIX — compute per-application resume availability WITHOUT shipping
+    // the multi-MB data URLs. One lightweight id-only query, then inject the
+    // boolean onto every application of the returned postings.
+    const appIds = jobPostings.flatMap((j: { applications?: Array<{ id: string }> }) => (j.applications || []).map(a => a.id));
+    let resumeAvailableSet = new Set<string>();
+    if (appIds.length > 0) {
+      try {
+        const rows = await db.jobApplication.findMany({
+          where: { id: { in: appIds }, resume: { not: null } },
+          select: { id: true },
+        });
+        resumeAvailableSet = new Set(rows.map(r => r.id));
+      } catch (e) {
+        console.error('[recruitment] resume availability query failed (non-fatal):', e);
+      }
+    }
+    for (const job of jobPostings as Array<{ applications?: Array<Record<string, unknown>> }>) {
+      if (!job.applications) continue;
+      for (const app of job.applications) {
+        app.resumeAvailable = resumeAvailableSet.has(String(app.id));
+      }
+    }
 
     // Phase 7 fix: Server-side PII masking for non-HR users
     const HR_ROLES_FOR_PII = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin'];

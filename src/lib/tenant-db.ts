@@ -77,7 +77,7 @@ function createDbAdapter(connectionString: string) {
 neonConfig.webSocketConstructor = wsModule as unknown as typeof WebSocket
 import { db as platformDb } from '@/lib/db'
 import { verifyToken, getTokenFromHeaders } from '@/lib/auth'
-import { DEMO_HIDDEN_SLUGS, isTestPlatformHost } from '@/lib/tenant-filter'
+import { DEMO_HIDDEN_SLUGS, isTestPlatformHost, isLocalDevHost } from '@/lib/tenant-filter'
 
 // Cache tenant DB clients to avoid recreating on every request
 const tenantDbCache = new Map<string, { client: PrismaClient; lastAccess: number }>()
@@ -156,7 +156,11 @@ export async function getDb(request?: Request | null): Promise<PrismaClient> {
       tenantSlug = headerSlug
     }
     const reqHost = request.headers.get('x-tenant-domain') || request.headers.get('host') || ''
-    const testPlatform = isTestPlatformHost(reqHost) || tenantSlug === 'test'
+    // Local dev (localhost) mirrors the test platform exactly like the login
+    // route does (isLocalDevHost → TEST_TENANT_SLUG). Without this, local
+    // candidate-portal/apply writes landed in the PLATFORM DB while the HR
+    // screens (login route) resolved the test tenant — data went "missing".
+    const testPlatform = isTestPlatformHost(reqHost) || isLocalDevHost(reqHost) || tenantSlug === 'test'
     if (testPlatform) {
       // The QA host has its own copied tenant database. Keep the platform
       // host isolated from production. Normal users must always stay inside

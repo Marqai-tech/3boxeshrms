@@ -50,7 +50,7 @@ import {
   Search, RefreshCw, Download, X, FileText, StickyNote, Clock,
   Mail, Briefcase, Award, Star, ArrowLeft, CheckCircle2,
   Loader2, AlertTriangle, Calendar, Users, UserPlus, UserCheck,
-  ChevronRight, UserRound,
+  ChevronRight, UserRound, MessageSquare, Send,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { BackButton } from '@/components/hrms/BackButton';
@@ -86,7 +86,12 @@ interface AppRow {
   appliedDate?: string;
   source?: string;
   notes?: string | null;
-  resume?: string | null;
+  /* Resume availability flags — the raw data URL is never shipped in this
+     list response (multi-MB payloads truncated on Vercel). The file itself
+     streams from /api/recruitment/applications/[id]/resume as a Blob. */
+  resumeAvailable?: boolean;
+  resumeIsPdf?: boolean;
+  resumeName?: string | null;
   coverLetter?: string | null;
   rating?: number | null;
   updatedAt?: string;
@@ -109,6 +114,8 @@ interface CandidateEntry {
 interface JobPosting { id: string; title: string; }
 
 interface RecruiterNote { text: string; at: string; }
+
+interface FeedbackNote { id: string; message: string; senderName: string; senderRole: string; createdAt: string; }
 
 /* ─────────────────────────── design-system tokens ────────────────────────── */
 
@@ -187,12 +194,6 @@ function fmtDate(iso?: string | null): string {
   return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-function isPdfResume(resume?: string | null): boolean {
-  if (!resume) return false;
-  const r = resume.toLowerCase();
-  return r.startsWith('data:application/pdf') || r.endsWith('.pdf') || r.includes('.pdf?') || r.includes('.pdf#');
-}
-
 /** notes field doubles as AI-feedback JSON; legacy recruiter notes still show in the timeline. */
 function parseApplicationNotes(raw?: string | null): { legacy: string; recruiterNotes: RecruiterNote[]; tags: string[] } {
   if (!raw) return { legacy: '', recruiterNotes: [], tags: [] };
@@ -255,6 +256,16 @@ export function FindCandidates() {
   const [bannerDismissedFor, setBannerDismissedFor] = useState<string | null>(null);
   const [resumeOpen, setResumeOpen] = useState(false);
   const [resumeLoading, setResumeLoading] = useState(false);
+  /* The resume FILE streams from /api/recruitment/applications/[id]/resume and
+     is previewed through a Blob object URL — Chrome blocks PDF `data:` URLs in
+     iframes and top-level navigation, Blob URLs work in every browser. */
+  const [resumeBlobUrl, setResumeBlobUrl] = useState<string | null>(null);
+  const [resumeError, setResumeError] = useState('');
+  /* HR → candidate feedback (composer + history shown in the profile). */
+  const [fbDraft, setFbDraft] = useState('');
+  const [fbSending, setFbSending] = useState(false);
+  const [fbHistory, setFbHistory] = useState<FeedbackNote[]>([]);
+  const [fbLoading, setFbLoading] = useState(false);
   const profileScrollRef = useRef<HTMLDivElement | null>(null);
 
   // actions
@@ -350,12 +361,129 @@ export function FindCandidates() {
 
   /* ─────────────────────────────── actions ──────────────────────────────── */
 
+  /* ─── resume file streaming (Blob URLs — data: URLs are browser-blocked) ─── */
+
+  const revokeResumeBlob = () => setResumeBlobUrl(prev => {
+    if (prev) URL.revokeObjectURL(prev);
+    return null;
+  });
+
+  const loadResumeBlob = async (appId: string): Promise<string | null> => {
+    setResumeError('');
+    try {
+      const res = await fetch(`/api/recruitment/applications/${appId}/resume`, { headers: getAuthHeaders() });
+      if (!res.ok) {
+        let msg = `Failed to load resume (${res.status})`;
+        try { const d = await res.json(); if (d?.error) msg = d.error; } catch { /* status only */ }
+        setResumeError(msg);
+        return null;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      setResumeBlobUrl(url);
+      return url;
+    } catch {
+      setResumeError('Failed to load resume');
+      return null;
+    }
+  };
+
+  const toggleResumePreview = async (app: AppRow) => {
+    if (resumeOpen) { setResumeOpen(false); return; }
+    setResumeOpen(true);
+    if (resumeBlobUrl) return; // already streamed for this candidate
+    setResumeLoading(true);
+    await loadResumeBlob(app.id);
+    setResumeLoading(false);
+  };
+
+  const downloadResumeFile = async (app: AppRow) => {
+    try {
+      const res = await fetch(`/api/recruitment/applications/${app.id}/resume?download=1`, { headers: getAuthHeaders() });
+      if (!res.ok) {
+        let msg = 'Failed to download resume';
+        try { const d = await res.json(); if (d?.error) msg = d.error; } catch { /* status only */ }
+        throw new Error(msg);
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = app.resumeName || 'resume.pdf';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      toast.success('Resume downloaded');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Download failed');
+    }
+  };
+
+  /* ─── HR → candidate feedback ─────────────────────────────────────────── */
+
+  const loadFeedbackHistory = async (email: string) => {
+    if (!email) return;
+    setFbLoading(true);
+    try {
+      const res = await fetch(`/api/recruitment/candidate-feedback?candidateEmail=${encodeURIComponent(email)}`, { headers: getAuthHeaders() });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d?.error || 'Failed to load feedback history');
+      setFbHistory(d.feedback || []);
+    } catch {
+      setFbHistory([]); // history is informational — never block the profile
+    } finally {
+      setFbLoading(false);
+    }
+  };
+
+  const sendFeedback = async () => {
+    const entry = profileEntry;
+    if (!entry) return;
+    const msg = fbDraft.trim();
+    if (!msg) { toast.error('Write the feedback message first'); return; }
+    setFbSending(true);
+    try {
+      const primary = entry.applications?.[0];
+      const res = await fetch('/api/recruitment/candidate-feedback', {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          candidateEmail: entry.candidateEmail,
+          candidateName: entry.candidateName,
+          jobTitle: primary?.jobTitle || primary?.position || '',
+          applicationId: primary?.id,
+          message: msg,
+        }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d?.error || 'Failed to send feedback');
+      toast.success(
+        d.emailStatus === 'sent'
+          ? 'Feedback sent — the candidate received an email and a portal notification.'
+          : 'Feedback saved — the candidate will see it in their portal notifications.',
+        { duration: 6000 },
+      );
+      setFbDraft('');
+      loadFeedbackHistory(entry.candidateEmail);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to send feedback');
+    } finally {
+      setFbSending(false);
+    }
+  };
+
   const openProfile = (email: string) => {
     setViewEmail(email);
     setResumeOpen(false);
     setResumeLoading(false);
     setConfirmRejectApp(null);
+    revokeResumeBlob();
+    setResumeError('');
+    setFbDraft('');
+    setFbHistory([]);
     requestAnimationFrame(() => profileScrollRef.current?.scrollTo({ top: 0 }));
+    loadFeedbackHistory(email);
   };
 
   const transitionStatus = async (app: AppRow, next: string, candidateName: string) => {
@@ -422,7 +550,7 @@ export function FindCandidates() {
           e.candidateName, e.candidateEmail, e.candidatePhone || '', app?.jobTitle || app?.position || '',
           app?.department || '', String(e.totalExperienceYears ?? ''),
           (e.skills || []).slice(0, 8).join('; '), sourceLabel(app?.source), fmtDate(app?.appliedDate || e.latestAppliedDate),
-          statusLabel(app?.status || e.latestStatus), app?.resume ? 'Yes' : 'No',
+          statusLabel(app?.status || e.latestStatus), app?.resumeAvailable ? 'Yes' : 'No',
         ].map(csvEscape).join(','));
       }
       const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
@@ -730,56 +858,64 @@ export function FindCandidates() {
               <CardHead
                 icon={<FileText className="h-4 w-4 text-green-600" />}
                 title="Resume"
-                right={primary?.resume ? (
+                right={primary?.resumeAvailable ? (
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
-                      onClick={() => {
-                        if (resumeOpen) setResumeOpen(false);
-                        else { setResumeOpen(true); setResumeLoading(true); }
-                      }}
+                      onClick={() => toggleResumePreview(primary)}
                       className="inline-flex h-[28px] items-center rounded-md border border-slate-200 bg-white px-2.5 text-[11px] font-bold text-slate-700 transition hover:bg-slate-50"
                     >
                       {resumeOpen ? 'Hide Resume' : 'View Resume'}
                     </button>
-                    <a
-                      href={primary.resume}
-                      download
-                      target="_blank"
-                      rel="noreferrer"
+                    <button
+                      onClick={() => downloadResumeFile(primary)}
                       className="inline-flex h-[28px] items-center gap-1 rounded-md bg-green-600 px-2.5 text-[11px] font-bold text-white shadow-sm shadow-green-600/20 transition hover:bg-green-700"
                     >
                       <Download className="h-3.5 w-3.5" /> Download
-                    </a>
+                    </button>
+                    {primary.resumeName && (
+                      <span className="max-w-[180px] truncate text-[10.5px] text-slate-400" title={primary.resumeName}>{primary.resumeName}</span>
+                    )}
                   </div>
                 ) : undefined}
               />
-              {primary?.resume ? (
-                isPdfResume(primary.resume) ? (
-                  resumeOpen ? (
-                    <div className="relative">
-                      {resumeLoading && (
-                        <div className="absolute inset-0 z-10 flex items-center justify-center rounded-lg border border-slate-200 bg-slate-50">
-                          <div className="flex items-center gap-2 text-[11.5px] text-slate-500">
-                            <Loader2 className="h-4 w-4 animate-spin" /> Loading resume preview…
-                          </div>
-                        </div>
-                      )}
-                      <iframe
-                        src={primary.resume}
-                        title={`${e.candidateName} resume preview`}
-                        className="h-[440px] w-full rounded-lg border border-slate-200 bg-white"
-                        onLoad={() => setResumeLoading(false)}
-                      />
+              {primary?.resumeAvailable ? (
+                resumeOpen ? (
+                  primary.resumeIsPdf === false ? (
+                    <div className="flex h-40 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 text-center">
+                      <FileText className="h-8 w-8 text-slate-400" />
+                      <p className="text-[12px] font-semibold text-slate-600">Resume on file (non-PDF)</p>
+                      <p className="text-[11px] text-slate-400">Use the Download button above to open it.</p>
                     </div>
                   ) : (
-                    <p className="text-[11.5px] text-slate-500">Resume on file — click “View Resume” to preview it here, or download a copy.</p>
+                    <div className="space-y-2">
+                      {resumeError && (
+                        <p className="rounded-md border border-red-200 bg-red-50 px-2.5 py-2 text-[11.5px] font-semibold text-red-600">{resumeError}</p>
+                      )}
+                      <div className="relative">
+                        {resumeLoading && (
+                          <div className="absolute inset-0 z-10 flex items-center justify-center rounded-lg border border-slate-200 bg-slate-50">
+                            <div className="flex items-center gap-2 text-[11.5px] text-slate-500">
+                              <Loader2 className="h-4 w-4 animate-spin" /> Loading resume preview…
+                            </div>
+                          </div>
+                        )}
+                        {resumeBlobUrl ? (
+                          <iframe
+                            src={resumeBlobUrl}
+                            title={`${e.candidateName} resume preview`}
+                            className="h-[460px] w-full rounded-lg border border-slate-200 bg-white"
+                            onLoad={() => setResumeLoading(false)}
+                          />
+                        ) : !resumeLoading && !resumeError ? (
+                          <div className="flex h-40 items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 text-[11.5px] text-slate-500">
+                            Preparing preview…
+                          </div>
+                        ) : null}
+                      </div>
+                    </div>
                   )
                 ) : (
-                  <div className="flex h-40 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 text-center">
-                    <FileText className="h-8 w-8 text-slate-400" />
-                    <p className="text-[12px] font-semibold text-slate-600">Resume on file (non-PDF)</p>
-                    <p className="text-[11px] text-slate-400">Use the Download button above to open it.</p>
-                  </div>
+                  <p className="text-[11.5px] text-slate-500">Resume on file — click “View Resume” to preview it here, or download a copy.</p>
                 )
               ) : (
                 <div className="flex h-40 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 text-center">
@@ -820,6 +956,61 @@ export function FindCandidates() {
                   <p className="text-[11.5px] text-slate-400">No linked applications.</p>
                 )}
               </div>
+            </div>
+
+            {/* HR feedback to candidate — composer + history. The candidate reads
+                every message in their portal notifications (CandidateMessage) and
+                also receives it by email through the notification center. */}
+            <div className={CARD_CLS + ' p-4'}>
+              <CardHead
+                icon={<MessageSquare className="h-4 w-4 text-green-600" />}
+                title="Feedback to Candidate"
+              />
+              <p className="mb-2 text-[11px] leading-relaxed text-slate-500">
+                Respond to {e.candidateName || 'the candidate'} directly — they see your message in their portal
+                notifications and receive it by email.
+              </p>
+              <textarea
+                value={fbDraft}
+                onChange={(ev) => setFbDraft(ev.target.value)}
+                rows={3}
+                maxLength={4000}
+                placeholder="e.g. Thank you for applying — we were impressed by your background and would like to move you to the next round. Watch for the interview invite."
+                className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-[12px] leading-relaxed text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-green-500 focus:ring-2 focus:ring-green-500/15"
+              />
+              <div className="mt-2 flex items-center justify-between gap-2">
+                <span className="text-[10px] text-slate-400">{fbDraft.length}/4000</span>
+                <button
+                  onClick={sendFeedback}
+                  disabled={fbSending || !fbDraft.trim()}
+                  className="inline-flex h-[30px] items-center gap-1.5 rounded-md bg-green-600 px-3 text-[11px] font-bold text-white shadow-sm shadow-green-600/20 transition hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {fbSending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                  {fbSending ? 'Sending…' : 'Send to Candidate'}
+                </button>
+              </div>
+              {fbLoading ? (
+                <p className="mt-3 flex items-center gap-1.5 border-t border-slate-100 pt-3 text-[11px] text-slate-400">
+                  <Loader2 className="h-3 w-3 animate-spin" /> Loading previous responses…
+                </p>
+              ) : fbHistory.length > 0 ? (
+                <div className="mt-3 border-t border-slate-100 pt-3">
+                  <p className={SECTION_TITLE}>Previously sent ({fbHistory.length})</p>
+                  <div className="mt-2 max-h-44 space-y-2 overflow-y-auto pr-0.5">
+                    {fbHistory.map(f => (
+                      <div key={f.id} className="rounded-lg border border-slate-200 bg-slate-50/60 px-2.5 py-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-[10.5px] font-bold text-slate-600">{f.senderName || 'HR Team'}</span>
+                          <span className="flex-none text-[10px] text-slate-400">{fmtDate(f.createdAt)}</span>
+                        </div>
+                        <p className="mt-1 whitespace-pre-wrap text-[11.5px] leading-relaxed text-slate-700">{f.message}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <p className="mt-3 border-t border-slate-100 pt-3 text-[11px] text-slate-400">No feedback sent to this candidate yet.</p>
+              )}
             </div>
 
             {/* details — two columns */}
