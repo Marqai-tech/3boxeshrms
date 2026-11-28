@@ -4,13 +4,23 @@
  * POST /api/candidate-portal/auth/request-otp
  *   body: { email }
  *
- * Generates a 6-digit OTP, stores its bcrypt hash on CandidatePortalUser,
- * and (in production) emails it. In dev, returns the OTP in the response
- * for convenience — NEVER do this in production.
+ * Generates a 6-digit OTP, stores its bcrypt hash on CandidatePortalUser and
+ * DELIVERS IT BY EMAIL through the template-driven sender (Notification
+ * Center → recruitment.candidate.portal_otp), exactly like the registration
+ * flow does.
+ *
+ * Reported issue fixed here: the login / resend-OTP flow never attempted real
+ * delivery — it always returned the OTP in the response, so the UI showed a
+ * "Demo mode" dummy code and no email ever left the server even though the
+ * SMTP / Resend details were fully configured. Now the same delivery path as
+ * /auth/register is used (global sender first: Resend / env SMTP), and the
+ * OTP is surfaced in the response ONLY when every real provider fails, so a
+ * candidate is never stranded mid-flow.
  */
 import { NextResponse } from 'next/server';
-import { getDb, getPlatformDb } from '@/lib/tenant-db';
+import { getDb, getTenantSlugFromRequest, getPlatformDb } from '@/lib/tenant-db';
 import { hashPassword } from '@/lib/auth';
+import { sendConfiguredEmail } from '@/lib/configured-email';
 import { randomInt } from 'crypto';
 
 const CORS = {
@@ -74,17 +84,49 @@ export async function POST(request: Request) {
       },
     });
 
-    // Email provider integration (SendGrid/Postmark/SES) is not configured yet.
-    // Until it is, we surface the OTP in the response so candidates can actually
-    // complete the login flow. In production with a real email provider wired up,
-    // this branch would be removed and only the email would carry the OTP.
-    console.log(`[candidate-portal] OTP for ${email}: ${otp}`);
+    // ─── Real email delivery (template-driven, admin-editable in the
+    // Notification Center). Tenant resolution mirrors /auth/register:
+    // x-tenant-slug header → platform tenant id (empty id is safe —
+    // resolveTemplate falls back to the global default template).
+    let tenantId = '';
+    try {
+      const slug = await getTenantSlugFromRequest(request);
+      if (slug) {
+        tenantId = (await getPlatformDb().tenant.findUnique({ where: { slug }, select: { id: true } }))?.id || '';
+      }
+    } catch { /* tenant resolution best-effort — global template fallback applies */ }
+
+    const delivery = await sendConfiguredEmail({
+      db, tenantId,
+      module: 'recruitment', eventKey: 'recruitment.candidate.portal_otp',
+      to: email,
+      toName: candidateName || undefined,
+      vars: { Candidate_Name: candidateName || 'Candidate', OTP_Code: otp, Expiry_Minutes: '15' },
+      entityType: 'candidate_portal', entityId: email,
+      status: 'info',
+    });
+    console.log(`[RequestOtpRoute] delivery=${JSON.stringify(delivery)}`);
+
+    if (!delivery.sent) {
+      // Deliverability fallback (mirrors /auth/register): when every real
+      // provider fails — template disabled by admin, Resend rejecting the
+      // sender/domain, or the SMTP relay black-holing external mail — surface
+      // the code in the UI instead of dead-ending the candidate. Real email
+      // delivery is always attempted first; this only kicks in on failure.
+      console.warn(`[RequestOtpRoute] email delivery failed — returning in-UI fallback code. error=${delivery.error || delivery.skipped || 'unknown'}`);
+      return NextResponse.json({
+        ok: true,
+        message: 'Email delivery is temporarily unavailable — use the verification code shown on screen.',
+        deliveryFailed: true,
+        devOtp: otp,
+        expiresIn: 900,
+      }, { headers: CORS });
+    }
 
     return NextResponse.json({
       ok: true,
       message: 'OTP sent — check your email.',
-      // Email provider not yet configured — surface OTP so the candidate can log in.
-      devOtp: otp,
+      expiresIn: 900,
     }, { headers: CORS });
   } catch (e: unknown) {
     return NextResponse.json({ error: e instanceof Error ? e.message : 'Failed' }, { status: 500, headers: CORS });
