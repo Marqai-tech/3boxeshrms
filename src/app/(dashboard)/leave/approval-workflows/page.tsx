@@ -1136,10 +1136,14 @@ function ProxyForm({ editing, employees, leaveTypes, onSave, onClose, saving }: 
   // Show all employees with a role (for the dropdowns)
   const empOptions = employees.length > 0 ? employees : [];
 
-  // ─── Multi-select scope: branches / departments / designations ───
-  // Fetched from /api/branches, /api/departments, /api/designations.
-  // HR selects which branches/depts/designations this proxy applies to.
-  // The selected IDs are saved on the LeaveProxyDelegation row.
+  // ─── Scope filter toggle + multi-select ───
+  // By default the scope selectors are HIDDEN. When the toggle is ON,
+  // the branch/dept/designation chip selectors appear. HR can then
+  // multi-select to filter the employee dropdown. When OFF, all
+  // employees are shown.
+  const [scopeFilterOn, setScopeFilterOn] = useState(
+    !!(editing?.branchIds?.length || editing?.departmentIds?.length || editing?.designationIds?.length)
+  );
   const [branchList, setBranchList] = useState<Array<{id:string;name:string}>>([]);
   const [deptList, setDeptList] = useState<Array<{id:string;name:string}>>([]);
   const [designationList, setDesignationList] = useState<Array<{id:string;title:string}>>([]);
@@ -1172,12 +1176,13 @@ function ProxyForm({ editing, employees, leaveTypes, onSave, onClose, saving }: 
   const desigNameById = new Map(designationList.map(d => [d.id, d.title]));
 
   // Filter employees based on selected branch/dept/designation IDs
-  const filteredEmps = empOptions.filter(e => {
+  // Only filters when scopeFilterOn is true. When OFF, show all.
+  const filteredEmps = scopeFilterOn ? empOptions.filter(e => {
     if (selectedBranchIds.length > 0 && !selectedBranchIds.some(id => branchNameById.get(id) === e.branch)) return false;
     if (selectedDeptIds.length > 0 && !selectedDeptIds.some(id => deptNameById.get(id) === e.department)) return false;
     if (selectedDesignationIds.length > 0 && !selectedDesignationIds.some(id => desigNameById.get(id) === e.designation)) return false;
     return true;
-  });
+  }) : empOptions;
 
   // Format employee label with branch/dept/designation for easy identification
   const empLabel = (e: EmpOption) => {
@@ -1203,58 +1208,79 @@ function ProxyForm({ editing, employees, leaveTypes, onSave, onClose, saving }: 
 
       {/* Body */}
       <div className="p-6 space-y-5">
-        {/* ─── Scope: multi-select branches / departments / designations ─── */}
-        <div className="space-y-3">
-          {/* Branches */}
+        {/* ─── Scope filter toggle ─── */}
+        <div className="flex items-center justify-between p-3 rounded-lg border border-slate-100 bg-slate-50/50">
           <div>
-            <label className="block text-[12.5px] font-semibold text-slate-700 mb-1.5">Branches <span className="text-[10.5px] font-normal text-slate-400">(select one or more — leave empty for all)</span></label>
-            <div className="flex flex-wrap gap-1.5">
-              {branchList.map(b => {
-                const on = selectedBranchIds.includes(b.id);
-                return (
-                  <button key={b.id} type="button" onClick={() => toggleId(b.id, selectedBranchIds, setSelectedBranchIds)}
-                    className={`px-2.5 py-1 rounded text-[11px] font-bold border ${on ? 'bg-emerald-50 border-emerald-300 text-emerald-700' : 'border-slate-200 text-slate-500 hover:bg-slate-50'}`}>{b.name}</button>
-                );
-              })}
-              {branchList.length === 0 && <span className="text-[11px] text-slate-400">Loading branches...</span>}
-            </div>
+            <p className="text-[12.5px] font-semibold text-slate-700">Filter employees by Branch / Department / Designation</p>
+            <p className="text-[11px] text-slate-500 mt-0.5">Toggle ON to narrow the employee list. OFF shows all employees.</p>
           </div>
-          {/* Departments */}
-          <div>
-            <label className="block text-[12.5px] font-semibold text-slate-700 mb-1.5">Departments <span className="text-[10.5px] font-normal text-slate-400">(select one or more — leave empty for all)</span></label>
-            <div className="flex flex-wrap gap-1.5">
-              {deptList.map(d => {
-                const on = selectedDeptIds.includes(d.id);
-                return (
-                  <button key={d.id} type="button" onClick={() => toggleId(d.id, selectedDeptIds, setSelectedDeptIds)}
-                    className={`px-2.5 py-1 rounded text-[11px] font-bold border ${on ? 'bg-emerald-50 border-emerald-300 text-emerald-700' : 'border-slate-200 text-slate-500 hover:bg-slate-50'}`}>{d.name}</button>
-                );
-              })}
-              {deptList.length === 0 && <span className="text-[11px] text-slate-400">Loading departments...</span>}
-            </div>
-          </div>
-          {/* Designations */}
-          <div>
-            <label className="block text-[12.5px] font-semibold text-slate-700 mb-1.5">Designations <span className="text-[10.5px] font-normal text-slate-400">(select one or more — leave empty for all)</span></label>
-            <div className="flex flex-wrap gap-1.5">
-              {designationList.map(d => {
-                const on = selectedDesignationIds.includes(d.id);
-                return (
-                  <button key={d.id} type="button" onClick={() => toggleId(d.id, selectedDesignationIds, setSelectedDesignationIds)}
-                    className={`px-2.5 py-1 rounded text-[11px] font-bold border ${on ? 'bg-emerald-50 border-emerald-300 text-emerald-700' : 'border-slate-200 text-slate-500 hover:bg-slate-50'}`}>{d.title}</button>
-                );
-              })}
-              {designationList.length === 0 && <span className="text-[11px] text-slate-400">Loading designations...</span>}
-            </div>
-          </div>
-          {(selectedBranchIds.length > 0 || selectedDeptIds.length > 0 || selectedDesignationIds.length > 0) && (
-            <p className="text-[11px] text-slate-500">
-              Showing {filteredEmps.length} of {empOptions.length} employees
-              <button onClick={() => { setSelectedBranchIds([]); setSelectedDeptIds([]); setSelectedDesignationIds([]); }}
-                className="ml-2 text-blue-600 font-semibold hover:underline">Clear all</button>
-            </p>
-          )}
+          <button
+            type="button"
+            onClick={() => {
+              const next = !scopeFilterOn;
+              setScopeFilterOn(next);
+              if (!next) { setSelectedBranchIds([]); setSelectedDeptIds([]); setSelectedDesignationIds([]); }
+            }}
+            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${scopeFilterOn ? 'bg-emerald-500' : 'bg-slate-300'}`}
+          >
+            <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${scopeFilterOn ? 'translate-x-6' : 'translate-x-1'}`} />
+          </button>
         </div>
+
+        {/* ─── Multi-select scope chips (only visible when toggle is ON) ─── */}
+        {scopeFilterOn && (
+          <div className="space-y-3 p-3 rounded-lg border border-emerald-100 bg-emerald-50/30">
+            {/* Branches */}
+            <div>
+              <label className="block text-[12.5px] font-semibold text-slate-700 mb-1.5">Branches <span className="text-[10.5px] font-normal text-slate-400">(select one or more — leave empty for all)</span></label>
+              <div className="flex flex-wrap gap-1.5">
+                {branchList.map(b => {
+                  const on = selectedBranchIds.includes(b.id);
+                  return (
+                    <button key={b.id} type="button" onClick={() => toggleId(b.id, selectedBranchIds, setSelectedBranchIds)}
+                      className={`px-2.5 py-1 rounded text-[11px] font-bold border ${on ? 'bg-emerald-50 border-emerald-300 text-emerald-700' : 'border-slate-200 text-slate-500 hover:bg-slate-50'}`}>{b.name}</button>
+                  );
+                })}
+                {branchList.length === 0 && <span className="text-[11px] text-slate-400">Loading branches...</span>}
+              </div>
+            </div>
+            {/* Departments */}
+            <div>
+              <label className="block text-[12.5px] font-semibold text-slate-700 mb-1.5">Departments <span className="text-[10.5px] font-normal text-slate-400">(select one or more — leave empty for all)</span></label>
+              <div className="flex flex-wrap gap-1.5">
+                {deptList.map(d => {
+                  const on = selectedDeptIds.includes(d.id);
+                  return (
+                    <button key={d.id} type="button" onClick={() => toggleId(d.id, selectedDeptIds, setSelectedDeptIds)}
+                      className={`px-2.5 py-1 rounded text-[11px] font-bold border ${on ? 'bg-emerald-50 border-emerald-300 text-emerald-700' : 'border-slate-200 text-slate-500 hover:bg-slate-50'}`}>{d.name}</button>
+                  );
+                })}
+                {deptList.length === 0 && <span className="text-[11px] text-slate-400">Loading departments...</span>}
+              </div>
+            </div>
+            {/* Designations */}
+            <div>
+              <label className="block text-[12.5px] font-semibold text-slate-700 mb-1.5">Designations <span className="text-[10.5px] font-normal text-slate-400">(select one or more — leave empty for all)</span></label>
+              <div className="flex flex-wrap gap-1.5">
+                {designationList.map(d => {
+                  const on = selectedDesignationIds.includes(d.id);
+                  return (
+                    <button key={d.id} type="button" onClick={() => toggleId(d.id, selectedDesignationIds, setSelectedDesignationIds)}
+                      className={`px-2.5 py-1 rounded text-[11px] font-bold border ${on ? 'bg-emerald-50 border-emerald-300 text-emerald-700' : 'border-slate-200 text-slate-500 hover:bg-slate-50'}`}>{d.title}</button>
+                  );
+                })}
+                {designationList.length === 0 && <span className="text-[11px] text-slate-400">Loading designations...</span>}
+              </div>
+            </div>
+            {(selectedBranchIds.length > 0 || selectedDeptIds.length > 0 || selectedDesignationIds.length > 0) && (
+              <p className="text-[11px] text-slate-500">
+                Showing {filteredEmps.length} of {empOptions.length} employees
+                <button onClick={() => { setSelectedBranchIds([]); setSelectedDeptIds([]); setSelectedDesignationIds([]); }}
+                  className="ml-2 text-blue-600 font-semibold hover:underline">Clear all</button>
+              </p>
+            )}
+          </div>
+        )}
 
         {/* Approver + Proxy */}
         <div className="grid grid-cols-2 gap-4">
