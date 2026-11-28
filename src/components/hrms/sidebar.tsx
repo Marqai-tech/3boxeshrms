@@ -6,6 +6,7 @@ import {
   ChevronDown,
   FileText,
   FolderOpen,
+  LayoutDashboard,
   Search,
   Users,
   Star,
@@ -17,6 +18,8 @@ import { cn } from "@/lib/utils";
 import { Micro } from "./ui";
 
 export type Screen =
+  | { kind: "cand-dash" }
+  | { kind: "candidate"; id: string }
   | { kind: "jobs" }
   | { kind: "find" }
   | { kind: "applicants" }
@@ -33,6 +36,10 @@ const ICON_CLS = "h-3.5 w-3.5 flex-none";
 
 function activeItemFor(screen: Screen): string {
   switch (screen.kind) {
+    case "cand-dash":
+      return "cand-dash";
+    case "candidate":
+      return "find";
     case "jobs":
       return "jobs";
     case "find":
@@ -148,6 +155,12 @@ export function Sidebar({
         expanded={expanded["create-jobs"]}
         onToggle={() => onToggleGroup("create-jobs")}
       >
+        <NavItem
+          active={active === "cand-dash"}
+          icon={<LayoutDashboard className={ICON_CLS} aria-hidden />}
+          label="Dashboard"
+          onClick={() => onNavigate({ kind: "cand-dash" })}
+        />
         <NavItem
           active={active === "jobs"}
           icon={<BriefcaseBusiness className={ICON_CLS} aria-hidden />}

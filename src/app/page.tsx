@@ -14,9 +14,11 @@ import {
   FindCandidateScreen,
   ApplicantsScreen,
   TalentPoolScreen,
+  CandidateProfileScreen,
+  CandidateDashboard,
 } from "@/components/hrms/jobs-candidates";
 import { BackBtn, Card } from "@/components/hrms/ui";
-import type { BootstrapData, PostingRecord, RequisitionRecord } from "@/lib/hrms/types";
+import type { BootstrapData, CandidateStatus, PostingRecord, RequisitionRecord } from "@/lib/hrms/types";
 
 const CURRENT_USER = { name: "Priya Sharma", role: "HR Lead · approvals: HR Team / Finance Team", initials: "PS" };
 
@@ -48,7 +50,7 @@ export default function Home() {
     if (s.kind.startsWith("req-")) {
       setExpanded((e) => ({ ...e, requisition: true }));
     }
-    if (["jobs", "find", "applicants", "talent"].includes(s.kind)) {
+    if (["cand-dash", "jobs", "find", "applicants", "talent"].includes(s.kind)) {
       setExpanded((e) => ({ ...e, "create-jobs": true }));
     }
     setScreen(s);
@@ -117,6 +119,25 @@ export default function Home() {
       });
       if (!res.ok) {
         toast.error("Could not update the talent pool.");
+        return false;
+      }
+      await refresh();
+      return true;
+    } catch {
+      toast.error("Network error — please try again.");
+      return false;
+    }
+  };
+
+  const setCandidateStatus = async (id: string, status: CandidateStatus): Promise<boolean> => {
+    try {
+      const res = await fetch(`/api/candidates/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "setStatus", status }),
+      });
+      if (!res.ok) {
+        toast.error("Could not update the candidate status.");
         return false;
       }
       await refresh();
@@ -262,6 +283,43 @@ export default function Home() {
           <FindCandidateScreen
             candidates={data.candidates}
             onTogglePool={togglePool}
+            onStatusChange={setCandidateStatus}
+            onOpenProfile={(id) => navigate({ kind: "candidate", id })}
+            onBack={goBack}
+          />
+        );
+        break;
+
+      case "candidate": {
+        const c = data.candidates.find((x) => x.id === screen.id);
+        if (!c) {
+          content = (
+            <Card className="flex flex-col items-start gap-3 p-6">
+              <p className="text-[13px] font-extrabold text-slate-900">Candidate not found</p>
+              <BackBtn onClick={goBack} label="Back" />
+            </Card>
+          );
+        } else {
+          content = (
+            <CandidateProfileScreen
+              candidate={c}
+              applications={data.applications.filter((a) => a.candidateId === c.id)}
+              postings={data.postings}
+              interviews={data.interviews.filter((i) => i.candidateId === c.id)}
+              onStatusChange={setCandidateStatus}
+              onTogglePool={togglePool}
+              onBack={goBack}
+            />
+          );
+        }
+        break;
+      }
+
+      case "cand-dash":
+        content = (
+          <CandidateDashboard
+            candidates={data.candidates}
+            onOpenProfile={(id) => navigate({ kind: "candidate", id })}
             onBack={goBack}
           />
         );
@@ -283,6 +341,8 @@ export default function Home() {
           <TalentPoolScreen
             candidates={data.candidates}
             onTogglePool={togglePool}
+            onStatusChange={setCandidateStatus}
+            onOpenProfile={(id) => navigate({ kind: "candidate", id })}
             onBack={goBack}
           />
         );

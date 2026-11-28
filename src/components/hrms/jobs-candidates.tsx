@@ -3,12 +3,19 @@
 import * as React from "react";
 import { toast } from "sonner";
 import {
+  BarChart3,
   BriefcaseBusiness,
+  CalendarCheck,
   Check,
-  Search,
-  Star,
-  Users,
+  ChevronRight,
+  Clock,
   Inbox,
+  Mail,
+  Search,
+  Sparkles,
+  Star,
+  UserRound,
+  Users,
   X,
 } from "lucide-react";
 import {
@@ -16,18 +23,26 @@ import {
   Badge,
   Btn,
   Card,
+  CardHead,
   Chip,
   Crumb,
   EmptyState,
   Micro,
   PageHeader,
   SkillChip,
+  Stat,
 } from "./ui";
 import {
+  CANDIDATE_STATUSES,
+  candidateStatusBadgeClass,
+  candidateStatusLabel,
+  candidateStatusSelectClass,
   fmtDate,
+  fmtDateTime,
   stageBadgeClass,
   type ApplicationRecord,
   type CandidateRecord,
+  type CandidateStatus,
   type PostingRecord,
 } from "@/lib/hrms/types";
 import { cn } from "@/lib/utils";
@@ -43,19 +58,34 @@ function Th({ children, className }: { children: React.ReactNode; className?: st
 }
 
 /** Shared candidate card — identical structure on Find Candidates + Saved Candidates
- *  so every card lines up: avatar row, one detail line, one skill row, one footer. */
+ *  so every card lines up: avatar row with status, one detail line, one skill row,
+ *  one footer with email + actions. */
 function CandidateCardShell({
   c,
   footer,
+  onStatusChange,
 }: {
   c: CandidateRecord;
   footer: React.ReactNode;
+  onStatusChange?: (id: string, status: CandidateStatus) => Promise<boolean>;
 }) {
   const initials = c.name.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
   const extra = c.skills.length - 4;
+  const [busy, setBusy] = React.useState(false);
+
+  const setStatus = async (status: CandidateStatus) => {
+    if (!onStatusChange || status === c.status) return;
+    setBusy(true);
+    await onStatusChange(c.id, status);
+    setBusy(false);
+  };
+
+  const sourceTxt = c.source === "applied" ? "Portal" : c.source === "sourced" ? "Sourced" : c.source === "referral" ? "Referral" : c.source;
+  const detail = [c.experience, sourceTxt].filter(Boolean).join(" · ");
+
   return (
     <Card className="flex min-w-0 flex-col p-4">
-      {/* Identity row — avatar + name/role left, source badge right */}
+      {/* Identity row — avatar + name/role left, status dropdown right */}
       <div className="flex items-start gap-2.5">
         <span className="flex h-10 w-10 flex-none items-center justify-center rounded-full bg-green-50 text-[12px] font-extrabold text-green-700">
           {initials}
@@ -64,12 +94,31 @@ function CandidateCardShell({
           <p className="truncate text-[12px] font-extrabold text-slate-900" title={c.name}>{c.name}</p>
           <p className="line-clamp-2 break-words text-[11px] leading-4 text-slate-500" title={c.title ?? ""}>{c.title ?? "—"}</p>
         </div>
-        <Badge className="flex-none bg-slate-100 capitalize text-slate-600">{c.source}</Badge>
+        {onStatusChange ? (
+          <select
+            aria-label={`Change status for ${c.name}`}
+            disabled={busy}
+            value={c.status}
+            onChange={(e) => setStatus(e.target.value as CandidateStatus)}
+            className={cn(
+              "h-[28px] w-[104px] flex-none rounded-md border bg-white px-1.5 text-[10px] font-bold capitalize outline-none focus:border-green-500",
+              candidateStatusSelectClass(c.status),
+            )}
+          >
+            {CANDIDATE_STATUSES.map((s) => (
+              <option key={s} value={s} className="capitalize">
+                {candidateStatusLabel(s)}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <Badge className="flex-none bg-slate-100 capitalize text-slate-600">{c.source}</Badge>
+        )}
       </div>
 
-      {/* One detail line — experience only, plain words */}
-      <p className="mt-2.5 truncate text-[10px] text-slate-400" title={c.experience ?? ""}>
-        {c.experience || "Experience not added"}
+      {/* One detail line — experience · source, plain words */}
+      <p className="mt-2.5 truncate text-[10px] text-slate-400" title={detail}>
+        {detail || "—"}
       </p>
 
       {/* Skills — max 4 chips, then "+N more" so cards stay even */}
@@ -84,10 +133,10 @@ function CandidateCardShell({
         ) : null}
       </div>
 
-      {/* Footer — email left, one clear action right, always bottom-aligned */}
+      {/* Footer — full email on its own line, actions below, always bottom-aligned */}
       <div className="mt-auto pt-3">
-        <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
-          <span className="min-w-0 truncate text-[10px] text-slate-400" title={c.email}>{c.email}</span>
+        <p className="truncate text-[10px] text-slate-400" title={c.email}>{c.email}</p>
+        <div className="mt-2 flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
           {footer}
         </div>
       </div>
@@ -197,10 +246,14 @@ export function JobsScreen({
 export function FindCandidateScreen({
   candidates,
   onTogglePool,
+  onStatusChange,
+  onOpenProfile,
   onBack,
 }: {
   candidates: CandidateRecord[];
   onTogglePool: (id: string, add: boolean) => Promise<boolean>;
+  onStatusChange: (id: string, status: CandidateStatus) => Promise<boolean>;
+  onOpenProfile: (id: string) => void;
   onBack: () => void;
 }) {
   const [q, setQ] = React.useState("");
@@ -268,21 +321,27 @@ export function FindCandidateScreen({
             <CandidateCardShell
               key={c.id}
               c={c}
+              onStatusChange={onStatusChange}
               footer={
-                c.inTalentPool ? (
-                  <Btn
-                    variant="primary"
-                    disabled={busyId === c.id}
-                    onClick={() => toggle(c)}
-                    aria-label={`${c.name} is saved. Click again to remove.`}
-                  >
-                    <Check className="h-3.5 w-3.5" aria-hidden /> Saved
+                <div className="flex flex-none items-center gap-1.5">
+                  <Btn variant="default" onClick={() => onOpenProfile(c.id)}>
+                    <UserRound className="h-3.5 w-3.5" aria-hidden /> View Profile
                   </Btn>
-                ) : (
-                  <Btn variant="outlineGreen" disabled={busyId === c.id} onClick={() => toggle(c)}>
-                    <Star className="h-3.5 w-3.5" aria-hidden /> Save
-                  </Btn>
-                )
+                  {c.inTalentPool ? (
+                    <Btn
+                      variant="primary"
+                      disabled={busyId === c.id}
+                      onClick={() => toggle(c)}
+                      aria-label={`${c.name} is saved. Click again to remove.`}
+                    >
+                      <Check className="h-3.5 w-3.5" aria-hidden /> Saved
+                    </Btn>
+                  ) : (
+                    <Btn variant="outlineGreen" disabled={busyId === c.id} onClick={() => toggle(c)}>
+                      <Star className="h-3.5 w-3.5" aria-hidden /> Save
+                    </Btn>
+                  )}
+                </div>
               }
             />
           ))}
@@ -390,10 +449,14 @@ export function ApplicantsScreen({
 export function TalentPoolScreen({
   candidates,
   onTogglePool,
+  onStatusChange,
+  onOpenProfile,
   onBack,
 }: {
   candidates: CandidateRecord[];
   onTogglePool: (id: string, add: boolean) => Promise<boolean>;
+  onStatusChange: (id: string, status: CandidateStatus) => Promise<boolean>;
+  onOpenProfile: (id: string) => void;
   onBack: () => void;
 }) {
   const pool = candidates.filter((c) => c.inTalentPool);
@@ -435,15 +498,372 @@ export function TalentPoolScreen({
             <CandidateCardShell
               key={c.id}
               c={c}
+              onStatusChange={onStatusChange}
               footer={
-                <Btn variant="danger" disabled={busyId === c.id} onClick={() => remove(c)}>
-                  <X className="h-3.5 w-3.5" aria-hidden /> Remove
-                </Btn>
+                <div className="flex flex-none items-center gap-1.5">
+                  <Btn variant="default" onClick={() => onOpenProfile(c.id)}>
+                    <UserRound className="h-3.5 w-3.5" aria-hidden /> View Profile
+                  </Btn>
+                  <Btn variant="danger" disabled={busyId === c.id} onClick={() => remove(c)}>
+                    <X className="h-3.5 w-3.5" aria-hidden /> Remove
+                  </Btn>
+                </div>
               }
             />
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+// ─────────────────────────────────── Candidate Profile ───────────────────────────────────
+
+/** Small helpers shared by the profile screen. */
+function interviewStatusBadge(s: string): string {
+  switch (s) {
+    case "completed":
+      return "bg-green-100 text-green-700";
+    case "cancelled":
+      return "bg-red-100 text-red-700";
+    default:
+      return "bg-teal-100 text-teal-700";
+  }
+}
+
+function InfoCell({ label, value }: { label: string; value: React.ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <Micro>{label}</Micro>
+      <p className="mt-0.5 break-words text-[11px] font-semibold text-slate-700">{value}</p>
+    </div>
+  );
+}
+
+export function CandidateProfileScreen({
+  candidate,
+  applications,
+  postings,
+  interviews,
+  onStatusChange,
+  onTogglePool,
+  onBack,
+}: {
+  candidate: CandidateRecord;
+  applications: ApplicationRecord[];
+  postings: PostingRecord[];
+  interviews: { id: string; roundName: string; roundType: string; scheduledAt: string; mode: string; status: string }[];
+  onStatusChange: (id: string, status: CandidateStatus) => Promise<boolean>;
+  onTogglePool: (id: string, add: boolean) => Promise<boolean>;
+  onBack: () => void;
+}) {
+  const [busy, setBusy] = React.useState(false);
+  const initials = candidate.name.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
+  const postingById = React.useMemo(() => new Map(postings.map((p) => [p.id, p])), [postings]);
+
+  const setStatus = async (s: CandidateStatus) => {
+    if (s === candidate.status) return;
+    setBusy(true);
+    await onStatusChange(candidate.id, s);
+    setBusy(false);
+  };
+
+  const save = async () => {
+    setBusy(true);
+    await onTogglePool(candidate.id, !candidate.inTalentPool);
+    setBusy(false);
+  };
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div>
+        <BackBtn onClick={onBack} label="Back" />
+      </div>
+      <Crumb
+        items={[
+          <span key="mod">Recruitment</span>,
+          <span key="grp">Create Jobs</span>,
+          <span key="cur" className="font-bold text-green-700">Candidate Profile</span>,
+        ]}
+      />
+
+      {/* Header — identity left, status + save actions right */}
+      <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="flex h-12 w-12 flex-none items-center justify-center rounded-full bg-green-50 text-[14px] font-extrabold text-green-700">
+            {initials}
+          </span>
+          <div className="min-w-0">
+            <p className="break-words text-[15px] font-extrabold text-slate-900">{candidate.name}</p>
+            <p className="break-words text-[11px] text-slate-500">
+              {candidate.title ?? "—"}
+              {candidate.experience ? ` · ${candidate.experience} experience` : ""}
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-none flex-wrap items-center gap-2">
+          <select
+            aria-label="Change status"
+            disabled={busy}
+            value={candidate.status}
+            onChange={(e) => setStatus(e.target.value as CandidateStatus)}
+            className={cn(
+              "h-[30px] rounded-md border bg-white px-2 text-[11px] font-bold capitalize outline-none focus:border-green-500",
+              candidateStatusSelectClass(candidate.status),
+            )}
+          >
+            {CANDIDATE_STATUSES.map((s) => (
+              <option key={s} value={s} className="capitalize">
+                {candidateStatusLabel(s)}
+              </option>
+            ))}
+          </select>
+          {candidate.inTalentPool ? (
+            <Btn variant="primary" disabled={busy} onClick={save}>
+              <Check className="h-3.5 w-3.5" aria-hidden /> Saved
+            </Btn>
+          ) : (
+            <Btn variant="outlineGreen" disabled={busy} onClick={save}>
+              <Star className="h-3.5 w-3.5" aria-hidden /> Save
+            </Btn>
+          )}
+        </div>
+      </Card>
+
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+        {/* Contact */}
+        <Card className="p-4">
+          <CardHead icon={<Mail className="h-4 w-4" aria-hidden />} title="Contact" />
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <InfoCell label="Email" value={candidate.email} />
+            <InfoCell label="Phone" value={candidate.phone ?? "Not added"} />
+            <InfoCell
+              label="Source"
+              value={
+                candidate.source === "applied"
+                  ? "Portal"
+                  : candidate.source === "sourced"
+                    ? "Sourced"
+                    : candidate.source === "referral"
+                      ? "Referral"
+                      : candidate.source
+              }
+            />
+            <InfoCell label="Added on" value={fmtDate(candidate.createdAt)} />
+          </div>
+        </Card>
+
+        {/* Skills */}
+        <Card className="p-4">
+          <CardHead icon={<Sparkles className="h-4 w-4" aria-hidden />} title="Skills" />
+          {candidate.skills.length === 0 ? (
+            <p className="mt-3 text-[11px] text-slate-400">No skills added yet.</p>
+          ) : (
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {candidate.skills.map((s) => (
+                <SkillChip key={s}>{s}</SkillChip>
+              ))}
+            </div>
+          )}
+        </Card>
+
+        {/* Applications */}
+        <Card className="overflow-hidden p-4 lg:col-span-2">
+          <CardHead
+            icon={<BriefcaseBusiness className="h-4 w-4" aria-hidden />}
+            title="Applications"
+            right={<Micro>{applications.length} {applications.length === 1 ? "application" : "applications"}</Micro>}
+          />
+          {applications.length === 0 ? (
+            <p className="mt-3 text-[11px] text-slate-400">No applications yet — this candidate came from sourcing or referral.</p>
+          ) : (
+            <div className="mt-3 max-h-72 overflow-y-auto rounded-lg border border-slate-100">
+              <div className="grid grid-cols-[minmax(0,1.4fr)_110px_70px_110px] items-center border-b border-slate-100 bg-slate-50/90">
+                <Th>Job applied for</Th>
+                <Th className="text-center">Stage</Th>
+                <Th className="text-center">Rating</Th>
+                <Th className="text-right">Applied</Th>
+              </div>
+              {applications.map((a) => {
+                const p = a.postingId ? postingById.get(a.postingId) : null;
+                return (
+                  <div
+                    key={a.id}
+                    className="grid grid-cols-[minmax(0,1.4fr)_110px_70px_110px] items-center border-b border-slate-50 px-3 py-2 text-[11px] last:border-0"
+                  >
+                    <span className="min-w-0 truncate pr-2 font-bold text-slate-800" title={p?.title ?? "General application"}>
+                      {p?.title ?? "General application"}
+                    </span>
+                    <span className="text-center">
+                      <Badge className={stageBadgeClass(a.stage)}>
+                        <span className="capitalize">{a.stage}</span>
+                      </Badge>
+                    </span>
+                    <span className="text-center text-amber-500" aria-label={`Rating ${a.rating ?? 0} of 5`}>
+                      {"★".repeat(a.rating ?? 0) || "—"}
+                    </span>
+                    <span className="text-right text-[10px] text-slate-500">{fmtDate(a.appliedAt)}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </Card>
+
+        {/* Interviews */}
+        <Card className="overflow-hidden p-4 lg:col-span-2">
+          <CardHead
+            icon={<CalendarCheck className="h-4 w-4" aria-hidden />}
+            title="Interviews"
+            right={<Micro>{interviews.length} {interviews.length === 1 ? "interview" : "interviews"}</Micro>}
+          />
+          {interviews.length === 0 ? (
+            <p className="mt-3 text-[11px] text-slate-400">No interviews scheduled yet.</p>
+          ) : (
+            <div className="mt-3 max-h-72 overflow-y-auto rounded-lg border border-slate-100">
+              <div className="grid grid-cols-[minmax(0,1.3fr)_150px_90px_100px] items-center border-b border-slate-100 bg-slate-50/90">
+                <Th>Round</Th>
+                <Th>When</Th>
+                <Th>Mode</Th>
+                <Th className="text-center">Status</Th>
+              </div>
+              {interviews.map((iv) => (
+                <div
+                  key={iv.id}
+                  className="grid grid-cols-[minmax(0,1.3fr)_150px_90px_100px] items-center border-b border-slate-50 px-3 py-2 text-[11px] last:border-0"
+                >
+                  <span className="min-w-0 truncate pr-2 font-bold text-slate-800" title={iv.roundName}>
+                    {iv.roundName}
+                  </span>
+                  <span className="text-[10px] text-slate-600">{fmtDateTime(iv.scheduledAt)}</span>
+                  <span className="text-[10px] capitalize text-slate-600">{iv.mode}</span>
+                  <span className="text-center">
+                    <Badge className={interviewStatusBadge(iv.status)}>
+                      <span className="capitalize">{iv.status}</span>
+                    </Badge>
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────── Dashboard ───────────────────────────────────────
+
+export function CandidateDashboard({
+  candidates,
+  onOpenProfile,
+  onBack,
+}: {
+  candidates: CandidateRecord[];
+  onOpenProfile: (id: string) => void;
+  onBack: () => void;
+}) {
+  const total = candidates.length;
+  const count = (s: string) => candidates.filter((c) => c.status === s).length;
+  const recent = React.useMemo(
+    () => [...candidates].sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt)).slice(0, 5),
+    [candidates],
+  );
+
+  const pipeline = [
+    { key: "applied", bar: "bg-teal-400" },
+    { key: "screening", bar: "bg-amber-400" },
+    { key: "shortlisted", bar: "bg-violet-400" },
+    { key: "interview", bar: "bg-orange-400" },
+    { key: "hired", bar: "bg-green-500" },
+    { key: "rejected", bar: "bg-red-400" },
+  ] as const;
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div>
+        <BackBtn onClick={onBack} label="Back" />
+      </div>
+      <Crumb
+        items={[
+          <span key="mod">Recruitment</span>,
+          <span key="cur" className="font-bold text-green-700">Dashboard</span>,
+        ]}
+      />
+      <PageHeader title="Dashboard" sub="Quick view of your candidate pipeline — click a person to open their profile" />
+
+      {/* Stat cards */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat tone="teal" icon={<Users className="h-4 w-4" aria-hidden />} label="Total Candidates" value={total} />
+        <Stat tone="amber" icon={<Search className="h-4 w-4" aria-hidden />} label="In Screening" value={count("screening")} />
+        <Stat tone="teal" icon={<Star className="h-4 w-4" aria-hidden />} label="Shortlisted" value={count("shortlisted")} />
+        <Stat tone="green" icon={<Check className="h-4 w-4" aria-hidden />} label="Hired" value={count("hired")} />
+      </div>
+
+      {/* Pipeline */}
+      <Card className="p-4">
+        <CardHead icon={<BarChart3 className="h-4 w-4" aria-hidden />} title="Pipeline" right={<Micro>{total} candidates</Micro>} />
+        <div className="mt-3 flex flex-col gap-2.5">
+          {pipeline.map((p) => {
+            const n = count(p.key);
+            const pct = total ? Math.round((n / total) * 100) : 0;
+            return (
+              <div key={p.key} className="flex items-center gap-2.5">
+                <span className="w-[92px] flex-none text-[11px] font-bold capitalize text-slate-600">
+                  {candidateStatusLabel(p.key)}
+                </span>
+                <div className="h-2 min-w-0 flex-1 rounded-full bg-slate-100">
+                  <div
+                    className={cn("h-2 rounded-full transition-all", p.bar)}
+                    style={{ width: `${n > 0 ? Math.max(pct, 4) : 0}%` }}
+                    aria-hidden
+                  />
+                </div>
+                <span className="w-6 flex-none text-right text-[11px] font-extrabold text-slate-800">{n}</span>
+              </div>
+            );
+          })}
+        </div>
+      </Card>
+
+      {/* Recently added */}
+      <Card className="overflow-hidden">
+        <div className="p-4 pb-2">
+          <CardHead icon={<Clock className="h-4 w-4" aria-hidden />} title="Recently Added" right={<Micro>Latest 5</Micro>} />
+        </div>
+        {recent.length === 0 ? (
+          <p className="px-4 pb-4 text-[11px] text-slate-400">No candidates yet.</p>
+        ) : (
+          <div className="border-t border-slate-100">
+            {recent.map((c) => {
+              const initials = c.name.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => onOpenProfile(c.id)}
+                  className="flex w-full items-center gap-2.5 border-b border-slate-50 px-4 py-2.5 text-left transition-colors last:border-0 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500/40"
+                >
+                  <span className="flex h-8 w-8 flex-none items-center justify-center rounded-full bg-green-50 text-[10px] font-extrabold text-green-700">
+                    {initials}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[11px] font-extrabold text-slate-900">{c.name}</span>
+                    <span className="block truncate text-[10px] text-slate-500">{c.title ?? "—"}</span>
+                  </span>
+                  <Badge className={candidateStatusBadgeClass(c.status)}>
+                    <span className="capitalize">{candidateStatusLabel(c.status)}</span>
+                  </Badge>
+                  <span className="hidden w-[92px] flex-none text-right text-[10px] text-slate-400 sm:block">
+                    {fmtDate(c.createdAt)}
+                  </span>
+                  <ChevronRight className="h-3.5 w-3.5 flex-none text-slate-300" aria-hidden />
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </Card>
     </div>
   );
 }

@@ -89,8 +89,63 @@ export interface CandidateRecord {
   experience: string | null;
   skills: string[];
   source: string;
+  status: string; // applied | screening | shortlisted | interview | hired | rejected
   inTalentPool: boolean;
   createdAt: string;
+}
+
+/** Candidate pipeline statuses — plain words an HR user understands. */
+export const CANDIDATE_STATUSES = [
+  "applied",
+  "screening",
+  "shortlisted",
+  "interview",
+  "hired",
+  "rejected",
+] as const;
+export type CandidateStatus = (typeof CANDIDATE_STATUSES)[number];
+
+export function candidateStatusLabel(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+export function candidateStatusBadgeClass(s: string): string {
+  switch (s) {
+    case "applied":
+      return "bg-teal-100 text-teal-700";
+    case "screening":
+      return "bg-amber-100 text-amber-700";
+    case "shortlisted":
+      return "bg-violet-100 text-violet-700";
+    case "interview":
+      return "bg-orange-100 text-orange-700";
+    case "hired":
+      return "bg-green-100 text-green-700";
+    case "rejected":
+      return "bg-red-100 text-red-700";
+    default:
+      return "bg-slate-100 text-slate-600";
+  }
+}
+
+/** Colored inline status dropdown on candidate cards (same pattern as Jobs). */
+export function candidateStatusSelectClass(s: string): string {
+  switch (s) {
+    case "applied":
+      return "border-teal-200 text-teal-700";
+    case "screening":
+      return "border-amber-200 text-amber-700";
+    case "shortlisted":
+      return "border-violet-200 text-violet-700";
+    case "interview":
+      return "border-orange-200 text-orange-700";
+    case "hired":
+      return "border-green-200 text-green-700";
+    case "rejected":
+      return "border-red-200 text-red-700";
+    default:
+      return "border-slate-200 text-slate-600";
+  }
 }
 
 export interface ApplicationRecord {
@@ -218,6 +273,8 @@ export function stageBadgeClass(stage: string): string {
       return "bg-amber-100 text-amber-700";
     case "screening":
       return "bg-teal-100 text-teal-700";
+    case "shortlisted":
+      return "bg-violet-100 text-violet-700";
     case "rejected":
       return "bg-red-100 text-red-700";
     default:
