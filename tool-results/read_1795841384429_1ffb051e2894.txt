@@ -1,0 +1,800 @@
+     1→'use client';
+     2→
+     3→/* ═══════════════════════════════════════════════════════════════════════════
+     4→   My Interviews — the panel member's view, redesigned in the Find-Candidates
+     5→   design language: "Next up" hero with prep material + join link, KPI filter
+     6→   cards, dense table, and the inline feedback form (kept from the previous
+     7→   design and upgraded with stars / segmented recommendation / custom fields).
+     8→
+     9→   Endpoints (unchanged):
+    10→     GET  /api/interviews?scope=mine           my panel assignments
+    11→     POST /api/interviews/[id]/accept-decline  accept / decline / reschedule
+    12→     POST /api/interviews/[id]/feedback        submit my feedback
+    13→   ═══════════════════════════════════════════════════════════════════════════ */
+    14→
+    15→import { useEffect, useState, useCallback, Fragment } from 'react';
+    16→import {
+    17→  FiClock, FiVideo, FiMapPin, FiCheck, FiStar, FiX,
+    18→  FiAlertCircle, FiRefreshCw, FiChevronDown, FiSearch, FiPlus,
+    19→} from 'react-icons/fi';
+    20→import toast from 'react-hot-toast';
+    21→import { useAuthStore } from '@/store/authStore';
+    22→
+    23→function getAuthHeaders() {
+    24→  const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
+    25→  return { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+    26→}
+    27→
+    28→/* ── Types ── */
+    29→interface PanelMember {
+    30→  id: string;
+    31→  userId: string;
+    32→  name: string;
+    33→  email: string;
+    34→  designation: string;
+    35→  confirmationStatus: 'pending' | 'accepted' | 'declined' | 'requested_reschedule';
+    36→  reason?: string | null;
+    37→  hasFeedback?: boolean;
+    38→  feedbackRating?: number | null;
+    39→  feedbackRecommendation?: string | null;
+    40→}
+    41→
+    42→interface Interview {
+    43→  id: string;
+    44→  jobApplicationId: string;
+    45→  type: string;
+    46→  date: string;
+    47→  time: string | null;
+    48→  duration: number | null;
+    49→  location: string | null;
+    50→  meetingUrl: string | null;
+    51→  status: string;
+    52→  candidateName: string | null;
+    53→  candidateEmail: string | null;
+    54→  jobTitle: string | null;
+    55→  round?: number | null;
+    56→  planTotal?: number | null;
+    57→  mode?: string | null;
+    58→  instructions?: string | null;
+    59→  evaluationAreas?: string | null;
+    60→  panelLeadId?: string | null;
+    61→  feedbackDeadline?: string | null;
+    62→  panelMembers?: PanelMember[];
+    63→}
+    64→
+    65→/* ── Design tokens (Find-Candidates style) ── */
+    66→const FILTER_CLS = 'h-[30px] rounded-[7px] border border-slate-300 bg-white px-2 text-[11.5px] text-slate-800 outline-none transition focus:border-green-500 focus:ring-2 focus:ring-green-500/15';
+    67→const INPUT_CLS = 'h-[32px] w-full rounded-[7px] border border-slate-300 bg-white px-2.5 text-[11.5px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-green-500 focus:ring-2 focus:ring-green-500/15 disabled:bg-slate-50 disabled:text-slate-400';
+    68→const CARD_CLS = 'rounded-xl border border-slate-200 bg-white shadow-sm';
+    69→const BTN_PRI = 'inline-flex items-center justify-center gap-1.5 h-[30px] px-3 rounded-[8px] bg-green-600 text-white text-[11px] font-bold hover:bg-green-700 transition disabled:opacity-50 disabled:cursor-not-allowed shrink-0';
+    70→const BTN_GHOST = 'inline-flex items-center justify-center gap-1.5 h-[30px] px-2.5 rounded-[8px] bg-white border border-slate-300 text-slate-600 text-[10.5px] font-bold hover:bg-slate-50 transition disabled:opacity-50 shrink-0';
+    71→const BTN_SOFT_GREEN = 'inline-flex items-center justify-center gap-1.5 h-[26px] px-2.5 rounded-[7px] bg-green-50 border border-green-200 text-green-700 text-[10.5px] font-bold hover:bg-green-100 transition disabled:opacity-50 shrink-0';
+    72→const BTN_SOFT_RED = 'inline-flex items-center justify-center gap-1.5 h-[26px] px-2.5 rounded-[7px] bg-red-50 border border-red-200 text-red-600 text-[10.5px] font-bold hover:bg-red-100 transition disabled:opacity-50 shrink-0';
+    73→const BTN_SOFT_BLUE = 'inline-flex items-center justify-center gap-1.5 h-[26px] px-2.5 rounded-[7px] bg-blue-50 border border-blue-200 text-blue-600 text-[10.5px] font-bold hover:bg-blue-100 transition disabled:opacity-50 shrink-0';
+    74→
+    75→/* ── Display metadata ── */
+    76→const TYPE_LABELS: Record<string, string> = {
+    77→  technical: 'Technical', hr: 'HR', managerial: 'Managerial', cultural: 'Cultural',
+    78→  final: 'Final', offline_panel: 'Panel', ai: 'AI', portfolio: 'Portfolio Review',
+    79→};
+    80→const STATUS_META: Record<string, { label: string; badge: string }> = {
+    81→  scheduled: { label: 'Scheduled', badge: 'bg-amber-50 text-amber-700 border-amber-200' },
+    82→  completed: { label: 'Completed', badge: 'bg-green-50 text-green-700 border-green-200' },
+    83→  cancelled: { label: 'Cancelled', badge: 'bg-red-50 text-red-700 border-red-200' },
+    84→  rescheduled: { label: 'Rescheduled', badge: 'bg-blue-50 text-blue-700 border-blue-200' },
+    85→};
+    86→const CONFIRM_META: Record<string, { label: string; cls: string }> = {
+    87→  pending: { label: 'Pending', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
+    88→  accepted: { label: 'Accepted', cls: 'bg-green-50 text-green-700 border-green-200' },
+    89→  declined: { label: 'Declined', cls: 'bg-red-50 text-red-700 border-red-200' },
+    90→  requested_reschedule: { label: 'Reschedule Req.', cls: 'bg-blue-50 text-blue-700 border-blue-200' },
+    91→};
+    92→const REC_META: Record<string, { label: string; cls: string }> = {
+    93→  strong_hire: { label: 'Strong Hire', cls: 'bg-teal-50 text-teal-700 border-teal-200' },
+    94→  hire: { label: 'Hire', cls: 'bg-green-50 text-green-700 border-green-200' },
+    95→  hold: { label: 'Hold', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
+    96→  next_round: { label: 'Next Round', cls: 'bg-blue-50 text-blue-700 border-blue-200' },
+    97→  reject: { label: 'Reject', cls: 'bg-red-50 text-red-700 border-red-200' },
+    98→};
+    99→
+   100→const SKILL_OPTIONS = ['—', 'Poor', 'Average', 'Good', 'Excellent'];
+   101→const FIT_OPTIONS = ['—', 'Not a fit', 'Partial', 'Fit', 'Strong fit'];
+   102→
+   103→const DECLINE_REASONS = ['Another interview', 'Meeting conflict', 'Approved leave', 'Client/project work', 'Outside working hours', 'Not the correct technical interviewer', 'Personal emergency', 'Other'];
+   104→const RESCHEDULE_REASONS = ['Need different date', 'Need different time', 'Conflict with another meeting', 'Other'];
+   105→
+   106→/* ── Helpers ── */
+   107→const AVATAR_COLORS = [
+   108→  'from-violet-500 to-indigo-600', 'from-cyan-500 to-teal-600', 'from-amber-500 to-orange-600',
+   109→  'from-green-500 to-emerald-600', 'from-rose-500 to-red-600', 'from-sky-500 to-blue-600',
+   110→];
+   111→function initials(name?: string | null): string {
+   112→  return (name || '?').split(' ').filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase() || '?';
+   113→}
+   114→function avatarColor(seed?: string | null): string {
+   115→  // Null-safe by design — see the same fix in /interviews/page.tsx.
+   116→  const s = seed || '';
+   117→  let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+   118→  return AVATAR_COLORS[h % AVATAR_COLORS.length];
+   119→}
+   120→function fmtDate(iso?: string | null): string {
+   121→  if (!iso) return 'TBD';
+   122→  const d = new Date(iso);
+   123→  if (isNaN(d.getTime())) return 'TBD';
+   124→  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+   125→}
+   126→function fmtWeekday(iso?: string | null): string {
+   127→  if (!iso) return '';
+   128→  const d = new Date(iso);
+   129→  if (isNaN(d.getTime())) return '';
+   130→  return d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+   131→}
+   132→function typeLabel(t: string): string { return TYPE_LABELS[t] || (t ? t.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) : 'Interview'); }
+   133→function parseEvalAreas(raw?: string | null): string[] {
+   134→  if (!raw) return [];
+   135→  try {
+   136→    const v = JSON.parse(raw);
+   137→    return Array.isArray(v) ? v.filter(x => typeof x === 'string' && x.trim()) : [];
+   138→  } catch { return []; }
+   139→}
+   140→/** Milliseconds until the interview starts (negative = already started). */
+   141→function msUntil(iso?: string | null, time?: string | null): number | null {
+   142→  if (!iso) return null;
+   143→  const d = new Date(iso);
+   144→  if (isNaN(d.getTime())) return null;
+   145→  if (time) { const [h, m] = time.split(':').map(Number); if (!isNaN(h)) d.setHours(h, m || 0, 0, 0); }
+   146→  return d.getTime() - Date.now();
+   147→}
+   148→/** "starts in 1h 24m" / "in 2 days" / "starts in 12m". */
+   149→function countdownLabel(iso?: string | null, time?: string | null): string | null {
+   150→  const ms = msUntil(iso, time);
+   151→  if (ms == null) return null;
+   152→  if (ms < 0) return 'started / past';
+   153→  const mins = Math.floor(ms / 60000);
+   154→  if (mins < 60) return `starts in ${Math.max(mins, 1)}m`;
+   155→  const hrs = Math.floor(mins / 60);
+   156→  if (hrs < 24) return `starts in ${hrs}h ${mins % 60}m`;
+   157→  const days = Math.floor(hrs / 24);
+   158→  return days === 1 ? 'tomorrow' : `in ${days} days`;
+   159→}
+   160→
+   161→/* ═══════════════════════════════════════════════════════════════════════════
+   162→   Component
+   163→   ═══════════════════════════════════════════════════════════════════════════ */
+   164→export default function MyInterviewsPage() {
+   165→  const { user } = useAuthStore();
+   166→  const [interviews, setInterviews] = useState<Interview[]>([]);
+   167→  const [loading, setLoading] = useState(true);
+   168→  const [responding, setResponding] = useState<string | null>(null);
+   169→
+   170→  /* Filters */
+   171→  const [kpiFilter, setKpiFilter] = useState('all');
+   172→  const [q, setQ] = useState('');
+   173→  const [whenFilter, setWhenFilter] = useState('');
+   174→  const [sort, setSort] = useState('soonest');
+   175→
+   176→  /* Inline expand (feedback form) */
+   177→  const [expandedId, setExpandedId] = useState<string | null>(null);
+   178→
+   179→  /* Inline feedback form — every field the endpoint accepts. */
+   180→  const [feedbackForm, setFeedbackForm] = useState<{
+   181→    interviewId: string;
+   182→    technicalSkills: string; communication: string; experience: string; problemSolving: string;
+   183→    roleSuitability: string; culturalFit: string; strengths: string; concerns: string;
+   184→    rating: string; recommendation: string; comments: string;
+   185→    customFields: Array<{ name: string; value: string }>;
+   186→    newFieldName: string; newFieldValue: string;
+   187→  } | null>(null);
+   188→  const [submittingFeedback, setSubmittingFeedback] = useState(false);
+   189→
+   190→  /* Inline reason picker for decline / request-reschedule (replaces window.prompt). */
+   191→  const [reasonDraft, setReasonDraft] = useState<{ interviewId: string; action: 'decline' | 'request_reschedule'; reason: string } | null>(null);
+   192→
+   193→  /* ── data ── */
+   194→  const fetchInterviews = useCallback(async () => {
+   195→    try {
+   196→      setLoading(true);
+   197→      const res = await fetch('/api/interviews?scope=mine', { headers: getAuthHeaders() });
+   198→      if (res.ok) {
+   199→        const data = await res.json();
+   200→        setInterviews(data.data || []);
+   201→      } else {
+   202→        toast.error('Failed to load interviews');
+   203→      }
+   204→    } catch {
+   205→      toast.error('Failed to load interviews');
+   206→    } finally {
+   207→      setLoading(false);
+   208→    }
+   209→  }, []);
+   210→
+   211→  useEffect(() => { queueMicrotask(() => fetchInterviews()); }, [fetchInterviews]);
+   212→
+   213→  /* My panel-member record on an interview. */
+   214→  const myPanel = (i: Interview) => i.panelMembers?.find(p => p.userId === user?.id);
+   215→  const myStatus = (i: Interview) => myPanel(i)?.confirmationStatus || 'pending';
+   216→
+   217→  /* ── actions ── */
+   218→  const handleRespond = async (interviewId: string, action: 'accept' | 'decline' | 'request_reschedule', reason?: string) => {
+   219→    if (action !== 'accept' && !(reason || '').trim()) { toast.error('A reason is required'); return; }
+   220→    setResponding(interviewId);
+   221→    try {
+   222→      const res = await fetch(`/api/interviews/${interviewId}/accept-decline`, {
+   223→        method: 'POST',
+   224→        headers: getAuthHeaders(),
+   225→        body: JSON.stringify({ action, reason: reason || undefined, userId: user?.id }),
+   226→      });
+   227→      const data = await res.json();
+   228→      if (!res.ok) throw new Error(data.error || 'Failed');
+   229→      toast.success(action === 'accept' ? 'Interview accepted' : `Interview ${action === 'decline' ? 'declined' : 'reschedule requested'}`);
+   230→      setReasonDraft(null);
+   231→      fetchInterviews();
+   232→    } catch (err) {
+   233→      toast.error(err instanceof Error ? err.message : 'Failed');
+   234→    } finally {
+   235→      setResponding(null);
+   236→    }
+   237→  };
+   238→
+   239→  const openFeedbackForm = (i: Interview) => {
+   240→    setExpandedId(i.id);
+   241→    setFeedbackForm({
+   242→      interviewId: i.id,
+   243→      technicalSkills: '', communication: '', experience: '', problemSolving: '',
+   244→      roleSuitability: '', culturalFit: '', strengths: '', concerns: '',
+   245→      rating: '', recommendation: '', comments: '',
+   246→      customFields: [], newFieldName: '', newFieldValue: '',
+   247→    });
+   248→  };
+   249→
+   250→  const handleSubmitFeedback = async () => {
+   251→    if (!feedbackForm) return;
+   252→    if (!feedbackForm.rating) { toast.error('Please select a rating'); return; }
+   253→    if (!feedbackForm.recommendation) { toast.error('Please select a recommendation'); return; }
+   254→    setSubmittingFeedback(true);
+   255→    try {
+   256→      const res = await fetch(`/api/interviews/${feedbackForm.interviewId}/feedback`, {
+   257→        method: 'POST',
+   258→        headers: getAuthHeaders(),
+   259→        body: JSON.stringify({
+   260→          technicalSkills: feedbackForm.technicalSkills || undefined,
+   261→          communication: feedbackForm.communication || undefined,
+   262→          experience: feedbackForm.experience || undefined,
+   263→          problemSolving: feedbackForm.problemSolving || undefined,
+   264→          roleSuitability: feedbackForm.roleSuitability || undefined,
+   265→          culturalFit: feedbackForm.culturalFit || undefined,
+   266→          strengths: feedbackForm.strengths || undefined,
+   267→          concerns: feedbackForm.concerns || undefined,
+   268→          rating: Number(feedbackForm.rating),
+   269→          recommendation: feedbackForm.recommendation,
+   270→          comments: feedbackForm.comments || undefined,
+   271→          customFields: feedbackForm.customFields.length > 0 ? feedbackForm.customFields : undefined,
+   272→          userId: user?.id,
+   273→        }),
+   274→      });
+   275→      const data = await res.json();
+   276→      if (!res.ok) throw new Error(data.error || 'Failed');
+   277→      toast.success('Feedback submitted');
+   278→      setFeedbackForm(null);
+   279→      setExpandedId(null);
+   280→      fetchInterviews();
+   281→    } catch (err) {
+   282→      toast.error(err instanceof Error ? err.message : 'Failed');
+   283→    } finally {
+   284→      setSubmittingFeedback(false);
+   285→    }
+   286→  };
+   287→
+   288→  /* ═══════════ RENDER ═══════════ */
+   289→
+   290→  /* ── Derived ── */
+   291→  const isToday = (i: Interview) => {
+   292→    const d = new Date(i.date);
+   293→    if (isNaN(d.getTime())) return false;
+   294→    const now = new Date();
+   295→    return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+   296→  };
+   297→
+   298→  const upcoming = interviews.filter(i => i.status === 'scheduled');
+   299→  const myFeedbackMissing = (i: Interview) => (i.status === 'completed' || i.status === 'rescheduled') && myStatus(i) === 'accepted' && !myPanel(i)?.hasFeedback;
+   300→
+   301→  const kpis = {
+   302→    today: upcoming.filter(isToday).length,
+   303→    awaitingMyReply: upcoming.filter(i => myStatus(i) === 'pending').length,
+   304→    feedbacksDue: interviews.filter(myFeedbackMissing).length,
+   305→    completed: interviews.filter(i => i.status === 'completed').length,
+   306→  };
+   307→
+   308→  /* Next up: the soonest scheduled interview (accepted first), today if possible. */
+   309→  const nextUp = [...upcoming]
+   310→    .filter(i => (msUntil(i.date, i.time) ?? -1) > -24 * 3600 * 1000) // not long past
+   311→    .sort((a, b) => {
+   312→      const ra = myStatus(a) === 'pending' ? 1 : 0, rb = myStatus(b) === 'pending' ? 1 : 0;
+   313→      if (ra !== rb) return ra - rb;
+   314→      return (msUntil(a.date, a.time) ?? 0) - (msUntil(b.date, b.time) ?? 0);
+   315→    })[0] || null;
+   316→
+   317→  /* ── Filtered rows ── */
+   318→  const startOfToday = new Date(); startOfToday.setHours(0, 0, 0, 0);
+   319→  const endOfWeek = new Date(startOfToday); endOfWeek.setDate(endOfWeek.getDate() + 7);
+   320→
+   321→  const filtered = interviews.filter(i => {
+   322→    if (kpiFilter === 'today' && !(i.status === 'scheduled' && isToday(i))) return false;
+   323→    if (kpiFilter === 'awaiting_reply' && !(i.status === 'scheduled' && myStatus(i) === 'pending')) return false;
+   324→    if (kpiFilter === 'feedbacks_due' && !myFeedbackMissing(i)) return false;
+   325→    if (kpiFilter === 'completed' && i.status !== 'completed') return false;
+   326→    if (whenFilter) {
+   327→      const d = new Date(i.date);
+   328→      if (whenFilter === 'today' && !isToday(i)) return false;
+   329→      if (whenFilter === 'week' && (d < startOfToday || d > endOfWeek)) return false;
+   330→      if (whenFilter === 'past' && d >= startOfToday) return false;
+   331→    }
+   332→    if (q) {
+   333→      const s = q.toLowerCase();
+   334→      if (!(i.candidateName || '').toLowerCase().includes(s) && !(i.jobTitle || '').toLowerCase().includes(s)) return false;
+   335→    }
+   336→    return true;
+   337→  });
+   338→
+   339→  const sorted = [...filtered].sort((a, b) => {
+   340→    if (sort === 'feedback_due') {
+   341→      const rank = (i: Interview) => (myFeedbackMissing(i) ? 0 : 1);
+   342→      if (rank(a) !== rank(b)) return rank(a) - rank(b);
+   343→      return new Date(b.date).getTime() - new Date(a.date).getTime();
+   344→    }
+   345→    const da = a.date ? new Date(a.date).getTime() : 0;
+   346→    const db = b.date ? new Date(b.date).getTime() : 0;
+   347→    return db - da; // newest first
+   348→  });
+   349→
+   350→  const hasActiveFilters = q || whenFilter || kpiFilter !== 'all';
+   351→  const clearFilters = () => { setQ(''); setWhenFilter(''); setKpiFilter('all'); };
+   352→
+   353→  const kpiCards = [
+   354→    { key: 'all', label: 'Today', value: kpis.today, icon: FiClock, tone: 'text-amber-600', ring: 'bg-amber-50', sub: upcoming.length ? `next ${upcoming[0].time || ''}` : '' },
+   355→    { key: 'awaiting_reply', label: 'Awaiting My Reply', value: kpis.awaitingMyReply, icon: FiAlertCircle, tone: 'text-blue-600', ring: 'bg-blue-50', sub: 'confirm quickly' },
+   356→    { key: 'feedbacks_due', label: 'Feedbacks Due', value: kpis.feedbacksDue, icon: FiStar, tone: 'text-violet-600', ring: 'bg-violet-50', sub: 'after interviews' },
+   357→    { key: 'completed', label: 'Completed', value: kpis.completed, icon: FiCheck, tone: 'text-green-600', ring: 'bg-green-50', sub: 'all time' },
+   358→  ];
+   359→
+   360→  return (
+   361→    <div className="flex flex-col gap-3" style={{ height: 'calc(100vh - 8rem)', minHeight: 560 }}>
+   362→      {/* breadcrumb + header */}
+   363→      <div className="flex items-center text-[10.5px] text-slate-400 gap-1.5">
+   364→        <span>Recruitment</span><span className="text-slate-300">/</span>
+   365→        <span className="font-semibold text-green-700">My Interviews</span>
+   366→      </div>
+   367→      <div className="flex flex-wrap items-start justify-between gap-3">
+   368→        <div className="min-w-0">
+   369→          <h1 className="text-[19px] font-bold text-slate-900 tracking-tight">My Interviews</h1>
+   370→          <p className="text-[12px] text-slate-500 mt-0.5">Your panel assignments — confirm, prepare, join, and submit feedback.</p>
+   371→        </div>
+   372→      </div>
+   373→
+   374→      {/* KPI cards double as filters */}
+   375→      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+   376→        {kpiCards.map(k => (
+   377→          <button
+   378→            key={k.key}
+   379→            onClick={() => setKpiFilter(kpiFilter === k.key ? 'all' : k.key)}
+   380→            className={`rounded-xl border bg-white shadow-sm p-3 flex items-center justify-between gap-2 text-left transition
+   381→              ${kpiFilter === k.key ? 'border-green-600 bg-green-50 ring-1 ring-green-600' : 'border-slate-200 hover:border-green-300'}`}
+   382→          >
+   383→            <div className="min-w-0">
+   384→              <p className={`text-[9.5px] font-extrabold uppercase tracking-[0.5px] ${kpiFilter === k.key ? 'text-green-700' : 'text-slate-400'}`}>{k.label}</p>
+   385→              <p className="text-[20px] font-extrabold leading-none mt-1.5 text-slate-800">{k.value}</p>
+   386→              {k.sub && <p className="text-[9.5px] text-slate-400 mt-1 font-semibold truncate">{k.sub}</p>}
+   387→            </div>
+   388→            <span className={`w-[30px] h-[30px] rounded-[9px] flex items-center justify-center shrink-0 ${k.ring}`}>
+   389→              <k.icon className={`w-[15px] h-[15px] ${k.tone}`} />
+   390→            </span>
+   391→          </button>
+   392→        ))}
+   393→      </div>
+   394→
+   395→      {/* next-up hero */}
+   396→      {nextUp && (
+   397→        <div className="rounded-2xl p-4 flex flex-wrap gap-4 items-center text-white shadow-lg" style={{ background: 'linear-gradient(120deg,#064e3b 0%,#065f46 45%,#0f766e 100%)' }}>
+   398→          <span className="w-[52px] h-[52px] rounded-2xl border-[1.5px] border-white/35 bg-white/15 flex items-center justify-center text-[17px] font-extrabold shrink-0">
+   399→            {initials(nextUp.candidateName)}
+   400→          </span>
+   401→          <div className="flex-1 min-w-[220px]">
+   402→            <span className="inline-flex items-center gap-1.5 text-[9.5px] font-extrabold uppercase tracking-[0.8px] bg-white/15 rounded-md px-2 py-1">
+   403→              <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shadow-[0_0_0_3px_rgba(251,191,36,0.3)]" />
+   404→              Next up{isToday(nextUp) ? ' · today' : ''}
+   405→            </span>
+   406→            <h2 className="text-[17px] font-extrabold tracking-tight mt-1.5">
+   407→              {nextUp.candidateName || 'Candidate'} — {typeLabel(nextUp.type)}, Round {nextUp.round || 1}{Number(nextUp.planTotal || 0) > 0 ? ` of ${nextUp.planTotal}` : ''}
+   408→            </h2>
+   409→            <div className="flex flex-wrap gap-2.5 text-[11.5px] text-emerald-100 mt-1">
+   410→              <b className="text-white">{fmtWeekday(nextUp.date)}{nextUp.time ? ` · ${nextUp.time}` : ''}</b>
+   411→              <span>{nextUp.jobTitle || '—'}</span>
+   412→              <span>{nextUp.mode === 'onsite' ? 'Onsite' : nextUp.mode === 'phone' ? 'Phone' : 'Video'}</span>
+   413→            </div>
+   414→            <div className="flex items-center gap-1.5 mt-2 text-[10.5px] text-emerald-200">
+   415→              <span>Panel:</span>
+   416→              {(nextUp.panelMembers || []).slice(0, 4).map(p => (
+   417→                <span key={p.id} title={p.name} className="w-5 h-5 rounded-full bg-white/20 border-[1.5px] border-white/40 text-[8px] font-extrabold flex items-center justify-center">{initials(p.name)}</span>
+   418→              ))}
+   419→              <span>· you {myStatus(nextUp) === 'accepted' ? 'accepted ✓' : CONFIRM_META[myStatus(nextUp)]?.label.toLowerCase()}</span>
+   420→            </div>
+   421→            {(parseEvalAreas(nextUp.evaluationAreas).length > 0 || nextUp.instructions) && (
+   422→              <div className="flex flex-wrap gap-3 mt-2 text-[10.5px]">
+   423→                {nextUp.instructions && (
+   424→                  <span className="rounded-md bg-white/10 border border-white/20 px-2 py-1 max-w-full">
+   425→                    <b className="text-white">HR note:</b> <span className="text-emerald-100">{nextUp.instructions}</span>
+   426→                  </span>
+   427→                )}
+   428→                {parseEvalAreas(nextUp.evaluationAreas).map(a => (
+   429→                  <span key={a} className="rounded-md bg-white/10 border border-white/20 px-2 py-1 text-emerald-100 font-semibold">{a}</span>
+   430→                ))}
+   431→              </div>
+   432→            )}
+   433→          </div>
+   434→          <div className="flex flex-col gap-2 items-end">
+   435→            {countdownLabel(nextUp.date, nextUp.time) && (
+   436→              <span className="flex items-center gap-1.5 text-[11px] font-bold text-amber-200">
+   437→                <FiClock className="w-3 h-3" /> {countdownLabel(nextUp.date, nextUp.time)}
+   438→              </span>
+   439→            )}
+   440→            {myStatus(nextUp) === 'pending' ? (
+   441→              <div className="flex gap-1.5">
+   442→                <button onClick={() => handleRespond(nextUp.id, 'accept')} disabled={responding === nextUp.id} className="h-[34px] px-3.5 rounded-[8px] bg-white text-emerald-800 text-[11.5px] font-extrabold hover:bg-emerald-50 transition shadow">
+   443→                  <FiCheck className="w-3.5 h-3.5 inline -mt-0.5 mr-1" /> Accept
+   444→                </button>
+   445→                <button onClick={() => setReasonDraft({ interviewId: nextUp.id, action: 'decline', reason: '' })} className="h-[34px] px-3 rounded-[8px] bg-white/15 border border-white/30 text-white text-[11.5px] font-bold hover:bg-white/25 transition">
+   446→                  Decline
+   447→                </button>
+   448→              </div>
+   449→            ) : nextUp.meetingUrl ? (
+   450→              <a href={nextUp.meetingUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 h-[38px] px-4 rounded-[8px] bg-white text-emerald-800 text-[12.5px] font-extrabold hover:bg-emerald-50 transition shadow">
+   451→                <FiVideo className="w-4 h-4" /> Join Interview
+   452→              </a>
+   453→            ) : nextUp.location ? (
+   454→              <span className="flex items-center gap-1.5 h-[38px] px-4 rounded-[8px] bg-white/15 border border-white/30 text-[12px] font-bold">
+   455→                <FiMapPin className="w-4 h-4" /> {nextUp.location}
+   456→              </span>
+   457→            ) : null}
+   458→          </div>
+   459→        </div>
+   460→      )}
+   461→
+   462→      {/* filter bar */}
+   463→      <div className={`${CARD_CLS} p-2.5 flex flex-wrap items-center gap-2`}>
+   464→        <span className="hidden text-[9px] font-extrabold uppercase tracking-[0.8px] text-slate-400 sm:inline">Filter</span>
+   465→        <select value={whenFilter} onChange={e => setWhenFilter(e.target.value)} className={FILTER_CLS}>
+   466→          <option value="">Any Time</option>
+   467→          <option value="today">Today</option>
+   468→          <option value="week">This week</option>
+   469→          <option value="past">Past</option>
+   470→        </select>
+   471→        <div className="flex-1 min-w-[180px] relative">
+   472→          <FiSearch className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
+   473→          <input
+   474→            value={q} onChange={e => setQ(e.target.value)}
+   475→            placeholder="Search candidate or role…"
+   476→            className="w-full h-[30px] rounded-[7px] border border-slate-300 bg-white pl-7 pr-2 text-[11.5px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-green-500 focus:ring-2 focus:ring-green-500/15"
+   477→          />
+   478→        </div>
+   479→        <select value={sort} onChange={e => setSort(e.target.value)} className={FILTER_CLS}>
+   480→          <option value="soonest">Newest first</option>
+   481→          <option value="feedback_due">Feedback due first</option>
+   482→        </select>
+   483→        <button onClick={clearFilters} disabled={!hasActiveFilters} className="inline-flex items-center gap-1 h-[30px] px-2.5 rounded-[7px] border border-slate-300 bg-white text-slate-600 text-[11px] font-bold hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed">
+   484→          <FiX className="w-3 h-3" /> Clear
+   485→        </button>
+   486→      </div>
+   487→
+   488→      {/* table */}
+   489→      <div className={`${CARD_CLS} flex-1 min-h-0 flex flex-col overflow-hidden`}>
+   490→        <div className="flex-1 min-h-0 overflow-auto">
+   491→          <table className="w-full border-collapse min-w-[900px]">
+   492→            <thead>
+   493→              <tr>
+   494→                <th style={{ width: 26 }}></th>
+   495→                {['Candidate', 'Role', 'Interview', 'When', 'My Reply', 'My Feedback', 'Status'].map(h => (
+   496→                  <th key={h} className="sticky top-0 z-[2] bg-slate-50 text-left text-[9.5px] font-extrabold uppercase tracking-[0.6px] text-slate-500 px-2.5 py-2 border-b border-slate-200">{h}</th>
+   497→                ))}
+   498→                <th className="sticky top-0 z-[2] bg-slate-50 text-right text-[9.5px] font-extrabold uppercase tracking-[0.6px] text-slate-500 px-2.5 py-2 border-b border-slate-200">Action</th>
+   499→              </tr>
+   500→            </thead>
+   501→            <tbody>
+   502→              {loading ? (
+   503→                <tr><td colSpan={9} className="py-14 text-center text-[12px] text-slate-400">Loading…</td></tr>
+   504→              ) : sorted.length === 0 ? (
+   505→                <tr><td colSpan={9} className="py-14 text-center">
+   506→                  <FiAlertCircle className="w-9 h-9 text-slate-300 mx-auto mb-2" />
+   507→                  <p className="text-[12.5px] font-bold text-slate-600">Nothing here yet</p>
+   508→                  <p className="text-[11px] text-slate-400 mt-1">
+   509→                    {interviews.length === 0 ? 'No interviews assigned to you as a panel member.' : 'Try adjusting your filters.'}
+   510→                  </p>
+   511→                </td></tr>
+   512→              ) : sorted.map(interview => {
+   513→                const st = STATUS_META[interview.status] || { label: interview.status, badge: 'bg-slate-100 text-slate-600 border-slate-200' };
+   514→                const myst = myStatus(interview);
+   515→                const mine = myPanel(interview);
+   516→                const isOpen = expandedId === interview.id;
+   517→                const canRespond = interview.status === 'scheduled' && myst === 'pending';
+   518→                // LOCKED-1: the feedback form must always be reachable once the
+   519→                // interview has actually happened — accepted members, completed
+   520→                // interviews AND interviews whose scheduled time has passed.
+   521→                const interviewPassed = interview.date ? new Date(interview.date).getTime() < Date.now() : false;
+   522→                const canFeedback = (myst === 'accepted' || interview.status === 'completed' || (interviewPassed && interview.status !== 'cancelled')) && !mine?.hasFeedback && myst !== 'declined';
+   523→                const overdue = myFeedbackMissing(interview) && interview.feedbackDeadline && new Date(interview.feedbackDeadline).getTime() < Date.now();
+   524→                return (
+   525→                  <Fragment key={interview.id}>
+   526→                    <tr
+   527→                      onClick={() => canFeedback ? openFeedbackForm(interview) : setExpandedId(isOpen ? null : interview.id)}
+   528→                      className={`cursor-pointer transition-colors ${isOpen ? 'bg-green-50' : 'hover:bg-green-50/60'} ${interview.status === 'cancelled' ? 'opacity-60' : ''}`}
+   529→                    >
+   530→                      <td className="px-1 py-2">
+   531→                        <FiChevronDown className={`w-3 h-3 text-slate-400 transition-transform ${isOpen ? 'rotate-180' : '-rotate-90'}`} />
+   532→                      </td>
+   533→                      <td className="px-2.5 py-2">
+   534→                        <div className="flex items-center gap-2">
+   535→                          <span className={`w-7 h-7 rounded-full bg-gradient-to-br ${avatarColor(interview.candidateName || interview.id)} text-white text-[10px] font-extrabold flex items-center justify-center shrink-0`}>
+   536→                            {initials(interview.candidateName)}
+   537→                          </span>
+   538→                          <div className="min-w-0">
+   539→                            <p className="text-[11.5px] font-bold text-slate-800 truncate">{interview.candidateName || 'N/A'}</p>
+   540→                            <p className="text-[10px] text-slate-400 truncate">{interview.candidateEmail || ''}</p>
+   541→                          </div>
+   542→                        </div>
+   543→                      </td>
+   544→                      <td className="px-2.5 py-2"><p className="text-[11.5px] font-semibold text-slate-700 truncate">{interview.jobTitle || '—'}</p></td>
+   545→                      <td className="px-2.5 py-2">
+   546→                        <span className="inline-flex items-center rounded-md border border-violet-200 bg-violet-50 px-1.5 py-0.5 text-[10px] font-bold text-violet-700">
+   547→                          {typeLabel(interview.type)}{interview.round ? ` · R${interview.round}` : ''}
+   548→                        </span>
+   549→                      </td>
+   550→                      <td className="px-2.5 py-2">
+   551→                        <p className="text-[11px] font-semibold text-slate-700 whitespace-nowrap">{fmtWeekday(interview.date)}{interview.time ? ` · ${interview.time}` : ''}</p>
+   552→                        <p className="text-[10px] text-slate-400">{interview.duration || 60} min · {interview.mode === 'onsite' ? 'Onsite' : interview.mode === 'phone' ? 'Phone' : 'Video'}</p>
+   553→                        {isToday(interview) && interview.status === 'scheduled' && (
+   554→                          <span className="inline-flex rounded border border-amber-200 bg-amber-50 px-1 py-px text-[9.5px] font-extrabold text-amber-700 mt-0.5">
+   555→                            {countdownLabel(interview.date, interview.time) || 'today'}
+   556→                          </span>
+   557→                        )}
+   558→                      </td>
+   559→                      <td className="px-2.5 py-2">
+   560→                        <span className={`inline-flex rounded-md border px-1.5 py-0.5 text-[9.5px] font-extrabold ${CONFIRM_META[myst]?.cls || 'bg-slate-100 text-slate-600 border-slate-200'}`}>
+   561→                          {CONFIRM_META[myst]?.label || myst}
+   562→                        </span>
+   563→                      </td>
+   564→                      <td className="px-2.5 py-2">
+   565→                        {mine?.hasFeedback && mine.feedbackRating != null ? (
+   566→                          <span className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[9.5px] font-extrabold ${REC_META[mine.feedbackRecommendation || '']?.cls || 'bg-slate-100 text-slate-600 border-slate-200'}`}>
+   567→                            <FiStar className="w-2.5 h-2.5" />{mine.feedbackRating}/5 · {REC_META[mine.feedbackRecommendation || '']?.label || 'Submitted'}
+   568→                          </span>
+   569→                        ) : canFeedback && interview.status === 'completed' ? (
+   570→                          <span className={`inline-flex rounded-md border px-1.5 py-0.5 text-[9.5px] font-extrabold ${overdue ? 'bg-red-50 text-red-600 border-red-200' : 'bg-slate-100 text-slate-500 border-slate-200'}`}>
+   571→                            {overdue ? 'Overdue' : 'Due'}
+   572→                            {interview.feedbackDeadline ? ` · ${fmtDate(interview.feedbackDeadline)}` : ''}
+   573→                          </span>
+   574→                        ) : (
+   575→                          <span className="text-[10.5px] text-slate-300">{myst === 'pending' && interview.status === 'scheduled' ? '— after reply' : '—'}</span>
+   576→                        )}
+   577→                      </td>
+   578→                      <td className="px-2.5 py-2">
+   579→                        <span className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${st.badge}`}>{st.label}</span>
+   580→                      </td>
+   581→                      <td className="px-2.5 py-2">
+   582→                        <div className="flex gap-1.5 justify-end flex-wrap" onClick={e => e.stopPropagation()}>
+   583→                          {canRespond && (
+   584→                            <>
+   585→                              <button onClick={() => handleRespond(interview.id, 'accept')} disabled={responding === interview.id} className={BTN_SOFT_GREEN}>
+   586→                                <FiCheck className="w-3 h-3" /> Accept
+   587→                              </button>
+   588→                              <button onClick={() => setReasonDraft({ interviewId: interview.id, action: 'request_reschedule', reason: '' })} disabled={responding === interview.id} className={BTN_SOFT_BLUE}>
+   589→                                <FiRefreshCw className="w-3 h-3" /> Different time
+   590→                              </button>
+   591→                              <button onClick={() => setReasonDraft({ interviewId: interview.id, action: 'decline', reason: '' })} disabled={responding === interview.id} className={BTN_SOFT_RED}>
+   592→                                <FiX className="w-3 h-3" /> Decline
+   593→                              </button>
+   594→                            </>
+   595→                          )}
+   596→                          {interview.status === 'scheduled' && myst === 'accepted' && interview.meetingUrl && isToday(interview) && (
+   597→                            <a href={interview.meetingUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 h-[26px] px-2.5 rounded-[7px] bg-green-600 text-white text-[10.5px] font-bold hover:bg-green-700 transition">
+   598→                              <FiVideo className="w-3 h-3" /> Join
+   599→                            </a>
+   600→                          )}
+   601→                          {canFeedback && (
+   602→                            <button onClick={() => openFeedbackForm(interview)} className="inline-flex items-center gap-1 h-[26px] px-2.5 rounded-[7px] bg-green-600 text-white text-[10.5px] font-bold hover:bg-green-700 transition">
+   603→                              <FiStar className="w-3 h-3" /> Submit Feedback
+   604→                            </button>
+   605→                          )}
+   606→                          {mine?.hasFeedback && (
+   607→                            <button onClick={() => setExpandedId(isOpen ? null : interview.id)} className={BTN_SOFT_BLUE}>View my feedback</button>
+   608→                          )}
+   609→                        </div>
+   610→                      </td>
+   611→                    </tr>
+   612→
+   613→                    {/* inline reason picker (decline / reschedule) */}
+   614→                    {reasonDraft?.interviewId === interview.id && (
+   615→                      <tr>
+   616→                        <td colSpan={9} className="p-0 border-b border-slate-200">
+   617→                          <div className="p-3" style={{ background: 'linear-gradient(180deg,#f0fdf4,#fff)' }} onClick={e => e.stopPropagation()}>
+   618→                            <p className="text-[11px] font-bold text-slate-700 mb-2">
+   619→                              Reason for {reasonDraft.action === 'decline' ? 'declining' : 'requesting a different time'} (required — sent to HR):
+   620→                            </p>
+   621→                            <div className="flex flex-wrap gap-1.5">
+   622→                              {(reasonDraft.action === 'decline' ? DECLINE_REASONS : RESCHEDULE_REASONS).map(r => (
+   623→                                <button
+   624→                                  key={r}
+   625→                                  onClick={() => setReasonDraft({ ...reasonDraft, reason: r })}
+   626→                                  className={`rounded-[7px] border px-2.5 py-1.5 text-[10.5px] font-bold transition ${reasonDraft.reason === r ? 'bg-green-600 border-green-600 text-white' : 'bg-white border-slate-300 text-slate-600 hover:border-green-400'}`}
+   627→                                >
+   628→                                  {r}
+   629→                                </button>
+   630→                              ))}
+   631→                            </div>
+   632→                            <input
+   633→                              value={reasonDraft.reason === 'Other' ? '' : reasonDraft.reason}
+   634→                              onChange={e => setReasonDraft({ ...reasonDraft, reason: e.target.value })}
+   635→                              placeholder="Or type a custom reason…"
+   636→                              className={INPUT_CLS + ' mt-2'}
+   637→                            />
+   638→                            <div className="flex gap-2 justify-end mt-2">
+   639→                              <button onClick={() => setReasonDraft(null)} className={BTN_GHOST}>Cancel</button>
+   640→                              <button
+   641→                                onClick={() => handleRespond(reasonDraft.interviewId, reasonDraft.action, reasonDraft.reason)}
+   642→                                disabled={responding === interview.id || !reasonDraft.reason.trim()}
+   643→                                className={BTN_PRI}
+   644→                              >
+   645→                                {responding === interview.id ? 'Sending…' : reasonDraft.action === 'decline' ? 'Decline Interview' : 'Request New Time'}
+   646→                              </button>
+   647→                            </div>
+   648→                          </div>
+   649→                        </td>
+   650→                      </tr>
+   651→                    )}
+   652→
+   653→                    {/* inline feedback form / my submitted feedback */}
+   654→                    {isOpen && feedbackForm?.interviewId === interview.id && (() => (
+   655→                      <tr>
+   656→                        <td colSpan={9} className="p-0 border-b border-slate-200">
+   657→                          <div className="p-3.5" style={{ background: 'linear-gradient(180deg,#f0fdf4,#fff)' }}>
+   658→                            <h4 className="text-[11px] font-extrabold uppercase tracking-[0.5px] text-slate-500 mb-3 flex items-center gap-1.5">
+   659→                              <FiStar className="w-3.5 h-3.5 text-violet-500" /> My feedback — {interview.candidateName} · {typeLabel(interview.type)} R{interview.round || 1}
+   660→                            </h4>
+   661→                            <div className="grid gap-2.5 md:grid-cols-3">
+   662→                              {/* rating */}
+   663→                              <div>
+   664→                                <label className="block text-[10px] font-extrabold text-slate-500 mb-1">Overall rating *</label>
+   665→                                <div className="flex items-center gap-1">
+   666→                                  {[1, 2, 3, 4, 5].map(n => (
+   667→                                    <button key={n} onClick={() => setFeedbackForm({ ...feedbackForm, rating: String(n) })} className={`w-[22px] h-[22px] flex items-center justify-center transition ${Number(feedbackForm.rating) >= n ? 'text-amber-500' : 'text-slate-300 hover:text-amber-300'}`}>
+   668→                                      <FiStar className={`w-[17px] h-[17px] ${Number(feedbackForm.rating) >= n ? 'fill-current' : ''}`} />
+   669→                                    </button>
+   670→                                  ))}
+   671→                                  <span className="text-[11px] font-extrabold text-amber-600 ml-1.5">{feedbackForm.rating ? `${feedbackForm.rating}/5` : ''}</span>
+   672→                                </div>
+   673→                              </div>
+   674→                              {/* recommendation */}
+   675→                              <div className="md:col-span-2">
+   676→                                <label className="block text-[10px] font-extrabold text-slate-500 mb-1">Recommendation *</label>
+   677→                                <div className="flex gap-1.5 flex-wrap">
+   678→                                  {Object.entries(REC_META).map(([v, m]) => (
+   679→                                    <button
+   680→                                      key={v}
+   681→                                      onClick={() => setFeedbackForm({ ...feedbackForm, recommendation: v })}
+   682→                                      className={`rounded-[7px] border px-2.5 py-1.5 text-[10.5px] font-bold transition ${feedbackForm.recommendation === v ? 'bg-green-600 border-green-600 text-white' : 'bg-white border-slate-300 text-slate-600 hover:border-green-400'}`}
+   683→                                    >
+   684→                                      {m.label}
+   685→                                    </button>
+   686→                                  ))}
+   687→                                </div>
+   688→                              </div>
+   689→                              {/* six skill selects */}
+   690→                              {([
+   691→                                ['technicalSkills', 'Technical skills', SKILL_OPTIONS],
+   692→                                ['communication', 'Communication', SKILL_OPTIONS],
+   693→                                ['problemSolving', 'Problem solving', SKILL_OPTIONS],
+   694→                                ['experience', 'Experience depth', SKILL_OPTIONS],
+   695→                                ['roleSuitability', 'Role suitability', FIT_OPTIONS],
+   696→                                ['culturalFit', 'Cultural fit', SKILL_OPTIONS],
+   697→                              ] as const).map(([field, label, options]) => (
+   698→                                <div key={field}>
+   699→                                  <label className="block text-[10px] font-extrabold text-slate-500 mb-1">{label}</label>
+   700→                                  <select
+   701→                                    value={feedbackForm[field]}
+   702→                                    onChange={e => setFeedbackForm({ ...feedbackForm, [field]: e.target.value })}
+   703→                                    className={INPUT_CLS}
+   704→                                  >
+   705→                                    {options.map(o => <option key={o} value={o === '—' ? '' : o}>{o}</option>)}
+   706→                                  </select>
+   707→                                </div>
+   708→                              ))}
+   709→                              {/* strengths + concerns */}
+   710→                              <div className="md:col-span-3 grid gap-2.5 md:grid-cols-2">
+   711→                                <div>
+   712→                                  <label className="block text-[10px] font-extrabold text-slate-500 mb-1">Strengths</label>
+   713→                                  <textarea rows={2} value={feedbackForm.strengths} onChange={e => setFeedbackForm({ ...feedbackForm, strengths: e.target.value })} placeholder="What went well…" className="w-full rounded-[7px] border border-slate-300 bg-white px-2.5 py-2 text-[11px] text-slate-800 outline-none resize-none focus:border-green-500 focus:ring-2 focus:ring-green-500/15" />
+   714→                                </div>
+   715→                                <div>
+   716→                                  <label className="block text-[10px] font-extrabold text-slate-500 mb-1">Concerns</label>
+   717→                                  <textarea rows={2} value={feedbackForm.concerns} onChange={e => setFeedbackForm({ ...feedbackForm, concerns: e.target.value })} placeholder="Risks or gaps…" className="w-full rounded-[7px] border border-slate-300 bg-white px-2.5 py-2 text-[11px] text-slate-800 outline-none resize-none focus:border-green-500 focus:ring-2 focus:ring-green-500/15" />
+   718→                                </div>
+   719→                              </div>
+   720→                              {/* custom fields */}
+   721→                              <div className="md:col-span-3">
+   722→                                <label className="block text-[10px] font-extrabold text-slate-500 mb-1">Custom fields</label>
+   723→                                {feedbackForm.customFields.map((cf, idx) => (
+   724→                                  <div key={idx} className="flex gap-1.5 mb-1.5">
+   725→                                    <input
+   726→                                      value={cf.name}
+   727→                                      onChange={e => setFeedbackForm({ ...feedbackForm, customFields: feedbackForm.customFields.map((x, i) => i === idx ? { ...x, name: e.target.value } : x) })}
+   728→                                      placeholder="Field name"
+   729→                                      className={INPUT_CLS}
+   730→                                      style={{ maxWidth: 180 }}
+   731→                                    />
+   732→                                    <input
+   733→                                      value={cf.value}
+   734→                                      onChange={e => setFeedbackForm({ ...feedbackForm, customFields: feedbackForm.customFields.map((x, i) => i === idx ? { ...x, value: e.target.value } : x) })}
+   735→                                      placeholder="Value"
+   736→                                      className={INPUT_CLS}
+   737→                                    />
+   738→                                    <button onClick={() => setFeedbackForm({ ...feedbackForm, customFields: feedbackForm.customFields.filter((_, i) => i !== idx) })} className="w-8 h-[32px] rounded-[7px] border border-slate-300 bg-white text-slate-400 hover:text-red-500 hover:border-red-300 flex items-center justify-center shrink-0">
+   739→                                      <FiX className="w-3 h-3" />
+   740→                                    </button>
+   741→                                  </div>
+   742→                                ))}
+   743→                                <button onClick={() => setFeedbackForm({ ...feedbackForm, customFields: [...feedbackForm.customFields, { name: '', value: '' }] })} className="inline-flex items-center gap-1 text-[10.5px] font-bold text-green-700 hover:underline">
+   744→                                  <FiPlus className="w-3 h-3" /> Add custom field
+   745→                                </button>
+   746→                              </div>
+   747→                              {/* comments */}
+   748→                              <div className="md:col-span-3">
+   749→                                <label className="block text-[10px] font-extrabold text-slate-500 mb-1">Additional notes</label>
+   750→                                <textarea rows={2} value={feedbackForm.comments} onChange={e => setFeedbackForm({ ...feedbackForm, comments: e.target.value })} placeholder="Anything else HR or the panel lead should know…" className="w-full rounded-[7px] border border-slate-300 bg-white px-2.5 py-2 text-[11px] text-slate-800 outline-none resize-none focus:border-green-500 focus:ring-2 focus:ring-green-500/15" />
+   751→                              </div>
+   752→                            </div>
+   753→                            <div className="flex items-center gap-2 justify-end mt-3">
+   754→                              <span className="text-[10px] text-slate-400 mr-auto">
+   755→                                Visible to HR and the panel lead — never to the candidate
+   756→                                {interview.feedbackDeadline ? ` · due ${fmtDate(interview.feedbackDeadline)}` : ''}
+   757→                              </span>
+   758→                              <button onClick={() => { setFeedbackForm(null); setExpandedId(null); }} className={BTN_GHOST}>Cancel</button>
+   759→                              <button onClick={handleSubmitFeedback} disabled={submittingFeedback} className={BTN_PRI}>
+   760→                                <FiCheck className="w-3 h-3" /> {submittingFeedback ? 'Submitting…' : 'Submit Feedback'}
+   761→                              </button>
+   762→                            </div>
+   763→                          </div>
+   764→                        </td>
+   765→                      </tr>
+   766→                    ))()}
+   767→
+   768→                    {/* view my submitted feedback */}
+   769→                    {isOpen && feedbackForm?.interviewId !== interview.id && mine?.hasFeedback && (() => (
+   770→                      <tr>
+   771→                        <td colSpan={9} className="p-0 border-b border-slate-200">
+   772→                          <div className="p-3.5" style={{ background: 'linear-gradient(180deg,#f0fdf4,#fff)' }}>
+   773→                            <div className="flex items-center gap-2 mb-2">
+   774→                              <span className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] font-extrabold ${REC_META[mine.feedbackRecommendation || '']?.cls || 'bg-slate-100 text-slate-600 border-slate-200'}`}>
+   775→                                <FiStar className="w-3 h-3" />{mine.feedbackRating || '—'}/5 · {REC_META[mine.feedbackRecommendation || '']?.label || 'Feedback'}
+   776→                              </span>
+   777→                              <span className="text-[10.5px] text-slate-400">submitted</span>
+   778→                            </div>
+   779→                            <p className="text-[11px] text-slate-500 leading-relaxed">
+   780→                              Your feedback is recorded and visible to HR and the panel lead. Contact HR if something needs correcting.
+   781→                            </p>
+   782→                          </div>
+   783→                        </td>
+   784→                      </tr>
+   785→                    ))()}
+   786→                  </Fragment>
+   787→                );
+   788→              })}
+   789→            </tbody>
+   790→          </table>
+   791→        </div>
+   792→        <div className="flex items-center justify-between px-3.5 py-1.5 border-t border-slate-200 bg-white text-[10.5px] text-slate-400 shrink-0">
+   793→          <span>Showing <b className="text-slate-600">{sorted.length}</b> of <b className="text-slate-600">{interviews.length}</b> assignments</span>
+   794→          <span>Feedback is visible to HR and the panel lead — never to the candidate</span>
+   795→        </div>
+   796→      </div>
+   797→    </div>
+   798→  );
+   799→}
+   800→

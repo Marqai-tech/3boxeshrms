@@ -1,0 +1,294 @@
+   821→        </div>
+   822→
+   823→        {/* Interview Rounds — full width, compact table */}
+   824→        <section className="flex min-h-[150px] flex-col rounded-[10px] border border-green-200 bg-white p-2.5 shadow-sm lg:flex-1">
+   825→          <div className="flex shrink-0 items-center gap-2">
+   826→            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-green-50 text-green-600"><FiUsers className="h-4 w-4" /></span>
+   827→            <h2 className="text-[15px] font-bold text-slate-900">Interview Rounds <span className="text-red-500">*</span></h2>
+   828→          </div>
+   829→          <div id="interview-rounds-list" className="mt-1.5 min-h-0 flex-1 overflow-y-auto rounded-[8px] border border-slate-200 [scrollbar-width:thin]">
+   830→            <div className="grid grid-cols-[36px_minmax(0,1fr)_150px_80px] gap-2 rounded-t-[8px] bg-green-50 px-2.5 py-1.5 text-[11px] font-bold text-slate-700">
+   831→              <span>#</span><span>Round Name</span><span>Round Type</span><span className="text-center">Actions</span>
+   832→            </div>
+   833→            {roundRows.map((row, i) => (
+   834→              <div key={i} className="grid grid-cols-[36px_minmax(0,1fr)_150px_80px] items-center gap-2 border-t border-slate-100 px-2.5 py-1">
+   835→                <span className="text-[12px] font-semibold text-slate-500">{i + 1}</span>
+   836→                <input
+   837→                  id={`round-name-${i}`}
+   838→                  value={row.name}
+   839→                  placeholder="Enter round name"
+   840→                  onChange={e => { const next = [...roundRows]; next[i] = { ...row, name: e.target.value }; setForm({ ...form, interviewPlan: serializeInterviewPlan(next) }); }}
+   841→                  className="h-[30px] w-full rounded-[7px] border border-slate-300 bg-white px-2 text-[12px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-green-500 focus:ring-2 focus:ring-green-500/15"
+   842→                  aria-label={`Round ${i + 1} name`}
+   843→                />
+   844→                <select
+   845→                  value={row.type}
+   846→                  onChange={e => { const next = [...roundRows]; next[i] = { ...row, type: e.target.value as InterviewPlanRow['type'] }; setForm({ ...form, interviewPlan: serializeInterviewPlan(next) }); }}
+   847→                  className="h-[30px] w-full rounded-[7px] border border-slate-300 bg-white px-1.5 text-[12px] text-slate-800 outline-none transition focus:border-green-500 focus:ring-2 focus:ring-green-500/15"
+   848→                  aria-label={`Round ${i + 1} type`}
+   849→                >
+   850→                  <option value="technical">Technical</option>
+   851→                  <option value="hr">HR</option>
+   852→                  <option value="client">Client</option>
+   853→                  <option value="ai">AI</option>
+   854→                </select>
+   855→                <div className="flex items-center justify-center gap-1">
+   856→                  <button type="button" onClick={() => focusRoundName(i)} className="flex h-7 w-7 items-center justify-center rounded-md text-green-600 transition hover:bg-green-50" aria-label={`Edit round ${i + 1}`}><FiEdit2 className="h-3.5 w-3.5" /></button>
+   857→                  <button type="button" onClick={() => setForm({ ...form, interviewPlan: serializeInterviewPlan(roundRows.filter((_, index) => index !== i)) })} className="flex h-7 w-7 items-center justify-center rounded-md text-red-500 transition hover:bg-red-50" aria-label={`Delete round ${i + 1}`}><FiTrash2 className="h-3.5 w-3.5" /></button>
+   858→                </div>
+   859→              </div>
+   860→            ))}
+   861→            {roundRows.length === 0 && <div className="border-t border-slate-100 px-3 py-4 text-center text-[11px] text-red-600">No interview rounds configured. Click <b>Add Round</b> and enter a round name.</div>}
+   862→          </div>
+   863→          <div className="mt-2 flex shrink-0 items-center justify-between gap-2">
+   864→            <button type="button" onClick={() => { const next = [...roundRows, { name: '', type: 'technical' as const }]; setForm({ ...form, interviewPlan: serializeInterviewPlan(next) }); setTimeout(() => { const list = document.getElementById('interview-rounds-list'); if (list) list.scrollTo({ top: list.scrollHeight, behavior: 'smooth' }); }, 50); }} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-green-600 bg-white px-3 text-[11px] font-bold text-green-700 transition hover:bg-green-50"><FiPlus className="h-3.5 w-3.5" />Add Round</button>
+   865→            <p className="text-[10px] text-slate-400">{roundRows.length} round(s) configured · at least one named round is required to submit</p>
+   866→          </div>
+   867→        </section>
+   868→
+   869→        {/* Bottom action bar */}
+   870→        <div className="flex shrink-0 items-center justify-end gap-2 rounded-[10px] border border-slate-200 bg-white px-3 py-2 shadow-sm">
+   871→          <button onClick={handleCancelForm} className="inline-flex h-9 items-center rounded-md border border-slate-300 bg-white px-4 text-[12px] font-bold text-slate-600 transition hover:bg-slate-50">Cancel</button>
+   872→          <button onClick={() => handleSave('draft')} disabled={submitting} className="inline-flex h-9 items-center rounded-md border-2 border-green-600 bg-white px-4 text-[12px] font-bold text-green-700 transition hover:bg-green-50 disabled:opacity-50">{submitting ? 'Saving…' : 'Save as Draft'}</button>
+   873→          <button onClick={() => handleSave('submit')} disabled={submitting} className="inline-flex h-9 items-center gap-1.5 rounded-md bg-green-600 px-5 text-[12px] font-bold text-white shadow-sm transition hover:bg-green-700 disabled:opacity-50"><FiCheck className="h-3.5 w-3.5" />{submitting ? 'Saving…' : 'Submit for Approval'}</button>
+   874→        </div>
+   875→      </div>
+   876→    );
+   877→  }
+   878→
+   879→
+   880→  return (
+   881→    <div className="space-y-2.5">
+   882→      {/* Breadcrumb */}
+   883→      <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-[11px]">
+   884→        <a href="/recruitment" className="font-semibold text-green-600 hover:text-green-700 hover:underline">Recruitment</a>
+   885→        <span className="text-slate-400">/</span>
+   886→        <span className="text-slate-600">Requisitions</span>
+   887→      </nav>
+   888→
+   889→      {/* Header */}
+   890→      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+   891→        <div>
+   892→          <h1 className="text-base font-bold leading-tight tracking-tight text-slate-900">Requisitions</h1>
+   893→          <p className="mt-0.5 text-[11px] text-slate-500">Raise, review, and approve hiring requests in one place</p>
+   894→        </div>
+   895→        <div className="flex items-center gap-2">
+   896→          {isHr && (
+   897→            <a href="/settings/requisition-approval" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-600 transition hover:bg-slate-50" title="Configure who approves requisitions and in which order">
+   898→              Approval Chain Settings
+   899→            </a>
+   900→          )}
+   901→          {/* NEW-8 (strict): only Department Heads and HR/Admin can raise requisitions.
+   902→              The API enforces the same rule — a regular employee gets 403. */}
+   903→          {managerDepartment || isHr ? (
+   904→            <button onClick={handleAddNew} className="inline-flex items-center gap-1.5 rounded-lg bg-green-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm shadow-green-600/25 transition hover:bg-green-700">
+   905→              <FiPlus className="h-3.5 w-3.5" /> Raise Requisition
+   906→            </button>
+   907→          ) : (
+   908→            <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] font-semibold text-slate-400">
+   909→              Only Department Heads or HR can raise requisitions
+   910→            </span>
+   911→          )}
+   912→        </div>
+   913→      </div>
+   914→
+   915→      {/* Tabs */}
+   916→      <div className="flex items-end gap-1 border-b border-transparent">
+   917→        <button type="button" onClick={() => setActiveTab('requisitions')} className={`rounded-md px-3 py-1.5 text-[11px] font-bold transition ${activeTab === 'requisitions' ? 'bg-green-50 text-green-700 shadow-[inset_0_-2px_0_0_#16a34a]' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'}`}>Requisitions</button>
+   918→        <button type="button" onClick={() => setActiveTab('approvals')} className={`rounded-md px-3 py-1.5 text-[11px] font-bold transition ${activeTab === 'approvals' ? 'bg-green-50 text-green-700 shadow-[inset_0_-2px_0_0_#16a34a]' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'}`}>My Approvals ({needsActionCount})</button>
+   919→      </div>
+   920→
+   921→      {/* Stat cards */}
+   922→      <section aria-label="Requisition workspace" className="space-y-2.5">
+   923→        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+   924→          <button type="button" onClick={() => { setActiveTab('requisitions'); setListFilter('action'); }} className="flex items-center gap-2.5 rounded-xl bg-green-50 p-2.5 text-left transition hover:bg-green-100/70">
+   925→            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-green-600 shadow-sm"><FiCheck className="h-4 w-4" /></span>
+   926→            <span><span className="block text-[11px] font-bold text-slate-900">Needs My Action</span><span className="mt-px block text-lg font-bold text-slate-900">{needsActionCount}</span></span>
+   927→          </button>
+   928→          <button type="button" onClick={() => { setActiveTab('requisitions'); setListFilter('pending'); }} className="flex items-center gap-2.5 rounded-xl bg-amber-50 p-2.5 text-left transition hover:bg-amber-100/70">
+   929→            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-amber-500 shadow-sm"><FiClock className="h-4 w-4" /></span>
+   930→            <span><span className="block text-[11px] font-bold text-slate-900">Pending Approvals</span><span className="mt-px block text-lg font-bold text-slate-900">{inApprovalCount}</span></span>
+   931→          </button>
+   932→          <button type="button" onClick={() => { setActiveTab('requisitions'); setListFilter('approved'); }} className="flex items-center gap-2.5 rounded-xl bg-blue-50 p-2.5 text-left transition hover:bg-blue-100/70">
+   933→            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-blue-500 shadow-sm"><FiCheckCircle className="h-4 w-4" /></span>
+   934→            <span><span className="block text-[11px] font-bold text-slate-900">Approved This Month</span><span className="mt-px block text-lg font-bold text-slate-900">{approvedCount}</span></span>
+   935→          </button>
+   936→        </div>
+   937→
+   938→        <div className="grid min-h-[460px] grid-cols-1 gap-2.5 xl:grid-cols-[minmax(360px,0.9fr)_minmax(0,1.25fr)]">
+   939→          {/* Requisition List */}
+   940→          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+   941→            <div className="border-b border-slate-100 p-2.5">
+   942→              <h2 className="text-xs font-bold text-slate-900">Requisition List</h2>
+   943→              <div className="relative mt-2"><FiSearch className="absolute left-2.5 top-1/2 h-3 w-3 -translate-y-1/2 text-slate-400" /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by ID, title, or department..." className="w-full rounded-md border border-slate-300 bg-white py-1.5 pl-7 pr-2 text-[11px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-green-500 focus:ring-2 focus:ring-green-500/10" /></div>
+   944→              <div className="mt-2 flex flex-wrap gap-1">
+   945→                {([['all', `All (${requisitions.length})`], ['action', `Needs Action (${needsActionCount})`], ['draft', `Draft (${draftCount})`], ['approved', `Approved (${approvedCount})`]] as const).map(([key, label]) => <button type="button" key={key} onClick={() => { setActiveTab('requisitions'); setListFilter(key); }} className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold transition ${listFilter === key ? 'bg-green-700 text-white shadow-sm' : 'border border-slate-300 bg-white text-slate-700 hover:border-green-400 hover:text-green-700'}`}>{label}</button>)}
+   946→              </div>
+   947→            </div>
+   948→            {/* Columns are sized so every badge label fits without cropping */}
+   949→            <div className="grid grid-cols-[62px_minmax(0,1fr)_36px_72px_104px] items-center gap-1.5 border-b border-slate-100 bg-slate-50/80 px-2.5 py-1.5 text-[9px] font-bold uppercase tracking-wide text-slate-500">
+   950→              <span>Req ID</span><span>Position</span><span className="text-center">Open</span><span className="text-center">Priority</span><span className="text-center">Status</span>
+   951→            </div>
+   952→            <div className="max-h-[372px] space-y-1.5 overflow-y-auto p-2">
+   953→              {loading ? Array.from({ length: 5 }).map((_, i) => <div key={i} className="h-12 animate-pulse rounded-lg bg-slate-100" />) : filteredRequisitions.length === 0 ? <div className="px-4 py-10 text-center"><FiSearch className="mx-auto h-6 w-6 text-slate-300" /><p className="mt-2 text-xs font-semibold text-slate-700">No matching requisitions</p><p className="mt-1 text-[10px] text-slate-400">Try another search or filter.</p></div> : filteredRequisitions.map((r) => {
+   954→                const selected = selectedRequisition?.id === r.id;
+   955→                return <button type="button" key={r.id} onClick={() => handleView(r.id)} className={`grid min-h-[46px] w-full grid-cols-[62px_minmax(0,1fr)_36px_72px_104px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-left transition ${selected ? 'border-green-500 bg-green-50/60 shadow-sm' : 'border-slate-200 bg-white hover:border-green-300 hover:bg-slate-50'}`}>
+   956→                  <span className="text-[10px] font-bold text-slate-900" title={r.requisitionId || '—'}>{r.requisitionId || '—'}</span>
+   957→                  <span className="min-w-0" title={`${r.designation?.title || r.positionTitle || 'Position not specified'} — ${r.department?.name || 'Department not specified'}`}><span className="block truncate text-[11px] font-bold text-slate-900">{r.designation?.title || r.positionTitle || 'Position not specified'}</span><span className="block truncate text-[9px] text-slate-500">{r.department?.name || 'Department not specified'}</span></span>
+   958→                  <span className="text-center text-[11px] font-bold tabular-nums text-slate-900">{r.numberOfOpenings}</span>
+   959→                  <span className="flex min-w-0 justify-center"><span className={`${getPriorityBadge(r.priority)} max-w-full`} title={r.priority}><span className="capitalize">{r.priority}</span></span></span>
+   960→                  <span className="flex min-w-0 justify-center"><span className={`${getApprovalBadge(r.approvalStatus)} max-w-full`} title={getApprovalLabel(r.approvalStatus)}>{getApprovalShortLabel(r.approvalStatus)}</span></span>
+   961→                </button>;
+   962→              })}
+   963→            </div>
+   964→          </div>
+   965→
+   966→          {/* Requisition Detail */}
+   967→          <div id="view-panel" className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+   968→            {!selectedRequisition ? <div className="flex min-h-[440px] flex-col items-center justify-center p-6 text-center"><FiBriefcase className="h-8 w-8 text-slate-300" /><p className="mt-2 text-xs font-semibold text-slate-700">Select a requisition</p><p className="mt-1 text-[10px] text-slate-400">Choose a request from the list to review its details and actions.</p></div> : (() => {
+   969→              const r = selectedRequisition;
+   970→              const stageIndex = r.approvalStatus === 'budget_approved' ? 3 : r.approvalStatus === 'hr_approved' ? 2 : r.approvalStatus === 'pending' ? 1 : 0;
+   971→              const isFailed = r.approvalStatus === 'rejected';
+   972→              const skillList = (r.skillsRequired || '').split(',').map(s => s.trim()).filter(Boolean);
+   973→              return <div className="p-3 sm:p-4">
+   974→                {/* Detail header */}
+   975→                <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-2.5">
+   976→                  <div className="flex min-w-0 items-start gap-2.5">
+   977→                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-green-50 text-green-600"><FiFileText className="h-4 w-4" /></span>
+   978→                    <div className="min-w-0">
+   979→                      <p className="text-[11px] font-bold text-slate-900">{r.requisitionId || 'REQUISITION'}</p>
+   980→                      <h2 className="truncate text-base font-bold tracking-tight text-slate-900">{r.designation?.title || r.positionTitle || 'Position not specified'}</h2>
+   981→                      <p className="mt-px text-[11px] text-slate-500">{r.department?.name || 'Department not specified'}</p>
+   982→                    </div>
+   983→                  </div>
+   984→                  <span className="shrink-0"><span className="inline-flex items-center gap-1 rounded-md bg-red-100 px-2 py-0.5 text-[10px] font-bold text-red-600"><span className="capitalize">{r.priority}</span><span>Priority</span></span></span>
+   985→                </div>
+   986→
+   987→                {/* Mini stat tiles */}
+   988→                <div className="mt-2.5 grid grid-cols-2 gap-2 lg:grid-cols-4">
+   989→                  <StatTile label="Openings" value={String(r.numberOfOpenings)} icon={<FiUsers className="h-3.5 w-3.5 text-green-600" />} />
+   990→                  <StatTile label="Salary Budget" value={r.salaryBudget || 'Not specified'} icon={<FiDollarSign className="h-3.5 w-3.5 text-amber-500" />} />
+   991→                  <StatTile label="Closing Date" value={r.expectedJoiningDate ? new Date(r.expectedJoiningDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Not specified'} icon={<FiCalendar className="h-3.5 w-3.5 text-green-600" />} />
+   992→                  <StatTile label="Interview Rounds" value={String(parseInterviewPlan(r.interviewPlan || '[]').length)} icon={<FiLayers className="h-3.5 w-3.5 text-green-600" />} />
+   993→                </div>
+   994→
+   995→                {/* Required skills */}
+   996→                <div className="mt-2.5">
+   997→                  <h3 className="text-[11px] font-bold text-slate-900">Required Skills</h3>
+   998→                  <div className="mt-1 flex flex-wrap gap-1">
+   999→                    {skillList.length > 0 ? skillList.map((skill) => <span key={skill} className="rounded-md bg-green-100 px-2 py-0.5 text-[10px] font-medium text-green-800">{skill}</span>) : <span className="text-[10px] text-slate-400">Not specified</span>}
+  1000→                  </div>
+  1001→                </div>
+  1002→
+  1003→                {/* Approval timeline (horizontal compact strip, replaces tall vertical) */}
+  1004→                <div className="mt-2.5">
+  1005→                  <h3 className="text-[11px] font-bold text-slate-900">Approval Timeline</h3>
+  1006→                  <div className="mt-1.5 flex items-center gap-1">
+  1007→                    {['Submitted', 'HR Review', 'Finance', 'Job Posting'].map((label, index) => {
+  1008→                      const done = index < stageIndex || (index === 3 && r.approvalStatus === 'budget_approved');
+  1009→                      const current = index === stageIndex && r.approvalStatus !== 'budget_approved';
+  1010→                      const isLast = index === 3;
+  1011→                      return (
+  1012→                        <div key={label} className="flex items-center gap-1 flex-1">
+  1013→                          <div className="flex items-center gap-1">
+  1014→                            <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${isFailed && current ? 'border-red-500 bg-red-50 text-red-600' : done ? 'border-green-600 bg-green-600 text-white' : current ? 'border-green-500 bg-white' : 'border-slate-300 bg-white'}`}>
+  1015→                              {done ? <FiCheck className="h-2.5 w-2.5" /> : <span className={`h-1.5 w-1.5 rounded-full ${current ? 'bg-green-500' : 'bg-slate-200'}`} />}
+  1016→                            </span>
+  1017→                            <span className={`text-[9px] font-semibold ${current || done ? 'text-slate-900' : 'text-slate-500'}`}>{label}</span>
+  1018→                          </div>
+  1019→                          {!isLast && <span className={`h-px flex-1 ${done ? 'bg-green-500' : 'bg-slate-200'}`} />}
+  1020→                        </div>
+  1021→                      );
+  1022→                    })}
+  1023→                  </div>
+  1024→                </div>
+  1025→
+  1026→                {/* Full details (toggled by View Full Details) */}
+  1027→                {showFullDetails && (
+  1028→                  <div className="mt-2.5 grid auto-rows-fr gap-2 border-t border-slate-100 pt-2.5 sm:grid-cols-2">
+  1029→                    <DetailField label="Experience" value={r.experienceRequired || 'Not specified'} />
+  1030→                    <DetailField label="Qualification" value={r.qualification || 'Not specified'} />
+  1031→                    <DetailField label="Position Type" value={r.positionType || 'Not specified'} capitalize />
+  1032→                    <DetailField label="Employment Type" value={r.employmentType || 'Not specified'} capitalize />
+  1033→                  </div>
+  1034→                )}
+  1035→
+  1036→                {/* Approval history */}
+  1037→                {approvalHistory.length > 0 && !showFullDetails && <details className="group mt-2.5 rounded-lg border border-slate-200 bg-slate-50"><summary className="flex cursor-pointer list-none items-center justify-between px-2.5 py-1.5 text-[11px] font-semibold text-slate-700"><span>Approval history ({approvalHistory.length})</span><span className="text-slate-400 transition group-open:rotate-90">›</span></summary><div className="max-h-32 space-y-1.5 overflow-y-auto border-t border-slate-200 p-2">{approvalHistory.map((h) => <div key={h.id} className="rounded-md border border-slate-100 bg-white p-2 text-[10px]"><p className="text-slate-700">{h.details}</p><p className="mt-px text-slate-400">{new Date(h.createdAt).toLocaleString('en-IN')}</p></div>)}</div></details>}
+  1038→
+  1039→                {/* Actions */}
+  1040→                <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2.5">
+  1041→                  {(() => { const actions = detailActions(r); return actions.length > 0 ? actions : <span className="text-[11px] text-slate-400">No actions available for your role at this stage.</span>; })()}
+  1042→                  <button type="button" onClick={() => setShowFullDetails((v) => !v)} className="inline-flex items-center gap-1 rounded-md border border-green-600 bg-white px-2.5 py-1 text-[11px] font-bold text-green-700 transition hover:bg-green-50">
+  1043→                    <FiExternalLink className="h-3 w-3" />{showFullDetails ? 'Hide' : 'View Full Details'}
+  1044→                  </button>
+  1045→                  {(r.approvalStatus === 'draft' || r.approvalStatus === 'returned') && <button type="button" onClick={() => handleEdit(r)} className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold text-slate-700 transition hover:bg-slate-50"><FiEdit2 className="h-3 w-3" /> Edit</button>}
+  1046→                  {r.approvalStatus === 'draft' && <button type="button" onClick={() => setDeleteConfirmId(r.id)} className="inline-flex items-center gap-1 rounded-md border border-red-300 bg-white px-2 py-1 text-[11px] font-bold text-red-600 transition hover:bg-red-50"><FiTrash2 className="h-3 w-3" /> Delete</button>}
+  1047→                </div>
+  1048→                {deleteConfirmId === r.id && <div className="mt-2 flex flex-col gap-2 rounded-lg border border-red-200 bg-red-50 p-2 sm:flex-row sm:items-center sm:justify-between"><p className="text-[10px] font-semibold text-red-700">Delete this draft requisition permanently?</p><div className="flex gap-1.5"><button type="button" onClick={() => setDeleteConfirmId(null)} className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[10px] font-semibold">Cancel</button><button type="button" onClick={() => handleDelete(r.id)} disabled={deleting} className="rounded-md bg-red-600 px-2 py-1 text-[10px] font-semibold text-white disabled:opacity-50">{deleting ? 'Deleting…' : 'Delete Draft'}</button></div></div>}
+  1049→              </div>;
+  1050→            })()}
+  1051→          </div>
+  1052→        </div>
+  1053→      </section>
+  1054→
+  1055→      {/* Hidden legacy sections kept for parity (table / mobile cards / old view panel) */}
+  1056→      {viewingId && (() => {
+  1057→        const item = requisitions.find(i => i.id === viewingId);
+  1058→        if (!item) return null;
+  1059→        return (
+  1060→          <div className="hidden">
+  1061→            <div className="p-6">
+  1062→              <div className="flex items-center justify-between mb-6">
+  1063→                <h2 className="text-lg font-semibold text-thb-text-primary">Requisition Details</h2>
+  1064→                <div className="flex items-center gap-2">
+  1065→                  {(item.approvalStatus === 'draft' || item.approvalStatus === 'returned') && (
+  1066→                    <button onClick={() => handleEdit(item)} className="px-3 py-1.5 rounded-lg bg-green-500 text-white text-xs font-medium hover:bg-green-600 transition-colors flex items-center gap-1"><FiEdit2 className="w-3.5 h-3.5" />Edit</button>
+  1067→                  )}
+  1068→                  <button onClick={() => setViewingId(null)} className="p-2 rounded-lg text-thb-text-muted hover:text-thb-text-primary hover:bg-slate-100 transition-colors"><FiX className="w-5 h-5" /></button>
+  1069→                </div>
+  1070→              </div>
+  1071→              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+  1072→                <div><span className="text-xs font-medium text-thb-text-secondary">Req ID</span><p className="text-sm font-medium text-thb-text-primary mt-0.5">{item.requisitionId || '—'}</p></div>
+  1073→                <div><span className="text-xs font-medium text-thb-text-secondary">Department</span><p className="text-sm font-medium text-thb-text-primary mt-0.5">{item.department?.name || '—'}</p></div>
+  1074→                <div><span className="text-xs font-medium text-thb-text-secondary">Designation</span><p className="text-sm font-medium text-thb-text-primary mt-0.5">{item.designation?.title || '—'}</p></div>
+  1075→                <div><span className="text-xs font-medium text-thb-text-secondary">Position Type</span><p className="text-sm font-medium text-thb-text-primary mt-0.5 capitalize">{item.positionType || '—'}</p></div>
+  1076→                <div><span className="text-xs font-medium text-thb-text-secondary">Openings</span><p className="text-sm font-medium text-thb-text-primary mt-0.5">{item.numberOfOpenings}</p></div>
+  1077→                <div><span className="text-xs font-medium text-thb-text-secondary">Employment</span><p className="text-sm font-medium text-thb-text-primary mt-0.5 capitalize">{item.employmentType}</p></div>
+  1078→                <div><span className="text-xs font-medium text-thb-text-secondary">Priority</span><p className="mt-0.5"><span className={getPriorityBadge(item.priority)}>{item.priority}</span></p></div>
+  1079→                <div><span className="text-xs font-medium text-thb-text-secondary">Approval Status</span><p className="mt-0.5"><span className={getApprovalBadge(item.approvalStatus)}>{getApprovalLabel(item.approvalStatus)}</span></p></div>
+  1080→                <div><span className="text-xs font-medium text-thb-text-secondary">Status</span><p className="mt-0.5"><span className={getStatusBadge(item.status)}>{item.status}</span></p></div>
+  1081→                <div><span className="text-xs font-medium text-thb-text-secondary">Skills Required</span><p className="text-sm font-medium text-thb-text-primary mt-0.5">{item.skillsRequired || '—'}</p></div>
+  1082→                <div><span className="text-xs font-medium text-thb-text-secondary">Experience</span><p className="text-sm font-medium text-thb-text-primary mt-0.5">{item.experienceRequired || '—'}</p></div>
+  1083→                <div><span className="text-xs font-medium text-thb-text-secondary">Qualification</span><p className="text-sm font-medium text-thb-text-primary mt-0.5">{item.qualification || '—'}</p></div>
+  1084→                <div><span className="text-xs font-medium text-thb-text-secondary">Salary Budget</span><p className="text-sm font-medium text-thb-text-primary mt-0.5">{item.salaryBudget || '—'}</p></div>
+  1085→                <div><span className="text-xs font-medium text-thb-text-secondary">Position Closing Date</span><p className="text-sm font-medium text-thb-text-primary mt-0.5">{item.expectedJoiningDate ? new Date(item.expectedJoiningDate).toLocaleDateString() : '—'}</p></div>
+  1086→              </div>
+  1087→              {approvalHistory.length > 0 && (
+  1088→                <div className="mt-6 pt-4 border-t border-thb-border">
+  1089→                  <h3 className="text-sm font-semibold text-thb-text-primary mb-3 flex items-center gap-2"><FiClock className="w-4 h-4" />Approval History</h3>
+  1090→                  <div className="space-y-2 max-h-48 overflow-y-auto">
+  1091→                    {approvalHistory.map((h) => (
+  1092→                      <div key={h.id} className="text-xs flex items-start gap-2 p-2 rounded-lg bg-slate-50">
+  1093→                        <span className="text-thb-text-muted whitespace-nowrap">{new Date(h.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</span>
+  1094→                        <span className="text-thb-text-secondary flex-1">{h.details}</span>
+  1095→                      </div>
+  1096→                    ))}
+  1097→                  </div>
+  1098→                </div>
+  1099→              )}
+  1100→              <div className="mt-6 pt-4 border-t border-thb-border">
+  1101→                <h3 className="text-sm font-semibold text-thb-text-primary mb-3">Actions</h3>
+  1102→                {getApprovalButtons(item)}
+  1103→              </div>
+  1104→            </div>
+  1105→          </div>
+  1106→        );
+  1107→      })()}
+  1108→
+  1109→      {/* Embedded Form */}
+  1110→    </div>
+  1111→  );
+  1112→}
+
+[showing lines 821-1112 of 1113; use offset=1113 with limit to continue reading]

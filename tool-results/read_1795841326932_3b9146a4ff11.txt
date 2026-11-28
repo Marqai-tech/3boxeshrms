@@ -1,0 +1,735 @@
+     1→'use client';
+     2→
+     3→import { useEffect, useState, useMemo, Suspense } from 'react';
+     4→import { useRouter } from 'next/navigation';
+     5→import {
+     6→  FiBriefcase, FiFileText, FiCalendar, FiClock,
+     7→  FiUserCheck, FiTrendingUp, FiPieChart,
+     8→  FiPlus, FiUsers, FiEye, FiLayers, FiSend,
+     9→  FiBarChart2, FiChevronRight, FiVideo, FiPhone,
+    10→  FiMapPin, FiStar, FiUserPlus, FiGrid, FiSettings,
+    11→} from 'react-icons/fi';
+    12→import ModuleDashboardShell, { DashboardTabConfig } from '@/components/ModuleDashboardShell';
+    13→import {
+    14→  BarChart, Bar, AreaChart, Area, PieChart, Pie, Cell,
+    15→  ResponsiveContainer, Tooltip, XAxis, YAxis, CartesianGrid,
+    16→} from 'recharts';
+    17→import { useAuthStore } from '@/store/authStore';
+    18→import { useCompanyContextStore } from '@/store/companyContextStore';
+    19→/* Task 156-b — shared SmartHR widgets so this module dashboard matches the
+    20→   SmartHR design system (same banner / stat cards / panels as /dashboard). */
+    21→import {
+    22→  Panel, StatCard, StatSkeleton,
+    23→} from '@/components/dashboard/smarthr-widgets';
+    24→
+    25→/* ═══════════════ helpers ═══════════════ */
+    26→
+    27→function getAuthHeaders() {
+    28→  const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
+    29→  return {
+    30→    'Content-Type': 'application/json',
+    31→    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    32→  };
+    33→}
+    34→
+    35→/** Pretty-print an application source value for charts. */
+    36→function sourceLabel(source: string | null | undefined): string {
+    37→  if (!source) return 'Other';
+    38→  const map: Record<string, string> = {
+    39→    linkedin: 'LinkedIn', naukri: 'Naukri', referral: 'Referral', website: 'Website',
+    40→    indeed: 'Indeed', campus: 'Campus', portal: 'Portal', other: 'Other',
+    41→  };
+    42→  const key = source.toLowerCase();
+    43→  if (map[key]) return map[key];
+    44→  return source.charAt(0).toUpperCase() + source.slice(1);
+    45→}
+    46→
+    47→const COLORS = {
+    48→  indigo: '#6366F1',
+    49→  emerald: '#10B981',
+    50→  amber: '#F59E0B',
+    51→  pink: '#EC4899',
+    52→  cyan: '#06B6D4',
+    53→  violet: '#8B5CF6',
+    54→};
+    55→
+    56→const PIE_COLORS = [
+    57→  COLORS.indigo, COLORS.emerald, COLORS.amber,
+    58→  COLORS.pink, COLORS.cyan, COLORS.violet,
+    59→];
+    60→
+    61→/* ═══════════════ initial state — ALL data comes live from /api/recruitment ═══════════════
+    62→   GOLDEN RULE: no demo/sample values anywhere. Stats start at 0, charts at empty,
+    63→   and are overwritten exclusively by real tenant API data. */
+    64→
+    65→const INITIAL_STATS = [
+    66→  { key: 'openPositions', label: 'Open Positions', value: 0, trend: 0, icon: FiBriefcase, color: COLORS.indigo },
+    67→  { key: 'totalApplications', label: 'Total Applications', value: 0, trend: 0, icon: FiFileText, color: COLORS.emerald },
+    68→  { key: 'interviewsScheduled', label: 'Interviews Scheduled', value: 0, trend: 0, icon: FiCalendar, color: COLORS.amber },
+    69→  { key: 'offersPending', label: 'Offers Pending', value: 0, trend: 0, icon: FiClock, color: COLORS.pink },
+    70→  { key: 'hiresThisMonth', label: 'Hires This Month', value: 0, trend: 0, icon: FiUserCheck, color: COLORS.cyan },
+    71→  { key: 'avgTimeToHire', label: 'Avg Time-to-Hire', value: 0, trend: 0, suffix: ' days', icon: FiTrendingUp, color: COLORS.violet },
+    72→];
+    73→
+    74→/* Task 156-b — rotating SmartHR pastel accents for the KPI row
+    75→   (royal → emerald → orange → rose → info → violet), keyed by stat key. */
+    76→const STAT_ACCENTS: Record<string, { bg: string; ring: string }> = {
+    77→  openPositions:       { bg: 'bg-[#3A57C4]/10 text-[#3A57C4]', ring: 'ring-[#3A57C4]/20' },
+    78→  totalApplications:   { bg: 'bg-[#10B981]/10 text-[#10B981]', ring: 'ring-[#10B981]/20' },
+    79→  interviewsScheduled: { bg: 'bg-[#FF9B44]/15 text-[#FF9B44]', ring: 'ring-[#FF9B44]/20' },
+    80→  offersPending:       { bg: 'bg-[#F43F5E]/10 text-[#F43F5E]', ring: 'ring-[#F43F5E]/20' },
+    81→  hiresThisMonth:      { bg: 'bg-[#009EFB]/10 text-[#009EFB]', ring: 'ring-[#009EFB]/20' },
+    82→  avgTimeToHire:       { bg: 'bg-[#6C4FD6]/10 text-[#6C4FD6]', ring: 'ring-[#6C4FD6]/20' },
+    83→};
+    84→
+    85→const QUICK_ACTIONS = [
+    86→  { label: 'Post New Job', icon: FiPlus, color: COLORS.indigo, href: '/job-portal' },
+    87→  { label: 'Schedule Interview', icon: FiCalendar, color: COLORS.emerald, href: '/interviews' },
+    88→  { label: 'Review Applications', icon: FiEye, color: COLORS.amber, href: '/recruitment' },
+    89→  { label: 'Talent Pool', icon: FiUsers, color: COLORS.pink, href: '/recruitment/talent-pool' },
+    90→  { label: 'Offer Management', icon: FiSend, color: COLORS.cyan, href: '/offers' },
+    91→  { label: 'Analytics', icon: FiBarChart2, color: COLORS.violet, href: '/recruitment/analytics' },
+    92→];
+    93→
+    94→/* ═══════════════ types ═══════════════ */
+    95→
+    96→/* Renamed StatItem (Task 156-b) — the shared StatCard widget is imported above. */
+    97→interface StatItem {
+    98→  key: string;
+    99→  label: string;
+   100→  value: number;
+   101→  trend: number;
+   102→  suffix?: string;
+   103→  icon: React.ComponentType<{ className?: string }>;
+   104→  color: string;
+   105→}
+   106→
+   107→interface Application {
+   108→  id: string;
+   109→  candidate: string;
+   110→  role: string;
+   111→  source: string;
+   112→  status: string;
+   113→  appliedDate: string;
+   114→}
+   115→
+   116→interface Interview {
+   117→  id: string;
+   118→  date: string;
+   119→  time: string;
+   120→  candidate: string;
+   121→  interviewer: string;
+   122→  type: string;
+   123→}
+   124→
+   125→interface QuickAction {
+   126→  label: string;
+   127→  icon: React.ComponentType<{ className?: string }>;
+   128→  color: string;
+   129→  href: string;
+   130→}
+   131→
+   132→/* ═══════════════ skeletons ═══════════════ */
+   133→
+   134→/* Task 156-b — local StatSkeleton removed in favour of the shared widget.
+   135→   Chart / table / list skeletons restyled to the SmartHR white card look. */
+   136→
+   137→function ChartSkeleton({ height = 'h-64' }: { height?: string }) {
+   138→  return (
+   139→    <div className={`bg-white rounded-2xl p-5 border border-slate-100 shadow-sm animate-pulse ${height}`}>
+   140→      <div className="w-36 h-5 rounded bg-slate-200 mb-4" />
+   141→      <div className="flex-1 rounded bg-slate-50" />
+   142→    </div>
+   143→  );
+   144→}
+   145→
+   146→function TableSkeleton() {
+   147→  return (
+   148→    <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm animate-pulse">
+   149→      <div className="w-40 h-5 rounded bg-slate-200 mb-4" />
+   150→      {[...Array(5)].map((_, i) => (
+   151→        <div key={i} className="flex gap-4 mb-3">
+   152→          <div className="w-28 h-4 rounded bg-slate-100" />
+   153→          <div className="w-24 h-4 rounded bg-slate-50" />
+   154→          <div className="w-16 h-5 rounded-full bg-slate-100" />
+   155→          <div className="w-20 h-4 rounded bg-slate-50" />
+   156→        </div>
+   157→      ))}
+   158→    </div>
+   159→  );
+   160→}
+   161→
+   162→function ListSkeleton() {
+   163→  return (
+   164→    <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm animate-pulse">
+   165→      <div className="w-40 h-5 rounded bg-slate-200 mb-4" />
+   166→      {[...Array(5)].map((_, i) => (
+   167→        <div key={i} className="flex gap-3 mb-4 items-center">
+   168→          <div className="w-8 h-8 rounded-full bg-slate-200" />
+   169→          <div className="flex-1 space-y-2">
+   170→            <div className="w-28 h-3 rounded bg-slate-100" />
+   171→            <div className="w-20 h-3 rounded bg-slate-50" />
+   172→          </div>
+   173→          <div className="w-16 h-5 rounded-full bg-slate-100" />
+   174→        </div>
+   175→      ))}
+   176→    </div>
+   177→  );
+   178→}
+   179→
+   180→/* ═══════════════ custom tooltip ═══════════════ */
+   181→
+   182→function CustomTooltip({ active, payload, label }: { active?: boolean; payload?: Array<{ value: number; name: string; color: string }>; label?: string }) {
+   183→  if (!active || !payload?.length) return null;
+   184→  return (
+   185→    <div className="bg-white border border-slate-200 rounded-lg shadow-lg px-3 py-2 text-xs">
+   186→      <p className="font-semibold text-thb-text-primary mb-1">{label}</p>
+   187→      {payload.map((p, i) => (
+   188→        <p key={i} className="text-thb-text-secondary" style={{ color: p.color }}>
+   189→          {p.name}: <span className="font-bold">{p.value.toLocaleString()}</span>
+   190→        </p>
+   191→      ))}
+   192→    </div>
+   193→  );
+   194→}
+   195→
+   196→/* ═══════════════ source badge ═══════════════ */
+   197→
+   198→function SourceBadge({ source }: { source: string }) {
+   199→  const map: Record<string, { bg: string; text: string; dot: string }> = {
+   200→    LinkedIn: { bg: 'bg-green-50', text: 'text-green-700', dot: 'bg-green-500' },
+   201→    Naukri:   { bg: 'bg-emerald-50', text: 'text-emerald-700', dot: 'bg-emerald-500' },
+   202→    Referral: { bg: 'bg-emerald-50', text: 'text-emerald-700', dot: 'bg-emerald-500' },
+   203→    Direct:   { bg: 'bg-amber-50', text: 'text-amber-700', dot: 'bg-amber-500' },
+   204→    Campus:   { bg: 'bg-teal-50', text: 'text-teal-700', dot: 'bg-teal-500' },
+   205→  };
+   206→  const cls = map[source] || { bg: 'bg-slate-50', text: 'text-slate-600', dot: 'bg-slate-400' };
+   207→  return (
+   208→    <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${cls.bg} ${cls.text}`}>
+   209→      <span className={`w-1.5 h-1.5 rounded-full ${cls.dot}`} />
+   210→      {source}
+   211→    </span>
+   212→  );
+   213→}
+   214→
+   215→/* ═══════════════ application status badge ═══════════════ */
+   216→
+   217→function AppStatusBadge({ status }: { status: string }) {
+   218→  const map: Record<string, { bg: string; text: string }> = {
+   219→    New:         { bg: 'bg-slate-50', text: 'text-slate-600' },
+   220→    Screening:   { bg: 'bg-green-50', text: 'text-green-700' },
+   221→    Shortlisted: { bg: 'bg-cyan-50', text: 'text-cyan-700' },
+   222→    Interview:   { bg: 'bg-amber-50', text: 'text-amber-700' },
+   223→    'Offer Sent':{ bg: 'bg-emerald-50', text: 'text-emerald-700' },
+   224→    Rejected:    { bg: 'bg-red-50', text: 'text-red-600' },
+   225→    Hired:       { bg: 'bg-green-50', text: 'text-green-700' },
+   226→  };
+   227→  const cls = map[status] || map.New;
+   228→  return (
+   229→    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${cls.bg} ${cls.text}`}>
+   230→      {status}
+   231→    </span>
+   232→  );
+   233→}
+   234→
+   235→/* ═══════════════ interview type badge ═══════════════ */
+   236→
+   237→function InterviewTypeBadge({ type }: { type: string }) {
+   238→  const map: Record<string, { bg: string; text: string; icon: React.ComponentType<{ className?: string }> }> = {
+   239→    Technical:  { bg: 'bg-emerald-50', text: 'text-emerald-700', icon: FiLayers },
+   240→    Behavioral: { bg: 'bg-pink-50', text: 'text-pink-700', icon: FiStar },
+   241→    Video:      { bg: 'bg-cyan-50', text: 'text-cyan-700', icon: FiVideo },
+   242→    Phone:      { bg: 'bg-amber-50', text: 'text-amber-700', icon: FiPhone },
+   243→    Panel:      { bg: 'bg-teal-50', text: 'text-teal-700', icon: FiUsers },
+   244→  };
+   245→  const cfg = map[type] || { bg: 'bg-slate-50', text: 'text-slate-600', icon: FiMapPin };
+   246→  const Icon = cfg.icon;
+   247→  return (
+   248→    <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${cfg.bg} ${cfg.text}`}>
+   249→      <Icon className="w-3 h-3" />
+   250→      {type}
+   251→    </span>
+   252→  );
+   253→}
+   254→
+   255→/* ── Placeholder Tabs ── */
+   256→
+   257→const recruitmentTabs: DashboardTabConfig[] = [
+   258→  { label: 'Overview', key: 'overview', icon: <FiGrid className="w-4 h-4" /> },
+   259→  { label: 'Reports', key: 'reports', icon: <FiFileText className="w-4 h-4" />, isNew: true },
+   260→  { label: 'Settings', key: 'settings', icon: <FiSettings className="w-4 h-4" />, isNew: true },
+   261→];
+   262→
+   263→function RecruitmentReportsPlaceholder() {
+   264→  return (
+   265→    <div className="flex flex-col items-center py-8">
+   266→      <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-green-500 to-emerald-600 flex items-center justify-center shadow-lg mb-4">
+   267→        <FiFileText className="w-7 h-7 text-white" />
+   268→      </div>
+   269→      <h3 className="text-lg font-bold text-thb-text-primary mb-1">Reports & Analytics</h3>
+   270→      <p className="text-sm text-thb-text-secondary text-center max-w-md mb-4">
+   271→        Hiring analytics, pipeline reports, and recruitment metrics
+   272→      </p>
+   273→      <a href="/recruitment/reports" className="inline-flex items-center gap-2 px-5 py-2.5 bg-green-500 hover:bg-green-600 text-white rounded-lg text-sm font-medium transition-colors">
+   274→        <FiBarChart2 className="w-4 h-4" /> Go to Reports
+   275→      </a>
+   276→    </div>
+   277→  );
+   278→}
+   279→
+   280→function RecruitmentSettingsPlaceholder() {
+   281→  return (
+   282→    <div className="flex flex-col items-center py-8">
+   283→      <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-slate-500 to-slate-700 flex items-center justify-center shadow-lg mb-4">
+   284→        <FiSettings className="w-7 h-7 text-white" />
+   285→      </div>
+   286→      <h3 className="text-lg font-bold text-thb-text-primary mb-1">Settings & Configuration</h3>
+   287→      <p className="text-sm text-thb-text-secondary text-center max-w-md mb-4">
+   288→        Configure hiring workflows, approval chains, and recruitment preferences
+   289→      </p>
+   290→      <a href="/recruitment/settings" className="inline-flex items-center gap-2 px-5 py-2.5 bg-green-500 hover:bg-green-600 text-white rounded-lg text-sm font-medium transition-colors">
+   291→        <FiSettings className="w-4 h-4" /> Go to Settings
+   292→      </a>
+   293→    </div>
+   294→  );
+   295→}
+   296→
+   297→function RecruitmentPageContent() {
+   298→  return (
+   299→    <ModuleDashboardShell
+   300→      moduleKey="recruitment"
+   301→      moduleLabel="Recruitment"
+   302→      title="Recruitment Dashboard"
+   303→      trail={['Recruitment', 'Dashboard']}
+   304→      moduleIcon={<FiUserPlus className="w-5 h-5 text-white" />}
+   305→      gradientColor="from-teal-500 to-teal-600"
+   306→      tabs={recruitmentTabs}
+   307→      overviewContent={<RecruitmentContent />}
+   308→      children={{
+   309→        reports: <RecruitmentReportsPlaceholder />,
+   310→        settings: <RecruitmentSettingsPlaceholder />,
+   311→      }}
+   312→    />
+   313→  );
+   314→}
+   315→
+   316→export default function RecruitmentDashboardPage() {
+   317→  return (
+   318→    <Suspense fallback={<div className="flex items-center justify-center py-20"><div className="animate-spin w-8 h-8 border-2 border-teal-500 border-t-transparent rounded-full" /></div>}>
+   319→      <RecruitmentPageContent />
+   320→    </Suspense>
+   321→  );
+   322→}
+   323→
+   324→/* ── Recruitment Content ── */
+   325→
+   326→function RecruitmentContent() {
+   327→  const { user } = useAuthStore();
+   328→  const { selectedCompany } = useCompanyContextStore();
+   329→  const router = useRouter();
+   330→
+   331→  const [loading, setLoading] = useState(true);
+   332→  const [stats, setStats] = useState<StatItem[]>(INITIAL_STATS.map(s => ({ ...s })));
+   333→  const [pipelineData, setPipelineData] = useState<Array<{ stage: string; count: number }>>([]);
+   334→  const [sourceData, setSourceData] = useState<Array<{ name: string; value: number }>>([]);
+   335→  const [monthlyTrend, setMonthlyTrend] = useState<Array<{ month: string; applications: number }>>([]);
+   336→  const [recentApplications, setRecentApplications] = useState<Application[]>([]);
+   337→  const [upcomingInterviews, setUpcomingInterviews] = useState<Interview[]>([]);
+   338→  const [quickActions] = useState<QuickAction[]>(QUICK_ACTIONS);
+   339→
+   340→  const companyName = selectedCompany?.name || user?.company?.name || '3Boxes Tech';
+   341→
+   342→  /* ─── fetch data ─── */
+   343→  useEffect(() => {
+   344→    let cancelled = false;
+   345→
+   346→    async function fetchData() {
+   347→      setLoading(true);
+   348→      try {
+   349→        const headers = getAuthHeaders();
+   350→        const companyId = selectedCompany?.id;
+   351→
+   352→        // Fetch recruitment dashboard data
+   353→        const recRes = await fetch(`/api/recruitment${companyId ? `?companyId=${companyId}` : ''}`, { headers });
+   354→        if (!cancelled && recRes.ok) {
+   355→          const recJson = await recRes.json();
+   356→
+   357→          // Map recruitment stats
+   358→          if (recJson.stats) {
+   359→            setStats(prev => prev.map(card => {
+   360→              const s = recJson.stats;
+   361→              switch (card.key) {
+   362→                case 'openPositions':     return { ...card, value: s.openPositions ?? card.value };
+   363→                case 'totalApplications': return { ...card, value: s.totalApplications ?? card.value };
+   364→                case 'interviewsScheduled': return { ...card, value: s.interviewsScheduled ?? card.value };
+   365→                case 'offersPending':     return { ...card, value: s.offersPending ?? card.value };
+   366→                case 'hiresThisMonth':    return { ...card, value: s.hiresThisMonth ?? card.value };
+   367→                case 'avgTimeToHire':     return { ...card, value: s.avgTimeToHire ?? 0 };
+   368→                default: return card;
+   369→              }
+   370→            }));
+   371→          }
+   372→
+   373→          // Overwrite unconditionally — empty API data must clear stale values
+   374→          setPipelineData((recJson.pipelineData || []).map((p: { stage: string; count: number }) => ({ stage: p.stage, count: p.count })));
+   375→          setSourceData((recJson.sourceData || []).map((s: { source: string; count: number }) => ({ name: sourceLabel(s.source), value: s.count })));
+   376→          setMonthlyTrend((recJson.monthlyTrend || []).map((m: { month: string; applications: number }) => ({ month: m.month, applications: m.applications })));
+   377→          setRecentApplications((recJson.recentApplications || []).slice(0, 5).map((a: Record<string, unknown>) => ({
+   378→            id: String(a.id),
+   379→            candidate: String(a.candidateName || 'Unknown'),
+   380→            role: String(a.jobTitle || '—'),
+   381→            source: String(a.source || 'other'),
+   382→            status: String(a.status || 'applied'),
+   383→            appliedDate: a.appliedDate ? String(a.appliedDate) : '',
+   384→          })));
+   385→          setUpcomingInterviews((recJson.upcomingInterviews || []).slice(0, 5).map((iv: Record<string, unknown>) => ({
+   386→            id: String(iv.id),
+   387→            date: iv.date ? String(iv.date) : '',
+   388→            time: String(iv.time || ''),
+   389→            candidate: String(iv.candidateName || 'Candidate'),
+   390→            // Phase 15 fix: Show interviewer names instead of comma-separated IDs
+   391→            // The API returns user IDs — we can't resolve them here, so display count
+   392→            interviewer: String(iv.interviewer || '—').split(',').length > 1
+   393→              ? `${String(iv.interviewer || '—').split(',').length} panel members`
+   394→              : String(iv.interviewer || '—'),
+   395→            type: String(iv.type || 'Interview'),
+   396→          })));
+   397→        }
+   398→      } catch {
+   399→        // Keep zeros / empty lists — never fall back to sample data
+   400→      } finally {
+   401→        if (!cancelled) setLoading(false);
+   402→      }
+   403→    }
+   404→
+   405→    fetchData();
+   406→    return () => { cancelled = true; };
+   407→  }, [selectedCompany?.id, user?.company?.id]);
+   408→
+   409→  /* ─── pipeline conversion rates ─── */
+   410→  const pipelineConversion = useMemo(() => {
+   411→    if (!pipelineData.length) return [];
+   412→    const top = pipelineData[0].count;
+   413→    return pipelineData.map(stage => ({
+   414→      ...stage,
+   415→      rate: top > 0 ? Math.round((stage.count / top) * 100) : 0,
+   416→    }));
+   417→  }, [pipelineData]);
+   418→
+   419→  /* ─── render ─── */
+   420→  return (
+   421→    <div className="space-y-6 pb-8">
+   422→
+   423→      {/* Task 156 — header actions (moved from the old in-content banner; the shell now renders the SmartHR banner) */}
+   424→      <div className="flex items-center justify-between gap-2 flex-wrap -mt-1">
+   425→        <div className="flex items-center gap-2 flex-wrap">
+   426→          <span className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-white border border-slate-200 text-slate-700 shadow-sm">
+   427→            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+   428→            {companyName}
+   429→          </span>
+   430→          <span className="hidden md:inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-white border border-slate-200 text-slate-700 shadow-sm">
+   431→            {/* Phase 15 fix: Dynamic quarter instead of hardcoded "Q1 2026" */}
+   432→            {new Date().getFullYear()} Q{Math.floor(new Date().getMonth() / 3) + 1}
+   433→          </span>
+   434→        </div>
+   435→      </div>
+   436→
+   437→      {/* ═══════ Stat Cards — shared SmartHR StatCard (Task 156-b) ═══════ */}
+   438→      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+   439→        {loading
+   440→          ? [...Array(6)].map((_, i) => <StatSkeleton key={i} />)
+   441→          : stats.map((card) => {
+   442→              const Icon = card.icon;
+   443→              const isPositive = card.trend >= 0;
+   444→              const accent = STAT_ACCENTS[card.key] || STAT_ACCENTS.openPositions;
+   445→              return (
+   446→                <StatCard
+   447→                  key={card.key}
+   448→                  label={card.label}
+   449→                  value={`${card.value.toLocaleString()}${card.suffix || ''}`}
+   450→                  sub={`${isPositive ? '+' : '-'}${Math.abs(card.trend)}% trend`}
+   451→                  icon={<Icon className="w-5 h-5" />}
+   452→                  bg={accent.bg}
+   453→                  ring={accent.ring}
+   454→                />
+   455→              );
+   456→            })}
+   457→      </div>
+   458→
+   459→      {/* ═══════ Charts Row 1: Pipeline + Source ═══════ */}
+   460→      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+   461→        {/* Recruitment Pipeline — Funnel Bar Chart */}
+   462→        {loading ? (
+   463→          <ChartSkeleton />
+   464→        ) : (
+   465→          <Panel
+   466→            title="Recruitment Pipeline"
+   467→            icon={<FiBarChart2 className="w-4 h-4" />}
+   468→            accent="text-[#3A57C4]"
+   469→            action={<span className="text-[11px] text-slate-400 font-medium">Current Quarter</span>}
+   470→          >
+   471→            <ResponsiveContainer width="100%" height={280}>
+   472→              <BarChart data={pipelineConversion} margin={{ left: 0, right: 20, top: 5, bottom: 5 }}>
+   473→                <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" vertical={false} />
+   474→                <XAxis dataKey="stage" tick={{ fontSize: 11, fill: '#64748B' }} axisLine={false} tickLine={false} />
+   475→                <YAxis tick={{ fontSize: 11, fill: '#94A3B8' }} axisLine={false} tickLine={false} />
+   476→                <Tooltip content={<CustomTooltip />} />
+   477→                <Bar dataKey="count" radius={[6, 6, 0, 0]} barSize={48}>
+   478→                  {pipelineConversion.map((_, index) => {
+   479→                    const funnelColors = [COLORS.indigo, COLORS.cyan, COLORS.amber, COLORS.pink, COLORS.emerald];
+   480→                    return <Cell key={`pipe-${index}`} fill={funnelColors[index % funnelColors.length]} />;
+   481→                  })}
+   482→                </Bar>
+   483→              </BarChart>
+   484→            </ResponsiveContainer>
+   485→            {/* Conversion rate indicators */}
+   486→            <div className="flex items-center justify-between mt-3 px-2">
+   487→              {pipelineConversion.map((stage, index) => (
+   488→                <div key={stage.stage} className="text-center flex-1">
+   489→                  <p className="text-[10px] font-bold" style={{ color: [COLORS.indigo, COLORS.cyan, COLORS.amber, COLORS.pink, COLORS.emerald][index % 5] }}>
+   490→                    {stage.rate}%
+   491→                  </p>
+   492→                  <p className="text-[9px] text-thb-text-muted">{stage.stage}</p>
+   493→                </div>
+   494→              ))}
+   495→            </div>
+   496→          </Panel>
+   497→        )}
+   498→
+   499→        {/* Source Distribution — Pie Chart */}
+   500→        {loading ? (
+   501→          <ChartSkeleton />
+   502→        ) : (
+   503→          <Panel
+   504→            title="Source Distribution"
+   505→            icon={<FiPieChart className="w-4 h-4" />}
+   506→            accent="text-[#009EFB]"
+   507→            action={<span className="text-[11px] text-slate-400 font-medium">All Applications</span>}
+   508→          >
+   509→            <div className="flex items-center gap-6">
+   510→              <ResponsiveContainer width="100%" height={240}>
+   511→                <PieChart>
+   512→                  <Pie
+   513→                    data={sourceData}
+   514→                    cx="50%"
+   515→                    cy="50%"
+   516→                    innerRadius={60}
+   517→                    outerRadius={95}
+   518→                    paddingAngle={3}
+   519→                    dataKey="value"
+   520→                    stroke="none"
+   521→                  >
+   522→                    {sourceData.map((_, index) => (
+   523→                      <Cell key={`src-${index}`} fill={PIE_COLORS[index % PIE_COLORS.length]} />
+   524→                    ))}
+   525→                  </Pie>
+   526→                  <Tooltip
+   527→                    formatter={(value: number, name: string) => [`${value} apps`, name]}
+   528→                    contentStyle={{ fontSize: 12, borderRadius: 8, border: '1px solid #E2E8F0' }}
+   529→                  />
+   530→                </PieChart>
+   531→              </ResponsiveContainer>
+   532→              {/* Legend */}
+   533→              <div className="hidden md:flex flex-col gap-2.5 min-w-[140px]">
+   534→                {sourceData.map((item, index) => {
+   535→                  const total = sourceData.reduce((acc, s) => acc + s.value, 0);
+   536→                  const pct = total > 0 ? Math.round((item.value / total) * 100) : 0;
+   537→                  return (
+   538→                    <div key={item.name} className="flex items-center gap-2 text-xs">
+   539→                      <span className="w-2.5 h-2.5 rounded-sm flex-shrink-0" style={{ backgroundColor: PIE_COLORS[index % PIE_COLORS.length] }} />
+   540→                      <span className="text-thb-text-secondary truncate flex-1">{item.name}</span>
+   541→                      <span className="text-thb-text-primary font-semibold">{pct}%</span>
+   542→                    </div>
+   543→                  );
+   544→                })}
+   545→              </div>
+   546→            </div>
+   547→          </Panel>
+   548→        )}
+   549→      </div>
+   550→
+   551→      {/* ═══════ Monthly Applications Trend — Area Chart ═══════ */}
+   552→      {loading ? (
+   553→        <ChartSkeleton />
+   554→      ) : (
+   555→        <Panel
+   556→          title="Monthly Applications Trend"
+   557→          icon={<FiTrendingUp className="w-4 h-4" />}
+   558→          accent="text-[#6C4FD6]"
+   559→          action={<span className="text-[11px] text-slate-400 font-medium">Last 6 Months</span>}
+   560→        >
+   561→          <ResponsiveContainer width="100%" height={260}>
+   562→            <AreaChart data={monthlyTrend} margin={{ left: 0, right: 20, top: 5, bottom: 5 }}>
+   563→              <defs>
+   564→                <linearGradient id="appTrendGrad" x1="0" y1="0" x2="0" y2="1">
+   565→                  <stop offset="5%" stopColor={COLORS.indigo} stopOpacity={0.25} />
+   566→                  <stop offset="95%" stopColor={COLORS.indigo} stopOpacity={0.02} />
+   567→                </linearGradient>
+   568→              </defs>
+   569→              <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
+   570→              <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#94A3B8' }} axisLine={false} tickLine={false} />
+   571→              <YAxis tick={{ fontSize: 11, fill: '#94A3B8' }} axisLine={false} tickLine={false} />
+   572→              <Tooltip content={<CustomTooltip />} />
+   573→              <Area
+   574→                type="monotone"
+   575→                dataKey="applications"
+   576→                name="Applications"
+   577→                stroke={COLORS.indigo}
+   578→                strokeWidth={2.5}
+   579→                fill="url(#appTrendGrad)"
+   580→                dot={{ r: 4, fill: COLORS.indigo, stroke: '#fff', strokeWidth: 2 }}
+   581→                activeDot={{ r: 6, fill: COLORS.indigo, stroke: '#fff', strokeWidth: 2 }}
+   582→              />
+   583→            </AreaChart>
+   584→          </ResponsiveContainer>
+   585→        </Panel>
+   586→      )}
+   587→
+   588→      {/* ═══════ Recent Applications + Upcoming Interviews ═══════ */}
+   589→      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+   590→        {/* Recent Applications — 2 cols */}
+   591→        <div className="lg:col-span-2">
+   592→          {loading ? (
+   593→            <TableSkeleton />
+   594→          ) : (
+   595→            <Panel
+   596→              title="Recent Applications"
+   597→              icon={<FiFileText className="w-4 h-4" />}
+   598→              accent="text-[#10B981]"
+   599→              action={
+   600→                <button onClick={() => router.push('/recruitment')} className="text-xs text-[#3A57C4] font-semibold hover:underline flex items-center gap-1 cursor-pointer">
+   601→                  View All <FiChevronRight className="w-3 h-3" />
+   602→                </button>
+   603→              }
+   604→            >
+   605→              <div className="overflow-x-auto">
+   606→                <table className="w-full text-sm">
+   607→                  <thead>
+   608→                    <tr className="border-b border-thb-border">
+   609→                      <th className="text-left py-2.5 px-3 text-[11px] font-semibold text-thb-text-muted uppercase tracking-wider">Candidate</th>
+   610→                      <th className="text-left py-2.5 px-3 text-[11px] font-semibold text-thb-text-muted uppercase tracking-wider">Role</th>
+   611→                      <th className="text-left py-2.5 px-3 text-[11px] font-semibold text-thb-text-muted uppercase tracking-wider">Source</th>
+   612→                      <th className="text-left py-2.5 px-3 text-[11px] font-semibold text-thb-text-muted uppercase tracking-wider">Status</th>
+   613→                      <th className="text-left py-2.5 px-3 text-[11px] font-semibold text-thb-text-muted uppercase tracking-wider">Applied</th>
+   614→                    </tr>
+   615→                  </thead>
+   616→                  <tbody>
+   617→                    {recentApplications.length === 0 ? (
+   618→                      <tr><td colSpan={5} className="py-8 text-center text-sm text-thb-text-muted">No recent applications found.</td></tr>
+   619→                    ) : recentApplications.map((app) => (
+   620→                      <tr key={app.id} className="border-b border-slate-50 last:border-0 hover:bg-slate-50/50 transition-colors cursor-pointer" onClick={() => router.push('/recruitment')}>
+   621→                        <td className="py-3 px-3 font-medium text-thb-text-primary">{app.candidate}</td>
+   622→                        <td className="py-3 px-3 text-thb-text-secondary max-w-[180px] truncate">{app.role}</td>
+   623→                        <td className="py-3 px-3"><SourceBadge source={app.source} /></td>
+   624→                        <td className="py-3 px-3"><AppStatusBadge status={app.status} /></td>
+   625→                        <td className="py-3 px-3 text-thb-text-secondary text-xs whitespace-nowrap">
+   626→                          {new Date(app.appliedDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+   627→                        </td>
+   628→                      </tr>
+   629→                    ))}
+   630→                  </tbody>
+   631→                </table>
+   632→              </div>
+   633→            </Panel>
+   634→          )}
+   635→        </div>
+   636→
+   637→        {/* Upcoming Interviews — 1 col */}
+   638→        <div>
+   639→          {loading ? (
+   640→            <ListSkeleton />
+   641→          ) : (
+   642→            <Panel
+   643→              title="Upcoming Interviews"
+   644→              icon={<FiCalendar className="w-4 h-4" />}
+   645→              accent="text-[#FF9B44]"
+   646→              action={
+   647→                <div className="flex items-center gap-2">
+   648→                  <button onClick={() => router.push('/interviews')} className="text-xs text-[#3A57C4] font-semibold hover:underline flex items-center gap-1 cursor-pointer">
+   649→                    View All <FiChevronRight className="w-3 h-3" />
+   650→                  </button>
+   651→                  <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-[#10B981]/10 text-[#10B981] text-[10px] font-bold">
+   652→                    {upcomingInterviews.length}
+   653→                  </span>
+   654→                </div>
+   655→              }
+   656→            >
+   657→              <div className="space-y-3 max-h-[340px] overflow-y-auto pr-1">
+   658→                {upcomingInterviews.length === 0 ? (
+   659→                  <div className="py-8 text-center text-sm text-thb-text-muted">No upcoming interviews scheduled.</div>
+   660→                ) : upcomingInterviews.map((interview) => {
+   661→                  const dateObj = new Date(interview.date);
+   662→                  const dayLabel = dateObj.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+   663→                  return (
+   664→                    <div
+   665→                      key={interview.id}
+   666→                      className="rounded-xl border border-slate-100 p-3 hover:bg-slate-50/50 transition-colors cursor-pointer"
+   667→                      onClick={() => router.push('/interviews')}
+   668→                    >
+   669→                      <div className="flex items-start gap-3">
+   670→                        {/* Date indicator */}
+   671→                        <div className="flex flex-col items-center justify-center w-11 h-11 rounded-lg bg-emerald-50 flex-shrink-0">
+   672→                          <span className="text-[10px] font-bold text-emerald-600 leading-none">
+   673→                            {dateObj.toLocaleDateString('en-US', { weekday: 'short' })}
+   674→                          </span>
+   675→                          <span className="text-sm font-extrabold text-emerald-700 leading-tight">
+   676→                            {dateObj.getDate()}
+   677→                          </span>
+   678→                        </div>
+   679→
+   680→                        <div className="flex-1 min-w-0">
+   681→                          <div className="flex items-center justify-between gap-2 mb-1">
+   682→                            <p className="text-xs font-semibold text-thb-text-primary truncate">{interview.candidate}</p>
+   683→                            <InterviewTypeBadge type={interview.type} />
+   684→                          </div>
+   685→                          <div className="flex items-center gap-2 text-[11px] text-thb-text-secondary">
+   686→                            <FiClock className="w-3 h-3 flex-shrink-0" />
+   687→                            <span>{dayLabel} · {interview.time}</span>
+   688→                          </div>
+   689→                          <div className="flex items-center gap-2 text-[11px] text-thb-text-muted mt-0.5">
+   690→                            <FiUsers className="w-3 h-3 flex-shrink-0" />
+   691→                            <span>{interview.interviewer}</span>
+   692→                          </div>
+   693→                        </div>
+   694→                      </div>
+   695→                    </div>
+   696→                  );
+   697→                })}
+   698→              </div>
+   699→            </Panel>
+   700→          )}
+   701→        </div>
+   702→      </div>
+   703→
+   704→      {/* ═══════ Quick Actions ═══════ */}
+   705→      <Panel title="Quick Actions" icon={<FiGrid className="w-4 h-4" />} accent="text-[#FFC107]">
+   706→        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+   707→          {quickActions.map((action) => {
+   708→            const Icon = action.icon;
+   709→            return (
+   710→              <button
+   711→                key={action.label}
+   712→                onClick={() => window.location.href = action.href}
+   713→                className="group flex flex-col items-center gap-2.5 p-4 rounded-xl border border-slate-100 hover:border-slate-200 hover:shadow-sm transition-all bg-white text-center"
+   714→              >
+   715→                <div
+   716→                  className="w-11 h-11 rounded-xl flex items-center justify-center transition-transform group-hover:scale-110"
+   717→                  style={{ backgroundColor: `${action.color}12` }}
+   718→                >
+   719→                  <Icon className="w-5 h-5" style={{ color: action.color }} />
+   720→                </div>
+   721→                <span className="text-xs font-semibold text-thb-text-primary leading-tight">{action.label}</span>
+   722→              </button>
+   723→            );
+   724→          })}
+   725→        </div>
+   726→      </Panel>
+   727→
+   728→      {/* ═══════ Footer ═══════ */}
+   729→      <div className="text-center text-[11px] text-thb-text-muted pt-2">
+   730→        Powered by <span className="font-bold text-thb-text-secondary">3Boxes HRMS</span>
+   731→      </div>
+   732→    </div>
+   733→  );
+   734→}
+   735→

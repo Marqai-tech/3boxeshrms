@@ -1,0 +1,1113 @@
+     1→'use client';
+     2→
+     3→import { useEffect, useState, useCallback, useMemo } from 'react';
+     4→import { useRouter, useSearchParams } from 'next/navigation';
+     5→import {
+     6→  FiPlus, FiX, FiCheck, FiXCircle, FiAlertCircle, FiEdit2, FiTrash2,
+     7→  FiArrowLeft, FiRotateCcw, FiClock, FiSearch, FiBriefcase, FiCalendar,
+     8→  FiFileText, FiUsers, FiUser, FiDollarSign, FiLayers, FiExternalLink, FiCheckCircle, FiHome, FiVolume2,
+     9→} from 'react-icons/fi';
+    10→import toast from 'react-hot-toast';
+    11→import { useAuthStore } from '@/store/authStore';
+    12→import { useCompanyContextStore } from '@/store/companyContextStore';
+    13→
+    14→function getAuthHeaders() {
+    15→  const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
+    16→  return { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+    17→}
+    18→
+    19→interface Requisition {
+    20→  id: string; requisitionId: string; positionType: string; numberOfOpenings: number; employmentType: string; priority: string; approvalStatus: string; status: string; skillsRequired: string | null; experienceRequired: string | null; qualification: string | null; salaryBudget: string | null; expectedJoiningDate: string | null; interviewPlan?: string | null; companyId?: string; hiringManagerId?: string; positionTitle?: string;
+    21→  department?: { id?: string; name: string } | null; designation?: { id?: string; title: string } | null;
+    22→}
+    23→
+    24→interface ApprovalHistoryEntry {
+    25→  id: string; action: string; module: string; details: string; createdAt: string;
+    26→  user?: { name?: string; email?: string } | null;
+    27→}
+    28→
+    29→const HR_ROLES = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin'];
+    30→const FINANCE_ROLES = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'finance_admin'];
+    31→
+    32→const initialForm = {
+    33→  departmentId: '', designationId: '', positionTitle: '', positionType: 'new', numberOfOpenings: 1, employmentType: 'full-time', skillsRequired: '', experienceRequired: '', qualification: '', salaryBudget: '', priority: 'medium', expectedJoiningDate: '', reason: '', interviewPlan: JSON.stringify([{ sequence: 1, name: 'Technical Round 1', type: 'technical' }, { sequence: 2, name: 'HR Round', type: 'hr' }], null, 2),
+    34→};
+    35→
+    36→type InterviewPlanRow = { name: string; type: 'technical' | 'hr' | 'ai' | 'client' };
+    37→function parseInterviewPlan(value: string): InterviewPlanRow[] {
+    38→  try {
+    39→    const rows = JSON.parse(value || '[]');
+    40→    return Array.isArray(rows) ? rows.map((r: any) => ({ name: String(r.name || ''), type: r.type === 'offline_panel' ? 'client' : ['technical', 'hr', 'ai', 'client'].includes(r.type) ? r.type : 'technical' })) : [];
+    41→  } catch { return []; }
+    42→}
+    43→function serializeInterviewPlan(rows: InterviewPlanRow[]) { return JSON.stringify(rows.map((row, i) => ({ sequence: i + 1, ...row }))); }
+    44→
+    45→// Mock-screen status labels: the pill vocabulary matches the design —
+    46→// Draft (slate), Pending Approval (amber), In Finance Review (blue),
+    47→// Approved (green), Needs My Action (green, for returned items), Rejected (red).
+    48→function getApprovalLabel(status: string): string {
+    49→  const map: Record<string, string> = {
+    50→    draft: 'Draft',
+    51→    pending: 'Pending Approval',
+    52→    hr_approved: 'In Finance Review',
+    53→    budget_approved: 'Approved',
+    54→    rejected: 'Rejected',
+    55→    returned: 'Needs My Action',
+    56→  };
+    57→  return map[status] || status;
+    58→}
+    59→
+    60→// Short status label for the narrow list column — full label shown via tooltip.
+    61→function getApprovalShortLabel(status: string): string {
+    62→  if (/^tier_\d+_approved$/.test(status)) {
+    63→    const n = status.match(/^tier_(\d+)_approved$/)?.[1];
+    64→    return `Tier ${n} OK`;
+    65→  }
+    66→  const map: Record<string, string> = {
+    67→    draft: 'Draft',
+    68→    pending: 'Pending',
+    69→    manager_approved: 'Manager OK',
+    70→    hr_approved: 'In Review',
+    71→    budget_approved: 'Approved',
+    72→    rejected: 'Rejected',
+    73→    returned: 'Returned',
+    74→  };
+    75→  return map[status] || getApprovalLabel(status);
+    76→}
+    77→
+    78→function getApprovalBadge(status: string) {
+    79→  const map: Record<string, string> = {
+    80→    draft: 'inline-flex items-center whitespace-nowrap rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600',
+    81→    pending: 'inline-flex items-center whitespace-nowrap rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-700',
+    82→    hr_approved: 'inline-flex items-center whitespace-nowrap rounded-md bg-blue-100 px-2 py-0.5 text-[10px] font-semibold text-blue-700',
+    83→    budget_approved: 'inline-flex items-center whitespace-nowrap rounded-md bg-green-100 px-2 py-0.5 text-[10px] font-semibold text-green-700',
+    84→    rejected: 'inline-flex items-center whitespace-nowrap rounded-md bg-red-100 px-2 py-0.5 text-[10px] font-semibold text-red-700',
+    85→    returned: 'inline-flex items-center rounded-md bg-green-100 px-2.5 py-1 text-xs font-semibold text-green-700',
+    86→  };
+    87→  return map[status] || 'inline-flex items-center rounded-md bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600';
+    88→}
+    89→
+    90→function getPriorityBadge(priority: string) {
+    91→  const map: Record<string, string> = {
+    92→    low: 'inline-flex items-center whitespace-nowrap rounded-md bg-green-100 px-2 py-0.5 text-[10px] font-semibold text-green-700',
+    93→    medium: 'inline-flex items-center whitespace-nowrap rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-700',
+    94→    high: 'inline-flex items-center whitespace-nowrap rounded-md bg-red-100 px-2 py-0.5 text-[10px] font-semibold text-red-700',
+    95→    critical: 'inline-flex items-center whitespace-nowrap rounded-md bg-red-100 px-2 py-0.5 text-[10px] font-semibold text-red-700',
+    96→  };
+    97→  return map[priority] || 'inline-flex items-center rounded-md bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600';
+    98→}
+    99→
+   100→function getStatusBadge(status: string) {
+   101→  const map: Record<string, string> = {
+   102→    draft: 'inline-flex items-center rounded-md bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600',
+   103→    open: 'inline-flex items-center rounded-md bg-blue-100 px-2.5 py-1 text-xs font-semibold text-blue-700',
+   104→    approved: 'inline-flex items-center rounded-md bg-green-100 px-2.5 py-1 text-xs font-semibold text-green-700',
+   105→    cancelled: 'inline-flex items-center rounded-md bg-red-100 px-2.5 py-1 text-xs font-semibold text-red-700',
+   106→    closed: 'inline-flex items-center rounded-md bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600',
+   107→  };
+   108→  return map[status] || 'inline-flex items-center rounded-md bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600';
+   109→}
+   110→
+   111→// Detail mini-stat tile per the mock: white card, hairline border, small
+   112→// colored icon on top, gray label, bold value.
+   113→function StatTile({ label, value, icon }: { label: string; value: string; icon: React.ReactNode }) {
+   114→  return (
+   115→    <div className="min-w-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
+   116→      <span className="flex h-4 items-center">{icon}</span>
+   117→      <p className="mt-0.5 text-[10px] text-slate-500">{label}</p>
+   118→      <p className="mt-px truncate text-xs font-bold text-slate-900" title={value}>{value}</p>
+   119→    </div>
+   120→  );
+   121→}
+   122→
+   123→function DetailField({ label, value, capitalize = false }: { label: string; value: string; capitalize?: boolean }) {
+   124→  return <div className="min-w-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"><p className="text-[10px] text-slate-500">{label}</p><p className={`mt-px break-words text-xs font-semibold text-slate-800 ${capitalize ? 'capitalize' : ''}`}>{value}</p></div>;
+   125→}
+   126→
+   127→// Vertical approval timeline: pick the most relevant history entry for a
+   128→// step (by keyword match) and fall back to stage-aware copy that mirrors
+   129→// the mock's wording.
+   130→function findHistory(history: ApprovalHistoryEntry[], keywords: string[]): ApprovalHistoryEntry | undefined {
+   131→  return history.find((h) => keywords.some((k) => `${h.action} ${h.module} ${h.details}`.toLowerCase().includes(k)));
+   132→}
+   133→function stepDescription(index: number, stageIndex: number, history: ApprovalHistoryEntry[]): string {
+   134→  const keywordSets = [
+   135→    ['submit', 'create', 'requested', 'submitted'],
+   136→    ['hr', 'hr_approve', 'hr_reject'],
+   137→    ['finance', 'budget'],
+   138→    ['posting', 'job'],
+   139→  ];
+   140→  const entry = findHistory(history, keywordSets[index] || []);
+   141→  if (entry) {
+   142→    const when = new Date(entry.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+   143→    return `${entry.details} · ${when}`;
+   144→  }
+   145→  if (index === 0) return 'Requisition submitted by hiring manager';
+   146→  if (index === 1) return stageIndex >= 1 ? 'Approved by HR Team' : 'Waiting for HR review';
+   147→  if (index === 2) return stageIndex >= 2 ? 'Approved by Finance' : stageIndex === 2 ? 'Pending approval from Finance' : 'Waiting for Finance approval';
+   148→  return stageIndex >= 3 ? 'Job posting published' : 'Will start after all approvals are completed';
+   149→}
+   150→
+   151→
+   152→// --- Merged from mock form screen: input/badge helpers + salary range split ---
+   153→function parseSalaryRange(value: string | null | undefined): [string, string] {
+   154→  const raw = String(value || '').trim();
+   155→  if (!raw) return ['', ''];
+   156→  const idx = raw.indexOf('-');
+   157→  if (idx === -1) return [raw, ''];
+   158→  return [raw.slice(0, idx).trim(), raw.slice(idx + 1).trim()];
+   159→}
+   160→function composeSalaryRange(min: string, max: string): string {
+   161→  const a = min.trim(), b = max.trim();
+   162→  if (a && b) return `${a}-${b}`;
+   163→  return a || b;
+   164→}
+   165→const INPUT_CLS = 'h-[30px] w-full rounded-[7px] border border-slate-300 bg-white px-2.5 text-[11px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-green-500 focus:ring-2 focus:ring-green-500/15 disabled:bg-slate-50 disabled:text-slate-400 disabled:cursor-not-allowed';
+   166→const BADGE = 'inline-flex h-6 items-center rounded-md px-2 text-[11px] font-semibold';
+   167→export default function RequisitionsPage() {
+   168→  const router = useRouter();
+   169→  const { user } = useAuthStore();
+   170→  // C-30: company context store — single source of truth for which
+   171→  // company the user is operating in (their own company for non-admins,
+   172→  // or the company they picked in the company switcher for admins).
+   173→  const { scopeQuery, effectiveCompanyId } = useCompanyContextStore();
+   174→  const companyId = effectiveCompanyId() || user?.company?.id || '';
+   175→  const userRole = user?.role || '';
+   176→  const isHr = HR_ROLES.includes(userRole);
+   177→  const isFinance = FINANCE_ROLES.includes(userRole);
+   178→
+   179→  const [requisitions, setRequisitions] = useState<Requisition[]>([]);
+   180→  const [loading, setLoading] = useState(true);
+   181→  const [showForm, setShowForm] = useState(false);
+   182→  const [editingId, setEditingId] = useState<string | null>(null);
+   183→  const [submitting, setSubmitting] = useState(false);
+   184→  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+   185→  const [deleting, setDeleting] = useState(false);
+   186→  const [viewingId, setViewingId] = useState<string | null>(null);
+   187→  const [approvalHistory, setApprovalHistory] = useState<ApprovalHistoryEntry[]>([]);
+   188→  const [form, setForm] = useState(initialForm);
+   189→  const [salaryMin, setSalaryMin] = useState('');
+   190→  const [salaryMax, setSalaryMax] = useState('');
+   191→  const [skillChips, setSkillChips] = useState<string[]>([]);
+   192→  const [skillInput, setSkillInput] = useState('');
+   193→  const [search, setSearch] = useState('');
+   194→  const [activeTab, setActiveTab] = useState<'requisitions' | 'approvals'>('requisitions');
+   195→  const [showFullDetails, setShowFullDetails] = useState(false);
+   196→  const [listFilter, setListFilter] = useState<'all' | 'action' | 'pending' | 'draft' | 'approved'>('all');
+   197→
+   198→  useEffect(() => {
+   199→    if (new URLSearchParams(window.location.search).get('new') === '1') {
+   200→      setEditingId(null);
+   201→      setForm(initialForm);
+   202→      setShowForm(true);
+   203→    }
+   204→  }, []);
+   205→
+   206→  // Sidebar deep-links: /requisitions?view=form opens the requisition form,
+   207→  // /requisitions?view=list shows the list (Requisition Form / Requisition
+   208→  // List sub-tabs under the Requisitions sidebar item). Reactive on the
+   209→  // search params so switching sub-tabs without a remount still works.
+   210→  const urlViewParams = useSearchParams();
+   211→  const urlView = urlViewParams?.get('view');
+   212→  useEffect(() => {
+   213→    if (urlView === 'form') setShowForm(true);
+   214→    if (urlView === 'list') setShowForm(false);
+   215→  }, [urlView]);
+   216→  const [departments, setDepartments] = useState<Array<{ id: string; name: string; companyName?: string }>>([]);
+   217→  const [designations, setDesignations] = useState<Array<{ id: string; title: string; departmentId: string | null }>>([]);
+   218→  // NEW-8: the logged-in user's managed department (if they are a department
+   219→  // head). When set, the requisition form locks the department to it — the
+   220→  // API enforces the same rule server-side.
+   221→  const [managerDepartment, setManagerDepartment] = useState<{ id: string; name: string } | null>(null);
+   222→
+   223→  useEffect(() => {
+   224→    let cancelled = false;
+   225→    (async () => {
+   226→      if (!user?.id) return;
+   227→      try {
+   228→        const r = await fetch('/api/departments?limit=200&noDedupe=1', { headers: getAuthHeaders() });
+   229→        const json = await r.json().catch(() => null);
+   230→        const rows: any[] = json?.data || [];
+   231→        const mine = rows.find((d) => d?.head?.userId === user.id);
+   232→        if (!cancelled && mine) setManagerDepartment({ id: mine.id, name: mine.name });
+   233→      } catch { /* non-fatal — falls back to unrestricted view */ }
+   234→    })();
+   235→    return () => { cancelled = true };
+   236→  }, [user?.id]);
+   237→
+   238→  // NEW-8: lock the form department to the manager's department whenever it
+   239→  // is known AND the create-form is open. This must also re-run when the form
+   240→  // opens: handleAddNew() resets departmentId to '' and this effect (keyed
+   241→  // only on managerDepartment, which never changes again) never re-fired, so
+   242→  // the locked select *displayed* the department while the submitted form
+   243→  // state was still empty — "Department is required" on save and an empty,
+   244→  // disabled position dropdown. Editing keeps the draft's own department, so
+   245→  // it is skipped; the equality guard prevents redundant state updates.
+   246→  useEffect(() => {
+   247→    if (managerDepartment && showForm && !editingId && form.departmentId !== managerDepartment.id) {
+   248→      setForm(prev => ({ ...prev, departmentId: managerDepartment.id }));
+   249→    }
+   250→  }, [managerDepartment, showForm, editingId, form.departmentId]);
+   251→
+   252→  const fetchDeptDesignations = useCallback(async () => {
+   253→    try {
+   254→      const sq = scopeQuery();
+   255→      const scopeParam = sq ? `&${sq}` : '';
+   256→      // Departments must match the Employee module dropdown EXACTLY: same
+   257→      // company scope (scopeQuery → ?companyId=…) and the same server-side
+   258→      // name-dedupe. Never request ?noDedupe=1 here — without a scope it
+   259→      // exposed every company's own copy of "Finance"/"Accounts" in this
+   260→      // dropdown, which is how requisition showed departments that don't
+   261→      // belong to the company the employee module works with.
+   262→      // Master-data dropdowns use high limits so large tenants never have
+   263→      // their lists silently truncated by the default page size.
+   264→      // Designations keep noDedupe: this page scopes them by department
+   265→      // client-side, and server-side title-dedup would otherwise hide
+   266→      // another department's same-titled designation (two departments can
+   267→      // legitimately both have "Manager").
+   268→      const [deptRes, desigRes] = await Promise.all([
+   269→        fetch(`/api/departments?limit=500${scopeParam}`, { headers: getAuthHeaders() }).catch(() => null),
+   270→        fetch(`/api/designations?limit=1000${scopeParam}&noDedupe=1`, { headers: getAuthHeaders() }).catch(() => null),
+   271→      ]);
+   272→      let anyFailed = false;
+   273→      if (deptRes?.ok) {
+   274→        try {
+   275→          const deptData = await deptRes.json();
+   276→          const deptList = deptData.departments || deptData.data || (Array.isArray(deptData) ? deptData : []);
+   277→          const seenDept = new Set<string>();
+   278→          const dedupedDepts: Array<{ id: string; name: string; companyName?: string }> = [];
+   279→          for (const d of deptList) {
+   280→            if (!d?.id || !d?.name) continue;
+   281→            const companyName = d.company?.name;
+   282→            const key = `${String(d.name).toLowerCase().trim()}|${(companyName || '').toLowerCase().trim()}`;
+   283→            if (seenDept.has(key)) continue;
+   284→            seenDept.add(key);
+   285→            dedupedDepts.push({ id: d.id, name: d.name, companyName });
+   286→          }
+   287→          dedupedDepts.sort((a, b) => {
+   288→            const n = a.name.localeCompare(b.name);
+   289→            if (n !== 0) return n;
+   290→            return (a.companyName || '').localeCompare(b.companyName || '');
+   291→          });
+   292→          setDepartments(dedupedDepts);
+   293→        } catch { anyFailed = true; }
+   294→      } else {
+   295→        anyFailed = true;
+   296→      }
+   297→      if (desigRes?.ok) {
+   298→        try {
+   299→          const desigData = await desigRes.json();
+   300→          const desigList = desigData.designations || desigData.data || (Array.isArray(desigData) ? desigData : []);
+   301→          const seenDesig = new Set<string>();
+   302→          const dedupedDesigs: Array<{ id: string; title: string; departmentId: string | null }> = [];
+   303→          for (const d of desigList) {
+   304→            if (!d?.id || !d?.title) continue;
+   305→            // Dedupe by ID, never by title — same-titled designations in
+   306→            // different departments are all valid choices.
+   307→            if (seenDesig.has(d.id)) continue;
+   308→            seenDesig.add(d.id);
+   309→            const deptId = d.departmentId || d.department?.id || null;
+   310→            dedupedDesigs.push({ id: d.id, title: d.title, departmentId: deptId });
+   311→          }
+   312→          dedupedDesigs.sort((a, b) => a.title.localeCompare(b.title));
+   313→          setDesignations(dedupedDesigs);
+   314→        } catch { anyFailed = true; }
+   315→      } else {
+   316→        anyFailed = true;
+   317→      }
+   318→      if (anyFailed) {
+   319→        console.error('Requisition master-data fetch failed', {
+   320→          departments: deptRes ? `HTTP ${deptRes.status}` : 'network error',
+   321→          designations: desigRes ? `HTTP ${desigRes.status}` : 'network error',
+   322→        });
+   323→        toast.error('Could not load departments/positions. Please refresh the page and try again.');
+   324→      }
+   325→    } catch {
+   326→      toast.error('Could not load departments/positions. Please refresh the page and try again.');
+   327→    }
+   328→  }, [scopeQuery, companyId]);
+   329→
+   330→  useEffect(() => { queueMicrotask(() => fetchDeptDesignations()); }, [fetchDeptDesignations]);
+   331→
+   332→  // When the company context switches, drop any department/designation
+   333→  // chosen under the previous company — otherwise the form can submit a
+   334→  // stale cross-company selection. managerDepartment is read from closure
+   335→  // on purpose: it loads once at mount and must not re-trigger this reset.
+   336→  useEffect(() => {
+   337→    setForm(prev => ({
+   338→      ...prev,
+   339→      designationId: '',
+   340→      departmentId: managerDepartment ? managerDepartment.id : '',
+   341→    }));
+   342→  }, [companyId]); // eslint-disable-line react-hooks/exhaustive-deps
+   343→
+   344→  const visibleDesignations = useMemo(() => {
+   345→    if (!form.departmentId) return [];
+   346→    return designations.filter(d => d.departmentId === form.departmentId);
+   347→  }, [designations, form.departmentId]);
+   348→
+   349→  const fetchData = useCallback(async () => {
+   350→    try {
+   351→      setLoading(true);
+   352→      const res = await fetch('/api/requisitions?limit=100', { headers: getAuthHeaders() });
+   353→      if (res.ok) { const data = await res.json(); setRequisitions(Array.isArray(data) ? data : data.requisitions || []); }
+   354→    } catch { toast.error('Failed to load requisitions'); }
+   355→    finally { setLoading(false); }
+   356→  }, []);
+   357→
+   358→  useEffect(() => { queueMicrotask(() => fetchData()); }, [fetchData]);
+   359→
+   360→  const resetFormExtras = () => { setSkillChips([]); setSkillInput(''); setSalaryMin(''); setSalaryMax(''); };
+   361→
+   362→  const handleAddNew = () => {
+   363→    // NEW-8 fix: seed the manager's locked department so the form state
+   364→    // matches the department shown in the locked select (the lock effect
+   365→    // above also self-heals this on open).
+   366→    setForm(managerDepartment ? { ...initialForm, departmentId: managerDepartment.id } : initialForm);
+   367→    resetFormExtras();
+   368→    setEditingId(null);
+   369→    setShowForm(true);
+   370→    setViewingId(null);
+   371→    setTimeout(() => document.getElementById('crud-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
+   372→  };
+   373→
+   374→  const handleEdit = (item: Requisition) => {
+   375→    setForm({
+   376→      departmentId: item.department?.id || item.department?.name || '',
+   377→      designationId: item.designation?.id || item.designation?.title || '',
+   378→      positionTitle: item.positionTitle || item.designation?.title || '',
+   379→      positionType: item.positionType || 'new',
+   380→      numberOfOpenings: item.numberOfOpenings || 1,
+   381→      employmentType: item.employmentType || 'full-time',
+   382→      skillsRequired: item.skillsRequired || '',
+   383→      experienceRequired: item.experienceRequired || '',
+   384→      qualification: item.qualification || '',
+   385→      salaryBudget: item.salaryBudget || '',
+   386→      priority: item.priority || 'medium',
+   387→      expectedJoiningDate: item.expectedJoiningDate ? new Date(item.expectedJoiningDate).toISOString().split('T')[0] : '',
+   388→      reason: '',
+   389→      interviewPlan: item.interviewPlan || initialForm.interviewPlan,
+   390→    });
+   391→    const [sm, sx] = parseSalaryRange(item.salaryBudget);
+   392→    setSalaryMin(sm);
+   393→    setSalaryMax(sx);
+   394→    setSkillChips((item.skillsRequired || '').split(',').map(s => s.trim()).filter(Boolean));
+   395→    setSkillInput('');
+   396→    setEditingId(item.id);
+   397→    setShowForm(true);
+   398→    setViewingId(null);
+   399→    setTimeout(() => document.getElementById('crud-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
+   400→  };
+   401→
+   402→  const handleCancelForm = () => {
+   403→    setShowForm(false);
+   404→    setEditingId(null);
+   405→    setForm(initialForm);
+   406→    resetFormExtras();
+   407→  };
+   408→
+   409→  const addSkillChips = (raw: string) => {
+   410→    const parts = raw.split(',').map(s => s.trim()).filter(Boolean);
+   411→    if (parts.length === 0) return;
+   412→    const next = Array.from(new Set([...skillChips, ...parts]));
+   413→    setSkillChips(next);
+   414→    setForm(f => ({ ...f, skillsRequired: next.join(', ') }));
+   415→    setSkillInput('');
+   416→  };
+   417→  const removeSkillChip = (chip: string) => {
+   418→    const next = skillChips.filter(c => c !== chip);
+   419→    setSkillChips(next);
+   420→    setForm(f => ({ ...f, skillsRequired: next.join(', ') }));
+   421→  };
+   422→  const focusRoundName = (i: number) => {
+   423→    const el = document.getElementById(`round-name-${i}`) as HTMLInputElement | null;
+   424→    if (el) { el.focus(); el.select(); }
+   425→  };
+   426→
+   427→  const handleSave = async (action: 'draft' | 'submit') => {
+   428→    if (!form.departmentId) { toast.error('Department is required'); return; }
+   429→    if (!form.designationId) { toast.error('Position/Designation is required'); return; }
+   430→    if (skillChips.length === 0) { toast.error('Add at least one required skill'); return; }
+   431→    const interviewRounds = parseInterviewPlan(form.interviewPlan);
+   432→    if (interviewRounds.length === 0 || interviewRounds.some(round => !round.name.trim())) { toast.error('Add at least one interview round and enter a name for every round'); return; }
+   433→    setSubmitting(true);
+   434→    try {
+   435→      if (editingId) {
+   436→        const res = await fetch(`/api/requisitions/${editingId}`, {
+   437→          method: 'PATCH',
+   438→          headers: getAuthHeaders(),
+   439→          body: JSON.stringify({ ...form, skillsRequired: skillChips.join(', '), action: action === 'submit' ? 'submit' : undefined }),
+   440→        });
+   441→        if (!res.ok) { const d = await res.json(); throw new Error(d.error || 'Failed'); }
+   442→        toast.success(action === 'draft' ? 'Draft saved' : 'Requisition submitted for HR approval');
+   443→      } else {
+   444→        const res = await fetch('/api/requisitions', {
+   445→          method: 'POST',
+   446→          headers: getAuthHeaders(),
+   447→          body: JSON.stringify({ ...form, skillsRequired: skillChips.join(', '), companyId, action }),
+   448→        });
+   449→        if (!res.ok) { const d = await res.json(); throw new Error(d.error || 'Failed'); }
+   450→        toast.success(action === 'draft' ? 'Draft saved' : 'Requisition submitted for HR approval');
+   451→      }
+   452→      handleCancelForm();
+   453→      fetchData();
+   454→    } catch (err: unknown) { toast.error(err instanceof Error ? err.message : 'Failed'); }
+   455→    finally { setSubmitting(false); }
+   456→  };
+   457→
+   458→  const handleDelete = async (id: string) => {
+   459→    try {
+   460→      setDeleting(true);
+   461→      const res = await fetch(`/api/requisitions/${id}`, { method: 'DELETE', headers: getAuthHeaders() });
+   462→      if (!res.ok) { const d = await res.json(); throw new Error(d.error || 'Failed'); }
+   463→      toast.success('Requisition deleted');
+   464→      setDeleteConfirmId(null);
+   465→      if (viewingId === id) setViewingId(null);
+   466→      fetchData();
+   467→    } catch (err: unknown) { toast.error(err instanceof Error ? err.message : 'Failed to delete'); }
+   468→    finally { setDeleting(false); }
+   469→  };
+   470→
+   471→  const handleApproval = async (id: string, action: string) => {
+   472→    let comments = '';
+   473→    if (action === 'hr_reject' || action === 'finance_reject') {
+   474→      comments = window.prompt('Rejection reason (required):') || '';
+   475→      if (!comments.trim()) { toast.error('Rejection reason is required'); return; }
+   476→    } else if (action === 'return') {
+   477→      comments = window.prompt('Reason for returning (required):') || '';
+   478→      if (!comments.trim()) { toast.error('Reason is required'); return; }
+   479→    } else if (action === 'hr_approve' || action === 'finance_approve') {
+   480→      comments = '';
+   481→    }
+   482→    try {
+   483→      const res = await fetch(`/api/requisitions/${id}`, {
+   484→        method: 'PATCH',
+   485→        headers: getAuthHeaders(),
+   486→        body: JSON.stringify({ action, comments: comments || undefined }),
+   487→      });
+   488→      if (!res.ok) { const d = await res.json(); throw new Error(d.error || 'Failed'); }
+   489→      toast.success(`Requisition ${action.replace('_', ' ')}`);
+   490→      fetchData();
+   491→      if (viewingId === id) fetchHistory(id);
+   492→    } catch (err: unknown) { toast.error(err instanceof Error ? err.message : 'Action failed'); }
+   493→  };
+   494→
+   495→  const fetchHistory = async (id: string) => {
+   496→    try {
+   497→      const res = await fetch(`/api/requisitions/${id}`, { headers: getAuthHeaders() });
+   498→      if (res.ok) {
+   499→        const data = await res.json();
+   500→        setApprovalHistory(data.approvalHistory || []);
+   501→      }
+   502→    } catch { /* non-fatal */ }
+   503→  };
+   504→
+   505→  const handleView = (id: string) => {
+   506→    setViewingId(id);
+   507→    setShowFullDetails(false);
+   508→    fetchHistory(id);
+   509→  };
+   510→
+   511→  const handleCreateJobPosting = async (r: Requisition) => {
+   512→    if (!isHr) { toast.error('Only HR can create job postings'); return; }
+   513→    if (r.approvalStatus !== 'budget_approved') { toast.error('Requisition must be fully approved'); return; }
+   514→    // Route to the NEW simplified create-job wizard in Recruitment. The wizard
+   515→    // reads ?fromRequisition=<id>, loads the requisition and auto-fills the
+   516→    // form (title, department, openings, type, experience, salary, skills).
+   517→    // (Previously this jumped to the retired /job-portal create screen.)
+   518→    router.push(`/recruitment?fromRequisition=${encodeURIComponent(r.id)}`);
+   519→    toast.success('Opening the job form — details auto-filled from the requisition');
+   520→  };
+   521→
+   522→  // Legacy compact action buttons (kept for the hidden table/mobile views below)
+   523→  const getApprovalButtons = (r: Requisition) => {
+   524→    const buttons: React.ReactNode[] = [];
+   525→    const isRequester = r.hiringManagerId === user?.id;
+   526→
+   527→    if (isRequester && r.approvalStatus === 'returned') {
+   528→      buttons.push(
+   529→        <button key="resubmit" onClick={() => handleApproval(r.id, 'submit')} className="px-2 py-1 text-xs font-medium text-blue-700 bg-blue-50 rounded hover:bg-blue-100 flex items-center gap-1">
+   530→          <FiRotateCcw className="w-3 h-3" />Resubmit
+   531→        </button>
+   532→      );
+   533→    }
+   534→
+   535→    if (isHr && r.approvalStatus === 'pending') {
+   536→      buttons.push(
+   537→        <button key="hr_approve" onClick={() => handleApproval(r.id, 'hr_approve')} className="px-2 py-1 text-xs font-medium text-emerald-700 bg-emerald-50 rounded hover:bg-emerald-100 flex items-center gap-1">
+   538→          <FiCheck className="w-3 h-3" />Approve
+   539→        </button>,
+   540→        <button key="hr_reject" onClick={() => handleApproval(r.id, 'hr_reject')} className="px-2 py-1 text-xs font-medium text-red-700 bg-red-50 rounded hover:bg-red-100 flex items-center gap-1">
+   541→          <FiXCircle className="w-3 h-3" />Reject
+   542→        </button>,
+   543→        <button key="return" onClick={() => handleApproval(r.id, 'return')} className="px-2 py-1 text-xs font-medium text-amber-700 bg-amber-50 rounded hover:bg-amber-100 flex items-center gap-1">
+   544→          <FiArrowLeft className="w-3 h-3" />Return
+   545→        </button>
+   546→      );
+   547→    }
+   548→
+   549→    if (isFinance && r.approvalStatus === 'hr_approved') {
+   550→      buttons.push(
+   551→        <button key="fin_approve" onClick={() => handleApproval(r.id, 'finance_approve')} className="px-2 py-1 text-xs font-medium text-emerald-700 bg-emerald-50 rounded hover:bg-emerald-100 flex items-center gap-1">
+   552→          <FiCheck className="w-3 h-3" />Approve
+   553→        </button>,
+   554→        <button key="fin_reject" onClick={() => handleApproval(r.id, 'finance_reject')} className="px-2 py-1 text-xs font-medium text-red-700 bg-red-50 rounded hover:bg-red-100 flex items-center gap-1">
+   555→          <FiXCircle className="w-3 h-3" />Reject
+   556→        </button>
+   557→      );
+   558→    }
+   559→
+   560→    if (isHr && r.approvalStatus === 'budget_approved') {
+   561→      buttons.push(
+   562→        <button key="create_job" onClick={() => handleCreateJobPosting(r)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-emerald-600/20 transition hover:bg-emerald-700">
+   563→          <FiPlus className="h-4 w-4" />Create Job Posting
+   564→        </button>
+   565→      );
+   566→    }
+   567→
+   568→    return buttons.length > 0 ? <div className="flex items-center gap-1">{buttons}</div> : <span className="text-xs text-thb-text-muted">—</span>;
+   569→  };
+   570→
+   571→  const needsAction = useCallback((r: Requisition) => {
+   572→    if (isHr && r.approvalStatus === 'pending') return true;
+   573→    if (isFinance && r.approvalStatus === 'hr_approved') return true;
+   574→    return r.hiringManagerId === user?.id && ['draft', 'returned'].includes(r.approvalStatus);
+   575→  }, [isFinance, isHr, user?.id]);
+   576→
+   577→  const filteredRequisitions = useMemo(() => {
+   578→    const query = search.trim().toLowerCase();
+   579→    return requisitions.filter((r) => {
+   580→      const matchesSearch = !query || [r.requisitionId, r.designation?.title, r.positionTitle, r.department?.name]
+   581→        .some((value) => String(value || '').toLowerCase().includes(query));
+   582→      const matchesTab = activeTab === 'requisitions' || needsAction(r);
+   583→      const matchesFilter = listFilter === 'all'
+   584→        || (listFilter === 'action' && needsAction(r))
+   585→        || (listFilter === 'pending' && ['pending', 'hr_approved'].includes(r.approvalStatus))
+   586→        || (listFilter === 'draft' && ['draft', 'returned'].includes(r.approvalStatus))
+   587→        || (listFilter === 'approved' && r.approvalStatus === 'budget_approved');
+   588→      return matchesSearch && matchesTab && matchesFilter;
+   589→    });
+   590→  }, [activeTab, listFilter, needsAction, requisitions, search]);
+   591→
+   592→  const selectedRequisition = requisitions.find((r) => r.id === viewingId) || filteredRequisitions[0] || null;
+   593→  const inApprovalCount = requisitions.filter((r) => ['pending', 'hr_approved'].includes(r.approvalStatus)).length;
+   594→  const approvedCount = requisitions.filter((r) => r.approvalStatus === 'budget_approved').length;
+   595→  const needsActionCount = requisitions.filter(needsAction).length;
+   596→  const draftCount = requisitions.filter((r) => ['draft', 'returned'].includes(r.approvalStatus)).length;
+   597→
+   598→  // Mock-styled primary/negative actions for the detail panel
+   599→  const detailActions = (r: Requisition) => {
+   600→    const actions: React.ReactNode[] = [];
+   601→    const isRequester = r.hiringManagerId === user?.id;
+   602→
+   603→    if (isRequester && r.approvalStatus === 'returned') {
+   604→      actions.push(
+   605→        <button key="resubmit" onClick={() => handleApproval(r.id, 'submit')} className="inline-flex items-center gap-2 rounded-lg border border-blue-300 bg-white px-5 py-2.5 text-sm font-bold text-blue-700 transition hover:bg-blue-50">
+   606→          <FiRotateCcw className="h-4 w-4" />Resubmit
+   607→        </button>
+   608→      );
+   609→    }
+   610→    if (isHr && r.approvalStatus === 'pending') {
+   611→      actions.push(
+   612→        <button key="hr_approve" onClick={() => handleApproval(r.id, 'hr_approve')} className="inline-flex items-center gap-2 rounded-lg bg-green-600 px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-green-600/25 transition hover:bg-green-700">
+   613→          <FiCheck className="h-4 w-4" />Approve
+   614→        </button>,
+   615→        <button key="return" onClick={() => handleApproval(r.id, 'return')} className="inline-flex items-center gap-2 rounded-lg border border-red-300 bg-white px-5 py-2.5 text-sm font-bold text-red-600 transition hover:bg-red-50">
+   616→          <FiRotateCcw className="h-4 w-4" />Return for Changes
+   617→        </button>,
+   618→        <button key="hr_reject" onClick={() => handleApproval(r.id, 'hr_reject')} className="inline-flex items-center gap-2 rounded-lg border border-red-300 bg-white px-5 py-2.5 text-sm font-bold text-red-600 transition hover:bg-red-50">
+   619→          <FiXCircle className="h-4 w-4" />Reject
+   620→        </button>
+   621→      );
+   622→    }
+   623→    if (isFinance && r.approvalStatus === 'hr_approved') {
+   624→      actions.push(
+   625→        <button key="fin_approve" onClick={() => handleApproval(r.id, 'finance_approve')} className="inline-flex items-center gap-2 rounded-lg bg-green-600 px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-green-600/25 transition hover:bg-green-700">
+   626→          <FiCheck className="h-4 w-4" />Approve Finance
+   627→        </button>,
+   628→        <button key="fin_reject" onClick={() => handleApproval(r.id, 'finance_reject')} className="inline-flex items-center gap-2 rounded-lg border border-red-300 bg-white px-5 py-2.5 text-sm font-bold text-red-600 transition hover:bg-red-50">
+   629→          <FiRotateCcw className="h-4 w-4" />Return for Changes
+   630→        </button>
+   631→      );
+   632→    }
+   633→    if (isHr && r.approvalStatus === 'budget_approved') {
+   634→      actions.push(
+   635→        <button key="create_job" onClick={() => handleCreateJobPosting(r)} className="inline-flex items-center gap-2 rounded-lg bg-green-600 px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-green-600/25 transition hover:bg-green-700">
+   636→          <FiPlus className="h-4 w-4" />Create Job Posting
+   637→        </button>
+   638→      );
+   639→    }
+   640→    // NEW-8/NEW-9: tier-aware actions for ANY chain state (department_head,
+   641→    // specific_user, tier_3+, custom chains). The API annotates each row with
+   642→    // `nextTier` = the next pending tier + whether the current user is
+   643→    // eligible. The generic 'approve' action advances whatever tier is next.
+   644→    const nextTier: { approverType: string; label: string; eligible: boolean } | null = (r as any).nextTier || null;
+   645→    if (nextTier?.eligible) {
+   646→      actions.push(
+   647→        <button key="tier_approve" onClick={() => handleApproval(r.id, 'approve')} className="inline-flex items-center gap-2 rounded-lg bg-green-600 px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-green-600/25 transition hover:bg-green-700">
+   648→          <FiCheck className="h-4 w-4" />Approve ({nextTier.label})
+   649→        </button>,
+   650→        <button key="tier_return" onClick={() => handleApproval(r.id, 'return')} className="inline-flex items-center gap-2 rounded-lg border border-red-300 bg-white px-5 py-2.5 text-sm font-bold text-red-600 transition hover:bg-red-50">
+   651→          <FiRotateCcw className="h-4 w-4" />Return for Changes
+   652→        </button>
+   653→      );
+   654→    }
+   655→    return actions;
+   656→  };
+   657→
+   658→  if (showForm) {
+   659→    const roundRows = parseInterviewPlan(form.interviewPlan);
+   660→    return (
+   661→      <div className="-m-3 flex flex-col gap-1.5 overflow-y-auto bg-slate-50 p-2.5 lg:h-[calc(100vh-5.5rem)] lg:overflow-hidden">
+   662→        {/* Breadcrumb */}
+   663→        <nav aria-label="Breadcrumb" className="flex shrink-0 items-center gap-1.5 text-[11px] font-medium text-slate-500 [@media(max-height:760px)]:hidden">
+   664→          <a href="/dashboard" className="text-slate-400 transition hover:text-green-700" aria-label="Home"><FiHome className="h-3.5 w-3.5" /></a>
+   665→          <span className="text-slate-300">/</span>
+   666→          <a href="/recruitment" className="transition hover:text-green-700">Recruitment</a>
+   667→          <span className="text-slate-300">/</span>
+   668→          <button type="button" onClick={handleCancelForm} className="transition hover:text-green-700">Requisitions</button>
+   669→          <span className="text-slate-300">/</span>
+   670→          <span className="font-semibold text-green-700">{editingId ? 'Edit Requisition' : 'Raise Requisition'}</span>
+   671→        </nav>
+   672→
+   673→        {/* Compact title row */}
+   674→        <div className="flex shrink-0 items-center gap-2.5">
+   675→          <h1 className="text-[22px] font-bold leading-[26px] text-slate-900">{editingId ? 'Edit Requisition' : 'Raise New Requisition'}</h1>
+   676→          <span className="inline-flex h-6 items-center gap-1 rounded-md bg-green-100 px-2 text-[10px] font-bold text-green-700"><FiFileText className="h-3 w-3" />{editingId ? 'Editing' : 'Draft'}</span>
+   677→        </div>
+   678→        <p className="shrink-0 text-[11px] leading-4 text-slate-500 [@media(max-height:760px)]:hidden">Create a hiring request with role details, requirements, budget and interview rounds.</p>
+   679→
+   680→        {/* Required-field note + compact approval path */}
+   681→        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-[10px] border border-slate-200 bg-white px-3 py-1.5 shadow-sm [@media(max-height:680px)]:hidden">
+   682→          <span className="text-[11px] text-slate-500">Required fields are marked with <span className="font-bold text-red-500">*</span></span>
+   683→          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+   684→            <span className="font-bold text-slate-600">Approval Path:</span>
+   685→            <span className="inline-flex h-6 items-center gap-1 rounded-md bg-green-50 px-2 font-bold text-green-700 ring-1 ring-inset ring-green-100"><FiUser className="h-3 w-3" />HR</span>
+   686→            <span className="text-slate-400">→</span>
+   687→            <span className="inline-flex h-6 items-center gap-1 rounded-md bg-green-50 px-2 font-bold text-green-700 ring-1 ring-inset ring-green-100"><FiDollarSign className="h-3 w-3" />Finance</span>
+   688→            <span className="text-slate-400">→</span>
+   689→            <span className="inline-flex h-6 items-center gap-1 rounded-md bg-green-50 px-2 font-bold text-green-700 ring-1 ring-inset ring-green-100"><FiVolume2 className="h-3 w-3" />Job Posting</span>
+   690→          </div>
+   691→        </div>
+   692→
+   693→        {/* Two-column cards */}
+   694→        <div className="grid shrink-0 grid-cols-1 gap-2 lg:grid-cols-2">
+   695→          {/* Role & Position */}
+   696→          <section className="rounded-[10px] border border-slate-200 bg-white p-2.5 shadow-sm">
+   697→            <div className="flex items-center gap-2">
+   698→              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-green-50 text-green-600"><FiBriefcase className="h-4 w-4" /></span>
+   699→              <h2 className="text-[15px] font-bold text-slate-900">Role &amp; Position</h2>
+   700→            </div>
+   701→            <div className="mt-2 grid grid-cols-[118px_minmax(0,1fr)] items-center gap-x-2.5 gap-y-1">
+   702→              <label className="text-[11px] font-semibold text-slate-600">Department <span className="text-red-500">*</span></label>
+   703→              {managerDepartment ? (
+   704→                // NEW-8: Department Manager — locked to their own department.
+   705→                // The API also forces this server-side, so it cannot be bypassed.
+   706→                <div>
+   707→                  <select required disabled value={managerDepartment.id} className={`${INPUT_CLS} bg-slate-100 text-slate-600`} title="Locked to your department">
+   708→                    <option value={managerDepartment.id}>{managerDepartment.name} (your department)</option>
+   709→                  </select>
+   710→                  <p className="mt-0.5 text-[10px] text-slate-500">You can raise requisitions only for your own department. Hiring Manager is set to you automatically.</p>
+   711→                </div>
+   712→              ) : departments.length > 0 ? (
+   713→                <select required value={form.departmentId} onChange={(e) => {
+   714→                  const newDeptId = e.target.value;
+   715→                  const stillValid = visibleDesignations.some(d => d.id === form.designationId);
+   716→                  setForm({ ...form, departmentId: newDeptId, designationId: stillValid ? form.designationId : '', positionTitle: stillValid ? form.positionTitle : '' });
+   717→                }} className={INPUT_CLS}>
+   718→                  <option value="">Select department…</option>
+   719→                  {departments.map(d => <option key={d.id} value={d.id}>{d.name}{d.companyName ? ` — ${d.companyName}` : ''}</option>)}
+   720→                </select>
+   721→              ) : (
+   722→                // Departments come ONLY from company master data
+   723→                // (Company → Departments). Never let users type one here.
+   724→                <div>
+   725→                  <select required disabled value="" className={`${INPUT_CLS} bg-slate-50 text-slate-400`}>
+   726→                    <option value="">No departments found</option>
+   727→                  </select>
+   728→                  <p className="mt-0.5 text-[10px] text-amber-600">No departments exist yet — HR/Admin must create them under Company → Departments, then refresh this page.</p>
+   729→                </div>
+   730→              )}
+   731→
+   732→              <label className="text-[11px] font-semibold text-slate-600">Position / Designation <span className="text-red-500">*</span></label>
+   733→              {designations.length > 0 ? (
+   734→                <select value={form.designationId} disabled={!form.departmentId} onChange={(e) => {
+   735→                  const desig = visibleDesignations.find(d => d.id === e.target.value);
+   736→                  setForm({ ...form, designationId: e.target.value, positionTitle: desig?.title || form.positionTitle });
+   737→                }} className={INPUT_CLS}>
+   738→                  <option value="">{form.departmentId ? 'Select designation…' : 'Pick a department first…'}</option>
+   739→                  {visibleDesignations.map(d => <option key={d.id} value={d.id}>{d.title}</option>)}
+   740→                </select>
+   741→              ) : (
+   742→                <input value={form.positionTitle} onChange={(e) => setForm({ ...form, positionTitle: e.target.value, designationId: e.target.value })} placeholder="e.g. Data Engineer 2" className={INPUT_CLS} />
+   743→              )}
+   744→
+   745→              <label className="text-[11px] font-semibold text-slate-600">Position Type <span className="text-red-500">*</span></label>
+   746→              <select value={form.positionType} onChange={(e) => setForm({ ...form, positionType: e.target.value })} className={INPUT_CLS}>
+   747→                <option value="new">New</option>
+   748→                <option value="replacement">Replacement</option>
+   749→              </select>
+   750→
+   751→              <label className="text-[11px] font-semibold text-slate-600">Vacancies <span className="text-red-500">*</span></label>
+   752→              <input type="number" min={1} value={form.numberOfOpenings} onChange={(e) => setForm({ ...form, numberOfOpenings: parseInt(e.target.value) || 1 })} className={INPUT_CLS} />
+   753→
+   754→              <label className="text-[11px] font-semibold text-slate-600">Employment Type <span className="text-red-500">*</span></label>
+   755→              <select value={form.employmentType} onChange={(e) => setForm({ ...form, employmentType: e.target.value })} className={INPUT_CLS}>
+   756→                <option value="full-time">Full-time</option>
+   757→                <option value="part-time">Part-time</option>
+   758→                <option value="contract">Contract</option>
+   759→                <option value="internship">Internship</option>
+   760→              </select>
+   761→
+   762→              <label className="text-[11px] font-semibold text-slate-600">Priority <span className="text-red-500">*</span></label>
+   763→              <select value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value })} className={INPUT_CLS}>
+   764→                <option value="low">Low</option>
+   765→                <option value="medium">Medium</option>
+   766→                <option value="high">High</option>
+   767→                <option value="critical">Critical</option>
+   768→              </select>
+   769→            </div>
+   770→          </section>
+   771→
+   772→          {/* Requirements & Budget */}
+   773→          <section className="rounded-[10px] border border-slate-200 bg-white p-2.5 shadow-sm">
+   774→            <div className="flex items-center gap-2">
+   775→              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-green-50 text-green-600"><FiDollarSign className="h-4 w-4" /></span>
+   776→              <h2 className="text-[15px] font-bold text-slate-900">Requirements &amp; Budget</h2>
+   777→            </div>
+   778→            <div className="mt-2 grid grid-cols-[118px_minmax(0,1fr)] items-center gap-x-2.5 gap-y-1">
+   779→              <label className="text-[11px] font-semibold text-slate-600">Salary Range / Budget <span className="text-red-500">*</span></label>
+   780→              <div className="flex items-center gap-1.5">
+   781→                <input value={salaryMin} onChange={(e) => { const v = e.target.value; setSalaryMin(v); setForm(f => ({ ...f, salaryBudget: composeSalaryRange(v, salaryMax) })); }} placeholder="Min" className={INPUT_CLS} inputMode="text" />
+   782→                <span className="shrink-0 text-[12px] text-slate-400">−</span>
+   783→                <input value={salaryMax} onChange={(e) => { const v = e.target.value; setSalaryMax(v); setForm(f => ({ ...f, salaryBudget: composeSalaryRange(salaryMin, v) })); }} placeholder="Max" className={INPUT_CLS} inputMode="text" />
+   784→              </div>
+   785→
+   786→              <label className="text-[11px] font-semibold text-slate-600">Required Skills <span className="text-red-500">*</span></label>
+   787→              <div className="flex min-h-[34px] w-full flex-wrap items-center gap-1 rounded-[7px] border border-slate-300 bg-white px-1.5 py-1 transition focus-within:border-green-500 focus-within:ring-2 focus-within:ring-green-500/15">
+   788→                {skillChips.map((chip) => (
+   789→                  <span key={chip} className="inline-flex items-center gap-1 rounded-md bg-green-100 px-1.5 py-0.5 text-[10px] font-semibold text-green-800">
+   790→                    {chip}
+   791→                    <button type="button" onClick={() => removeSkillChip(chip)} className="text-green-600 transition hover:text-red-500" aria-label={`Remove skill ${chip}`}><FiX className="h-3 w-3" /></button>
+   792→                  </span>
+   793→                ))}
+   794→                <input
+   795→                  value={skillInput}
+   796→                  onChange={(e) => setSkillInput(e.target.value)}
+   797→                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addSkillChips(skillInput); } else if (e.key === 'Backspace' && !skillInput && skillChips.length > 0) { removeSkillChip(skillChips[skillChips.length - 1]); } }}
+   798→                  onBlur={() => { if (skillInput.trim()) addSkillChips(skillInput); }}
+   799→                  placeholder={skillChips.length === 0 ? 'Type a skill and press Enter' : 'Add skill…'}
+   800→                  className="h-6 min-w-[100px] flex-1 border-0 bg-transparent text-[12px] text-slate-800 outline-none placeholder:text-slate-400"
+   801→                  aria-label="Add required skill"
+   802→                />
+   803→              </div>
+   804→
+   805→              <label className="text-[11px] font-semibold text-slate-600">Experience Required <span className="text-red-500">*</span></label>
+   806→              <input value={form.experienceRequired} onChange={(e) => setForm({ ...form, experienceRequired: e.target.value })} placeholder="e.g. 3-5 years" list="exp-suggestions" className={INPUT_CLS} />
+   807→              <datalist id="exp-suggestions">
+   808→                <option value="0-1 years" /><option value="1-3 years" /><option value="3-5 years" /><option value="5-8 years" /><option value="8+ years" />
+   809→              </datalist>
+   810→
+   811→              <label className="text-[11px] font-semibold text-slate-600">Qualification <span className="text-red-500">*</span></label>
+   812→              <input value={form.qualification} onChange={(e) => setForm({ ...form, qualification: e.target.value })} placeholder="e.g. B.E. / B.Tech" list="qual-suggestions" className={INPUT_CLS} />
+   813→              <datalist id="qual-suggestions">
+   814→                <option value="B.E. / B.Tech" /><option value="M.Tech" /><option value="MBA" /><option value="Any Graduate" /><option value="Post Graduate" />
+   815→              </datalist>
+   816→
+   817→              <label className="text-[11px] font-semibold text-slate-600">Position Closing Date <span className="text-red-500">*</span></label>
+   818→              <input type="date" value={form.expectedJoiningDate} onChange={(e) => setForm({ ...form, expectedJoiningDate: e.target.value })} className={INPUT_CLS} />
+   819→            </div>
+   820→          </section>
+   821→        </div>
+   822→
+   823→        {/* Interview Rounds — full width, compact table */}
+   824→        <section className="flex min-h-[150px] flex-col rounded-[10px] border border-green-200 bg-white p-2.5 shadow-sm lg:flex-1">
+   825→          <div className="flex shrink-0 items-center gap-2">
+   826→            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-green-50 text-green-600"><FiUsers className="h-4 w-4" /></span>
+   827→            <h2 className="text-[15px] font-bold text-slate-900">Interview Rounds <span className="text-red-500">*</span></h2>
+   828→          </div>
+   829→          <div id="interview-rounds-list" className="mt-1.5 min-h-0 flex-1 overflow-y-auto rounded-[8px] border border-slate-200 [scrollbar-width:thin]">
+   830→            <div className="grid grid-cols-[36px_minmax(0,1fr)_150px_80px] gap-2 rounded-t-[8px] bg-green-50 px-2.5 py-1.5 text-[11px] font-bold text-slate-700">
+   831→              <span>#</span><span>Round Name</span><span>Round Type</span><span className="text-center">Actions</span>
+   832→            </div>
+   833→            {roundRows.map((row, i) => (
+   834→              <div key={i} className="grid grid-cols-[36px_minmax(0,1fr)_150px_80px] items-center gap-2 border-t border-slate-100 px-2.5 py-1">
+   835→                <span className="text-[12px] font-semibold text-slate-500">{i + 1}</span>
+   836→                <input
+   837→                  id={`round-name-${i}`}
+   838→                  value={row.name}
+   839→                  placeholder="Enter round name"
+   840→                  onChange={e => { const next = [...roundRows]; next[i] = { ...row, name: e.target.value }; setForm({ ...form, interviewPlan: serializeInterviewPlan(next) }); }}
+   841→                  className="h-[30px] w-full rounded-[7px] border border-slate-300 bg-white px-2 text-[12px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-green-500 focus:ring-2 focus:ring-green-500/15"
+   842→                  aria-label={`Round ${i + 1} name`}
+   843→                />
+   844→                <select
+   845→                  value={row.type}
+   846→                  onChange={e => { const next = [...roundRows]; next[i] = { ...row, type: e.target.value as InterviewPlanRow['type'] }; setForm({ ...form, interviewPlan: serializeInterviewPlan(next) }); }}
+   847→                  className="h-[30px] w-full rounded-[7px] border border-slate-300 bg-white px-1.5 text-[12px] text-slate-800 outline-none transition focus:border-green-500 focus:ring-2 focus:ring-green-500/15"
+   848→                  aria-label={`Round ${i + 1} type`}
+   849→                >
+   850→                  <option value="technical">Technical</option>
+   851→                  <option value="hr">HR</option>
+   852→                  <option value="client">Client</option>
+   853→                  <option value="ai">AI</option>
+   854→                </select>
+   855→                <div className="flex items-center justify-center gap-1">
+   856→                  <button type="button" onClick={() => focusRoundName(i)} className="flex h-7 w-7 items-center justify-center rounded-md text-green-600 transition hover:bg-green-50" aria-label={`Edit round ${i + 1}`}><FiEdit2 className="h-3.5 w-3.5" /></button>
+   857→                  <button type="button" onClick={() => setForm({ ...form, interviewPlan: serializeInterviewPlan(roundRows.filter((_, index) => index !== i)) })} className="flex h-7 w-7 items-center justify-center rounded-md text-red-500 transition hover:bg-red-50" aria-label={`Delete round ${i + 1}`}><FiTrash2 className="h-3.5 w-3.5" /></button>
+   858→                </div>
+   859→              </div>
+   860→            ))}
+   861→            {roundRows.length === 0 && <div className="border-t border-slate-100 px-3 py-4 text-center text-[11px] text-red-600">No interview rounds configured. Click <b>Add Round</b> and enter a round name.</div>}
+   862→          </div>
+   863→          <div className="mt-2 flex shrink-0 items-center justify-between gap-2">
+   864→            <button type="button" onClick={() => { const next = [...roundRows, { name: '', type: 'technical' as const }]; setForm({ ...form, interviewPlan: serializeInterviewPlan(next) }); setTimeout(() => { const list = document.getElementById('interview-rounds-list'); if (list) list.scrollTo({ top: list.scrollHeight, behavior: 'smooth' }); }, 50); }} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-green-600 bg-white px-3 text-[11px] font-bold text-green-700 transition hover:bg-green-50"><FiPlus className="h-3.5 w-3.5" />Add Round</button>
+   865→            <p className="text-[10px] text-slate-400">{roundRows.length} round(s) configured · at least one named round is required to submit</p>
+   866→          </div>
+   867→        </section>
+   868→
+   869→        {/* Bottom action bar */}
+   870→        <div className="flex shrink-0 items-center justify-end gap-2 rounded-[10px] border border-slate-200 bg-white px-3 py-2 shadow-sm">
+   871→          <button onClick={handleCancelForm} className="inline-flex h-9 items-center rounded-md border border-slate-300 bg-white px-4 text-[12px] font-bold text-slate-600 transition hover:bg-slate-50">Cancel</button>
+   872→          <button onClick={() => handleSave('draft')} disabled={submitting} className="inline-flex h-9 items-center rounded-md border-2 border-green-600 bg-white px-4 text-[12px] font-bold text-green-700 transition hover:bg-green-50 disabled:opacity-50">{submitting ? 'Saving…' : 'Save as Draft'}</button>
+   873→          <button onClick={() => handleSave('submit')} disabled={submitting} className="inline-flex h-9 items-center gap-1.5 rounded-md bg-green-600 px-5 text-[12px] font-bold text-white shadow-sm transition hover:bg-green-700 disabled:opacity-50"><FiCheck className="h-3.5 w-3.5" />{submitting ? 'Saving…' : 'Submit for Approval'}</button>
+   874→        </div>
+   875→      </div>
+   876→    );
+   877→  }
+   878→
+   879→
+   880→  return (
+   881→    <div className="space-y-2.5">
+   882→      {/* Breadcrumb */}
+   883→      <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-[11px]">
+   884→        <a href="/recruitment" className="font-semibold text-green-600 hover:text-green-700 hover:underline">Recruitment</a>
+   885→        <span className="text-slate-400">/</span>
+   886→        <span className="text-slate-600">Requisitions</span>
+   887→      </nav>
+   888→
+   889→      {/* Header */}
+   890→      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+   891→        <div>
+   892→          <h1 className="text-base font-bold leading-tight tracking-tight text-slate-900">Requisitions</h1>
+   893→          <p className="mt-0.5 text-[11px] text-slate-500">Raise, review, and approve hiring requests in one place</p>
+   894→        </div>
+   895→        <div className="flex items-center gap-2">
+   896→          {isHr && (
+   897→            <a href="/settings/requisition-approval" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-600 transition hover:bg-slate-50" title="Configure who approves requisitions and in which order">
+   898→              Approval Chain Settings
+   899→            </a>
+   900→          )}
+   901→          {/* NEW-8 (strict): only Department Heads and HR/Admin can raise requisitions.
+   902→              The API enforces the same rule — a regular employee gets 403. */}
+   903→          {managerDepartment || isHr ? (
+   904→            <button onClick={handleAddNew} className="inline-flex items-center gap-1.5 rounded-lg bg-green-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm shadow-green-600/25 transition hover:bg-green-700">
+   905→              <FiPlus className="h-3.5 w-3.5" /> Raise Requisition
+   906→            </button>
+   907→          ) : (
+   908→            <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] font-semibold text-slate-400">
+   909→              Only Department Heads or HR can raise requisitions
+   910→            </span>
+   911→          )}
+   912→        </div>
+   913→      </div>
+   914→
+   915→      {/* Tabs */}
+   916→      <div className="flex items-end gap-1 border-b border-transparent">
+   917→        <button type="button" onClick={() => setActiveTab('requisitions')} className={`rounded-md px-3 py-1.5 text-[11px] font-bold transition ${activeTab === 'requisitions' ? 'bg-green-50 text-green-700 shadow-[inset_0_-2px_0_0_#16a34a]' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'}`}>Requisitions</button>
+   918→        <button type="button" onClick={() => setActiveTab('approvals')} className={`rounded-md px-3 py-1.5 text-[11px] font-bold transition ${activeTab === 'approvals' ? 'bg-green-50 text-green-700 shadow-[inset_0_-2px_0_0_#16a34a]' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'}`}>My Approvals ({needsActionCount})</button>
+   919→      </div>
+   920→
+   921→      {/* Stat cards */}
+   922→      <section aria-label="Requisition workspace" className="space-y-2.5">
+   923→        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+   924→          <button type="button" onClick={() => { setActiveTab('requisitions'); setListFilter('action'); }} className="flex items-center gap-2.5 rounded-xl bg-green-50 p-2.5 text-left transition hover:bg-green-100/70">
+   925→            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-green-600 shadow-sm"><FiCheck className="h-4 w-4" /></span>
+   926→            <span><span className="block text-[11px] font-bold text-slate-900">Needs My Action</span><span className="mt-px block text-lg font-bold text-slate-900">{needsActionCount}</span></span>
+   927→          </button>
+   928→          <button type="button" onClick={() => { setActiveTab('requisitions'); setListFilter('pending'); }} className="flex items-center gap-2.5 rounded-xl bg-amber-50 p-2.5 text-left transition hover:bg-amber-100/70">
+   929→            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-amber-500 shadow-sm"><FiClock className="h-4 w-4" /></span>
+   930→            <span><span className="block text-[11px] font-bold text-slate-900">Pending Approvals</span><span className="mt-px block text-lg font-bold text-slate-900">{inApprovalCount}</span></span>
+   931→          </button>
+   932→          <button type="button" onClick={() => { setActiveTab('requisitions'); setListFilter('approved'); }} className="flex items-center gap-2.5 rounded-xl bg-blue-50 p-2.5 text-left transition hover:bg-blue-100/70">
+   933→            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-blue-500 shadow-sm"><FiCheckCircle className="h-4 w-4" /></span>
+   934→            <span><span className="block text-[11px] font-bold text-slate-900">Approved This Month</span><span className="mt-px block text-lg font-bold text-slate-900">{approvedCount}</span></span>
+   935→          </button>
+   936→        </div>
+   937→
+   938→        <div className="grid min-h-[460px] grid-cols-1 gap-2.5 xl:grid-cols-[minmax(360px,0.9fr)_minmax(0,1.25fr)]">
+   939→          {/* Requisition List */}
+   940→          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+   941→            <div className="border-b border-slate-100 p-2.5">
+   942→              <h2 className="text-xs font-bold text-slate-900">Requisition List</h2>
+   943→              <div className="relative mt-2"><FiSearch className="absolute left-2.5 top-1/2 h-3 w-3 -translate-y-1/2 text-slate-400" /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by ID, title, or department..." className="w-full rounded-md border border-slate-300 bg-white py-1.5 pl-7 pr-2 text-[11px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-green-500 focus:ring-2 focus:ring-green-500/10" /></div>
+   944→              <div className="mt-2 flex flex-wrap gap-1">
+   945→                {([['all', `All (${requisitions.length})`], ['action', `Needs Action (${needsActionCount})`], ['draft', `Draft (${draftCount})`], ['approved', `Approved (${approvedCount})`]] as const).map(([key, label]) => <button type="button" key={key} onClick={() => { setActiveTab('requisitions'); setListFilter(key); }} className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold transition ${listFilter === key ? 'bg-green-700 text-white shadow-sm' : 'border border-slate-300 bg-white text-slate-700 hover:border-green-400 hover:text-green-700'}`}>{label}</button>)}
+   946→              </div>
+   947→            </div>
+   948→            {/* Columns are sized so every badge label fits without cropping */}
+   949→            <div className="grid grid-cols-[62px_minmax(0,1fr)_36px_72px_104px] items-center gap-1.5 border-b border-slate-100 bg-slate-50/80 px-2.5 py-1.5 text-[9px] font-bold uppercase tracking-wide text-slate-500">
+   950→              <span>Req ID</span><span>Position</span><span className="text-center">Open</span><span className="text-center">Priority</span><span className="text-center">Status</span>
+   951→            </div>
+   952→            <div className="max-h-[372px] space-y-1.5 overflow-y-auto p-2">
+   953→              {loading ? Array.from({ length: 5 }).map((_, i) => <div key={i} className="h-12 animate-pulse rounded-lg bg-slate-100" />) : filteredRequisitions.length === 0 ? <div className="px-4 py-10 text-center"><FiSearch className="mx-auto h-6 w-6 text-slate-300" /><p className="mt-2 text-xs font-semibold text-slate-700">No matching requisitions</p><p className="mt-1 text-[10px] text-slate-400">Try another search or filter.</p></div> : filteredRequisitions.map((r) => {
+   954→                const selected = selectedRequisition?.id === r.id;
+   955→                return <button type="button" key={r.id} onClick={() => handleView(r.id)} className={`grid min-h-[46px] w-full grid-cols-[62px_minmax(0,1fr)_36px_72px_104px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-left transition ${selected ? 'border-green-500 bg-green-50/60 shadow-sm' : 'border-slate-200 bg-white hover:border-green-300 hover:bg-slate-50'}`}>
+   956→                  <span className="text-[10px] font-bold text-slate-900" title={r.requisitionId || '—'}>{r.requisitionId || '—'}</span>
+   957→                  <span className="min-w-0" title={`${r.designation?.title || r.positionTitle || 'Position not specified'} — ${r.department?.name || 'Department not specified'}`}><span className="block truncate text-[11px] font-bold text-slate-900">{r.designation?.title || r.positionTitle || 'Position not specified'}</span><span className="block truncate text-[9px] text-slate-500">{r.department?.name || 'Department not specified'}</span></span>
+   958→                  <span className="text-center text-[11px] font-bold tabular-nums text-slate-900">{r.numberOfOpenings}</span>
+   959→                  <span className="flex min-w-0 justify-center"><span className={`${getPriorityBadge(r.priority)} max-w-full`} title={r.priority}><span className="capitalize">{r.priority}</span></span></span>
+   960→                  <span className="flex min-w-0 justify-center"><span className={`${getApprovalBadge(r.approvalStatus)} max-w-full`} title={getApprovalLabel(r.approvalStatus)}>{getApprovalShortLabel(r.approvalStatus)}</span></span>
+   961→                </button>;
+   962→              })}
+   963→            </div>
+   964→          </div>
+   965→
+   966→          {/* Requisition Detail */}
+   967→          <div id="view-panel" className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+   968→            {!selectedRequisition ? <div className="flex min-h-[440px] flex-col items-center justify-center p-6 text-center"><FiBriefcase className="h-8 w-8 text-slate-300" /><p className="mt-2 text-xs font-semibold text-slate-700">Select a requisition</p><p className="mt-1 text-[10px] text-slate-400">Choose a request from the list to review its details and actions.</p></div> : (() => {
+   969→              const r = selectedRequisition;
+   970→              const stageIndex = r.approvalStatus === 'budget_approved' ? 3 : r.approvalStatus === 'hr_approved' ? 2 : r.approvalStatus === 'pending' ? 1 : 0;
+   971→              const isFailed = r.approvalStatus === 'rejected';
+   972→              const skillList = (r.skillsRequired || '').split(',').map(s => s.trim()).filter(Boolean);
+   973→              return <div className="p-3 sm:p-4">
+   974→                {/* Detail header */}
+   975→                <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-2.5">
+   976→                  <div className="flex min-w-0 items-start gap-2.5">
+   977→                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-green-50 text-green-600"><FiFileText className="h-4 w-4" /></span>
+   978→                    <div className="min-w-0">
+   979→                      <p className="text-[11px] font-bold text-slate-900">{r.requisitionId || 'REQUISITION'}</p>
+   980→                      <h2 className="truncate text-base font-bold tracking-tight text-slate-900">{r.designation?.title || r.positionTitle || 'Position not specified'}</h2>
+   981→                      <p className="mt-px text-[11px] text-slate-500">{r.department?.name || 'Department not specified'}</p>
+   982→                    </div>
+   983→                  </div>
+   984→                  <span className="shrink-0"><span className="inline-flex items-center gap-1 rounded-md bg-red-100 px-2 py-0.5 text-[10px] font-bold text-red-600"><span className="capitalize">{r.priority}</span><span>Priority</span></span></span>
+   985→                </div>
+   986→
+   987→                {/* Mini stat tiles */}
+   988→                <div className="mt-2.5 grid grid-cols-2 gap-2 lg:grid-cols-4">
+   989→                  <StatTile label="Openings" value={String(r.numberOfOpenings)} icon={<FiUsers className="h-3.5 w-3.5 text-green-600" />} />
+   990→                  <StatTile label="Salary Budget" value={r.salaryBudget || 'Not specified'} icon={<FiDollarSign className="h-3.5 w-3.5 text-amber-500" />} />
+   991→                  <StatTile label="Closing Date" value={r.expectedJoiningDate ? new Date(r.expectedJoiningDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Not specified'} icon={<FiCalendar className="h-3.5 w-3.5 text-green-600" />} />
+   992→                  <StatTile label="Interview Rounds" value={String(parseInterviewPlan(r.interviewPlan || '[]').length)} icon={<FiLayers className="h-3.5 w-3.5 text-green-600" />} />
+   993→                </div>
+   994→
+   995→                {/* Required skills */}
+   996→                <div className="mt-2.5">
+   997→                  <h3 className="text-[11px] font-bold text-slate-900">Required Skills</h3>
+   998→                  <div className="mt-1 flex flex-wrap gap-1">
+   999→                    {skillList.length > 0 ? skillList.map((skill) => <span key={skill} className="rounded-md bg-green-100 px-2 py-0.5 text-[10px] font-medium text-green-800">{skill}</span>) : <span className="text-[10px] text-slate-400">Not specified</span>}
+  1000→                  </div>
+  1001→                </div>
+  1002→
+  1003→                {/* Approval timeline (horizontal compact strip, replaces tall vertical) */}
+  1004→                <div className="mt-2.5">
+  1005→                  <h3 className="text-[11px] font-bold text-slate-900">Approval Timeline</h3>
+  1006→                  <div className="mt-1.5 flex items-center gap-1">
+  1007→                    {['Submitted', 'HR Review', 'Finance', 'Job Posting'].map((label, index) => {
+  1008→                      const done = index < stageIndex || (index === 3 && r.approvalStatus === 'budget_approved');
+  1009→                      const current = index === stageIndex && r.approvalStatus !== 'budget_approved';
+  1010→                      const isLast = index === 3;
+  1011→                      return (
+  1012→                        <div key={label} className="flex items-center gap-1 flex-1">
+  1013→                          <div className="flex items-center gap-1">
+  1014→                            <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${isFailed && current ? 'border-red-500 bg-red-50 text-red-600' : done ? 'border-green-600 bg-green-600 text-white' : current ? 'border-green-500 bg-white' : 'border-slate-300 bg-white'}`}>
+  1015→                              {done ? <FiCheck className="h-2.5 w-2.5" /> : <span className={`h-1.5 w-1.5 rounded-full ${current ? 'bg-green-500' : 'bg-slate-200'}`} />}
+  1016→                            </span>
+  1017→                            <span className={`text-[9px] font-semibold ${current || done ? 'text-slate-900' : 'text-slate-500'}`}>{label}</span>
+  1018→                          </div>
+  1019→                          {!isLast && <span className={`h-px flex-1 ${done ? 'bg-green-500' : 'bg-slate-200'}`} />}
+  1020→                        </div>
+  1021→                      );
+  1022→                    })}
+  1023→                  </div>
+  1024→                </div>
+  1025→
+  1026→                {/* Full details (toggled by View Full Details) */}
+  1027→                {showFullDetails && (
+  1028→                  <div className="mt-2.5 grid auto-rows-fr gap-2 border-t border-slate-100 pt-2.5 sm:grid-cols-2">
+  1029→                    <DetailField label="Experience" value={r.experienceRequired || 'Not specified'} />
+  1030→                    <DetailField label="Qualification" value={r.qualification || 'Not specified'} />
+  1031→                    <DetailField label="Position Type" value={r.positionType || 'Not specified'} capitalize />
+  1032→                    <DetailField label="Employment Type" value={r.employmentType || 'Not specified'} capitalize />
+  1033→                  </div>
+  1034→                )}
+  1035→
+  1036→                {/* Approval history */}
+  1037→                {approvalHistory.length > 0 && !showFullDetails && <details className="group mt-2.5 rounded-lg border border-slate-200 bg-slate-50"><summary className="flex cursor-pointer list-none items-center justify-between px-2.5 py-1.5 text-[11px] font-semibold text-slate-700"><span>Approval history ({approvalHistory.length})</span><span className="text-slate-400 transition group-open:rotate-90">›</span></summary><div className="max-h-32 space-y-1.5 overflow-y-auto border-t border-slate-200 p-2">{approvalHistory.map((h) => <div key={h.id} className="rounded-md border border-slate-100 bg-white p-2 text-[10px]"><p className="text-slate-700">{h.details}</p><p className="mt-px text-slate-400">{new Date(h.createdAt).toLocaleString('en-IN')}</p></div>)}</div></details>}
+  1038→
+  1039→                {/* Actions */}
+  1040→                <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2.5">
+  1041→                  {(() => { const actions = detailActions(r); return actions.length > 0 ? actions : <span className="text-[11px] text-slate-400">No actions available for your role at this stage.</span>; })()}
+  1042→                  <button type="button" onClick={() => setShowFullDetails((v) => !v)} className="inline-flex items-center gap-1 rounded-md border border-green-600 bg-white px-2.5 py-1 text-[11px] font-bold text-green-700 transition hover:bg-green-50">
+  1043→                    <FiExternalLink className="h-3 w-3" />{showFullDetails ? 'Hide' : 'View Full Details'}
+  1044→                  </button>
+  1045→                  {(r.approvalStatus === 'draft' || r.approvalStatus === 'returned') && <button type="button" onClick={() => handleEdit(r)} className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold text-slate-700 transition hover:bg-slate-50"><FiEdit2 className="h-3 w-3" /> Edit</button>}
+  1046→                  {r.approvalStatus === 'draft' && <button type="button" onClick={() => setDeleteConfirmId(r.id)} className="inline-flex items-center gap-1 rounded-md border border-red-300 bg-white px-2 py-1 text-[11px] font-bold text-red-600 transition hover:bg-red-50"><FiTrash2 className="h-3 w-3" /> Delete</button>}
+  1047→                </div>
+  1048→                {deleteConfirmId === r.id && <div className="mt-2 flex flex-col gap-2 rounded-lg border border-red-200 bg-red-50 p-2 sm:flex-row sm:items-center sm:justify-between"><p className="text-[10px] font-semibold text-red-700">Delete this draft requisition permanently?</p><div className="flex gap-1.5"><button type="button" onClick={() => setDeleteConfirmId(null)} className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[10px] font-semibold">Cancel</button><button type="button" onClick={() => handleDelete(r.id)} disabled={deleting} className="rounded-md bg-red-600 px-2 py-1 text-[10px] font-semibold text-white disabled:opacity-50">{deleting ? 'Deleting…' : 'Delete Draft'}</button></div></div>}
+  1049→              </div>;
+  1050→            })()}
+  1051→          </div>
+  1052→        </div>
+  1053→      </section>
+  1054→
+  1055→      {/* Hidden legacy sections kept for parity (table / mobile cards / old view panel) */}
+  1056→      {viewingId && (() => {
+  1057→        const item = requisitions.find(i => i.id === viewingId);
+  1058→        if (!item) return null;
+  1059→        return (
+  1060→          <div className="hidden">
+  1061→            <div className="p-6">
+  1062→              <div className="flex items-center justify-between mb-6">
+  1063→                <h2 className="text-lg font-semibold text-thb-text-primary">Requisition Details</h2>
+  1064→                <div className="flex items-center gap-2">
+  1065→                  {(item.approvalStatus === 'draft' || item.approvalStatus === 'returned') && (
+  1066→                    <button onClick={() => handleEdit(item)} className="px-3 py-1.5 rounded-lg bg-green-500 text-white text-xs font-medium hover:bg-green-600 transition-colors flex items-center gap-1"><FiEdit2 className="w-3.5 h-3.5" />Edit</button>
+  1067→                  )}
+  1068→                  <button onClick={() => setViewingId(null)} className="p-2 rounded-lg text-thb-text-muted hover:text-thb-text-primary hover:bg-slate-100 transition-colors"><FiX className="w-5 h-5" /></button>
+  1069→                </div>
+  1070→              </div>
+  1071→              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+  1072→                <div><span className="text-xs font-medium text-thb-text-secondary">Req ID</span><p className="text-sm font-medium text-thb-text-primary mt-0.5">{item.requisitionId || '—'}</p></div>
+  1073→                <div><span className="text-xs font-medium text-thb-text-secondary">Department</span><p className="text-sm font-medium text-thb-text-primary mt-0.5">{item.department?.name || '—'}</p></div>
+  1074→                <div><span className="text-xs font-medium text-thb-text-secondary">Designation</span><p className="text-sm font-medium text-thb-text-primary mt-0.5">{item.designation?.title || '—'}</p></div>
+  1075→                <div><span className="text-xs font-medium text-thb-text-secondary">Position Type</span><p className="text-sm font-medium text-thb-text-primary mt-0.5 capitalize">{item.positionType || '—'}</p></div>
+  1076→                <div><span className="text-xs font-medium text-thb-text-secondary">Openings</span><p className="text-sm font-medium text-thb-text-primary mt-0.5">{item.numberOfOpenings}</p></div>
+  1077→                <div><span className="text-xs font-medium text-thb-text-secondary">Employment</span><p className="text-sm font-medium text-thb-text-primary mt-0.5 capitalize">{item.employmentType}</p></div>
+  1078→                <div><span className="text-xs font-medium text-thb-text-secondary">Priority</span><p className="mt-0.5"><span className={getPriorityBadge(item.priority)}>{item.priority}</span></p></div>
+  1079→                <div><span className="text-xs font-medium text-thb-text-secondary">Approval Status</span><p className="mt-0.5"><span className={getApprovalBadge(item.approvalStatus)}>{getApprovalLabel(item.approvalStatus)}</span></p></div>
+  1080→                <div><span className="text-xs font-medium text-thb-text-secondary">Status</span><p className="mt-0.5"><span className={getStatusBadge(item.status)}>{item.status}</span></p></div>
+  1081→                <div><span className="text-xs font-medium text-thb-text-secondary">Skills Required</span><p className="text-sm font-medium text-thb-text-primary mt-0.5">{item.skillsRequired || '—'}</p></div>
+  1082→                <div><span className="text-xs font-medium text-thb-text-secondary">Experience</span><p className="text-sm font-medium text-thb-text-primary mt-0.5">{item.experienceRequired || '—'}</p></div>
+  1083→                <div><span className="text-xs font-medium text-thb-text-secondary">Qualification</span><p className="text-sm font-medium text-thb-text-primary mt-0.5">{item.qualification || '—'}</p></div>
+  1084→                <div><span className="text-xs font-medium text-thb-text-secondary">Salary Budget</span><p className="text-sm font-medium text-thb-text-primary mt-0.5">{item.salaryBudget || '—'}</p></div>
+  1085→                <div><span className="text-xs font-medium text-thb-text-secondary">Position Closing Date</span><p className="text-sm font-medium text-thb-text-primary mt-0.5">{item.expectedJoiningDate ? new Date(item.expectedJoiningDate).toLocaleDateString() : '—'}</p></div>
+  1086→              </div>
+  1087→              {approvalHistory.length > 0 && (
+  1088→                <div className="mt-6 pt-4 border-t border-thb-border">
+  1089→                  <h3 className="text-sm font-semibold text-thb-text-primary mb-3 flex items-center gap-2"><FiClock className="w-4 h-4" />Approval History</h3>
+  1090→                  <div className="space-y-2 max-h-48 overflow-y-auto">
+  1091→                    {approvalHistory.map((h) => (
+  1092→                      <div key={h.id} className="text-xs flex items-start gap-2 p-2 rounded-lg bg-slate-50">
+  1093→                        <span className="text-thb-text-muted whitespace-nowrap">{new Date(h.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</span>
+  1094→                        <span className="text-thb-text-secondary flex-1">{h.details}</span>
+  1095→                      </div>
+  1096→                    ))}
+  1097→                  </div>
+  1098→                </div>
+  1099→              )}
+  1100→              <div className="mt-6 pt-4 border-t border-thb-border">
+  1101→                <h3 className="text-sm font-semibold text-thb-text-primary mb-3">Actions</h3>
+  1102→                {getApprovalButtons(item)}
+  1103→              </div>
+  1104→            </div>
+  1105→          </div>
+  1106→        );
+  1107→      })()}
+  1108→
+  1109→      {/* Embedded Form */}
+  1110→    </div>
+  1111→  );
+  1112→}
+  1113→

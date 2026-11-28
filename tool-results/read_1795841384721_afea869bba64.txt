@@ -1,0 +1,1112 @@
+     1→'use client';
+     2→
+     3→import { Fragment, useEffect, useState, useCallback, useMemo } from 'react';
+     4→import Link from 'next/link';
+     5→import {
+     6→  FiBriefcase, FiCopy, FiCheckCircle, FiShare2, FiUsers,
+     7→  FiMapPin, FiPlus, FiX, FiSearch, FiExternalLink, FiTrash2,
+     8→  FiFilter, FiAward, FiTrendingUp, FiLink2, FiMail, FiChevronDown,
+     9→  FiChevronUp, FiInfo, FiUpload, FiDollarSign,
+    10→} from 'react-icons/fi';
+    11→import { FaWhatsapp, FaLinkedinIn, FaTwitter, FaFacebookF } from 'react-icons/fa';
+    12→import toast from 'react-hot-toast';
+    13→import { useAuthStore } from '@/store/authStore';
+    14→import ModuleTips from '@/components/ModuleTips';
+    15→
+    16→/* ──────────────────────────────────────────────────────────────────── */
+    17→/* Types                                                                */
+    18→/* ──────────────────────────────────────────────────────────────────── */
+    19→interface JobPosting {
+    20→  id: string;
+    21→  title: string;
+    22→  position: string;
+    23→  location?: string | null;
+    24→  type: string;
+    25→  experience?: string | null;
+    26→  salary?: string | null;
+    27→  description: string;
+    28→  status: string;
+    29→  postedDate: string;
+    30→  closingDate?: string | null;
+    31→  vacancies: number;
+    32→  department?: { id: string; name: string } | null;
+    33→  _count?: { applications: number };
+    34→}
+    35→
+    36→interface Referral {
+    37→  id: string;
+    38→  jobPostingId: string;
+    39→  referrerEmployeeId: string;
+    40→  candidateName: string;
+    41→  candidateEmail: string;
+    42→  candidatePhone?: string | null;
+    43→  candidateResume?: string | null;
+    44→  notes?: string | null;
+    45→  bonusAmount?: number | null;
+    46→  bonusCurrency: string;
+    47→  trackToken: string;
+    48→  clickCount: number;
+    49→  status: string; // pending | applied | interviewed | offered | hired | rejected | bonus_paid
+    50→  hiredAt?: string | null;
+    51→  bonusPaidAt?: string | null;
+    52→  createdAt: string;
+    53→  updatedAt: string;
+    54→  jobPosting?: { id: string; title: string; location?: string | null; type?: string } | null;
+    55→  referrerEmployee?: { id: string; firstName: string; lastName: string; employeeId: string } | null;
+    56→}
+    57→
+    58→interface TrackableLink {
+    59→  trackableUrl: string;
+    60→  referralId: string;
+    61→  trackToken: string;
+    62→  clickCount: number;
+    63→  createdAt: string;
+    64→  jobPosting: { id: string; title: string; location?: string | null };
+    65→}
+    66→
+    67→/* ── Helpers ── */
+    68→function getAuthHeaders() {
+    69→  const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
+    70→  return {
+    71→    'Content-Type': 'application/json',
+    72→    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    73→  };
+    74→}
+    75→
+    76→function formatDate(d: string | null | undefined): string {
+    77→  if (!d) return '—';
+    78→  try {
+    79→    return new Date(d).toLocaleDateString('en-US', {
+    80→      year: 'numeric', month: 'short', day: 'numeric',
+    81→    });
+    82→  } catch {
+    83→    return '—';
+    84→  }
+    85→}
+    86→
+    87→function formatRelativeTime(dateStr: string): string {
+    88→  try {
+    89→    const date = new Date(dateStr);
+    90→    const now = new Date();
+    91→    const diffMs = now.getTime() - date.getTime();
+    92→    const days = Math.floor(diffMs / 86400000);
+    93→    if (days < 1) return 'Today';
+    94→    if (days < 2) return 'Yesterday';
+    95→    if (days < 7) return `${days} days ago`;
+    96→    if (days < 30) return `${Math.floor(days / 7)} week${Math.floor(days / 7) > 1 ? 's' : ''} ago`;
+    97→    return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    98→  } catch {
+    99→    return '—';
+   100→  }
+   101→}
+   102→
+   103→function getReferralStatusBadge(status: string): { className: string; label: string; color: string } {
+   104→  const map: Record<string, string> = {
+   105→    pending: 'thb-badge thb-badge-warning',
+   106→    applied: 'thb-badge thb-badge-info',
+   107→    interviewed: 'bg-orange-50 text-orange-700 thb-badge',
+   108→    offered: 'thb-badge thb-badge-purple',
+   109→    hired: 'thb-badge thb-badge-success',
+   110→    rejected: 'thb-badge thb-badge-error',
+   111→    bonus_paid: 'thb-badge thb-badge-success',
+   112→  };
+   113→  const labels: Record<string, string> = {
+   114→    pending: 'Pending',
+   115→    applied: 'Applied',
+   116→    interviewed: 'Interviewed',
+   117→    offered: 'Offered',
+   118→    hired: 'Hired',
+   119→    rejected: 'Rejected',
+   120→    bonus_paid: 'Bonus Paid',
+   121→  };
+   122→  const colors: Record<string, string> = {
+   123→    pending: 'text-amber-600',
+   124→    applied: 'text-green-600',
+   125→    interviewed: 'text-orange-600',
+   126→    offered: 'text-teal-600',
+   127→    hired: 'text-emerald-600',
+   128→    rejected: 'text-red-600',
+   129→    bonus_paid: 'text-emerald-700',
+   130→  };
+   131→  return {
+   132→    className: map[status] || 'thb-badge thb-badge-info',
+   133→    label: labels[status] || status,
+   134→    color: colors[status] || 'text-slate-600',
+   135→  };
+   136→}
+   137→
+   138→function currencySymbol(code: string): string {
+   139→  const map: Record<string, string> = {
+   140→    INR: '₹', USD: '$', EUR: '€', GBP: '£', AED: 'د.إ', SGD: 'S$', AUD: 'A$', CAD: 'C$',
+   141→  };
+   142→  return map[code] || code + ' ';
+   143→}
+   144→
+   145→function formatBonus(amount: number | null | undefined, currency: string): string {
+   146→  if (amount === null || amount === undefined || Number.isNaN(amount)) return '—';
+   147→  const sym = currencySymbol(currency);
+   148→  return `${sym}${amount.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+   149→}
+   150→
+   151→const STATUS_OPTIONS = [
+   152→  { value: '', label: 'All statuses' },
+   153→  { value: 'pending', label: 'Pending' },
+   154→  { value: 'applied', label: 'Applied' },
+   155→  { value: 'interviewed', label: 'Interviewed' },
+   156→  { value: 'offered', label: 'Offered' },
+   157→  { value: 'hired', label: 'Hired' },
+   158→  { value: 'rejected', label: 'Rejected' },
+   159→  { value: 'bonus_paid', label: 'Bonus Paid' },
+   160→];
+   161→
+   162→const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'AED', 'SGD', 'AUD', 'CAD'];
+   163→
+   164→/* ── Referral Tips ── */
+   165→const referralTips = [
+   166→  { title: 'Share Wide', description: 'Share your trackable link on WhatsApp, LinkedIn, and with former colleagues — wider net, more qualified candidates.' },
+   167→  { title: 'Quality Counts', description: 'Bonuses are paid only when your referral is hired AND completes the bonus-eligibility window — quality over quantity.' },
+   168→  { title: 'Track Engagement', description: 'Click count tells you how many people opened your link — if it\'s zero, your network hasn\'t seen the post yet.' },
+   169→  { title: 'Multi-Currency', description: 'Set the bonus currency when you create a referral — defaults to INR. HR will confirm the actual amount at offer time.' },
+   170→];
+   171→
+   172→/* ──────────────────────────────────────────────────────────────────── */
+   173→/* Page                                                                 */
+   174→/* ──────────────────────────────────────────────────────────────────── */
+   175→export default function ReferralsPage() {
+   176→  const { user } = useAuthStore();
+   177→  const isAdmin = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin'].includes(user?.role || '');
+   178→  const [jobs, setJobs] = useState<JobPosting[]>([]);
+   179→  const [referrals, setReferrals] = useState<Referral[]>([]);
+   180→  const [loadingJobs, setLoadingJobs] = useState(true);
+   181→  const [loadingReferrals, setLoadingReferrals] = useState(true);
+   182→  const [statusFilter, setStatusFilter] = useState('');
+   183→  const [search, setSearch] = useState('');
+   184→  const [totalBonusEarned, setTotalBonusEarned] = useState(0);
+   185→  const [bonusCurrency, setBonusCurrency] = useState('INR');
+   186→  const [defaultCurrency, setDefaultCurrency] = useState('INR');
+   187→
+   188→  // Per-job trackable link cache: { [jobId]: TrackableLink }
+   189→  const [linkCache, setLinkCache] = useState<Record<string, TrackableLink>>({});
+   190→  const [generatingJobId, setGeneratingJobId] = useState<string | null>(null);
+   191→  const [copiedToken, setCopiedToken] = useState<string | null>(null);
+   192→
+   193→  // Manual referral form
+   194→  const [showForm, setShowForm] = useState(false);
+   195→  const [formJobId, setFormJobId] = useState('');
+   196→  const [form, setForm] = useState({
+   197→    candidateName: '',
+   198→    candidateEmail: '',
+   199→    candidatePhone: '',
+   200→    notes: '',
+   201→  });
+   202→  const [formResume, setFormResume] = useState<string | null>(null); // base64 data URL
+   203→  const [formResumeName, setFormResumeName] = useState('');
+   204→  const [submitting, setSubmitting] = useState(false);
+   205→
+   206→  // Expanded rows
+   207→  const [expandedReferralId, setExpandedReferralId] = useState<string | null>(null);
+   208→
+   209→  /* ── Fetch open jobs ── */
+   210→  const fetchJobs = useCallback(async () => {
+   211→    setLoadingJobs(true);
+   212→    try {
+   213→      // Use the recruitment endpoint with status=open filter so we
+   214→      // surface only roles employees are allowed to share.
+   215→      const res = await fetch('/api/recruitment?status=open&limit=100', {
+   216→        headers: getAuthHeaders(),
+   217→      });
+   218→      if (!res.ok) throw new Error('Failed to load jobs');
+   219→      const data = await res.json();
+   220→      // Defensive: always default to [] — the P0 crash post-mortem
+   221→      // mandated this pattern for every array access from API data.
+   222→      const list: JobPosting[] = Array.isArray(data.jobPostings)
+   223→        ? data.jobPostings
+   224→        : Array.isArray(data.jobs)
+   225→          ? data.jobs
+   226→          : [];
+   227→      setJobs(list);
+   228→    } catch (err) {
+   229→      console.error('fetchJobs error:', err);
+   230→      setJobs([]);
+   231→    } finally {
+   232→      setLoadingJobs(false);
+   233→    }
+   234→  }, []);
+   235→
+   236→  /* ── Fetch my referrals ── */
+   237→  const fetchReferrals = useCallback(async () => {
+   238→    setLoadingReferrals(true);
+   239→    try {
+   240→      const res = await fetch('/api/referrals', { headers: getAuthHeaders() });
+   241→      if (!res.ok) throw new Error('Failed to load referrals');
+   242→      const data = await res.json();
+   243→      const list: Referral[] = Array.isArray(data.referrals) ? data.referrals : [];
+   244→      setReferrals(list);
+   245→      // Server also returns totalBonusEarned (sum of bonus_paid bonusAmount).
+   246→      setTotalBonusEarned(typeof data.totalBonusEarned === 'number' ? data.totalBonusEarned : 0);
+   247→      setBonusCurrency(data.bonusCurrency || 'INR');
+   248→
+   249→      // Pre-populate link cache for any referrals that were minted as
+   250→      // shareable links (candidateEmail starts with 'pending+'). This
+   251→      // way the "Generate Link" button flips to "Show Link" instantly.
+   252→      const newCache: Record<string, TrackableLink> = {};
+   253→      for (const r of list) {
+   254→        if (r.candidateEmail && r.candidateEmail.startsWith('pending+')) {
+   255→          const baseUrl = typeof window !== 'undefined' ? window.location.origin : '';
+   256→          newCache[r.jobPostingId] = {
+   257→            trackableUrl: `${baseUrl}/api/referrals/track/${r.trackToken}`,
+   258→            referralId: r.id,
+   259→            trackToken: r.trackToken,
+   260→            clickCount: r.clickCount || 0,
+   261→            createdAt: r.createdAt,
+   262→            jobPosting: {
+   263→              id: r.jobPostingId,
+   264→              title: r.jobPosting?.title || '',
+   265→              location: r.jobPosting?.location || null,
+   266→            },
+   267→          };
+   268→        }
+   269→      }
+   270→      setLinkCache(newCache);
+   271→    } catch (err) {
+   272→      console.error('fetchReferrals error:', err);
+   273→      setReferrals([]);
+   274→      setTotalBonusEarned(0);
+   275→    } finally {
+   276→      setLoadingReferrals(false);
+   277→    }
+   278→  }, []);
+   279→
+   280→  // queueMicrotask defers the setState-triggering fetch call out of the
+   281→  // synchronous effect body. This avoids the react-hooks/set-state-in-effect
+   282→  // lint error (cascading renders) without changing runtime semantics.
+   283→  useEffect(() => {
+   284→    queueMicrotask(() => {
+   285→      fetchJobs();
+   286→      fetchReferrals();
+   287→    });
+   288→  }, [fetchJobs, fetchReferrals]);
+   289→
+   290→  /* ── Generate trackable link for a job ── */
+   291→  const handleGenerateLink = async (jobId: string) => {
+   292→    setGeneratingJobId(jobId);
+   293→    try {
+   294→      const res = await fetch('/api/referrals/trackable-link', {
+   295→        method: 'POST',
+   296→        headers: getAuthHeaders(),
+   297→        body: JSON.stringify({ jobPostingId: jobId }),
+   298→      });
+   299→      const data = await res.json();
+   300→      if (!res.ok) {
+   301→        throw new Error(data.error || 'Failed to generate link');
+   302→      }
+   303→      // Defensive: ensure shape before caching.
+   304→      if (data && typeof data.trackableUrl === 'string') {
+   305→        setLinkCache((prev) => ({
+   306→          ...prev,
+   307→          [jobId]: {
+   308→            trackableUrl: data.trackableUrl,
+   309→            referralId: data.referralId,
+   310→            trackToken: data.trackToken,
+   311→            clickCount: data.clickCount || 0,
+   312→            createdAt: data.createdAt,
+   313→            jobPosting: data.jobPosting || { id: jobId, title: '', location: null },
+   314→          },
+   315→        }));
+   316→        toast.success('Trackable link generated — share it anywhere!');
+   317→      } else {
+   318→        throw new Error('Invalid response from server');
+   319→      }
+   320→    } catch (err) {
+   321→      toast.error(err instanceof Error ? err.message : 'Failed to generate link');
+   322→    } finally {
+   323→      setGeneratingJobId(null);
+   324→    }
+   325→  };
+   326→
+   327→  /* ── Copy link to clipboard ── */
+   328→  const handleCopyLink = async (url: string, token: string) => {
+   329→    try {
+   330→      await navigator.clipboard.writeText(url);
+   331→      setCopiedToken(token);
+   332→      toast.success('Link copied to clipboard');
+   333→      setTimeout(() => setCopiedToken(null), 2000);
+   334→    } catch {
+   335→      // Fallback for older browsers
+   336→      const ta = document.createElement('textarea');
+   337→      ta.value = url;
+   338→      document.body.appendChild(ta);
+   339→      ta.select();
+   340→      try {
+   341→        document.execCommand('copy');
+   342→        setCopiedToken(token);
+   343→        toast.success('Link copied to clipboard');
+   344→        setTimeout(() => setCopiedToken(null), 2000);
+   345→      } catch {
+   346→        toast.error('Copy failed — please copy the link manually');
+   347→      }
+   348→      document.body.removeChild(ta);
+   349→    }
+   350→  };
+   351→
+   352→  /* ── Build share URLs ── */
+   353→  const buildShareUrls = (url: string, title: string) => {
+   354→    const encUrl = encodeURIComponent(url);
+   355→    const encTitle = encodeURIComponent(title);
+   356→    return {
+   357→      whatsapp: `https://wa.me/?text=${encodeURIComponent(`${title} — ${url}`)}`,
+   358→      linkedin: `https://www.linkedin.com/sharing/share-offsite/?url=${encUrl}`,
+   359→      twitter: `https://twitter.com/intent/tweet?url=${encUrl}&text=${encTitle}`,
+   360→      facebook: `https://www.facebook.com/sharer/sharer.php?u=${encUrl}`,
+   361→      email: `mailto:?subject=${encTitle}&body=${encodeURIComponent(`I thought you might be interested in this role: ${url}`)}`,
+   362→    };
+   363→  };
+   364→
+   365→  /* ── Manual referral create (full form) ── */
+   366→  const handleOpenForm = (jobId?: string) => {
+   367→    setFormJobId(jobId || '');
+   368→    setForm({ candidateName: '', candidateEmail: '', candidatePhone: '', notes: '' });
+   369→    setShowForm(true);
+   370→  };
+   371→
+   372→  const handleCancelForm = () => {
+   373→    setShowForm(false);
+   374→    setFormJobId('');
+   375→    setForm({ candidateName: '', candidateEmail: '', candidatePhone: '', notes: '' });
+   376→    setFormResume(null);
+   377→    setFormResumeName('');
+   378→  };
+   379→
+   380→  const handleSubmitReferral = async () => {
+   381→    if (!formJobId) { toast.error('Select a job first'); return; }
+   382→    if (!form.candidateName.trim() || !form.candidateEmail.trim()) {
+   383→      toast.error('Candidate name and email are required');
+   384→      return;
+   385→    }
+   386→    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.candidateEmail)) {
+   387→      toast.error('Please enter a valid email');
+   388→      return;
+   389→    }
+   390→    setSubmitting(true);
+   391→    try {
+   392→      const res = await fetch('/api/referrals', {
+   393→        method: 'POST',
+   394→        headers: getAuthHeaders(),
+   395→        body: JSON.stringify({
+   396→          jobPostingId: formJobId,
+   397→          candidateName: form.candidateName.trim(),
+   398→          candidateEmail: form.candidateEmail.trim(),
+   399→          candidatePhone: form.candidatePhone.trim() || undefined,
+   400→          candidateResume: formResume || undefined,
+   401→          notes: form.notes.trim() || undefined,
+   402→          bonusCurrency: defaultCurrency,
+   403→        }),
+   404→      });
+   405→      const data = await res.json();
+   406→      if (!res.ok) throw new Error(data.error || 'Failed to create referral');
+   407→      toast.success('Referral submitted successfully');
+   408→      handleCancelForm();
+   409→      fetchReferrals();
+   410→    } catch (err) {
+   411→      toast.error(err instanceof Error ? err.message : 'Failed to submit referral');
+   412→    } finally {
+   413→      setSubmitting(false);
+   414→    }
+   415→  };
+   416→
+   417→  /* ── Delete a pending referral ── */
+   418→  const handleDeleteReferral = async (id: string, status: string) => {
+   419→    if (status !== 'pending') {
+   420→      toast.error('Only pending referrals can be deleted by employees. Contact HR for others.');
+   421→      return;
+   422→    }
+   423→    if (!confirm('Delete this referral? This cannot be undone.')) return;
+   424→    try {
+   425→      const res = await fetch(`/api/referrals/${id}`, {
+   426→        method: 'DELETE',
+   427→        headers: getAuthHeaders(),
+   428→      });
+   429→      const data = await res.json();
+   430→      if (!res.ok) throw new Error(data.error || 'Failed to delete');
+   431→      toast.success('Referral deleted');
+   432→      fetchReferrals();
+   433→    } catch (err) {
+   434→      toast.error(err instanceof Error ? err.message : 'Failed to delete referral');
+   435→    }
+   436→  };
+   437→
+   438→  /* ── C-23: HR marks bonus as paid (only for hired referrals) ── */
+   439→  const [payingBonusId, setPayingBonusId] = useState<string | null>(null);
+   440→  const handleMarkBonusPaid = async (id: string) => {
+   441→    if (!confirm('Mark this referral bonus as paid? This will record the payout date.')) return;
+   442→    setPayingBonusId(id);
+   443→    try {
+   444→      const res = await fetch(`/api/referrals/${id}`, {
+   445→        method: 'PATCH',
+   446→        headers: getAuthHeaders(),
+   447→        body: JSON.stringify({ status: 'bonus_paid' }),
+   448→      });
+   449→      const data = await res.json();
+   450→      if (!res.ok) throw new Error(data.error || 'Failed to mark bonus paid');
+   451→      toast.success('Bonus marked as paid');
+   452→      fetchReferrals();
+   453→    } catch (err) {
+   454→      toast.error(err instanceof Error ? err.message : 'Failed to mark bonus paid');
+   455→    } finally {
+   456→      setPayingBonusId(null);
+   457→    }
+   458→  };
+   459→
+   460→  /* ── Derived: filtered referrals ── */
+   461→  const filteredReferrals = useMemo(() => {
+   462→    return referrals.filter((r) => {
+   463→      if (statusFilter && r.status !== statusFilter) return false;
+   464→      if (search) {
+   465→        const q = search.toLowerCase();
+   466→        const haystack = [
+   467→          r.candidateName, r.candidateEmail,
+   468→          r.jobPosting?.title, r.notes,
+   469→        ].filter(Boolean).join(' ').toLowerCase();
+   470→        if (!haystack.includes(q)) return false;
+   471→      }
+   472→      return true;
+   473→    });
+   474→  }, [referrals, statusFilter, search]);
+   475→
+   476→  /* ── Derived: stats ── */
+   477→  const stats = useMemo(() => {
+   478→    const total = referrals.length;
+   479→    const pending = referrals.filter((r) => r.status === 'pending').length;
+   480→    const applied = referrals.filter((r) => r.status === 'applied').length;
+   481→    const hired = referrals.filter((r) => r.status === 'hired' || r.status === 'bonus_paid').length;
+   482→    const totalClicks = referrals.reduce((s, r) => s + (r.clickCount || 0), 0);
+   483→    const conversionRate = total > 0 ? ((applied + hired) / total) * 100 : 0;
+   484→    return { total, pending, applied, hired, totalClicks, conversionRate };
+   485→  }, [referrals]);
+   486→
+   487→  return (
+   488→    <div className="space-y-6">
+   489→      {/* Header */}
+   490→      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+   491→        <div>
+   492→          <h1 className="text-2xl font-bold text-thb-text-primary flex items-center gap-2">
+   493→            <FiShare2 className="w-6 h-6 text-teal-500" />
+   494→            Employee Referral Portal
+   495→          </h1>
+   496→          <p className="text-thb-text-secondary mt-1">
+   497→            Share open roles with your network — earn bonuses when your referrals get hired.
+   498→          </p>
+   499→        </div>
+   500→        <button
+   501→          onClick={() => handleOpenForm()}
+   502→          className="inline-flex items-center gap-2 px-4 py-2.5 bg-teal-500 text-white rounded-lg hover:bg-teal-600 font-medium text-sm shadow-sm shadow-teal-500/25 transition-colors"
+   503→        >
+   504→          <FiPlus className="w-4 h-4" /> Refer Someone
+   505→        </button>
+   506→      </div>
+   507→
+   508→      {/* Stats strip */}
+   509→      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+   510→        <StatCard
+   511→          icon={<FiAward className="w-5 h-5" />}
+   512→          label="Total Bonus Earned"
+   513→          value={formatBonus(totalBonusEarned, bonusCurrency)}
+   514→          accent="from-emerald-500 to-teal-600"
+   515→        />
+   516→        <StatCard
+   517→          icon={<FiUsers className="w-5 h-5" />}
+   518→          label="Referrals Made"
+   519→          value={String(stats.total)}
+   520→          accent="from-teal-500 to-teal-600"
+   521→          sub={`${stats.pending} pending`}
+   522→        />
+   523→        <StatCard
+   524→          icon={<FiLink2 className="w-5 h-5" />}
+   525→          label="Link Clicks"
+   526→          value={String(stats.totalClicks)}
+   527→          accent="from-green-500 to-emerald-600"
+   528→          sub="across all links"
+   529→        />
+   530→        <StatCard
+   531→          icon={<FiTrendingUp className="w-5 h-5" />}
+   532→          label="Conversion Rate"
+   533→          value={`${stats.conversionRate.toFixed(0)}%`}
+   534→          accent="from-amber-500 to-orange-600"
+   535→          sub={`${stats.hired} hired`}
+   536→        />
+   537→      </div>
+   538→
+   539→      {/* Bonus currency selector (defaults new referrals to this currency) */}
+   540→      <div className="thb-card p-4 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-6">
+   541→        <div className="flex items-center gap-2 text-sm text-thb-text-secondary">
+   542→          <FiInfo className="w-4 h-4 text-teal-500" />
+   543→          <span>Default bonus currency for new referrals you create:</span>
+   544→        </div>
+   545→        <select
+   546→          value={defaultCurrency}
+   547→          onChange={(e) => setDefaultCurrency(e.target.value)}
+   548→          className="px-3 py-1.5 rounded-lg border border-slate-200 text-sm font-medium bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-400/40"
+   549→        >
+   550→          {CURRENCIES.map((c) => (
+   551→            <option key={c} value={c}>{c} ({currencySymbol(c)})</option>
+   552→          ))}
+   553→        </select>
+   554→        <p className="text-xs text-thb-text-muted sm:ml-auto">
+   555→          Actual bonus amount is set by HR after the offer is accepted.
+   556→        </p>
+   557→      </div>
+   558→
+   559→      {/* Open Jobs section */}
+   560→      <div className="thb-card p-5">
+   561→        <div className="flex items-center justify-between mb-4">
+   562→          <div>
+   563→            <h2 className="text-lg font-semibold text-thb-text-primary flex items-center gap-2">
+   564→              <FiBriefcase className="w-5 h-5 text-teal-500" /> Open Positions
+   565→            </h2>
+   566→            <p className="text-xs text-thb-text-secondary mt-0.5">
+   567→              Generate a trackable link for any open role, then share it across your network.
+   568→            </p>
+   569→          </div>
+   570→          <span className="thb-badge thb-badge-info">{jobs.length} open</span>
+   571→        </div>
+   572→
+   573→        {loadingJobs ? (
+   574→          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+   575→            {Array.from({ length: 4 }).map((_, i) => (
+   576→              <div key={i} className="border border-slate-200 rounded-xl p-4 animate-pulse">
+   577→                <div className="h-4 w-2/3 bg-slate-200 rounded mb-2" />
+   578→                <div className="h-3 w-1/2 bg-slate-100 rounded mb-3" />
+   579→                <div className="h-8 w-full bg-slate-100 rounded" />
+   580→              </div>
+   581→            ))}
+   582→          </div>
+   583→        ) : jobs.length === 0 ? (
+   584→          <div className="text-center py-12 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+   585→            <FiBriefcase className="w-10 h-10 mx-auto mb-2 text-slate-300" />
+   586→            <p className="text-sm font-semibold text-slate-700">No open positions right now</p>
+   587→            <p className="text-xs text-slate-500 mt-1">Check back soon — new roles are posted weekly.</p>
+   588→          </div>
+   589→        ) : (
+   590→          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+   591→            {jobs.map((job) => (
+   592→              <JobShareCard
+   593→                key={job.id}
+   594→                job={job}
+   595→                link={linkCache[job.id] || null}
+   596→                generating={generatingJobId === job.id}
+   597→                onGenerate={() => handleGenerateLink(job.id)}
+   598→                onCopy={(url, token) => handleCopyLink(url, token)}
+   599→                copiedToken={copiedToken}
+   600→                buildShareUrls={buildShareUrls}
+   601→                onManualRefer={() => handleOpenForm(job.id)}
+   602→              />
+   603→            ))}
+   604→          </div>
+   605→        )}
+   606→      </div>
+   607→
+   608→      {/* My Referrals table */}
+   609→      <div className="thb-card p-5">
+   610→        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+   611→          <div>
+   612→            <h2 className="text-lg font-semibold text-thb-text-primary flex items-center gap-2">
+   613→              <FiUsers className="w-5 h-5 text-teal-500" /> My Referrals
+   614→            </h2>
+   615→            <p className="text-xs text-thb-text-secondary mt-0.5">
+   616→              Showing {filteredReferrals.length} of {referrals.length} referrals
+   617→            </p>
+   618→          </div>
+   619→          <div className="flex flex-wrap items-center gap-2">
+   620→            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white">
+   621→              <FiSearch className="w-3.5 h-3.5 text-slate-400" />
+   622→              <input
+   623→                value={search}
+   624→                onChange={(e) => setSearch(e.target.value)}
+   625→                placeholder="Search name, email, role…"
+   626→                className="text-sm outline-none w-40 sm:w-56"
+   627→              />
+   628→            </div>
+   629→            <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg border border-slate-200 bg-white">
+   630→              <FiFilter className="w-3.5 h-3.5 text-slate-400" />
+   631→              <select
+   632→                value={statusFilter}
+   633→                onChange={(e) => setStatusFilter(e.target.value)}
+   634→                className="text-sm outline-none bg-transparent pr-1"
+   635→              >
+   636→                {STATUS_OPTIONS.map((o) => (
+   637→                  <option key={o.value} value={o.value}>{o.label}</option>
+   638→                ))}
+   639→              </select>
+   640→            </div>
+   641→          </div>
+   642→        </div>
+   643→
+   644→        {loadingReferrals ? (
+   645→          <div className="space-y-2">
+   646→            {Array.from({ length: 4 }).map((_, i) => (
+   647→              <div key={i} className="h-12 bg-slate-100 rounded-lg animate-pulse" />
+   648→            ))}
+   649→          </div>
+   650→        ) : filteredReferrals.length === 0 ? (
+   651→          <div className="text-center py-12 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+   652→            <FiUsers className="w-10 h-10 mx-auto mb-2 text-slate-300" />
+   653→            <p className="text-sm font-semibold text-slate-700">
+   654→              {referrals.length === 0 ? 'No referrals yet' : 'No referrals match your filter'}
+   655→            </p>
+   656→            <p className="text-xs text-slate-500 mt-1">
+   657→              {referrals.length === 0
+   658→                ? 'Generate a link above or use "Refer Someone" to submit a candidate directly.'
+   659→                : 'Try clearing the search box or status filter.'}
+   660→            </p>
+   661→          </div>
+   662→        ) : (
+   663→          <div className="overflow-x-auto">
+   664→            <table className="w-full text-sm">
+   665→              <thead>
+   666→                <tr className="border-b border-slate-200 text-left text-xs font-semibold text-thb-text-secondary uppercase tracking-wider">
+   667→                  <th className="py-2.5 px-2">Candidate</th>
+   668→                  <th className="py-2.5 px-2">Role</th>
+   669→                  <th className="py-2.5 px-2">Status</th>
+   670→                  <th className="py-2.5 px-2 text-center">Clicks</th>
+   671→                  <th className="py-2.5 px-2">Bonus</th>
+   672→                  <th className="py-2.5 px-2">Referred</th>
+   673→                  <th className="py-2.5 px-2"></th>
+   674→                </tr>
+   675→              </thead>
+   676→              <tbody>
+   677→                {filteredReferrals.map((r) => {
+   678→                  const badge = getReferralStatusBadge(r.status);
+   679→                  const isExpanded = expandedReferralId === r.id;
+   680→                  const isPlaceholder = r.candidateEmail?.startsWith('pending+');
+   681→                  return (
+   682→                    <Fragment key={r.id}>
+   683→                      <tr
+   684→                        className="border-b border-slate-100 hover:bg-slate-50 cursor-pointer"
+   685→                        onClick={() => setExpandedReferralId(isExpanded ? null : r.id)}
+   686→                      >
+   687→                        <td className="py-3 px-2">
+   688→                          <div className="font-medium text-thb-text-primary">
+   689→                            {isPlaceholder ? (
+   690→                              <span className="text-slate-400 italic">Awaiting candidate</span>
+   691→                            ) : (
+   692→                              r.candidateName
+   693→                            )}
+   694→                          </div>
+   695→                          {!isPlaceholder && (
+   696→                            <div className="text-xs text-thb-text-muted">{r.candidateEmail}</div>
+   697→                          )}
+   698→                        </td>
+   699→                        <td className="py-3 px-2 text-thb-text-secondary">
+   700→                          {r.jobPosting?.title || '—'}
+   701→                          {r.jobPosting?.location && (
+   702→                            <div className="text-xs text-thb-text-muted flex items-center gap-1 mt-0.5">
+   703→                              <FiMapPin className="w-3 h-3" /> {r.jobPosting.location}
+   704→                            </div>
+   705→                          )}
+   706→                        </td>
+   707→                        <td className="py-3 px-2">
+   708→                          <span className={badge.className}>{badge.label}</span>
+   709→                        </td>
+   710→                        <td className="py-3 px-2 text-center">
+   711→                          <span className="inline-flex items-center gap-1 text-thb-text-secondary">
+   712→                            <FiLink2 className="w-3.5 h-3.5 text-slate-400" />
+   713→                            {r.clickCount || 0}
+   714→                          </span>
+   715→                        </td>
+   716→                        <td className="py-3 px-2">
+   717→                          {r.status === 'bonus_paid' ? (
+   718→                            <span className="font-semibold text-emerald-700">
+   719→                              {formatBonus(r.bonusAmount, r.bonusCurrency)}
+   720→                            </span>
+   721→                          ) : r.bonusAmount ? (
+   722→                            <span className="text-thb-text-muted">{formatBonus(r.bonusAmount, r.bonusCurrency)} <span className="text-red-500 font-bold">*</span></span>
+   723→                          ) : (
+   724→                            <span className="text-thb-text-muted">—</span>
+   725→                          )}
+   726→                        </td>
+   727→                        <td className="py-3 px-2 text-xs text-thb-text-secondary">
+   728→                          {formatRelativeTime(r.createdAt)}
+   729→                        </td>
+   730→                        <td className="py-3 px-2 text-right">
+   731→                          <button
+   732→                            onClick={(e) => {
+   733→                              e.stopPropagation();
+   734→                              setExpandedReferralId(isExpanded ? null : r.id);
+   735→                            }}
+   736→                            className="p-1 rounded hover:bg-slate-200 text-thb-text-muted"
+   737→                          >
+   738→                            {isExpanded ? <FiChevronUp className="w-4 h-4" /> : <FiChevronDown className="w-4 h-4" />}
+   739→                          </button>
+   740→                        </td>
+   741→                      </tr>
+   742→                      {isExpanded && (
+   743→                        <tr className="bg-slate-50/60">
+   744→                          <td colSpan={7} className="px-4 py-3">
+   745→                            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+   746→                              <div>
+   747→                                <p className="font-semibold text-thb-text-secondary uppercase tracking-wider mb-1">Candidate</p>
+   748→                                <p className="text-thb-text-primary">{r.candidateName}</p>
+   749→                                <p className="text-thb-text-muted">{r.candidateEmail}</p>
+   750→                                {r.candidatePhone && <p className="text-thb-text-muted">{r.candidatePhone}</p>}
+   751→                              </div>
+   752→                              <div>
+   753→                                <p className="font-semibold text-thb-text-secondary uppercase tracking-wider mb-1">Tracking</p>
+   754→                                <p className="text-thb-text-primary">
+   755→                                  Token: <code className="px-1 py-0.5 bg-slate-100 rounded text-[10px]">{r.trackToken.substring(0, 12)}…</code>
+   756→                                </p>
+   757→                                <p className="text-thb-text-muted">Clicks: {r.clickCount || 0}</p>
+   758→                                <p className="text-thb-text-muted">Created: {formatDate(r.createdAt)}</p>
+   759→                                {r.hiredAt && <p className="text-emerald-700 font-medium">Hired: {formatDate(r.hiredAt)}</p>}
+   760→                                {r.bonusPaidAt && <p className="text-emerald-700 font-medium">Bonus paid: {formatDate(r.bonusPaidAt)}</p>}
+   761→                              </div>
+   762→                              <div>
+   763→                                <p className="font-semibold text-thb-text-secondary uppercase tracking-wider mb-1">Notes</p>
+   764→                                <p className="text-thb-text-muted whitespace-pre-wrap">
+   765→                                  {r.notes || 'No notes provided.'}
+   766→                                </p>
+   767→                                {r.status === 'pending' && (
+   768→                                  <button
+   769→                                    onClick={(e) => {
+   770→                                      e.stopPropagation();
+   771→                                      handleDeleteReferral(r.id, r.status);
+   772→                                    }}
+   773→                                    className="mt-2 inline-flex items-center gap-1 px-2 py-1 text-xs text-red-600 hover:bg-red-50 rounded"
+   774→                                  >
+   775→                                    <FiTrash2 className="w-3 h-3" /> Delete
+   776→                                  </button>
+   777→                                )}
+   778→                                {/* C-23: HR can mark bonus as paid for hired referrals */}
+   779→                                {isAdmin && r.status === 'hired' && (
+   780→                                  <button
+   781→                                    onClick={(e) => {
+   782→                                      e.stopPropagation();
+   783→                                      handleMarkBonusPaid(r.id);
+   784→                                    }}
+   785→                                    disabled={payingBonusId === r.id}
+   786→                                    className="mt-2 inline-flex items-center gap-1 px-2 py-1 text-xs text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded font-medium"
+   787→                                  >
+   788→                                    <FiDollarSign className="w-3 h-3" />
+   789→                                    {payingBonusId === r.id ? 'Marking…' : 'Mark Bonus Paid'}
+   790→                                  </button>
+   791→                                )}
+   792→                                {/* C-23: Show bonus status badge */}
+   793→                                {r.status === 'bonus_paid' && (
+   794→                                  <span className="mt-2 inline-flex items-center gap-1 px-2 py-1 text-xs text-emerald-700 bg-emerald-100 rounded font-medium">
+   795→                                    <FiCheckCircle className="w-3 h-3" /> Bonus Paid
+   796→                                  </span>
+   797→                                )}
+   798→                                {/* C-23: Show resume download link if available */}
+   799→                                {r.candidateResume && r.candidateResume.startsWith('data:') && (
+   800→                                  <a
+   801→                                    href={r.candidateResume}
+   802→                                    download={`resume-${r.candidateName.replace(/\s+/g, '-').toLowerCase()}.pdf`}
+   803→                                    onClick={(e) => e.stopPropagation()}
+   804→                                    className="mt-2 inline-flex items-center gap-1 px-2 py-1 text-xs text-sky-700 bg-sky-50 hover:bg-sky-100 rounded"
+   805→                                  >
+   806→                                    <FiExternalLink className="w-3 h-3" /> Download Resume
+   807→                                  </a>
+   808→                                )}
+   809→                              </div>
+   810→                            </div>
+   811→                          </td>
+   812→                        </tr>
+   813→                      )}
+   814→                    </Fragment>
+   815→                  );
+   816→                })}
+   817→              </tbody>
+   818→            </table>
+   819→            <p className="text-xs text-thb-text-muted mt-2">
+   820→              <span className="text-emerald-700 font-medium">* Bonus amount shown is provisional.</span> Final payout is confirmed by HR after the offer is accepted.
+   821→            </p>
+   822→          </div>
+   823→        )}
+   824→      </div>
+   825→
+   826→      {/* Manual referral form */}
+   827→      {showForm && (
+   828→        <div className="thb-card border-l-4 border-l-teal-500 p-5">
+   829→          <div className="flex items-center justify-between mb-4">
+   830→            <h2 className="text-lg font-semibold text-thb-text-primary">Refer a Candidate</h2>
+   831→            <button onClick={handleCancelForm} className="p-2 rounded-lg text-thb-text-muted hover:text-thb-text-primary hover:bg-slate-100 transition-colors">
+   832→              <FiX className="w-5 h-5" />
+   833→            </button>
+   834→          </div>
+   835→          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+   836→            <div>
+   837→              <label className="block text-xs font-medium text-thb-text-secondary mb-1">Job <span className="text-red-500 font-bold">*</span></label>
+   838→              <select
+   839→                value={formJobId}
+   840→                onChange={(e) => setFormJobId(e.target.value)}
+   841→                className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/40"
+   842→              >
+   843→                <option value="">Select a job…</option>
+   844→                {jobs.map((j) => (
+   845→                  <option key={j.id} value={j.id}>{j.title}{j.department ? ` · ${j.department.name}` : ''}</option>
+   846→                ))}
+   847→              </select>
+   848→            </div>
+   849→            <div>
+   850→              <label className="block text-xs font-medium text-thb-text-secondary mb-1">Candidate Name <span className="text-red-500 font-bold">*</span></label>
+   851→              <input
+   852→                value={form.candidateName}
+   853→                onChange={(e) => setForm({ ...form, candidateName: e.target.value })}
+   854→                className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/40"
+   855→                placeholder="Jane Doe"
+   856→              />
+   857→            </div>
+   858→            <div>
+   859→              <label className="block text-xs font-medium text-thb-text-secondary mb-1">Candidate Email <span className="text-red-500 font-bold">*</span></label>
+   860→              <input
+   861→                type="email"
+   862→                value={form.candidateEmail}
+   863→                onChange={(e) => setForm({ ...form, candidateEmail: e.target.value })}
+   864→                className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/40"
+   865→                placeholder="jane@example.com"
+   866→              />
+   867→            </div>
+   868→            <div>
+   869→              <label className="block text-xs font-medium text-thb-text-secondary mb-1">Candidate Phone</label>
+   870→              <input
+   871→                value={form.candidatePhone}
+   872→                onChange={(e) => setForm({ ...form, candidatePhone: e.target.value })}
+   873→                className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/40"
+   874→                placeholder="+91 98765 43210"
+   875→              />
+   876→            </div>
+   877→            <div className="md:col-span-2">
+   878→              <label className="block text-xs font-medium text-thb-text-secondary mb-1">Notes (optional)</label>
+   879→              <textarea
+   880→                value={form.notes}
+   881→                onChange={(e) => setForm({ ...form, notes: e.target.value })}
+   882→                rows={3}
+   883→                className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/40 resize-none"
+   884→                placeholder="Why is this person a great fit? Anything the hiring team should know?"
+   885→              />
+   886→            </div>
+   887→            {/* C-23: Resume upload — stored as base64 data URL on the Referral row */}
+   888→            <div className="md:col-span-2">
+   889→              <label className="block text-xs font-medium text-thb-text-secondary mb-1">Candidate Resume (optional)</label>
+   890→              <div className="flex items-center gap-2">
+   891→                <label className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer">
+   892→                  <FiUpload className="w-3.5 h-3.5" /> Choose Resume
+   893→                  <input
+   894→                    type="file"
+   895→                    accept=".pdf,.doc,.docx,.txt"
+   896→                    className="hidden"
+   897→                    onChange={(e) => {
+   898→                      const file = e.target.files?.[0];
+   899→                      if (!file) return;
+   900→                      if (file.size > 5 * 1024 * 1024) { toast.error('Resume must be under 5 MB'); return; }
+   901→                      const reader = new FileReader();
+   902→                      reader.onload = () => {
+   903→                        setFormResume(reader.result as string);
+   904→                        setFormResumeName(file.name);
+   905→                        toast.success('Resume loaded');
+   906→                      };
+   907→                      reader.onerror = () => toast.error('Failed to read resume');
+   908→                      reader.readAsDataURL(file);
+   909→                      e.target.value = '';
+   910→                    }}
+   911→                  />
+   912→                </label>
+   913→                {formResumeName && (
+   914→                  <span className="text-xs text-slate-600 truncate flex-1">{formResumeName}</span>
+   915→                )}
+   916→              </div>
+   917→              <p className="text-[10px] text-slate-400 mt-1">PDF / DOC / TXT, max 5 MB. HR will review the resume when evaluating your referral.</p>
+   918→            </div>
+   919→          </div>
+   920→          <div className="flex justify-end gap-2 mt-4">
+   921→            <button
+   922→              onClick={handleCancelForm}
+   923→              className="px-4 py-2 rounded-lg text-sm font-medium text-slate-600 bg-slate-100 hover:bg-slate-200"
+   924→            >
+   925→              Cancel
+   926→            </button>
+   927→            <button
+   928→              onClick={handleSubmitReferral}
+   929→              disabled={submitting}
+   930→              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold text-white bg-teal-500 hover:bg-teal-600 disabled:opacity-60 transition-colors"
+   931→            >
+   932→              {submitting ? 'Submitting…' : <>Submit Referral <FiCheckCircle className="w-4 h-4" /></>}
+   933→            </button>
+   934→          </div>
+   935→        </div>
+   936→      )}
+   937→
+   938→      <ModuleTips moduleKey="referrals" tips={referralTips} />
+   939→
+   940→      {/* Hidden SEO helper: link to careers page for employees who want to see what candidates see */}
+   941→      <div className="text-center text-xs text-thb-text-muted pt-2">
+   942→        <Link href="/careers" className="inline-flex items-center gap-1 hover:text-teal-600 transition-colors">
+   943→          <FiExternalLink className="w-3 h-3" /> View public careers page
+   944→        </Link>
+   945→      </div>
+   946→    </div>
+   947→  );
+   948→}
+   949→
+   950→/* ──────────────────────────────────────────────────────────────────── */
+   951→/* Stat Card                                                             */
+   952→/* ──────────────────────────────────────────────────────────────────── */
+   953→function StatCard({
+   954→  icon, label, value, accent, sub,
+   955→}: {
+   956→  icon: React.ReactNode;
+   957→  label: string;
+   958→  value: string;
+   959→  accent: string;
+   960→  sub?: string;
+   961→}) {
+   962→  return (
+   963→    <div className="thb-card p-4 flex items-start gap-3">
+   964→      <div className={`w-10 h-10 rounded-lg bg-gradient-to-br ${accent} flex items-center justify-center text-white flex-shrink-0`}>
+   965→        {icon}
+   966→      </div>
+   967→      <div className="min-w-0">
+   968→        <p className="text-[10px] font-semibold text-thb-text-muted uppercase tracking-wider">{label}</p>
+   969→        <p className="text-lg font-bold text-thb-text-primary truncate">{value}</p>
+   970→        {sub && <p className="text-[10px] text-thb-text-muted">{sub}</p>}
+   971→      </div>
+   972→    </div>
+   973→  );
+   974→}
+   975→
+   976→/* ──────────────────────────────────────────────────────────────────── */
+   977→/* Job Share Card                                                        */
+   978→/* ──────────────────────────────────────────────────────────────────── */
+   979→function JobShareCard({
+   980→  job, link, generating, onGenerate, onCopy, copiedToken, buildShareUrls, onManualRefer,
+   981→}: {
+   982→  job: JobPosting;
+   983→  link: TrackableLink | null;
+   984→  generating: boolean;
+   985→  onGenerate: () => void;
+   986→  onCopy: (url: string, token: string) => void;
+   987→  copiedToken: string | null;
+   988→  buildShareUrls: (url: string, title: string) => Record<string, string>;
+   989→  onManualRefer: () => void;
+   990→}) {
+   991→  const shareUrls = link ? buildShareUrls(link.trackableUrl, job.title) : null;
+   992→  const isCopied = link && copiedToken === link.trackToken;
+   993→
+   994→  return (
+   995→    <div className="border border-slate-200 rounded-xl p-4 flex flex-col hover:border-teal-300 hover:shadow-md transition-all">
+   996→      <div className="flex items-start justify-between mb-2">
+   997→        <div className="min-w-0">
+   998→          <p className="font-bold text-thb-text-primary truncate">{job.title}</p>
+   999→          <p className="text-xs text-thb-text-muted">
+  1000→            {job.department?.name || '—'}
+  1001→            {job.location && ` · ${job.location}`}
+  1002→            {job.type && ` · ${job.type}`}
+  1003→          </p>
+  1004→        </div>
+  1005→        <span className="thb-badge thb-badge-success flex-shrink-0">Open</span>
+  1006→      </div>
+  1007→
+  1008→      <p className="text-xs text-thb-text-secondary line-clamp-2 mb-3 flex-1">
+  1009→        {job.description.replace(/<[^>]+>/g, '').slice(0, 140)}
+  1010→        {job.description.length > 140 && '…'}
+  1011→      </p>
+  1012→
+  1013→      {/* Action row */}
+  1014→      {!link ? (
+  1015→        <button
+  1016→          onClick={onGenerate}
+  1017→          disabled={generating}
+  1018→          className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-sm font-semibold text-white bg-gradient-to-r from-teal-500 to-teal-600 hover:shadow-md disabled:opacity-60 transition-all"
+  1019→        >
+  1020→          {generating ? (
+  1021→            <>Generating…</>
+  1022→          ) : (
+  1023→            <><FiLink2 className="w-4 h-4" /> Generate Trackable Link</>
+  1024→          )}
+  1025→        </button>
+  1026→      ) : (
+  1027→        <div className="space-y-2">
+  1028→          {/* Link box */}
+  1029→          <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg">
+  1030→            <input
+  1031→              readOnly
+  1032→              value={link.trackableUrl}
+  1033→              className="flex-1 text-xs text-slate-700 bg-transparent outline-none truncate"
+  1034→              onFocus={(e) => e.target.select()}
+  1035→            />
+  1036→            <button
+  1037→              onClick={() => onCopy(link.trackableUrl, link.trackToken)}
+  1038→              className={`flex-shrink-0 px-2 py-1 rounded text-xs font-semibold transition-colors ${
+  1039→                isCopied
+  1040→                  ? 'bg-emerald-100 text-emerald-700'
+  1041→                  : 'bg-teal-100 text-teal-700 hover:bg-teal-200'
+  1042→              }`}
+  1043→            >
+  1044→              {isCopied ? (
+  1045→                <><FiCheckCircle className="w-3 h-3 inline" /> Copied</>
+  1046→              ) : (
+  1047→                <><FiCopy className="w-3 h-3 inline" /> Copy</>
+  1048→              )}
+  1049→            </button>
+  1050→          </div>
+  1051→
+  1052→          {/* Share buttons */}
+  1053→          <div className="grid grid-cols-5 gap-1.5">
+  1054→            <ShareBtn href={shareUrls?.whatsapp || '#'} color="bg-[#25D366] hover:bg-[#1da851]" title="Share on WhatsApp">
+  1055→              <FaWhatsapp className="w-3.5 h-3.5" />
+  1056→            </ShareBtn>
+  1057→            <ShareBtn href={shareUrls?.linkedin || '#'} color="bg-[#0A66C2] hover:bg-[#0852a0]" title="Share on LinkedIn">
+  1058→              <FaLinkedinIn className="w-3.5 h-3.5" />
+  1059→            </ShareBtn>
+  1060→            <ShareBtn href={shareUrls?.twitter || '#'} color="bg-black hover:bg-gray-800" title="Share on Twitter / X">
+  1061→              <FaTwitter className="w-3.5 h-3.5" />
+  1062→            </ShareBtn>
+  1063→            <ShareBtn href={shareUrls?.facebook || '#'} color="bg-[#1877F2] hover:bg-[#1363d6]" title="Share on Facebook">
+  1064→              <FaFacebookF className="w-3.5 h-3.5" />
+  1065→            </ShareBtn>
+  1066→            <ShareBtn href={shareUrls?.email || '#'} color="bg-slate-600 hover:bg-slate-700" title="Share via Email">
+  1067→              <FiMail className="w-3.5 h-3.5" />
+  1068→            </ShareBtn>
+  1069→          </div>
+  1070→
+  1071→          {/* Clicks + manual refer row */}
+  1072→          <div className="flex items-center justify-between text-xs text-thb-text-muted pt-1">
+  1073→            <span className="inline-flex items-center gap-1">
+  1074→              <FiLink2 className="w-3 h-3" /> {link.clickCount || 0} click{link.clickCount === 1 ? '' : 's'}
+  1075→            </span>
+  1076→            <button
+  1077→              onClick={onManualRefer}
+  1078→              className="inline-flex items-center gap-1 text-teal-600 hover:text-teal-800 font-medium"
+  1079→            >
+  1080→              <FiPlus className="w-3 h-3" /> Refer specific person
+  1081→            </button>
+  1082→          </div>
+  1083→        </div>
+  1084→      )}
+  1085→    </div>
+  1086→  );
+  1087→}
+  1088→
+  1089→/* ──────────────────────────────────────────────────────────────────── */
+  1090→/* Share Button                                                          */
+  1091→/* ──────────────────────────────────────────────────────────────────── */
+  1092→function ShareBtn({
+  1093→  href, color, title, children,
+  1094→}: {
+  1095→  href: string;
+  1096→  color: string;
+  1097→  title: string;
+  1098→  children: React.ReactNode;
+  1099→}) {
+  1100→  return (
+  1101→    <a
+  1102→      href={href}
+  1103→      target="_blank"
+  1104→      rel="noopener noreferrer"
+  1105→      title={title}
+  1106→      className={`flex items-center justify-center py-2 rounded-lg text-white transition-colors ${color}`}
+  1107→    >
+  1108→      {children}
+  1109→    </a>
+  1110→  );
+  1111→}
+  1112→
