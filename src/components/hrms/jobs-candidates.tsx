@@ -4,6 +4,7 @@ import * as React from "react";
 import { toast } from "sonner";
 import {
   BriefcaseBusiness,
+  Check,
   Search,
   Star,
   Users,
@@ -38,6 +39,59 @@ function Th({ children, className }: { children: React.ReactNode; className?: st
     <div className={cn("px-3 py-2 text-[9px] font-extrabold uppercase tracking-[0.04em] text-slate-500", className)}>
       {children}
     </div>
+  );
+}
+
+/** Shared candidate card — identical structure on Find Candidates + Saved Candidates
+ *  so every card lines up: avatar row, one detail line, one skill row, one footer. */
+function CandidateCardShell({
+  c,
+  footer,
+}: {
+  c: CandidateRecord;
+  footer: React.ReactNode;
+}) {
+  const initials = c.name.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
+  const extra = c.skills.length - 4;
+  return (
+    <Card className="flex min-w-0 flex-col p-4">
+      {/* Identity row — avatar + name/role left, source badge right */}
+      <div className="flex items-start gap-2.5">
+        <span className="flex h-10 w-10 flex-none items-center justify-center rounded-full bg-green-50 text-[12px] font-extrabold text-green-700">
+          {initials}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[12px] font-extrabold text-slate-900" title={c.name}>{c.name}</p>
+          <p className="line-clamp-2 break-words text-[11px] leading-4 text-slate-500" title={c.title ?? ""}>{c.title ?? "—"}</p>
+        </div>
+        <Badge className="flex-none bg-slate-100 capitalize text-slate-600">{c.source}</Badge>
+      </div>
+
+      {/* One detail line — experience only, plain words */}
+      <p className="mt-2.5 truncate text-[10px] text-slate-400" title={c.experience ?? ""}>
+        {c.experience || "Experience not added"}
+      </p>
+
+      {/* Skills — max 4 chips, then "+N more" so cards stay even */}
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {c.skills.slice(0, 4).map((s) => (
+          <SkillChip key={s}>{s}</SkillChip>
+        ))}
+        {extra > 0 ? (
+          <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500">
+            +{extra} more
+          </span>
+        ) : null}
+      </div>
+
+      {/* Footer — email left, one clear action right, always bottom-aligned */}
+      <div className="mt-auto pt-3">
+        <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
+          <span className="min-w-0 truncate text-[10px] text-slate-400" title={c.email}>{c.email}</span>
+          {footer}
+        </div>
+      </div>
+    </Card>
   );
 }
 
@@ -138,7 +192,7 @@ export function JobsScreen({
   );
 }
 
-// ─────────────────────────────────── Find Candidate ───────────────────────────────────
+// ─────────────────────────────────── Find Candidates ───────────────────────────────────
 
 export function FindCandidateScreen({
   candidates,
@@ -168,7 +222,7 @@ export function FindCandidateScreen({
     const ok = await onTogglePool(c.id, !c.inTalentPool);
     setBusyId(null);
     if (ok) {
-      toast.success(c.inTalentPool ? `${c.name} removed from Talent Pool.` : `${c.name} added to Talent Pool.`);
+      toast.success(c.inTalentPool ? `${c.name} removed from your saved list.` : `${c.name} saved.`);
     }
   };
 
@@ -181,22 +235,29 @@ export function FindCandidateScreen({
         items={[
           <span key="mod">Recruitment</span>,
           <span key="grp">Create Jobs</span>,
-          <span key="cur" className="font-bold text-green-700">Find Candidate</span>,
+          <span key="cur" className="font-bold text-green-700">Find Candidates</span>,
         ]}
       />
-      <PageHeader title="Find Candidate" sub="Search the candidate database by name, designation, or skill" />
+      <PageHeader
+        title="Find Candidates"
+        sub="Search people by name, role, or skill — click Save on a card to keep them for later"
+      />
 
-      <Card className="p-3">
-        <div className="relative max-w-sm">
+      {/* Search bar — one aligned row with the result count on the right */}
+      <Card className="flex items-center gap-2.5 p-2.5">
+        <div className="relative min-w-0 flex-1">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3 w-3 -translate-y-1/2 text-slate-400" aria-hidden />
           <input
             aria-label="Search candidates"
-            placeholder="Search by name, title, or skill..."
+            placeholder="Search by name, role, or skill..."
             value={q}
             onChange={(e) => setQ(e.target.value)}
             className="h-[30px] w-full rounded-md border border-slate-300 bg-white pl-7 pr-2.5 text-[11px] font-medium text-slate-800 outline-none placeholder:font-normal placeholder:text-slate-400 focus:border-green-500 focus:ring-2 focus:ring-green-500/25"
           />
         </div>
+        <Micro className="flex-none whitespace-nowrap">
+          {filtered.length} of {candidates.length} found
+        </Micro>
       </Card>
 
       {filtered.length === 0 ? (
@@ -204,34 +265,26 @@ export function FindCandidateScreen({
       ) : (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
           {filtered.map((c) => (
-            <Card key={c.id} className="flex min-w-0 flex-col gap-2 p-4">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="break-words text-[12px] font-extrabold text-slate-900">{c.name}</p>
-                  <p className="break-words text-[10px] text-slate-500">{c.title ?? "—"}</p>
-                  <p className="break-words text-[10px] text-slate-400">
-                    {c.experience ?? "—"} · {c.email}
-                  </p>
-                </div>
-                <Badge className="bg-slate-100 capitalize text-slate-600">{c.source}</Badge>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {c.skills.map((s) => (
-                  <SkillChip key={s}>{s}</SkillChip>
-                ))}
-              </div>
-              <div className="mt-auto flex justify-end border-t border-slate-100 pt-2">
-                {c.inTalentPool ? (
-                  <Btn variant="danger" disabled={busyId === c.id} onClick={() => toggle(c)}>
-                    <X className="h-3.5 w-3.5" aria-hidden /> Remove from Pool
+            <CandidateCardShell
+              key={c.id}
+              c={c}
+              footer={
+                c.inTalentPool ? (
+                  <Btn
+                    variant="primary"
+                    disabled={busyId === c.id}
+                    onClick={() => toggle(c)}
+                    aria-label={`${c.name} is saved. Click again to remove.`}
+                  >
+                    <Check className="h-3.5 w-3.5" aria-hidden /> Saved
                   </Btn>
                 ) : (
                   <Btn variant="outlineGreen" disabled={busyId === c.id} onClick={() => toggle(c)}>
-                    <Star className="h-3.5 w-3.5" aria-hidden /> Add to Talent Pool
+                    <Star className="h-3.5 w-3.5" aria-hidden /> Save
                   </Btn>
-                )}
-              </div>
-            </Card>
+                )
+              }
+            />
           ))}
         </div>
       )}
@@ -332,7 +385,7 @@ export function ApplicantsScreen({
   );
 }
 
-// ────────────────────────────────────── Talent Pool ──────────────────────────────────────
+// ─────────────────────────────────── Saved Candidates ───────────────────────────────────
 
 export function TalentPoolScreen({
   candidates,
@@ -350,7 +403,7 @@ export function TalentPoolScreen({
     setBusyId(c.id);
     const ok = await onTogglePool(c.id, false);
     setBusyId(null);
-    if (ok) toast.success(`${c.name} removed from Talent Pool.`);
+    if (ok) toast.success(`${c.name} removed from your saved list.`);
   };
 
   return (
@@ -362,45 +415,32 @@ export function TalentPoolScreen({
         items={[
           <span key="mod">Recruitment</span>,
           <span key="grp">Create Jobs</span>,
-          <span key="cur" className="font-bold text-green-700">Talent Pool</span>,
+          <span key="cur" className="font-bold text-green-700">Saved Candidates</span>,
         ]}
       />
       <PageHeader
-        title="Talent Pool"
-        sub="Candidates saved for future openings — removing a candidate returns them to the database only"
+        title="Saved Candidates"
+        sub="People you saved from Find Candidates — ready for future openings"
       />
 
       {pool.length === 0 ? (
         <EmptyState
           icon={<Users className="h-8 w-8" aria-hidden />}
-          title="Your talent pool is empty"
-          sub="Use Find Candidate → “Add to Talent Pool” to shortlist people here."
+          title="No saved candidates yet"
+          sub="Open Find Candidates and click Save on the people you like."
         />
       ) : (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
           {pool.map((c) => (
-            <Card key={c.id} className="flex min-w-0 flex-col gap-2 p-4">
-              <div className="flex min-w-0 items-start gap-2">
-                <span className="flex h-9 w-9 flex-none items-center justify-center rounded-lg bg-green-50 text-[11px] font-extrabold text-green-700">
-                  {c.name.split(" ").map((p) => p[0]).slice(0, 2).join("")}
-                </span>
-                <div className="min-w-0">
-                  <p className="break-words text-[12px] font-extrabold text-slate-900">{c.name}</p>
-                  <p className="break-words text-[10px] text-slate-500">{c.title ?? "—"}</p>
-                  <p className="break-words text-[10px] text-slate-400">{c.experience ?? "—"}</p>
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {c.skills.map((s) => (
-                  <SkillChip key={s}>{s}</SkillChip>
-                ))}
-              </div>
-              <div className="mt-auto flex justify-end border-t border-slate-100 pt-2">
+            <CandidateCardShell
+              key={c.id}
+              c={c}
+              footer={
                 <Btn variant="danger" disabled={busyId === c.id} onClick={() => remove(c)}>
                   <X className="h-3.5 w-3.5" aria-hidden /> Remove
                 </Btn>
-              </div>
-            </Card>
+              }
+            />
           ))}
         </div>
       )}

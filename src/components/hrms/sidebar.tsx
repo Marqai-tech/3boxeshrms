@@ -157,7 +157,7 @@ export function Sidebar({
         <NavItem
           active={active === "find"}
           icon={<Search className={ICON_CLS} aria-hidden />}
-          label="Find Candidate"
+          label="Find Candidates"
           onClick={() => onNavigate({ kind: "find" })}
         />
         <NavItem
@@ -169,7 +169,7 @@ export function Sidebar({
         <NavItem
           active={active === "talent"}
           icon={<Star className={ICON_CLS} aria-hidden />}
-          label="Talent Pool"
+          label="Saved Candidates"
           onClick={() => onNavigate({ kind: "talent" })}
         />
       </NavGroup>
