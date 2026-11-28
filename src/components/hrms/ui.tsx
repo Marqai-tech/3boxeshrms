@@ -195,7 +195,8 @@ export function Badge({
         className ?? "bg-slate-100 text-slate-600",
       )}
     >
-      <span className="truncate">{children}</span>
+      {/* never crops mid-word: badges stay on one line and size to their label */}
+      <span className="whitespace-nowrap">{children}</span>
     </span>
   );
 }
@@ -339,8 +340,8 @@ export function Timeline({
   );
 }
 
-/** Back button used on every drill-in screen (detail, form). */
-export function BackBtn({ onClick, label }: { onClick: () => void; label: string }) {
+/** Back button used on EVERY screen (detail, form, list, interviews, jobs…). */
+export function BackBtn({ onClick, label = "Back" }: { onClick: () => void; label?: string }) {
   return (
     <button
       type="button"

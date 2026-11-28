@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { CheckCircle2, Clock, RotateCw, Search } from "lucide-react";
-import { Badge, Card, Chip, Crumb, Micro, PageHeader, Stat } from "./ui";
+import { BackBtn, Badge, Card, Chip, Crumb, Micro, PageHeader, Stat } from "./ui";
 import {
   isMyApprovalStep,
   priorityBadgeClass,
@@ -17,13 +17,23 @@ type Filter = "all" | "action" | "pending" | "approved" | "rejected" | "draft";
 interface Props {
   requisitions: RequisitionRecord[];
   onOpen: (id: string) => void;
+  onBack: () => void;
+  showBack: boolean;
 }
 
 const GRID =
-  "grid grid-cols-[92px_minmax(0,1fr)_44px_64px_118px_minmax(120px,190px)] items-center gap-2 px-3 max-[820px]:grid-cols-[88px_minmax(0,1fr)_64px_118px]";
+  "grid grid-cols-[92px_minmax(0,1fr)_44px_72px_136px_minmax(120px,190px)] items-center gap-2 px-3 " +
+  // mobile: two-line row — badges on line 1 (req id · priority · status), full-width title below
+  "max-[820px]:grid-cols-[minmax(0,1fr)_auto_auto] max-[820px]:gap-x-2 max-[820px]:gap-y-1";
 const MINW = "min-w-[640px] max-[820px]:min-w-0";
+const HIDE_GL = "max-[820px]:hidden"; // Grade · Location hides on small screens (mock behaviour)
+// mobile grid placement (row 1: req id + priority + status, row 2: full-width position)
+const M_ID = "max-[820px]:col-start-1 max-[820px]:row-start-1";
+const M_PRIO = "max-[820px]:col-start-2 max-[820px]:row-start-1";
+const M_STATUS = "max-[820px]:col-start-3 max-[820px]:row-start-1";
+const M_POS = "max-[820px]:col-span-3 max-[820px]:row-start-2";
 
-export function RequisitionsList({ requisitions, onOpen }: Props) {
+export function RequisitionsList({ requisitions, onOpen, onBack, showBack }: Props) {
   const [q, setQ] = React.useState("");
   const [filter, setFilter] = React.useState<Filter>("all");
 
@@ -74,6 +84,11 @@ export function RequisitionsList({ requisitions, onOpen }: Props) {
 
   return (
     <div className="flex flex-col gap-3">
+      {showBack ? (
+        <div>
+          <BackBtn onClick={onBack} label="Back" />
+        </div>
+      ) : null}
       <Crumb
         items={[
           <span key="mod">Recruitment</span>,
@@ -138,13 +153,13 @@ export function RequisitionsList({ requisitions, onOpen }: Props) {
         </div>
 
         <div className="overflow-x-auto">
-          <div className={cn(GRID, MINW, "border-b border-slate-100 bg-slate-50/90 px-3 py-2")}>
+          <div className={cn(GRID, MINW, "border-b border-slate-100 bg-slate-50/90 px-3 py-2 max-[820px]:hidden")}>
             <span className="text-[9px] font-extrabold uppercase tracking-[0.04em] text-slate-500">Req ID</span>
             <span className="text-[9px] font-extrabold uppercase tracking-[0.04em] text-slate-500">Position</span>
             <span className="text-center text-[9px] font-extrabold uppercase tracking-[0.04em] text-slate-500 max-[820px]:hidden">Open</span>
             <span className="text-center text-[9px] font-extrabold uppercase tracking-[0.04em] text-slate-500">Priority</span>
             <span className="text-center text-[9px] font-extrabold uppercase tracking-[0.04em] text-slate-500">Status</span>
-            <span className="text-center text-[9px] font-extrabold uppercase tracking-[0.04em] text-slate-500">Grade · Location</span>
+            <span className={cn("text-center text-[9px] font-extrabold uppercase tracking-[0.04em] text-slate-500", HIDE_GL)}>Grade · Location</span>
           </div>
           {filtered.map((r) => (
             <button
@@ -157,19 +172,19 @@ export function RequisitionsList({ requisitions, onOpen }: Props) {
                 "w-full border-b border-slate-50 px-3 py-2.5 text-left transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:bg-green-50/50",
               )}
             >
-              <span className="text-[10px] font-extrabold text-slate-800">{r.reqNumber}</span>
-              <span className="min-w-0">
-                <span className="block truncate text-[11px] font-extrabold text-slate-900">{r.title}</span>
+              <span className={cn("text-[10px] font-extrabold text-slate-800", M_ID)}>{r.reqNumber}</span>
+              <span className={cn("min-w-0", M_POS)}>
+                <span className="block break-words text-[11px] font-extrabold leading-snug text-slate-900">{r.title}</span>
                 <span className="block text-[9px] text-slate-500">{r.department}</span>
               </span>
               <span className="text-center text-[11px] text-slate-700 max-[820px]:hidden">{r.vacancies}</span>
-              <span className="text-center">
+              <span className={cn("text-center", M_PRIO)}>
                 <Badge className={priorityBadgeClass(r.priority)}>{r.priority}</Badge>
               </span>
-              <span className="text-center">
+              <span className={cn("text-center", M_STATUS)}>
                 <Badge className={statusBadgeClass(r.status)}>{statusLabel(r)}</Badge>
               </span>
-              <span className="text-center text-[9px] leading-snug text-slate-500">
+              <span className={cn("text-center text-[9px] leading-snug text-slate-500", HIDE_GL)}>
                 {[r.grade?.split(" — ")[0], r.location?.split(" — ")[0].replace(/-Head Office/, " HQ") ?? "—"]
                   .filter(Boolean)
                   .join(" · ") || "—"}

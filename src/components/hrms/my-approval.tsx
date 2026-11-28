@@ -210,13 +210,16 @@ function DecisionHistory({ requisitions, onOpen }: { requisitions: RequisitionRe
 
 export function MyApproval({ requisitions, onDecision, onOpen, onBackToList }: Props) {
   const [busyId, setBusyId] = React.useState<string | null>(null);
+  const [busyAction, setBusyAction] = React.useState<"approve" | "reject" | null>(null);
 
   const mine = requisitions.filter((r) => isMyApprovalStep(r));
 
   const decide = async (id: string, action: "approve" | "reject", note: string) => {
     setBusyId(id);
+    setBusyAction(action);
     const ok = await onDecision(id, action, note);
     setBusyId(null);
+    setBusyAction(null);
     return ok;
   };
 
@@ -271,7 +274,7 @@ export function MyApproval({ requisitions, onDecision, onOpen, onBackToList }: P
             <ApprovalCard
               key={r.id}
               r={r}
-              busy={busyId === r.id ? "busy" : null}
+              busy={busyId === r.id ? busyAction : null}
               onDecision={decide}
               onOpen={onOpen}
             />

@@ -24,6 +24,8 @@ export default function Home() {
   const [data, setData] = React.useState<BootstrapData | null>(null);
   const [loadErr, setLoadErr] = React.useState<string | null>(null);
   const [screen, setScreen] = React.useState<Screen>({ kind: "req-list" });
+  // Screen history — powers the Back button on EVERY screen.
+  const [hist, setHist] = React.useState<Screen[]>([]);
   const [expanded, setExpanded] = React.useState<Record<GroupKey, boolean>>({
     "create-jobs": true,
     requisition: true,
@@ -39,7 +41,10 @@ export default function Home() {
     refresh().catch((e) => setLoadErr(e instanceof Error ? e.message : "Failed to load"));
   }, [refresh]);
 
-  const navigate = (s: Screen) => {
+  const navigate = (s: Screen, opts?: { replace?: boolean }) => {
+    // replace=true swaps the current screen in place (used after form submit → detail,
+    // so Back from the detail skips the already-submitted form and lands on the list).
+    setHist((h) => (opts?.replace ? h.slice(0, -1) : [...h.slice(-19), screen]));
     if (s.kind.startsWith("req-")) {
       setExpanded((e) => ({ ...e, requisition: true }));
     }
@@ -47,6 +52,14 @@ export default function Home() {
       setExpanded((e) => ({ ...e, "create-jobs": true }));
     }
     setScreen(s);
+    window.scrollTo({ top: 0 });
+  };
+
+  /** Pop the last screen from history — used by the Back button on every screen. */
+  const goBack = () => {
+    if (hist.length === 0) return;
+    setScreen(hist[hist.length - 1]);
+    setHist(hist.slice(0, -1));
     window.scrollTo({ top: 0 });
   };
 
@@ -173,6 +186,8 @@ export default function Home() {
           <RequisitionsList
             requisitions={data.requisitions}
             onOpen={(id) => navigate({ kind: "req-detail", id })}
+            onBack={goBack}
+            showBack={hist.length > 0}
           />
         );
         break;
@@ -183,7 +198,7 @@ export default function Home() {
           content = (
             <Card className="flex flex-col items-start gap-3 p-6">
               <p className="text-[13px] font-extrabold text-slate-900">Requisition not found</p>
-              <BackBtn onClick={() => navigate({ kind: "req-list" })} label="Back to Requisitions" />
+              <BackBtn onClick={goBack} label="Back to Requisitions" />
             </Card>
           );
         } else {
@@ -192,7 +207,7 @@ export default function Home() {
             <RequisitionDetail
               requisition={r}
               posting={posting}
-              onBack={() => navigate({ kind: "req-list" })}
+              onBack={goBack}
               onAction={(action, note) => patchRequisition(r.id, action, note)}
               onSubmit={() => patchRequisition(r.id, "submit")}
               onDelete={() => deleteDraft(r.id)}
@@ -206,10 +221,10 @@ export default function Home() {
       case "req-form":
         content = (
           <RequisitionForm
-            onBack={() => navigate({ kind: "req-list" })}
+            onBack={goBack}
             onCreated={(r: RequisitionRecord) => {
               refresh();
-              navigate({ kind: "req-detail", id: r.id });
+              navigate({ kind: "req-detail", id: r.id }, { replace: true });
             }}
           />
         );
@@ -221,21 +236,35 @@ export default function Home() {
             requisitions={data.requisitions}
             onDecision={(id, action, note) => patchRequisition(id, action, note)}
             onOpen={(id) => navigate({ kind: "req-detail", id })}
-            onBackToList={() => navigate({ kind: "req-list" })}
+            onBackToList={goBack}
           />
         );
         break;
 
       case "interviews":
-        content = <Interviews interviews={data.interviews} candidates={data.candidates} />;
+        content = (
+          <Interviews
+            interviews={data.interviews}
+            candidates={data.candidates}
+            onBack={goBack}
+          />
+        );
         break;
 
       case "jobs":
-        content = <JobsScreen postings={data.postings} onStatusChange={setPostingStatus} />;
+        content = (
+          <JobsScreen postings={data.postings} onStatusChange={setPostingStatus} onBack={goBack} />
+        );
         break;
 
       case "find":
-        content = <FindCandidateScreen candidates={data.candidates} onTogglePool={togglePool} />;
+        content = (
+          <FindCandidateScreen
+            candidates={data.candidates}
+            onTogglePool={togglePool}
+            onBack={goBack}
+          />
+        );
         break;
 
       case "applicants":
@@ -244,12 +273,19 @@ export default function Home() {
             applications={data.applications}
             candidates={data.candidates}
             postings={data.postings}
+            onBack={goBack}
           />
         );
         break;
 
       case "talent":
-        content = <TalentPoolScreen candidates={data.candidates} onTogglePool={togglePool} />;
+        content = (
+          <TalentPoolScreen
+            candidates={data.candidates}
+            onTogglePool={togglePool}
+            onBack={goBack}
+          />
+        );
         break;
     }
   }

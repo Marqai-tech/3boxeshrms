@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  BackBtn,
   Badge,
   Btn,
   Card,
@@ -45,9 +46,11 @@ function Th({ children, className }: { children: React.ReactNode; className?: st
 export function JobsScreen({
   postings,
   onStatusChange,
+  onBack,
 }: {
   postings: PostingRecord[];
   onStatusChange: (id: string, status: PostingRecord["status"]) => Promise<boolean>;
+  onBack: () => void;
 }) {
   const [busyId, setBusyId] = React.useState<string | null>(null);
 
@@ -60,6 +63,9 @@ export function JobsScreen({
 
   return (
     <div className="flex flex-col gap-3">
+      <div>
+        <BackBtn onClick={onBack} label="Back" />
+      </div>
       <Crumb
         items={[
           <span key="mod">Recruitment</span>,
@@ -137,9 +143,11 @@ export function JobsScreen({
 export function FindCandidateScreen({
   candidates,
   onTogglePool,
+  onBack,
 }: {
   candidates: CandidateRecord[];
   onTogglePool: (id: string, add: boolean) => Promise<boolean>;
+  onBack: () => void;
 }) {
   const [q, setQ] = React.useState("");
   const [busyId, setBusyId] = React.useState<string | null>(null);
@@ -166,6 +174,9 @@ export function FindCandidateScreen({
 
   return (
     <div className="flex flex-col gap-3">
+      <div>
+        <BackBtn onClick={onBack} label="Back" />
+      </div>
       <Crumb
         items={[
           <span key="mod">Recruitment</span>,
@@ -234,10 +245,12 @@ export function ApplicantsScreen({
   applications,
   candidates,
   postings,
+  onBack,
 }: {
   applications: ApplicationRecord[];
   candidates: CandidateRecord[];
   postings: PostingRecord[];
+  onBack: () => void;
 }) {
   const [filter, setFilter] = React.useState<string>("all");
   const byId = React.useMemo(() => new Map(candidates.map((c) => [c.id, c])), [candidates]);
@@ -252,6 +265,9 @@ export function ApplicantsScreen({
 
   return (
     <div className="flex flex-col gap-3">
+      <div>
+        <BackBtn onClick={onBack} label="Back" />
+      </div>
       <Crumb
         items={[
           <span key="mod">Recruitment</span>,
@@ -321,9 +337,11 @@ export function ApplicantsScreen({
 export function TalentPoolScreen({
   candidates,
   onTogglePool,
+  onBack,
 }: {
   candidates: CandidateRecord[];
   onTogglePool: (id: string, add: boolean) => Promise<boolean>;
+  onBack: () => void;
 }) {
   const pool = candidates.filter((c) => c.inTalentPool);
   const [busyId, setBusyId] = React.useState<string | null>(null);
@@ -337,6 +355,9 @@ export function TalentPoolScreen({
 
   return (
     <div className="flex flex-col gap-3">
+      <div>
+        <BackBtn onClick={onBack} label="Back" />
+      </div>
       <Crumb
         items={[
           <span key="mod">Recruitment</span>,

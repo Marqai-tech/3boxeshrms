@@ -10,7 +10,7 @@ import {
   Video,
   User,
 } from "lucide-react";
-import { Badge, Card, Chip, Crumb, EmptyState, Micro, PageHeader } from "./ui";
+import { BackBtn, Badge, Card, Chip, Crumb, EmptyState, Micro, PageHeader } from "./ui";
 import {
   fmtDateTime,
   roundTypeBadgeClass,
@@ -24,6 +24,7 @@ type Filter = "all" | "scheduled" | "completed";
 interface Props {
   interviews: InterviewRecord[];
   candidates: CandidateRecord[];
+  onBack: () => void;
 }
 
 const MODE_ICONS: Record<string, React.ReactNode> = {
@@ -32,7 +33,7 @@ const MODE_ICONS: Record<string, React.ReactNode> = {
   phone: <Phone className="h-3 w-3" aria-hidden />,
 };
 
-export function Interviews({ interviews, candidates }: Props) {
+export function Interviews({ interviews, candidates, onBack }: Props) {
   const [filter, setFilter] = React.useState<Filter>("all");
   const [typeFilter, setTypeFilter] = React.useState<string>("all");
 
@@ -75,6 +76,9 @@ export function Interviews({ interviews, candidates }: Props) {
     // all interview cards render in the normal page flow and the whole page
     // scrolls together (the old inner-scrolling card behaviour is removed).
     <div className="flex flex-col gap-3">
+      <div>
+        <BackBtn onClick={onBack} label="Back" />
+      </div>
       <Crumb
         items={[
           <span key="mod">Recruitment</span>,
