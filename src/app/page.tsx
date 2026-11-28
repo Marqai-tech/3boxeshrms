@@ -23,7 +23,7 @@ const CURRENT_USER = { name: "Priya Sharma", role: "HR Lead · approvals: HR Tea
 export default function Home() {
   const [data, setData] = React.useState<BootstrapData | null>(null);
   const [loadErr, setLoadErr] = React.useState<string | null>(null);
-  const [screen, setScreen] = React.useState<Screen>({ kind: "req-list" });
+  const [screen, setScreen] = React.useState<Screen>({ kind: "find" });
   // Screen history — powers the Back button on EVERY screen.
   const [hist, setHist] = React.useState<Screen[]>([]);
   const [expanded, setExpanded] = React.useState<Record<GroupKey, boolean>>({
