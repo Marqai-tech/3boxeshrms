@@ -1227,49 +1227,42 @@ function ProxyForm({ editing, employees, leaveTypes, onSave, onClose, saving }: 
           </button>
         </div>
 
-        {/* ─── Multi-select scope chips (only visible when toggle is ON) ─── */}
+        {/* ─── Scope dropdowns (only visible when toggle is ON) ─── */}
         {scopeFilterOn && (
-          <div className="space-y-3 p-3 rounded-lg border border-emerald-100 bg-emerald-50/30">
-            {/* Branches */}
-            <div>
-              <label className="block text-[12.5px] font-semibold text-slate-700 mb-1.5">Branches <span className="text-[10.5px] font-normal text-slate-400">(select one or more — leave empty for all)</span></label>
-              <div className="flex flex-wrap gap-1.5">
-                {branchList.map(b => {
-                  const on = selectedBranchIds.includes(b.id);
-                  return (
-                    <button key={b.id} type="button" onClick={() => toggleId(b.id, selectedBranchIds, setSelectedBranchIds)}
-                      className={`px-2.5 py-1 rounded text-[11px] font-bold border ${on ? 'bg-emerald-50 border-emerald-300 text-emerald-700' : 'border-slate-200 text-slate-500 hover:bg-slate-50'}`}>{b.name}</button>
-                  );
-                })}
-                {branchList.length === 0 && <span className="text-[11px] text-slate-400">Loading branches...</span>}
+          <div className="p-3 rounded-lg border border-emerald-100 bg-emerald-50/30 space-y-3">
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[11.5px] font-semibold text-slate-600 mb-1">Branch</label>
+                <select
+                  value={selectedBranchIds[0] || ''}
+                  onChange={e => setSelectedBranchIds(e.target.value ? [e.target.value] : [])}
+                  className="w-full h-9 px-2 rounded-lg border border-slate-200 text-[12.5px] bg-white"
+                >
+                  <option value="">All Branches</option>
+                  {branchList.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+                </select>
               </div>
-            </div>
-            {/* Departments */}
-            <div>
-              <label className="block text-[12.5px] font-semibold text-slate-700 mb-1.5">Departments <span className="text-[10.5px] font-normal text-slate-400">(select one or more — leave empty for all)</span></label>
-              <div className="flex flex-wrap gap-1.5">
-                {deptList.map(d => {
-                  const on = selectedDeptIds.includes(d.id);
-                  return (
-                    <button key={d.id} type="button" onClick={() => toggleId(d.id, selectedDeptIds, setSelectedDeptIds)}
-                      className={`px-2.5 py-1 rounded text-[11px] font-bold border ${on ? 'bg-emerald-50 border-emerald-300 text-emerald-700' : 'border-slate-200 text-slate-500 hover:bg-slate-50'}`}>{d.name}</button>
-                  );
-                })}
-                {deptList.length === 0 && <span className="text-[11px] text-slate-400">Loading departments...</span>}
+              <div>
+                <label className="block text-[11.5px] font-semibold text-slate-600 mb-1">Department</label>
+                <select
+                  value={selectedDeptIds[0] || ''}
+                  onChange={e => setSelectedDeptIds(e.target.value ? [e.target.value] : [])}
+                  className="w-full h-9 px-2 rounded-lg border border-slate-200 text-[12.5px] bg-white"
+                >
+                  <option value="">All Departments</option>
+                  {deptList.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+                </select>
               </div>
-            </div>
-            {/* Designations */}
-            <div>
-              <label className="block text-[12.5px] font-semibold text-slate-700 mb-1.5">Designations <span className="text-[10.5px] font-normal text-slate-400">(select one or more — leave empty for all)</span></label>
-              <div className="flex flex-wrap gap-1.5">
-                {designationList.map(d => {
-                  const on = selectedDesignationIds.includes(d.id);
-                  return (
-                    <button key={d.id} type="button" onClick={() => toggleId(d.id, selectedDesignationIds, setSelectedDesignationIds)}
-                      className={`px-2.5 py-1 rounded text-[11px] font-bold border ${on ? 'bg-emerald-50 border-emerald-300 text-emerald-700' : 'border-slate-200 text-slate-500 hover:bg-slate-50'}`}>{d.title}</button>
-                  );
-                })}
-                {designationList.length === 0 && <span className="text-[11px] text-slate-400">Loading designations...</span>}
+              <div>
+                <label className="block text-[11.5px] font-semibold text-slate-600 mb-1">Designation</label>
+                <select
+                  value={selectedDesignationIds[0] || ''}
+                  onChange={e => setSelectedDesignationIds(e.target.value ? [e.target.value] : [])}
+                  className="w-full h-9 px-2 rounded-lg border border-slate-200 text-[12.5px] bg-white"
+                >
+                  <option value="">All Designations</option>
+                  {designationList.map(d => <option key={d.id} value={d.id}>{d.title}</option>)}
+                </select>
               </div>
             </div>
             {(selectedBranchIds.length > 0 || selectedDeptIds.length > 0 || selectedDesignationIds.length > 0) && (
