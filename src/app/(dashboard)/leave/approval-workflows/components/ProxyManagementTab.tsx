@@ -277,19 +277,19 @@ function ProxyForm({ editing, employees, leaveTypes, onSave, onClose, saving }: 
   const empOptions = employees.length > 0 ? employees : [];
 
   // ─── Scope filter toggle + multi-select ───
-  // By default the scope selectors are HIDDEN. When the toggle is ON,
-  // the branch/dept/designation chip selectors appear. HR can then
-  // multi-select to filter the employee dropdown. When OFF, all
-  // employees are shown.
-  const [scopeFilterOn, setScopeFilterOn] = useState(
-    !!(editing?.branchIds?.length || editing?.departmentIds?.length || editing?.designationIds?.length)
-  );
+  // ─── Three independent scope toggles + dropdowns ───
+  // Each toggle is independent: Branch, Department, Designation.
+  // When a toggle is ON → its dropdown appears.
+  // When OFF → the dropdown is hidden and no filtering happens for that field.
+  const [branchFilterOn, setBranchFilterOn] = useState(!!(editing?.branchIds?.length));
+  const [deptFilterOn, setDeptFilterOn] = useState(!!(editing?.departmentIds?.length));
+  const [designationFilterOn, setDesignationFilterOn] = useState(!!(editing?.designationIds?.length));
   const [branchList, setBranchList] = useState<Array<{id:string;name:string}>>([]);
   const [deptList, setDeptList] = useState<Array<{id:string;name:string}>>([]);
   const [designationList, setDesignationList] = useState<Array<{id:string;title:string}>>([]);
-  const [selectedBranchIds, setSelectedBranchIds] = useState<string[]>(editing?.branchIds || []);
-  const [selectedDeptIds, setSelectedDeptIds] = useState<string[]>(editing?.departmentIds || []);
-  const [selectedDesignationIds, setSelectedDesignationIds] = useState<string[]>(editing?.designationIds || []);
+  const [selectedBranchId, setSelectedBranchId] = useState<string>(editing?.branchIds?.[0] || '');
+  const [selectedDeptId, setSelectedDeptId] = useState<string>(editing?.departmentIds?.[0] || '');
+  const [selectedDesignationId, setSelectedDesignationId] = useState<string>(editing?.designationIds?.[0] || '');
 
   // Fetch branches, departments, designations from the company APIs
   useEffect(() => {
@@ -310,19 +310,34 @@ function ProxyForm({ editing, employees, leaveTypes, onSave, onClose, saving }: 
     setter(list.includes(id) ? list.filter(x => x !== id) : [...list, id]);
   };
 
-  // Build a lookup map from branch/dept/designation ID → name for filtering employees
+  // Build a lookup map from branch/dept/designation ID → name
   const branchNameById = new Map(branchList.map(b => [b.id, b.name]));
   const deptNameById = new Map(deptList.map(d => [d.id, d.name]));
   const desigNameById = new Map(designationList.map(d => [d.id, d.title]));
 
-  // Filter employees based on selected branch/dept/designation IDs
-  // Only filters when scopeFilterOn is true. When OFF, show all.
-  const filteredEmps = scopeFilterOn ? empOptions.filter(e => {
-    if (selectedBranchIds.length > 0 && !selectedBranchIds.some(id => branchNameById.get(id) === e.branch)) return false;
-    if (selectedDeptIds.length > 0 && !selectedDeptIds.some(id => deptNameById.get(id) === e.department)) return false;
-    if (selectedDesignationIds.length > 0 && !selectedDesignationIds.some(id => desigNameById.get(id) === e.designation)) return false;
+  // Helper: case-insensitive name match
+  const nameMatch = (empVal: string | undefined, lookupVal: string | undefined): boolean => {
+    if (!empVal || !lookupVal) return false;
+    return empVal.trim().toLowerCase() === lookupVal.trim().toLowerCase();
+  };
+
+  // Filter employees based on the active toggles + selected values.
+  // Each filter only applies when its toggle is ON AND a value is selected.
+  const filteredEmps = empOptions.filter(e => {
+    if (branchFilterOn && selectedBranchId) {
+      const branchName = branchNameById.get(selectedBranchId);
+      if (!nameMatch(e.branch, branchName)) return false;
+    }
+    if (deptFilterOn && selectedDeptId) {
+      const deptName = deptNameById.get(selectedDeptId);
+      if (!nameMatch(e.department, deptName)) return false;
+    }
+    if (designationFilterOn && selectedDesignationId) {
+      const desigName = desigNameById.get(selectedDesignationId);
+      if (!nameMatch(e.designation, desigName)) return false;
+    }
     return true;
-  }) : empOptions;
+  });
 
   // Format employee label with branch/dept/designation for easy identification
   const empLabel = (e: EmpOption) => {
@@ -337,7 +352,7 @@ function ProxyForm({ editing, employees, leaveTypes, onSave, onClose, saving }: 
     if (!form.approverId || !form.proxyId) { toast.error('Select both approver and proxy'); return; }
     if (form.approverId === form.proxyId) { toast.error('Approver and proxy cannot be the same'); return; }
     if (!form.startDate || !form.endDate) { toast.error('Date range is required'); return; }
-    onSave({ ...form, branchIds: selectedBranchIds, departmentIds: selectedDeptIds, designationIds: selectedDesignationIds });
+    onSave({ ...form, branchIds: selectedBranchId ? [selectedBranchId] : [], departmentIds: selectedDeptId ? [selectedDeptId] : [], designationIds: selectedDesignationId ? [selectedDesignationId] : [] });
   };
 
   return (
@@ -355,71 +370,84 @@ function ProxyForm({ editing, employees, leaveTypes, onSave, onClose, saving }: 
 
       {/* Body */}
       <div className="p-6 space-y-5">
-        {/* ─── Scope filter toggle ─── */}
-        <div className="flex items-center justify-between p-3 rounded-lg border border-slate-100 bg-slate-50/50">
-          <div>
-            <p className="text-[12.5px] font-semibold text-slate-700">Filter employees by Branch / Department / Designation</p>
-            <p className="text-[11px] text-slate-500 mt-0.5">Toggle ON to narrow the employee list. OFF shows all employees.</p>
-          </div>
+        {/* ─── Three independent toggle + dropdown rows ─── */}
+        {/* Branch toggle */}
+        <div className="flex items-center gap-3 p-2.5 rounded-lg border border-slate-100">
           <button
             type="button"
-            onClick={() => {
-              const next = !scopeFilterOn;
-              setScopeFilterOn(next);
-              if (!next) { setSelectedBranchIds([]); setSelectedDeptIds([]); setSelectedDesignationIds([]); }
-            }}
-            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${scopeFilterOn ? 'bg-emerald-500' : 'bg-slate-300'}`}
+            onClick={() => { setBranchFilterOn(!branchFilterOn); if (branchFilterOn) setSelectedBranchId(''); }}
+            className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors flex-shrink-0 ${branchFilterOn ? 'bg-emerald-500' : 'bg-slate-300'}`}
           >
-            <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${scopeFilterOn ? 'translate-x-6' : 'translate-x-1'}`} />
+            <span className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${branchFilterOn ? 'translate-x-5' : 'translate-x-1'}`} />
           </button>
+          <span className="text-[12.5px] font-semibold text-slate-700 w-20 flex-shrink-0">Branch</span>
+          {branchFilterOn ? (
+            <select
+              value={selectedBranchId}
+              onChange={e => setSelectedBranchId(e.target.value)}
+              className="flex-1 h-9 px-2 rounded-lg border border-slate-200 text-[12.5px] bg-white"
+            >
+              <option value="">All Branches</option>
+              {branchList.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          ) : (
+            <span className="text-[11px] text-slate-400">Toggle ON to filter by branch</span>
+          )}
         </div>
 
-        {/* ─── Scope dropdowns (only visible when toggle is ON) ─── */}
-        {scopeFilterOn && (
-          <div className="p-3 rounded-lg border border-emerald-100 bg-emerald-50/30 space-y-3">
-            <div className="grid grid-cols-3 gap-3">
-              <div>
-                <label className="block text-[11.5px] font-semibold text-slate-600 mb-1">Branch</label>
-                <select
-                  value={selectedBranchIds[0] || ''}
-                  onChange={e => setSelectedBranchIds(e.target.value ? [e.target.value] : [])}
-                  className="w-full h-9 px-2 rounded-lg border border-slate-200 text-[12.5px] bg-white"
-                >
-                  <option value="">All Branches</option>
-                  {branchList.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="block text-[11.5px] font-semibold text-slate-600 mb-1">Department</label>
-                <select
-                  value={selectedDeptIds[0] || ''}
-                  onChange={e => setSelectedDeptIds(e.target.value ? [e.target.value] : [])}
-                  className="w-full h-9 px-2 rounded-lg border border-slate-200 text-[12.5px] bg-white"
-                >
-                  <option value="">All Departments</option>
-                  {deptList.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="block text-[11.5px] font-semibold text-slate-600 mb-1">Designation</label>
-                <select
-                  value={selectedDesignationIds[0] || ''}
-                  onChange={e => setSelectedDesignationIds(e.target.value ? [e.target.value] : [])}
-                  className="w-full h-9 px-2 rounded-lg border border-slate-200 text-[12.5px] bg-white"
-                >
-                  <option value="">All Designations</option>
-                  {designationList.map(d => <option key={d.id} value={d.id}>{d.title}</option>)}
-                </select>
-              </div>
-            </div>
-            {(selectedBranchIds.length > 0 || selectedDeptIds.length > 0 || selectedDesignationIds.length > 0) && (
-              <p className="text-[11px] text-slate-500">
-                Showing {filteredEmps.length} of {empOptions.length} employees
-                <button onClick={() => { setSelectedBranchIds([]); setSelectedDeptIds([]); setSelectedDesignationIds([]); }}
-                  className="ml-2 text-blue-600 font-semibold hover:underline">Clear all</button>
-              </p>
-            )}
-          </div>
+        {/* Department toggle */}
+        <div className="flex items-center gap-3 p-2.5 rounded-lg border border-slate-100">
+          <button
+            type="button"
+            onClick={() => { setDeptFilterOn(!deptFilterOn); if (deptFilterOn) setSelectedDeptId(''); }}
+            className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors flex-shrink-0 ${deptFilterOn ? 'bg-emerald-500' : 'bg-slate-300'}`}
+          >
+            <span className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${deptFilterOn ? 'translate-x-5' : 'translate-x-1'}`} />
+          </button>
+          <span className="text-[12.5px] font-semibold text-slate-700 w-20 flex-shrink-0">Department</span>
+          {deptFilterOn ? (
+            <select
+              value={selectedDeptId}
+              onChange={e => setSelectedDeptId(e.target.value)}
+              className="flex-1 h-9 px-2 rounded-lg border border-slate-200 text-[12.5px] bg-white"
+            >
+              <option value="">All Departments</option>
+              {deptList.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </select>
+          ) : (
+            <span className="text-[11px] text-slate-400">Toggle ON to filter by department</span>
+          )}
+        </div>
+
+        {/* Designation toggle */}
+        <div className="flex items-center gap-3 p-2.5 rounded-lg border border-slate-100">
+          <button
+            type="button"
+            onClick={() => { setDesignationFilterOn(!designationFilterOn); if (designationFilterOn) setSelectedDesignationId(''); }}
+            className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors flex-shrink-0 ${designationFilterOn ? 'bg-emerald-500' : 'bg-slate-300'}`}
+          >
+            <span className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${designationFilterOn ? 'translate-x-5' : 'translate-x-1'}`} />
+          </button>
+          <span className="text-[12.5px] font-semibold text-slate-700 w-20 flex-shrink-0">Designation</span>
+          {designationFilterOn ? (
+            <select
+              value={selectedDesignationId}
+              onChange={e => setSelectedDesignationId(e.target.value)}
+              className="flex-1 h-9 px-2 rounded-lg border border-slate-200 text-[12.5px] bg-white"
+            >
+              <option value="">All Designations</option>
+              {designationList.map(d => <option key={d.id} value={d.id}>{d.title}</option>)}
+            </select>
+          ) : (
+            <span className="text-[11px] text-slate-400">Toggle ON to filter by designation</span>
+          )}
+        </div>
+
+        {/* Employee count when any filter is active */}
+        {((branchFilterOn && selectedBranchId) || (deptFilterOn && selectedDeptId) || (designationFilterOn && selectedDesignationId)) && (
+          <p className="text-[11px] text-slate-500 px-1">
+            Showing {filteredEmps.length} of {empOptions.length} employees
+          </p>
         )}
 
         {/* Approver + Proxy */}
