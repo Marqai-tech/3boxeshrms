@@ -492,7 +492,7 @@ export function NewOfferScreen({
     <div className="flex flex-col gap-3">
       <PageHeader
         title="New Offer"
-        sub="A short mock form — required fields turn green as they become valid."
+        sub="Required fields turn green as they become valid."
         right={<BackBtn onClick={onBack} label="Cancel" />}
       />
 
