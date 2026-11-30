@@ -56,10 +56,50 @@ export async function GET(req: NextRequest) {
     if (status) { sql += ` AND i."status" = $${pIdx++}`; params.push(status); }
     if (type) { sql += ` AND i."type" = $${pIdx++}`; params.push(type); }
 
-    // 'mine' scope: interviews where the current user is a panel member
+    // 'mine' scope: interviews where the current user is a panel member.
+    // InterviewPanelMember is the source of truth (confirmations + feedback
+    // hang off it). The comma-separated `interviewer` column is only a
+    // fallback for legacy rows — its sync (POST/replace-panel) is best-effort
+    // try/catch, so a failed/stale sync would otherwise HIDE a panelist's
+    // interview from their tab: they could not attend or give feedback even
+    // though the panel row exists in the DB. When an interview has panel rows
+    // the table decides; only interviews with no rows at all fall back to the
+    // legacy string.
     if (scope === 'mine' && decoded.userId) {
-      sql += ` AND i."interviewer" LIKE $${pIdx++}`;
-      params.push(`%${decoded.userId}%`);
+      // Resolve the caller's email: in some tenants the platform User copy and
+      // the tenant User copy carry DIFFERENT ids for the same person, so the
+      // panel row (tenant id) can never equal the JWT userId — match by email
+      // too, mirroring the UI's myPanel() safety net.
+      const myEmailRows = await db.$queryRawUnsafe(
+        `SELECT "email" FROM "User" WHERE "id" = $1 LIMIT 1`,
+        decoded.userId,
+      ).catch(() => [] as any[]) as any[];
+      const myEmail = String(myEmailRows[0]?.email || '').toLowerCase().trim();
+      const hasPanelTable = ((await db.$queryRawUnsafe(
+        `SELECT to_regclass('public."InterviewPanelMember"') AS t`,
+      ).catch(() => [] as any[])) as any[])[0]?.t != null;
+      if (hasPanelTable && myEmail) {
+        sql += ` AND ( EXISTS (SELECT 1 FROM "InterviewPanelMember" pmx
+                               WHERE pmx."interviewId" = i."id"
+                                 AND ( pmx."userId" = $${pIdx++}
+                                    OR EXISTS (SELECT 1 FROM "User" ux
+                                                WHERE ux."id" = pmx."userId"
+                                                  AND LOWER(ux."email") = $${pIdx++}) ))
+                     OR ( NOT EXISTS (SELECT 1 FROM "InterviewPanelMember" pmy
+                                       WHERE pmy."interviewId" = i."id")
+                           AND i."interviewer" LIKE $${pIdx++} ) )`;
+        params.push(decoded.userId, myEmail, `%${decoded.userId}%`);
+      } else if (hasPanelTable) {
+        sql += ` AND ( EXISTS (SELECT 1 FROM "InterviewPanelMember" pmx
+                               WHERE pmx."interviewId" = i."id" AND pmx."userId" = $${pIdx++})
+                     OR ( NOT EXISTS (SELECT 1 FROM "InterviewPanelMember" pmy
+                                       WHERE pmy."interviewId" = i."id")
+                           AND i."interviewer" LIKE $${pIdx++} ) )`;
+        params.push(decoded.userId, `%${decoded.userId}%`);
+      } else {
+        sql += ` AND i."interviewer" LIKE $${pIdx++}`;
+        params.push(`%${decoded.userId}%`);
+      }
     }
 
     sql += ` ORDER BY i."date" DESC, i."time" DESC LIMIT 100`;
