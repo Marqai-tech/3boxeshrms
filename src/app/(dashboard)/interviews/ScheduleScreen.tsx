@@ -1,19 +1,23 @@
 'use client';
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   Schedule Interview — FULL-PAGE sub-tab (replaces the old right-side drawer).
-
-   Why a page: scheduling needs four decisions (candidate → panel → time →
-   details) plus a panel list with full conflict info. A dedicated sub-tab
-   inside the Scheduled Interviews screen gives all of that room — no cramped
-   side drawer, no modal.
+   Schedule Interview — FULL-PAGE sub-tab (4 steps in 2 columns).
 
    Department is AUTO-SELECTED from the candidate's job posting and shown
    read-only; the panel list is the employees of that department (their
    availability — including WHICH interview blocks them — is checked live).
 
-   Removed per HR request: Evaluation areas, Round override, Panel lead.
-   The round stays fully automatic (from the job's interview plan).
+   2025 redesign (HR feedback — "the card is confusing and congested, and the
+   candidate list can't be closed"):
+     • The candidate picker dropdown now closes 4 ways — the ✕ in its header,
+       the chevron on the search box, the Esc key, or a click anywhere outside.
+     • The selected-candidate card is a clean labeled card (avatar + name +
+       email, then simple rows: Applied for / Status / Department / Round,
+       then a compact interview-plan strip) — SAME fields, calmer layout.
+     • Numbered stepper with connectors; shorter helper texts; no duplicate
+       back button (the page already renders one above the breadcrumb).
+
+   Same fields as before — nothing added, nothing removed.
 
    Endpoints (unchanged):
      GET  /api/recruitment?limit=200              applicants (via job postings)
@@ -21,8 +25,8 @@
      POST /api/interviews                         schedule (round auto-computed)
    ═══════════════════════════════════════════════════════════════════════════ */
 
-import { useEffect, useState, useCallback } from 'react';
-import { FiCalendar, FiClock, FiSearch, FiCheck, FiArrowLeft, FiVideo, FiMapPin } from 'react-icons/fi';
+import { Fragment, useEffect, useRef, useState, useCallback } from 'react';
+import { FiCalendar, FiClock, FiSearch, FiCheck, FiVideo, FiMapPin, FiX, FiChevronDown } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 
 function getAuthHeaders() {
@@ -84,6 +88,24 @@ const AVAIL_CLS: Record<string, string> = {
   'No Date Set': 'bg-slate-100 text-slate-500 border-slate-200',
 };
 
+/** Two-letter avatar initials ("Priya Sharma" → "PS"). */
+function initials(name?: string | null): string {
+  if (!name) return '?';
+  const parts = name.trim().split(/\s+/);
+  const first = parts[0]?.[0] || '';
+  const last = parts.length > 1 ? (parts[parts.length - 1]?.[0] || '') : '';
+  return (first + last).toUpperCase() || '?';
+}
+
+/** Consistent application-status chip colors (used in the list AND the card). */
+function statusCls(s?: string): string {
+  if (s === 'interview') return 'border-purple-200 bg-purple-50 text-purple-700';
+  if (s === 'shortlisted') return 'border-amber-200 bg-amber-50 text-amber-700';
+  if (s === 'hired' || s === 'offered') return 'border-green-200 bg-green-50 text-green-700';
+  if (s === 'rejected') return 'border-red-200 bg-red-50 text-red-600';
+  return 'border-slate-200 bg-slate-50 text-slate-500';
+}
+
 /** Parse a job posting's interviewPlan JSON into round labels. */
 function parsePlan(plan?: string | null): string[] {
   if (!plan) return [];
@@ -101,6 +123,8 @@ function parsePlan(plan?: string | null): string[] {
     });
   } catch { return []; }
 }
+
+const STEP_CIRCLE = 'w-[22px] h-[22px] rounded-full flex items-center justify-center text-[11px] font-extrabold shrink-0';
 
 export default function ScheduleScreen({
   interviews, onScheduled, onBack,
@@ -128,6 +152,9 @@ export default function ScheduleScreen({
   const [loadingPanel, setLoadingPanel] = useState(false);
   const [scheduling, setScheduling] = useState(false);
 
+  const searchWrapRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
   const selectedApp = applicants.find(a => a.id === selectedAppId) || null;
   const plan = parsePlan(selectedApp?.jobPosting?.interviewPlan);
   const planTotal = plan.length;
@@ -136,7 +163,7 @@ export default function ScheduleScreen({
   const selectedAppDept = selectedApp?.jobPosting?.department?.id || '';
   const selectedAppDeptName = selectedApp?.jobPosting?.department?.name || '';
 
-  /* Completed rounds for the selected candidate (for the plan rail). */
+  /* Completed rounds for the selected candidate (for the plan strip). */
   const candidateInterviews = selectedAppId
     ? interviews.filter(i => i.jobApplicationId === selectedAppId)
     : [];
@@ -198,6 +225,26 @@ export default function ScheduleScreen({
     if (selectedAppDept) queueMicrotask(() => fetchPanelAvailability());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedAppDept, form.date, form.time, form.duration, form.type]);
+
+  /* ── CLOSE the candidate dropdown: click outside or Esc ──
+     (HR could not dismiss the list once it opened — this was the #1 complaint.) */
+  useEffect(() => {
+    if (!showApplicantDropdown) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (searchWrapRef.current && !searchWrapRef.current.contains(e.target as Node)) {
+        setShowApplicantDropdown(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowApplicantDropdown(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [showApplicantDropdown]);
 
   const handleSelectApplicant = (appId: string) => {
     setSelectedAppId(appId);
@@ -281,186 +328,290 @@ export default function ScheduleScreen({
     !panelSearch || m.name.toLowerCase().includes(panelSearch.toLowerCase()) || m.email.toLowerCase().includes(panelSearch.toLowerCase())
   );
 
-  const stepDone = {
+  const filteredApplicants = applicants
+    .filter(a => {
+      const s = applicantSearch.trim().toLowerCase();
+      return !s || (a.candidateName || '').toLowerCase().includes(s) || (a.candidateEmail || '').toLowerCase().includes(s);
+    })
+    .slice(0, 40);
+
+  const stepDone: Record<string, boolean> = {
     candidate: !!selectedAppId,
     panel: selectedPanelIds.length > 0,
     schedule: !!form.date && !pastDate,
   };
 
+  const STEPS = [
+    { key: 'candidate', n: 1, label: 'Candidate' },
+    { key: 'panel', n: 2, label: 'Panel' },
+    { key: 'schedule', n: 3, label: 'Schedule' },
+    { key: 'details', n: 4, label: 'Details' },
+  ];
+
   return (
     <div className="flex flex-col gap-3" style={{ minHeight: 'calc(100vh - 8rem)' }}>
       {/* header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <button onClick={onBack} className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-500 hover:text-green-700 transition mb-1">
-            <FiArrowLeft className="w-3.5 h-3.5" /> Back to Interview Management
-          </button>
-          <h1 className="text-[19px] font-bold text-slate-900 tracking-tight">Schedule Interview</h1>
-          <p className="text-[12px] text-slate-500 mt-0.5">
-            Department and round are automatic. Panel availability and conflicts are checked live — full conflict details are shown before you book.
-          </p>
-        </div>
+      <div>
+        <h1 className="text-[19px] font-bold text-slate-900 tracking-tight">Schedule Interview</h1>
+        <p className="text-[12px] text-slate-500 mt-0.5">
+          Department and round are automatic — panel availability is checked live before you book.
+        </p>
       </div>
 
-      {/* step rail */}
-      <div className="flex gap-2 pt-1">
-        {[
-          { key: 'candidate', label: '1 · Candidate' },
-          { key: 'panel', label: '2 · Panel (from job department)' },
-          { key: 'schedule', label: '3 · Schedule' },
-          { key: 'details', label: '4 · Details' },
-        ].map(s => {
-          const done = stepDone[s.key as keyof typeof stepDone];
+      {/* stepper — 1 Candidate → 2 Panel → 3 Schedule → 4 Details */}
+      <div className="flex items-center gap-2 pt-0.5">
+        {STEPS.map((s, i) => {
+          const done = !!stepDone[s.key];
+          const prevDone = i === 0 || !!stepDone[STEPS[i - 1].key];
           return (
-            <div key={s.key} className="flex-1">
-              <div className={`h-1.5 rounded-full ${done ? 'bg-green-500' : 'bg-slate-200'}`} />
-              <span className={`block mt-1.5 text-[10px] font-extrabold tracking-wide ${done ? 'text-green-700' : 'text-slate-400'}`}>{s.label}</span>
-            </div>
+            <Fragment key={s.key}>
+              {i > 0 && <span className={`h-[2px] flex-1 min-w-2 rounded-full ${prevDone ? 'bg-green-400' : 'bg-slate-200'}`} />}
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span className={`${STEP_CIRCLE} ${done ? 'bg-green-600 text-white' : 'border border-slate-200 bg-slate-50 text-slate-400'}`}>
+                  {done ? <FiCheck className="w-3 h-3" /> : s.n}
+                </span>
+                <span className={`text-[11px] font-extrabold tracking-wide ${done ? 'text-green-700' : 'text-slate-400'}`}>{s.label}</span>
+              </div>
+            </Fragment>
           );
         })}
       </div>
 
-      {/* body — wide two-column layout */}
-      <div className="grid gap-3 lg:grid-cols-2 flex-1">
+      {/* body — two columns */}
+      <div className="grid gap-3 lg:grid-cols-2 flex-1 items-start">
         {/* ── LEFT column: candidate + panel ── */}
         <div className="flex flex-col gap-3">
           {/* 1 · candidate */}
           <section className="rounded-xl border border-slate-200 bg-white shadow-sm p-4">
-            <h3 className="text-[13px] font-extrabold text-slate-800 flex items-center gap-2 mb-1">
-              <span className={`w-[22px] h-[22px] rounded-full flex items-center justify-center text-[11px] font-extrabold ${stepDone.candidate ? 'bg-green-600 text-white' : 'bg-slate-200 text-slate-500'}`}>
+            <div className="flex items-center gap-2.5 mb-3">
+              <span className={`${STEP_CIRCLE} ${stepDone.candidate ? 'bg-green-600 text-white' : 'bg-slate-200 text-slate-500'}`}>
                 {stepDone.candidate ? <FiCheck className="w-3 h-3" /> : '1'}
               </span>
-              Candidate
-            </h3>
-            <p className="text-[11px] text-slate-400 mb-3 ml-[30px]">Picked from active pipelines — department, round, and plan come from the job automatically.</p>
+              <h3 className="text-[13px] font-extrabold text-slate-800">Candidate</h3>
+            </div>
 
             {selectedApp ? (
-              <div className="flex items-center gap-3 rounded-[10px] border border-green-200 bg-green-50 px-3.5 py-3">
-                <div className="flex-1 min-w-0">
-                  <b className="block text-[13.5px] font-extrabold text-slate-800 truncate">{selectedApp.candidateName}</b>
-                  <span className="block text-[11px] text-slate-500 truncate mt-0.5">
-                    {selectedApp.candidateEmail} · {selectedApp.jobPosting?.title || '—'} · {selectedApp.status ? selectedApp.status.replace(/_/g, ' ') : ''}
-                    {activeInterview ? ' · has an active interview' : ''}
-                  </span>
+              /* ── SELECTED — one clean card, same fields as before ── */
+              <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                {/* identity */}
+                <div className="flex items-center gap-3 px-4 py-3.5">
+                  <div className="w-11 h-11 rounded-full bg-green-50 border border-green-200 text-green-700 flex items-center justify-center text-[15px] font-extrabold shrink-0">
+                    {initials(selectedApp.candidateName)}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-[15px] font-extrabold text-slate-900 truncate leading-tight">{selectedApp.candidateName}</p>
+                    <p className="text-[11.5px] text-slate-500 truncate mt-0.5">{selectedApp.candidateEmail}</p>
+                  </div>
+                  <button
+                    onClick={() => { setSelectedAppId(''); setSelectedPanelIds([]); setApplicantSearch(''); setShowApplicantDropdown(true); }}
+                    className="shrink-0 h-[30px] px-3 rounded-[8px] border border-slate-200 bg-white text-[11px] font-bold text-slate-600 hover:border-slate-300 hover:bg-slate-50 transition"
+                  >
+                    Change
+                  </button>
                 </div>
-                <button
-                  onClick={() => { setSelectedAppId(''); setSelectedPanelIds([]); setShowApplicantDropdown(true); }}
-                  className="shrink-0 h-[30px] px-3 rounded-[8px] border border-slate-300 bg-white text-[11px] font-bold text-slate-600 hover:bg-slate-50"
-                >
-                  Change
-                </button>
+
+                {/* labeled rows — the same info, one fact per row */}
+                <div className="border-t border-slate-100 divide-y divide-slate-100">
+                  <div className="grid grid-cols-[108px_1fr] items-center gap-3 px-4 py-2.5">
+                    <span className="text-[10.5px] font-extrabold uppercase tracking-[0.5px] text-slate-400">Applied for</span>
+                    <span className="text-[12.5px] font-bold text-slate-800 truncate">{selectedApp.jobPosting?.title || '—'}</span>
+                  </div>
+                  <div className="grid grid-cols-[108px_1fr] items-center gap-3 px-4 py-2.5">
+                    <span className="text-[10.5px] font-extrabold uppercase tracking-[0.5px] text-slate-400">Status</span>
+                    <span className="flex items-center gap-2 min-w-0 flex-wrap">
+                      <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide ${statusCls(selectedApp.status)}`}>
+                        {(selectedApp.status || 'unknown').replace(/_/g, ' ')}
+                      </span>
+                      {activeInterview && <span className="text-[10.5px] font-bold text-amber-700">has a scheduled interview</span>}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-[108px_1fr] items-center gap-3 px-4 py-2.5">
+                    <span className="text-[10.5px] font-extrabold uppercase tracking-[0.5px] text-slate-400">Department</span>
+                    <span className="min-w-0">
+                      <span className="flex items-center gap-2">
+                        <span className={`text-[12.5px] font-bold truncate ${selectedAppDept ? 'text-slate-800' : 'text-slate-400'}`}>
+                          {selectedAppDept ? selectedAppDeptName || 'Selected' : 'No department on this job'}
+                        </span>
+                        {selectedAppDept && (
+                          <span className="shrink-0 inline-flex items-center gap-1 rounded-md border border-teal-200 bg-teal-50 px-1.5 py-0.5 text-[9px] font-extrabold text-teal-700 tracking-wide">
+                            <FiCheck className="w-2.5 h-2.5" /> AUTO
+                          </span>
+                        )}
+                      </span>
+                      <span className="block text-[10px] text-slate-400 mt-0.5">From the job — the panel below comes from this department.</span>
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-[108px_1fr] items-center gap-3 px-4 py-2.5">
+                    <span className="text-[10.5px] font-extrabold uppercase tracking-[0.5px] text-slate-400">Round</span>
+                    <span className="text-[12.5px] font-bold text-slate-800">
+                      Round {autoRound}{planTotal > 0 ? ` of ${planTotal}` : ''} <span className="text-slate-400 font-semibold">· automatic</span>
+                    </span>
+                  </div>
+                </div>
+
+                {/* interview plan — compact chips instead of tiles */}
+                {planTotal > 0 && (
+                  <div className="px-4 py-3 bg-slate-50/70 border-t border-slate-100">
+                    <p className="text-[10px] font-extrabold uppercase tracking-[0.6px] text-slate-400 mb-2">Interview plan</p>
+                    <div className="flex gap-1.5 flex-wrap">
+                      {plan.map((label, idx) => {
+                        const r = idx + 1;
+                        const done = doneRounds.includes(r);
+                        const next = r === autoRound;
+                        return (
+                          <span
+                            key={idx}
+                            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10.5px] font-bold transition
+                              ${done ? 'border-green-200 bg-green-50 text-green-700'
+                                : next ? 'border-green-500 bg-white text-green-700 ring-1 ring-green-500/20'
+                                : 'border-slate-200 bg-white text-slate-400'}`}
+                          >
+                            {done
+                              ? <FiCheck className="w-3 h-3" />
+                              : <span className={`w-3.5 h-3.5 rounded-full flex items-center justify-center text-[8px] font-extrabold ${next ? 'bg-green-600 text-white' : 'bg-slate-200 text-slate-500'}`}>{r}</span>}
+                            {label}
+                            {next && <span className="rounded bg-green-600 px-1 py-px text-[8px] font-extrabold tracking-wide text-white">NEXT</span>}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+                {planTotal === 0 && (
+                  <p className="px-4 py-2.5 bg-slate-50/70 border-t border-slate-100 text-[10.5px] text-slate-400">
+                    No interview plan on this job — the round number is computed automatically.
+                  </p>
+                )}
               </div>
             ) : (
-              <div className="relative">
+              /* ── SEARCH — dropdown now closes via ✕ / chevron / Esc / click-outside ── */
+              <div ref={searchWrapRef} className="relative">
                 <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
                 <input
+                  ref={searchInputRef}
                   value={applicantSearch}
                   onChange={e => { setApplicantSearch(e.target.value); setShowApplicantDropdown(true); }}
                   onFocus={() => setShowApplicantDropdown(true)}
                   placeholder="Search candidate by name or email…"
-                  className={INPUT_CLS + ' pl-9'}
+                  className={INPUT_CLS + ' pl-9 pr-[64px]'}
                 />
+                <span className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
+                  {applicantSearch && (
+                    <button
+                      type="button"
+                      onClick={() => { setApplicantSearch(''); searchInputRef.current?.focus(); }}
+                      aria-label="Clear search"
+                      className="w-7 h-7 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition"
+                    >
+                      <FiX className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowApplicantDropdown(v => !v);
+                      if (!showApplicantDropdown) searchInputRef.current?.focus();
+                    }}
+                    aria-label={showApplicantDropdown ? 'Close candidate list' : 'Open candidate list'}
+                    title={showApplicantDropdown ? 'Close list' : 'Open list'}
+                    className="w-7 h-7 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition"
+                  >
+                    <FiChevronDown className={`w-4 h-4 transition-transform ${showApplicantDropdown ? 'rotate-180' : ''}`} />
+                  </button>
+                </span>
+
                 {showApplicantDropdown && (
-                  <div className="absolute z-10 left-0 right-0 mt-1 max-h-64 overflow-auto rounded-[10px] border border-slate-200 bg-white shadow-lg">
-                    {applicants
-                      .filter(a => {
-                        const s = applicantSearch.toLowerCase();
-                        return !s || (a.candidateName || '').toLowerCase().includes(s) || (a.candidateEmail || '').toLowerCase().includes(s);
-                      })
-                      .slice(0, 40)
-                      .map(a => (
+                  <div className="absolute z-20 left-0 right-0 mt-1.5 rounded-xl border border-slate-200 bg-white shadow-xl overflow-hidden">
+                    <div className="flex items-center justify-between px-3.5 py-2 border-b border-slate-100 bg-slate-50/70">
+                      <span className="text-[10.5px] font-extrabold uppercase tracking-[0.6px] text-slate-500">
+                        {applicants.length === 0
+                          ? 'Candidates'
+                          : `${filteredApplicants.length} of ${applicants.length} candidates`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowApplicantDropdown(false)}
+                        aria-label="Close candidate list"
+                        className="w-6 h-6 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition"
+                      >
+                        <FiX className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <div className="max-h-64 overflow-y-auto">
+                      {filteredApplicants.map(a => (
                         <button
                           key={a.id}
                           onClick={() => handleSelectApplicant(a.id)}
-                          className="w-full text-left px-3.5 py-2.5 hover:bg-green-50 border-b border-slate-100 last:border-0"
+                          className="w-full flex items-center gap-3 text-left px-3.5 py-2.5 hover:bg-green-50 border-b border-slate-100 last:border-0 transition"
                         >
-                          <p className="text-[12.5px] font-bold text-slate-800 flex items-center gap-2">
-                            <span className="truncate">{a.candidateName}</span>
-                            {a.status && (
-                              <span className={`shrink-0 rounded-full border px-1.5 py-px text-[9px] font-extrabold uppercase tracking-wide ${a.status === 'interview' ? 'border-purple-200 bg-purple-50 text-purple-700' : a.status === 'shortlisted' ? 'border-amber-200 bg-amber-50 text-amber-700' : 'border-slate-200 bg-slate-50 text-slate-500'}`}>
-                                {a.status.replace(/_/g, ' ')}
-                              </span>
-                            )}
-                          </p>
-                          <p className="text-[10.5px] text-slate-400">{a.candidateEmail} · {a.jobPosting?.title || '—'}{a.status && a.status !== 'interview' ? ' — move to Interview from Find Candidates to schedule' : ''}</p>
+                          <span className="w-8 h-8 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center text-[11px] font-extrabold shrink-0">
+                            {initials(a.candidateName)}
+                          </span>
+                          <span className="flex-1 min-w-0">
+                            <span className="flex items-center gap-2">
+                              <span className="text-[12.5px] font-bold text-slate-800 truncate">{a.candidateName}</span>
+                              {a.status && (
+                                <span className={`shrink-0 rounded-full border px-1.5 py-px text-[9px] font-extrabold uppercase tracking-wide ${statusCls(a.status)}`}>
+                                  {a.status.replace(/_/g, ' ')}
+                                </span>
+                              )}
+                            </span>
+                            <span className="block text-[10.5px] text-slate-400 truncate mt-0.5">
+                              {a.candidateEmail} · {a.jobPosting?.title || '—'}{a.status && a.status !== 'interview' ? ' — move to Interview from Find Candidates to schedule' : ''}
+                            </span>
+                          </span>
                         </button>
                       ))}
-                    {applicants.length === 0 && <p className="px-3.5 py-4 text-[12px] text-slate-400">Loading candidates…</p>}
+                      {applicants.length > 0 && filteredApplicants.length === 0 && (
+                        <p className="px-3.5 py-5 text-[12px] text-slate-400 text-center">No candidates match “{applicantSearch}”.</p>
+                      )}
+                      {applicants.length === 0 && <p className="px-3.5 py-5 text-[12px] text-slate-400 text-center">Loading candidates…</p>}
+                    </div>
                   </div>
                 )}
               </div>
             )}
+            {!selectedApp && (
+              <p className="text-[10.5px] text-slate-400 mt-2 ml-0.5">
+                Pick a candidate — department, round and plan come from the job automatically. Close the list with ✕, Esc or a click outside.
+              </p>
+            )}
 
             {/* STAGE WARNING — interviews can only be booked from the Interview stage */}
             {selectedApp && selectedApp.status !== 'interview' && (
-              <div className="mt-3 flex items-start gap-2 rounded-[10px] border border-amber-300 bg-amber-50 px-3.5 py-2.5">
+              <div className="mt-3 flex items-start gap-2.5 rounded-[10px] border border-amber-200 bg-amber-50 px-3.5 py-2.5">
                 <span className="mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-amber-500 text-[10px] font-extrabold text-white">!</span>
-                <p className="text-[11.5px] font-semibold text-amber-800">
+                <p className="text-[11.5px] font-semibold text-amber-800 leading-relaxed">
                   This candidate is in <b>{(selectedApp.status || 'an ineligible').replace(/_/g, ' ')}</b> status — interviews can only be scheduled after moving them to the Interview stage.
                   Go to <b>Recruitment → Find Candidates</b> and use <b>“Move to Interview”</b>, then come back here to book the slot.
                 </p>
               </div>
             )}
-
-            {/* AUTO-SELECTED DEPARTMENT — read-only, straight from the job */}
-            <div className={`mt-3 rounded-[10px] border px-3.5 py-2.5 flex items-center gap-2.5 ${selectedAppDept ? 'border-teal-200 bg-teal-50' : 'border-slate-200 bg-slate-50'}`}>
-              <span className={`w-[22px] h-[22px] rounded-[7px] flex items-center justify-center text-[10px] font-extrabold shrink-0 ${selectedAppDept ? 'bg-teal-600 text-white' : 'bg-slate-300 text-white'}`}>
-                <FiMapPin className="w-3 h-3" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="text-[9.5px] font-extrabold uppercase tracking-[0.6px] text-teal-700">Department — auto-selected from the job</p>
-                <p className={`text-[12.5px] font-bold truncate ${selectedAppDept ? 'text-slate-800' : 'text-slate-400'}`}>
-                  {selectedAppDept ? selectedAppDeptName || 'Selected' : 'No department on this job'}
-                </p>
-              </div>
-              {selectedAppDept && <span className="shrink-0 inline-flex items-center gap-1 rounded-md border border-teal-300 bg-white px-1.5 py-0.5 text-[9.5px] font-extrabold text-teal-700"><FiCheck className="w-2.5 h-2.5" /> AUTO</span>}
-            </div>
-            <p className="text-[10px] text-slate-400 mt-1.5 ml-1">Panel members below come from this department — no dropdown needed.</p>
-
-            {/* plan rail */}
-            {selectedApp && planTotal > 0 && (
-              <div className="flex gap-1.5 mt-3">
-                {plan.map((label, idx) => {
-                  const r = idx + 1;
-                  const done = doneRounds.includes(r);
-                  const next = r === autoRound;
-                  return (
-                    <div
-                      key={idx}
-                      className={`relative flex-1 rounded-[9px] border px-2 py-1.5 bg-white
-                        ${done ? 'border-green-200 bg-green-50' : ''}
-                        ${next ? 'border-2 border-green-500 ring-2 ring-green-500/15' : !done ? 'border-slate-200' : ''}`}
-                    >
-                      {done && <span className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-green-500 text-white flex items-center justify-center text-[9px] font-extrabold">✓</span>}
-                      <p className={`text-[10px] font-extrabold ${done || next ? 'text-green-700' : 'text-slate-500'}`}>R{r} · {label}</p>
-                      <p className="text-[9.5px] text-slate-400 mt-0.5">{done ? 'cleared' : next ? 'next round' : 'pending'}</p>
-                      {next && <span className="inline-block mt-1 text-[8.5px] font-extrabold bg-green-600 text-white rounded px-1 py-px tracking-wide">AUTO</span>}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-            {selectedApp && planTotal === 0 && (
-              <p className="text-[10.5px] text-slate-400 mt-2">This job has no interview plan — the round number will be computed automatically.</p>
-            )}
           </section>
 
           {/* 2 · panel */}
           <section className="rounded-xl border border-slate-200 bg-white shadow-sm p-4">
-            <h3 className="text-[13px] font-extrabold text-slate-800 flex items-center gap-2 mb-1">
-              <span className={`w-[22px] h-[22px] rounded-full flex items-center justify-center text-[11px] font-extrabold ${stepDone.panel ? 'bg-green-600 text-white' : 'bg-slate-200 text-slate-500'}`}>
+            <div className="flex items-center gap-2.5 mb-1">
+              <span className={`${STEP_CIRCLE} ${stepDone.panel ? 'bg-green-600 text-white' : 'bg-slate-200 text-slate-500'}`}>
                 {stepDone.panel ? <FiCheck className="w-3 h-3" /> : '2'}
               </span>
-              Panel — {selectedAppDeptName || 'job department'} employees
+              <h3 className="text-[13px] font-extrabold text-slate-800">Panel</h3>
               <span className="ml-auto text-[11px] font-bold text-green-700">
-                {selectedPanelIds.length} selected · {panelMembers.length > 0 ? `${panelMembers.filter(m => m.availability === 'Available').length}/${panelMembers.length} available` : '—'}
+                {selectedPanelIds.length} selected{panelMembers.length > 0 ? ` · ${panelMembers.filter(m => m.availability === 'Available').length}/${panelMembers.length} available` : ''}
               </span>
-            </h3>
-            <p className="text-[11px] text-slate-400 mb-3 ml-[30px]">
-              Availability is checked against their interview calendar — if someone is busy, you see exactly which interview blocks them (candidate, date, time).
+            </div>
+            <p className="text-[11px] text-slate-400 mb-3 ml-[32px]">
+              {selectedAppDept
+                ? <>Employees of <b className="text-slate-600">{selectedAppDeptName}</b> — busy members show the exact interview that blocks them.</>
+                : 'Availability is checked live against the interview calendar.'}
             </p>
 
-            {!selectedApp && <p className="text-[12px] text-slate-400">Pick a candidate first — the panel list comes from the job&apos;s department automatically.</p>}
+            {!selectedApp && (
+              <div className="rounded-[10px] border border-dashed border-slate-200 bg-slate-50/50 px-4 py-7 text-center">
+                <FiSearch className="w-5 h-5 text-slate-300 mx-auto mb-2" />
+                <p className="text-[12px] text-slate-400">Pick a candidate above — the panel list comes from the job&apos;s department automatically.</p>
+              </div>
+            )}
             {selectedApp && (
               <>
                 <div className="relative mb-2.5">
@@ -489,10 +640,10 @@ export default function ScheduleScreen({
                           <span className={`w-[18px] h-[18px] rounded-[5px] border flex items-center justify-center shrink-0 ${checked ? 'bg-green-600 border-green-600 text-white' : 'border-slate-300 bg-white'}`}>
                             {checked && <FiCheck className="w-3 h-3" />}
                           </span>
-                          <div className="flex-1 min-w-0">
-                            <b className="block text-[12.5px] font-bold text-slate-800 truncate">{m.name}</b>
+                          <span className="flex-1 min-w-0">
+                            <span className="block text-[12.5px] font-bold text-slate-800 truncate">{m.name}</span>
                             <span className="block text-[10.5px] text-slate-400 truncate">{m.designation} · {m.email}</span>
-                          </div>
+                          </span>
                           <span className={`inline-flex rounded-[6px] border px-2 py-0.5 text-[10px] font-extrabold shrink-0 ${AVAIL_CLS[m.availability] || 'bg-slate-100 text-slate-500 border-slate-200'}`}>
                             {m.availability}{m.availability === 'Busy' && m.conflictTime ? ` · ${m.conflictTime}` : ''}
                           </span>
@@ -522,14 +673,14 @@ export default function ScheduleScreen({
         <div className="flex flex-col gap-3">
           {/* 3 · schedule */}
           <section className="rounded-xl border border-slate-200 bg-white shadow-sm p-4">
-            <h3 className="text-[13px] font-extrabold text-slate-800 flex items-center gap-2 mb-1">
-              <span className={`w-[22px] h-[22px] rounded-full flex items-center justify-center text-[11px] font-extrabold ${stepDone.schedule ? 'bg-green-600 text-white' : 'bg-slate-200 text-slate-500'}`}>
+            <div className="flex items-center gap-2.5 mb-1">
+              <span className={`${STEP_CIRCLE} ${stepDone.schedule ? 'bg-green-600 text-white' : 'bg-slate-200 text-slate-500'}`}>
                 {stepDone.schedule ? <FiCheck className="w-3 h-3" /> : '3'}
               </span>
-              Schedule
+              <h3 className="text-[13px] font-extrabold text-slate-800">Schedule</h3>
               <span className="ml-auto text-[11px] font-bold text-slate-400">Round {autoRound}{planTotal > 0 ? ` of ${planTotal}` : ''} — automatic</span>
-            </h3>
-            <p className={`text-[11px] mb-3 ml-[30px] ${sameSlotConflict ? 'text-amber-700 font-bold' : 'text-slate-400'}`}>
+            </div>
+            <p className={`text-[11px] mb-3 ml-[32px] ${sameSlotConflict ? 'text-amber-700 font-bold' : 'text-slate-400'}`}>
               {sameSlotConflict
                 ? 'This candidate already has a scheduled interview on this date — the API will reject a same-slot duplicate.'
                 : 'Candidate has no other scheduled interview on this day.'}
@@ -584,11 +735,10 @@ export default function ScheduleScreen({
 
           {/* 4 · details */}
           <section className="rounded-xl border border-slate-200 bg-white shadow-sm p-4">
-            <h3 className="text-[13px] font-extrabold text-slate-800 flex items-center gap-2 mb-1">
-              <span className="w-[22px] h-[22px] rounded-full bg-slate-200 text-slate-500 flex items-center justify-center text-[11px] font-extrabold">4</span>
-              Details for the panel
-            </h3>
-            <p className="text-[11px] text-slate-400 mb-3 ml-[30px]">Shown to panel members in My Interviews — what this round should cover.</p>
+            <div className="flex items-center gap-2.5 mb-3">
+              <span className={`${STEP_CIRCLE} bg-slate-200 text-slate-500`}>4</span>
+              <h3 className="text-[13px] font-extrabold text-slate-800">Details for the panel</h3>
+            </div>
             <label className={LABEL_CLS}>Instructions from HR</label>
             <textarea
               rows={4}
