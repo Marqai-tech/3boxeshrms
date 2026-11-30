@@ -157,11 +157,6 @@ export default function OfferDashboardPage() {
     }
   };
 
-  const viewLetter = (o: Offer) => {
-    if (o.offerLetterUrl) { window.open(o.offerLetterUrl, '_blank'); return; }
-    router.push(`/offers/${o.id}/preview`);
-  };
-
   return (
     <div className="flex flex-col gap-3 min-h-0">
       {/* Header */}
@@ -309,7 +304,7 @@ export default function OfferDashboardPage() {
                         {o.status === 'draft' && <Link href={`/offers/create?edit=${o.id}`} className="h-[26px] px-2.5 rounded-md bg-green-600 text-white text-[10.5px] font-bold hover:bg-green-700 inline-flex items-center gap-1"><FiEdit2 className="w-3 h-3" /> Continue Draft</Link>}
                         {o.status === 'approved' && <button onClick={() => sendOffer(o.id)} className="h-[26px] px-2.5 rounded-md bg-green-600 text-white text-[10.5px] font-bold hover:bg-green-700 inline-flex items-center gap-1"><FiSend className="w-3 h-3" /> Send Offer</button>}
                         {o.status === 'accepted' && <ConvertCandidateButton offerId={o.id} defaultJoiningDate={o.joiningDate} defaultProbationDays={o.probationPeriod} className="h-[26px] px-2.5 rounded-md bg-teal-600 text-white text-[10.5px] font-bold hover:bg-teal-700 inline-flex items-center gap-1" label="Start Onboarding" />}
-                        {o.status !== 'draft' && <button onClick={() => viewLetter(o)} className="h-[26px] px-2.5 rounded-md border border-slate-200 text-slate-600 text-[10.5px] font-bold hover:bg-slate-50 inline-flex items-center gap-1"><FiEye className="w-3 h-3" /> View</button>}
+                        {o.status !== 'draft' && <Link href={`/offers/${o.id}`} className="h-[26px] px-2.5 rounded-md border border-slate-200 text-slate-600 text-[10.5px] font-bold hover:bg-slate-50 inline-flex items-center gap-1" title="Open offer detail"><FiEye className="w-3 h-3" /> View</Link>}
                         {o.status === 'sent' && <button onClick={() => withdraw(o.id)} className="h-[26px] px-2.5 rounded-md border border-red-200 text-red-600 text-[10.5px] font-bold hover:bg-red-50 inline-flex items-center gap-1"><FiXCircle className="w-3 h-3" /> Withdraw</button>}
                       </div>
                     </td>
