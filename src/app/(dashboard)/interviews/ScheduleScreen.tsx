@@ -293,7 +293,7 @@ export default function ScheduleScreen({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <button onClick={onBack} className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-500 hover:text-green-700 transition mb-1">
-            <FiArrowLeft className="w-3.5 h-3.5" /> Back to Scheduled Interviews
+            <FiArrowLeft className="w-3.5 h-3.5" /> Back to Interview Management
           </button>
           <h1 className="text-[19px] font-bold text-slate-900 tracking-tight">Schedule Interview</h1>
           <p className="text-[12px] text-slate-500 mt-0.5">
@@ -598,7 +598,7 @@ export default function ScheduleScreen({
               className="w-full rounded-[8px] border border-slate-300 bg-white px-3 py-2 text-[12.5px] text-slate-800 outline-none resize-none focus:border-green-500 focus:ring-2 focus:ring-green-500/15"
             />
             <div className="mt-3 rounded-[10px] border border-blue-200 bg-blue-50 px-3 py-2.5 text-[11px] text-blue-800 leading-relaxed">
-              <b>What happens after you schedule:</b> every selected panel member is invited to accept. The candidate is emailed only after <b>all</b> interviewers accept — until then the interview shows &quot;Panel acceptance pending X of Y&quot; on the Scheduled Interviews screen.
+              <b>What happens after you schedule:</b> every selected panel member is invited to accept. The candidate is emailed only after <b>all</b> interviewers accept — until then the interview shows &quot;Panel acceptance pending X of Y&quot; on the Interview Management screen.
             </div>
           </section>
 
