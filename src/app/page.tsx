@@ -494,15 +494,16 @@ export default function Home() {
 
       case "offer-detail": {
         const offer = offers.find((o) => o.id === screen.id);
+        const toOffers = () => navigate({ kind: "offers" });
         if (!offer) {
           content = (
             <Card className="flex flex-col items-start gap-3 p-6">
               <p className="text-[13px] font-extrabold text-slate-900">Offer not found</p>
-              <BackBtn onClick={goBack} label="Back to offers" />
+              <BackBtn onClick={toOffers} label="Back to offers" />
             </Card>
           );
         } else {
-          content = <OfferDetailScreen offer={offer} onAction={(a) => offerAction(offer.id, a)} onBack={goBack} />;
+          content = <OfferDetailScreen offer={offer} onAction={(a) => offerAction(offer.id, a)} onBack={toOffers} />;
         }
         break;
       }
@@ -651,7 +652,12 @@ export default function Home() {
               3B
             </span>
             <div className="min-w-0">
-              <p className="text-[13px] font-extrabold leading-tight text-slate-900">3Boxes HRMS</p>
+              <p className="text-[13px] font-extrabold leading-tight text-slate-900">
+                3Boxes HRMS
+                <span className="ml-2 inline-flex items-center rounded-full border border-green-200 bg-green-50 px-2 py-0.5 align-middle text-[9px] font-extrabold uppercase tracking-wide text-green-700">
+                  Offers v2 live
+                </span>
+              </p>
               <p className="text-[10px] text-slate-400">Recruitment · Requisition module</p>
             </div>
           </div>
@@ -683,7 +689,7 @@ export default function Home() {
       {/* sticky footer — sits at the bottom on short screens, pushed down on long ones */}
       <footer className="mt-auto border-t border-slate-200 bg-white">
         <div className="mx-auto flex w-full max-w-[1180px] flex-wrap items-center justify-between gap-2 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 text-[10px] text-slate-400">
-          <span>3Boxes HRMS — Recruitment module</span>
+          <span>3Boxes HRMS — Recruitment module · Offers v2</span>
           <span>Requisition · Approval chain · Job postings · Interviews</span>
         </div>
       </footer>
