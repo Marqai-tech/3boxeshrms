@@ -127,12 +127,15 @@ function parsePlan(plan?: string | null): string[] {
 const STEP_CIRCLE = 'w-[22px] h-[22px] rounded-full flex items-center justify-center text-[11px] font-extrabold shrink-0';
 
 export default function ScheduleScreen({
-  interviews, onScheduled, onBack,
+  interviews, onScheduled, onBack, prefillApplicationId,
 }: {
   /** Current interview list — used for the plan rail (completed rounds) and the same-slot conflict check. */
   interviews: InterviewLite[];
   onScheduled: () => void;
   onBack: () => void;
+  /** ISSUE-4: application id arriving from the Hiring Pipeline chip — pre-selects
+      this candidate once the applicant list finishes loading. */
+  prefillApplicationId?: string | null;
 }) {
   /* ── data ── */
   const [applicants, setApplicants] = useState<Applicant[]>([]);
@@ -260,6 +263,22 @@ export default function ScheduleScreen({
       if (match) setForm(f => ({ ...f, type: match[0] }));
     }
   };
+
+  /* ISSUE-4: pipeline prefill — once applicants are loaded, auto-select the
+     candidate the HR clicked in the Hiring Pipeline chip. Runs once per prefill.
+     Declared after handleSelectApplicant so the closure is stable; state updates
+     are queued via queueMicrotask (repo convention — no sync setState in effects). */
+  const [prefilledAppId, setPrefilledAppId] = useState('');
+  useEffect(() => {
+    if (!prefillApplicationId || prefilledAppId === prefillApplicationId) return;
+    if (applicants.length === 0) return; // wait for the list to arrive
+    if (!applicants.some(a => a.id === prefillApplicationId)) return;
+    queueMicrotask(() => {
+      handleSelectApplicant(prefillApplicationId);
+      setPrefilledAppId(prefillApplicationId);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefillApplicationId, applicants]);
 
   /* ── live validation (mirrors the API's post-submit guards, shown pre-submit) ── */
   const selectedDate = form.date ? new Date(form.date) : null;

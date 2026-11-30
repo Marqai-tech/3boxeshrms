@@ -149,6 +149,14 @@ export default function CareersPage() {
 
   // Post-apply success state — shows a CTA to the candidate portal
   const [submittedEmail, setSubmittedEmail] = useState<string | null>(null);
+  // ISSUE-1 FIX: the post-apply modal used to ALWAYS tell the candidate to
+  // "set up my candidate portal" — even when they were already signed in or
+  // already had a portal account (they had registered before applying). We now
+  // resolve the right CTA before the modal shows:
+  //   logged_in → "View my applications" (no setup asked)
+  //   exists    → "Sign in & track my application" (no setup asked)
+  //   new       → "Set up my candidate portal" (genuinely new candidate)
+  const [postApplyMode, setPostApplyMode] = useState<'checking' | 'logged_in' | 'exists' | 'new'>('checking');
 
   // REQ-CAND-05: Track the currently-logged-in candidate's email (from
   // candidate-portal JWT in localStorage). When the user opens the apply form,
@@ -156,6 +164,37 @@ export default function CareersPage() {
   // that creates a NEW candidate record, not connected to their existing
   // candidate-portal login).
   const [loggedInCandidateEmail, setLoggedInCandidateEmail] = useState<string | null>(null);
+
+  // ISSUE-1 FIX: resolve which CTA the post-apply modal should show.
+  // Runs whenever the post-apply modal appears (submittedEmail changes).
+  // All state updates are queued via queueMicrotask (repo convention —
+  // no synchronous setState in the effect body).
+  useEffect(() => {
+    if (!submittedEmail) return;
+    let cancelled = false;
+    queueMicrotask(() => {
+      const email = submittedEmail.trim().toLowerCase();
+      // Already signed in as this candidate → no account setup of any kind.
+      if (loggedInCandidateEmail && loggedInCandidateEmail.trim().toLowerCase() === email) {
+        setPostApplyMode('logged_in');
+        return;
+      }
+      setPostApplyMode('checking');
+      // Otherwise ask the backend whether a portal account already exists for
+      // this email (same endpoint the login page uses to pick its tab).
+      (async () => {
+        try {
+          const res = await fetch(`/api/candidate-portal/auth/check-account?email=${encodeURIComponent(email)}`);
+          const d = await res.json();
+          if (cancelled) return;
+          setPostApplyMode(d?.exists ? 'exists' : 'new');
+        } catch {
+          if (!cancelled) setPostApplyMode('new'); // fail-safe: keep the old CTA
+        }
+      })();
+    });
+    return () => { cancelled = true; };
+  }, [submittedEmail, loggedInCandidateEmail]);
   // ?apply=<jobId> — job to auto-open after verification (set when the
   // register page redirects back here post-verification).
   const [pendingApplyJobId, setPendingApplyJobId] = useState<string | null>(null);
@@ -1075,19 +1114,49 @@ export default function CareersPage() {
             </div>
             <h2 className="text-xl font-bold text-slate-800 mb-1">Application submitted!</h2>
             <p className="text-sm text-slate-500 mb-4">
-              We've received your application. Create a candidate portal account to track its
-              status, see interview feedback, and optimize your resume with AI.
+              We've received your application. Track its status, interviews and feedback in your
+              candidate portal — and optimize your resume with AI.
             </p>
             <div className="bg-teal-50 border border-teal-200 rounded-lg p-3 mb-4">
               <p className="text-xs text-teal-700 font-medium mb-1">Your email</p>
               <p className="text-sm font-mono text-teal-900 break-all">{submittedEmail}</p>
             </div>
-            <a
-              href={`/candidate-portal/login?email=${encodeURIComponent(submittedEmail)}`}
-              className="block w-full px-4 py-2.5 bg-gradient-to-r from-teal-600 to-sky-600 hover:from-teal-700 hover:to-sky-700 text-white rounded-lg text-sm font-medium mb-2"
-            >
-              Set up my candidate portal →
-            </a>
+            {/* ISSUE-1 FIX: CTA depends on whether this candidate is signed in
+                or already has a portal account — we never ask an existing
+                candidate to "set up an account" again. */}
+            {postApplyMode === 'logged_in' ? (
+              <>
+                <a
+                  href="/candidate-portal/dashboard"
+                  className="block w-full px-4 py-2.5 bg-gradient-to-r from-teal-600 to-sky-600 hover:from-teal-700 hover:to-sky-700 text-white rounded-lg text-sm font-medium mb-2"
+                >
+                  View my applications →
+                </a>
+                <p className="text-[11px] text-slate-400 mb-2">Signed in as {loggedInCandidateEmail} — no account setup needed.</p>
+              </>
+            ) : postApplyMode === 'exists' ? (
+              <>
+                <a
+                  href={`/candidate-portal/login?email=${encodeURIComponent(submittedEmail)}`}
+                  className="block w-full px-4 py-2.5 bg-gradient-to-r from-teal-600 to-sky-600 hover:from-teal-700 hover:to-sky-700 text-white rounded-lg text-sm font-medium mb-2"
+                >
+                  Sign in &amp; track my application →
+                </a>
+                <p className="text-[11px] text-slate-400 mb-2">You already have a candidate account — just sign in, no setup needed.</p>
+              </>
+            ) : postApplyMode === 'checking' ? (
+              <div className="w-full h-[42px] rounded-lg bg-slate-100 animate-pulse mb-2" aria-label="Checking your account" />
+            ) : (
+              <>
+                <a
+                  href={`/candidate-portal/login?email=${encodeURIComponent(submittedEmail)}`}
+                  className="block w-full px-4 py-2.5 bg-gradient-to-r from-teal-600 to-sky-600 hover:from-teal-700 hover:to-sky-700 text-white rounded-lg text-sm font-medium mb-2"
+                >
+                  Set up my candidate portal →
+                </a>
+                <p className="text-[11px] text-slate-400 mb-2">First time here? Creating your free account takes less than a minute.</p>
+              </>
+            )}
             <button
               onClick={() => setSubmittedEmail(null)}
               className="w-full text-xs text-slate-500 hover:text-slate-700 py-1"

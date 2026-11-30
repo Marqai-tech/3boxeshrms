@@ -89,7 +89,7 @@ export async function GET(request: Request) {
             position: true,
             location: true,
             type: true,
-            department: { select: { name: true } },
+            department: { select: { name: true, company: { select: { name: true, logo: true } } } },
             requirements: true,
           },
         },
@@ -478,11 +478,21 @@ export async function GET(request: Request) {
       applications: applications.map(a => {
         const opt = optimizationByApp[a.id];
         const fb = feedbackByApp[a.id];
+        // ISSUE-2: screening-progress fields — everything the candidate needs
+        // to monitor where their application stands. No new DB tables: all
+        // values are derived from data already loaded above.
+        const doneIvs = a.interviews.filter((iv: any) => iv.status === 'completed');
+        const upcomingIvs = a.interviews
+          .filter((iv: any) => ['scheduled', 'rescheduled'].includes(iv.status))
+          .sort((x: any, y: any) => new Date(x.date).getTime() - new Date(y.date).getTime());
+        const latestParse = a.resumeParses[0];
         return {
           id: a.id,
           jobTitle: a.jobPosting.title,
           position: a.jobPosting.position,
           department: a.jobPosting.department?.name,
+          companyName: a.jobPosting.department?.company?.name || null,
+          companyLogo: a.jobPosting.department?.company?.logo || null,
           location: a.jobPosting.location,
           type: a.jobPosting.type,
           status: a.status,
@@ -495,6 +505,12 @@ export async function GET(request: Request) {
           optimizationVersion: opt?.version ?? null,
           // REQ-STAT-05: published AI feedback (only shown after HR review)
           aiFeedback: fb ? { text: fb.text, publishedAt: fb.publishedAt } : null,
+          // ISSUE-2: resume-screen + interview progress for the tracker
+          resumeConfidence: latestParse && !latestParse.parseError ? latestParse.confidence : null,
+          resumeParseError: latestParse?.parseError || null,
+          completedInterviews: doneIvs.length,
+          nextInterviewAt: upcomingIvs[0]?.date || null,
+          nextInterviewType: upcomingIvs[0]?.type || null,
         };
       }),
       interviews: { upcoming, attended, missed },

@@ -224,8 +224,13 @@ export default function MyInterviewsPage({ embedded = false }: { embedded?: bool
 
   useEffect(() => { queueMicrotask(() => fetchInterviews()); }, [fetchInterviews]);
 
-  /* My panel-member record on an interview. */
-  const myPanel = (i: Interview) => i.panelMembers?.find(p => p.userId === user?.id);
+  /* My panel-member record on an interview. Primary match is the user id;
+     email is a safety net for tenants where the platform User copy and the
+     tenant User copy carry different ids for the same person. */
+  const myPanel = (i: Interview) => i.panelMembers?.find(p =>
+    p.userId === user?.id ||
+    (!!user?.email && !!p.email && p.email.toLowerCase() === user.email.toLowerCase())
+  );
   const myStatus = (i: Interview) => myPanel(i)?.confirmationStatus || 'pending';
 
   /* ── actions ── */

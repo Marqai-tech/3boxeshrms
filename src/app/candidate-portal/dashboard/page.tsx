@@ -22,11 +22,18 @@ interface DashboardData {
   pendingOffer?: { accessToken: string; position: string; joiningDate?: string; offerStatus: string } | null;
   applications: Array<{
     id: string; jobTitle: string; position: string; department?: string;
+    companyName?: string | null; companyLogo?: string | null;
     location?: string; type: string; status: string; appliedDate: string;
     rating?: number; interviewDate?: string; expectedSalary?: string;
     matchScore?: number | null;
     optimizationVersion?: number | null;
     aiFeedback?: { text: string; publishedAt: string } | null;
+    // ISSUE-2: screening-progress fields (derived server-side, no new tables)
+    resumeConfidence?: number | null;
+    resumeParseError?: string | null;
+    completedInterviews?: number;
+    nextInterviewAt?: string | null;
+    nextInterviewType?: string | null;
   }>;
   interviews: {
     upcoming: any[]; attended: any[]; missed: any[];
@@ -94,43 +101,164 @@ const STATUS_COLORS: Record<string, string> = {
   talent_pool: 'bg-emerald-50 text-emerald-700 border-emerald-200',
 };
 
+// ISSUE-3: human-readable status labels (same statuses, friendlier words)
+const STATUS_LABELS: Record<string, string> = {
+  applied: 'Submitted',
+  screening: 'Screening',
+  shortlisted: 'Shortlisted',
+  interview: 'Interview Stage',
+  offered: 'Offer Received',
+  hired: 'Hired',
+  rejected: 'Not Selected',
+  talent_pool: 'Talent Pool',
+};
+
+// ISSUE-3: which filter tab an application belongs to
+function appBucket(status: string): 'all' | 'active' | 'interviewing' | 'offers' | 'closed' {
+  if (['offered', 'hired'].includes(status)) return 'offers';
+  if (['rejected'].includes(status)) return 'closed';
+  if (status === 'interview') return 'interviewing';
+  if (['applied', 'screening', 'shortlisted', 'talent_pool'].includes(status)) return 'active';
+  return 'active';
+}
+
+// ISSUE-3: tiny grey meta chip
+function MetaChip({ children, icon }: { children: React.ReactNode; icon?: React.ReactNode }) {
+  return (
+    <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500 bg-slate-50 border border-slate-200 rounded-full px-2 py-0.5">
+      {icon}{children}
+    </span>
+  );
+}
+
+// ISSUE-3: job-type labels (display only)
+const JOB_TYPE_LABELS: Record<string, string> = {
+  'full-time': 'Full-time',
+  'part-time': 'Part-time',
+  contract: 'Contract',
+  internship: 'Internship',
+  temporary: 'Temporary',
+  freelance: 'Freelance',
+};
+
 // REQ-CAND-07: Visual status tracker — Applied → AI Screening → Interview → Offer
 const STATUS_STEPS = ['applied', 'screening', 'interview', 'offered', 'hired'];
 
-function StatusTracker({ status }: { status: string }) {
-  // For talent_pool / rejected, show a special pill instead of the stepper
-  if (status === 'talent_pool') {
-    return <span className="text-xs px-2 py-1 rounded border bg-emerald-50 text-emerald-700 border-emerald-200">💼 Talent Pool</span>;
+/* ═════ ISSUE-2 + ISSUE-3 — Screening & Progress tracker ═════
+ * A per-application stage tracker that lets the candidate MONITOR every
+ * screening step with real detail under each stage. Uses ONLY fields the
+ * dashboard API already returns — nothing new, nothing removed.
+ *   1 Applied        → application date
+ *   2 Resume Scan    → AI parse confidence (or waiting / failed)
+ *   3 AI Match       → match score % (or "pending HR")
+ *   4 HR Review      → screening → shortlisted
+ *   5 Interviews     → N completed · next scheduled
+ *   6 Offer          → offer out
+ * terminal states: hired / rejected / talent_pool show a compact banner.
+ */
+type StageState = 'done' | 'current' | 'pending' | 'fail';
+interface ProgressStage {
+  key: string;
+  label: string;
+  state: StageState;
+  detail?: string;
+}
+
+function ApplicationProgress({ app }: { app: DashboardData['applications'][number] }) {
+  const s = app.status;
+
+  // Terminal states — the story is over, show one clear line instead of steps.
+  if (s === 'rejected') {
+    return (
+      <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 flex items-center gap-2">
+        <FiXCircle className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+        <div className="min-w-0">
+          <p className="text-xs font-bold text-rose-700">Application closed — not selected this time</p>
+          {app.aiFeedback?.text && <p className="text-[11px] text-rose-600/90 mt-0.5 line-clamp-2">Feedback from the team is shown below.</p>}
+        </div>
+      </div>
+    );
   }
-  if (status === 'rejected') {
-    return <span className="text-xs px-2 py-1 rounded border bg-rose-50 text-rose-700 border-rose-200">✗ Not Selected</span>;
+  if (s === 'talent_pool') {
+    return (
+      <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 flex items-center gap-2">
+        <FiTarget className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+        <p className="text-xs font-bold text-emerald-700">Kept in the Talent Pool — we&apos;ll reach out when a matching role opens.</p>
+      </div>
+    );
+  }
+  if (s === 'hired') {
+    return (
+      <div className="mt-3 rounded-lg border border-green-200 bg-green-50 px-3 py-2 flex items-center gap-2">
+        <FiCheckCircle className="w-3.5 h-3.5 text-green-600 shrink-0" />
+        <p className="text-xs font-bold text-green-700">Congratulations — you were hired! Check the Offers tab for next steps.</p>
+      </div>
+    );
   }
 
-  const currentIdx = STATUS_STEPS.indexOf(status);
-  if (currentIdx === -1) {
-    return <span className={`text-xs px-2 py-1 rounded border ${STATUS_COLORS[status] || 'bg-gray-50 text-gray-700 border-gray-200'}`}>{status}</span>;
-  }
+  const idxOf = (st: string) => STATUS_STEPS.indexOf(st);
+  const currentIdx = idxOf(s) === -1 ? 0 : idxOf(s); // unknown statuses behave like 'applied'
+  const at = (i: number): StageState => (i < currentIdx ? 'done' : i === currentIdx ? 'current' : 'pending');
+  const fmt = (d?: string | null) => d ? new Date(d).toLocaleDateString('en-US', { day: 'numeric', month: 'short' }) : '';
+
+  const stages: ProgressStage[] = [
+    {
+      key: 'applied', label: 'Applied', state: at(0),
+      detail: fmt(app.appliedDate) ? `on ${fmt(app.appliedDate)}` : undefined,
+    },
+    {
+      key: 'resume', label: 'Resume Scan',
+      state: app.resumeParseError ? 'fail' : app.resumeConfidence != null ? 'done' : (currentIdx === 0 ? 'current' : 'done'),
+      detail: app.resumeParseError ? 'parse issue — try re-upload'
+        : app.resumeConfidence != null ? `${Math.round(app.resumeConfidence * 100)}% scanned`
+        : 'scanning your resume…',
+    },
+    {
+      key: 'match', label: 'AI Match',
+      state: app.matchScore != null ? 'done' : 'pending',
+      detail: app.matchScore != null ? `${app.matchScore}% fit` : 'pending review',
+    },
+    {
+      key: 'hr', label: 'HR Review', state: at(1),
+      detail: s === 'screening' ? 'in review' : s === 'shortlisted' ? 'shortlisted ✓' : 'after AI match',
+    },
+    {
+      key: 'interview', label: 'Interviews', state: at(2),
+      detail: app.nextInterviewAt ? `next: ${fmt(app.nextInterviewAt)}${app.nextInterviewType ? ` · ${app.nextInterviewType}` : ''}`
+        : (app.completedInterviews || 0) > 0 ? `${app.completedInterviews} completed`
+        : 'not scheduled yet',
+    },
+    { key: 'offer', label: 'Offer', state: at(3), detail: s === 'offered' ? 'offer received 🎉' : 'final step' },
+  ];
+
+  const dotCls: Record<StageState, string> = {
+    done: 'bg-teal-600 text-white border-teal-600',
+    current: 'bg-white text-teal-700 border-teal-600 ring-2 ring-teal-200',
+    pending: 'bg-white text-slate-300 border-slate-200',
+    fail: 'bg-rose-50 text-rose-500 border-rose-300',
+  };
+  const lineCls = (i: number) => {
+    const nextState = stages[i + 1]?.state;
+    return nextState === 'done' || nextState === 'current' ? 'bg-teal-500' : 'bg-slate-200';
+  };
 
   return (
-    <div className="flex items-center gap-1 flex-wrap">
-      {STATUS_STEPS.map((step, idx) => {
-        const isDone = idx <= currentIdx;
-        const isCurrent = idx === currentIdx;
-        const label = step.charAt(0).toUpperCase() + step.slice(1);
-        return (
-          <div key={step} className="flex items-center">
-            <div className={`flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium ${
-              isCurrent ? 'bg-green-600 text-white' :
-              isDone ? 'bg-green-100 text-green-700' :
-              'bg-gray-100 text-gray-400'
-            }`}>
-              {isDone && !isCurrent && <span>✓</span>}
-              {label}
+    <div className="mt-3 rounded-xl border border-slate-100 bg-slate-50/70 px-3 pt-3 pb-2.5">
+      <p className="text-[9.5px] font-extrabold uppercase tracking-[0.8px] text-slate-400 mb-2.5">Application progress</p>
+      <ol className="flex items-start" aria-label="Application progress">
+        {stages.map((st, i) => (
+          <li key={st.key} className="flex-1 min-w-0 relative">
+            {i > 0 && <span aria-hidden className={`absolute top-[9px] right-1/2 left-0 -translate-x-1/2 h-[2px] ${lineCls(i - 1)}`} />}
+            <div className="relative flex flex-col items-center text-center gap-1">
+              <span className={`w-[18px] h-[18px] rounded-full border-2 flex items-center justify-center text-[9px] font-extrabold z-10 ${dotCls[st.state]}`}>
+                {st.state === 'done' ? '✓' : st.state === 'fail' ? '!' : st.state === 'current' ? '•' : ''}
+              </span>
+              <p className={`text-[9.5px] font-bold leading-tight ${st.state === 'pending' ? 'text-slate-400' : st.state === 'fail' ? 'text-rose-500' : 'text-slate-600'}`}>{st.label}</p>
+              <p className={`text-[9px] leading-tight max-w-[86px] truncate ${st.state === 'pending' ? 'text-slate-300' : 'text-slate-500'}`} title={st.detail}>{st.detail}</p>
             </div>
-            {idx < STATUS_STEPS.length - 1 && <div className={`w-3 h-px ${idx < currentIdx ? 'bg-green-400' : 'bg-gray-300'}`}></div>}
-          </div>
-        );
-      })}
+          </li>
+        ))}
+      </ol>
     </div>
   );
 }
@@ -159,6 +287,8 @@ export default function CandidateDashboardPage() {
   const [matchingJobs, setMatchingJobs] = useState<MatchingJobsData | null>(null);
   const [matchingJobsLoading, setMatchingJobsLoading] = useState(false);
   const [reuploadingAppId, setReuploadingAppId] = useState<string | null>(null);
+  // ISSUE-3: client-side status filter for the applications list
+  const [appFilter, setAppFilter] = useState<'all' | 'active' | 'interviewing' | 'offers' | 'closed'>('all');
   const resumeInputRef = useRef<HTMLInputElement | null>(null);
   // Candidate interview acceptance (LOCKED-5) — dashboard quick action
   const [acceptingId, setAcceptingId] = useState<string | null>(null);
@@ -343,6 +473,11 @@ export default function CandidateDashboardPage() {
   }
 
   const { profile, stats, applications, interviews, aiInterviews, resumeInsights, sentiments, skillMatrix, aiSuggestions, learningSuggestions, talentPool, savedJobs, jobAlerts } = data;
+
+  // ISSUE-3: applications visible under the active status filter
+  const filteredApplications = appFilter === 'all'
+    ? applications
+    : applications.filter(a => appBucket(a.status) === appFilter);
 
   // Compute interview progress chart data (attended by score)
   const interviewProgress = interviews.attended
@@ -542,12 +677,43 @@ export default function CandidateDashboardPage() {
 
         {/* Two-column: Applications + Interviews */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Applications List */}
+          {/* Applications List — ISSUE-3 redesign: same fields, cleaner layout */}
           <section className="lg:col-span-2">
-            <h2 className="text-sm font-semibold text-slate-700 uppercase tracking-wider mb-3 flex items-center gap-2">
-              <FiBriefcase className="w-4 h-4 text-slate-500" /> Your Applications
-            </h2>
-            <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <h2 className="text-sm font-semibold text-slate-700 uppercase tracking-wider flex items-center gap-2">
+                <FiBriefcase className="w-4 h-4 text-slate-500" /> Your Applications
+                <span className="text-[10px] font-semibold text-slate-400 normal-case">({applications.length})</span>
+              </h2>
+              {/* client-side status filter — no new data, purely visual grouping */}
+              <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Filter applications">
+                {([
+                  ['all', 'All'],
+                  ['active', 'In Progress'],
+                  ['interviewing', 'Interviews'],
+                  ['offers', 'Offers'],
+                  ['closed', 'Closed'],
+                ] as const).map(([key, label]) => {
+                  const n = applications.filter(a => appBucket(a.status) === key).length;
+                  if (key !== 'all' && n === 0) return null;
+                  return (
+                    <button
+                      key={key}
+                      role="tab"
+                      aria-selected={appFilter === key}
+                      onClick={() => setAppFilter(key)}
+                      className={`px-2.5 py-1 rounded-full text-[10.5px] font-bold border transition ${
+                        appFilter === key
+                          ? 'bg-teal-600 border-teal-600 text-white'
+                          : 'bg-white border-slate-200 text-slate-500 hover:border-teal-300 hover:text-teal-600'
+                      }`}
+                    >
+                      {label}{key !== 'all' ? ` (${n})` : ''}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="space-y-3">
               {applications.length === 0 ? (
                 <div className="bg-white rounded-xl border border-slate-200 p-8 text-center">
                   <FiBriefcase className="w-10 h-10 text-slate-300 mx-auto mb-2" />
@@ -557,70 +723,98 @@ export default function CandidateDashboardPage() {
                     Browse open positions <FiArrowRight className="w-3 h-3" />
                   </Link>
                 </div>
+              ) : filteredApplications.length === 0 ? (
+                <div className="bg-white rounded-xl border border-slate-200 p-6 text-center">
+                  <p className="text-xs text-slate-500">No applications in this view.</p>
+                </div>
               ) : (
-                applications.map(app => (
-                  <div key={app.id} className="bg-white rounded-xl border border-slate-200 p-4 hover:shadow-md transition-shadow">
-                    <div className="flex items-start justify-between">
-                      <div className="flex-1">
-                        <h3 className="text-sm font-semibold text-slate-800">{app.jobTitle}</h3>
-                        <div className="flex items-center gap-3 mt-1 text-[11px] text-slate-500">
-                          <span>{app.position}</span>
-                          {app.department && <span>• {app.department}</span>}
-                          {app.location && (
-                            <span className="flex items-center gap-0.5">
-                              <FiMapPin className="w-3 h-3" /> {app.location}
-                            </span>
-                          )}
-                          <span>• Applied {fmtDate(app.appliedDate)}</span>
+                filteredApplications.map(app => {
+                  const companyInitial = (app.companyName || app.jobTitle || 'J').charAt(0).toUpperCase();
+                  const accent =
+                    app.status === 'rejected' ? 'border-l-rose-400' :
+                    app.status === 'offered' || app.status === 'hired' ? 'border-l-emerald-500' :
+                    app.status === 'interview' ? 'border-l-amber-400' :
+                    app.status === 'screening' || app.status === 'shortlisted' ? 'border-l-teal-500' :
+                    app.status === 'talent_pool' ? 'border-l-emerald-300' :
+                    'border-l-sky-400';
+                  return (
+                    <div key={app.id} className={`bg-white rounded-xl border border-slate-200 border-l-[3px] ${accent} p-4 hover:shadow-md transition-shadow`}>
+                      {/* ── header: company avatar · role · status/match ── */}
+                      <div className="flex items-start gap-3">
+                        {app.companyLogo ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={app.companyLogo} alt={`${app.companyName || 'Company'} logo`} className="w-10 h-10 rounded-lg object-cover border border-slate-200 shrink-0" />
+                        ) : (
+                          <span className="w-10 h-10 rounded-lg bg-gradient-to-br from-teal-500 to-emerald-600 text-white text-sm font-bold flex items-center justify-center shrink-0" aria-hidden>{companyInitial}</span>
+                        )}
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <h3 className="text-sm font-bold text-slate-800 truncate">{app.jobTitle}</h3>
+                              <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                                {app.companyName ? `${app.companyName} · ` : ''}{app.position || app.type}
+                              </p>
+                            </div>
+                            <div className="flex flex-col items-end gap-1 shrink-0">
+                              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${STATUS_COLORS[app.status] || 'bg-slate-50 text-slate-600 border-slate-200'}`}>
+                                {STATUS_LABELS[app.status] || app.status}
+                              </span>
+                              {/* REQ-AI-RES-03: per-application match score */}
+                              {app.matchScore != null && (
+                                <span className="text-[10px] font-bold text-slate-400">
+                                  Match <span className={`text-[13px] font-extrabold ${app.matchScore >= 70 ? 'text-green-600' : app.matchScore >= 40 ? 'text-amber-600' : 'text-rose-600'}`}>{app.matchScore}%</span>
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          {/* meta chips — same fields, tighter presentation */}
+                          <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                            {app.department && <MetaChip>{app.department}</MetaChip>}
+                            {app.location && <MetaChip icon={<FiMapPin className="w-2.5 h-2.5" />}>{app.location}</MetaChip>}
+                            <MetaChip>{JOB_TYPE_LABELS[app.type] || app.type}</MetaChip>
+                            <MetaChip icon={<FiClock className="w-2.5 h-2.5" />}>Applied {fmtDate(app.appliedDate)}</MetaChip>
+                            {app.expectedSalary && <MetaChip>{app.expectedSalary}</MetaChip>}
+                          </div>
                         </div>
                       </div>
-                      {/* REQ-AI-RES-03: per-application match score */}
-                      {app.matchScore != null && (
-                        <div className="text-center ml-3">
-                          <div className="text-[10px] uppercase tracking-wider text-slate-400">Match</div>
-                          <div className={`text-lg font-bold ${app.matchScore >= 70 ? 'text-green-600' : app.matchScore >= 40 ? 'text-amber-600' : 'text-rose-600'}`}>{app.matchScore}%</div>
+
+                      {/* ISSUE-2: screening & progress monitor (replaces the old stepper) */}
+                      <ApplicationProgress app={app} />
+
+                      {/* REQ-STAT-05: published AI feedback */}
+                      {app.aiFeedback && (
+                        <div className="mt-3 bg-green-50 border border-green-200 rounded-lg p-3">
+                          <div className="text-[10px] font-bold uppercase text-green-700 mb-1">💬 Feedback from the hiring team</div>
+                          <div className="text-xs text-slate-700 whitespace-pre-wrap">{app.aiFeedback.text}</div>
+                          <div className="text-[10px] text-slate-400 mt-1">{fmtDate(app.aiFeedback.publishedAt)}</div>
                         </div>
                       )}
-                    </div>
-                    {/* REQ-CAND-07: visual status tracker (Applied → Screening → Interview → Offer) */}
-                    <div className="mt-3">
-                      <StatusTracker status={app.status} />
-                    </div>
-                    {/* REQ-STAT-05: published AI feedback */}
-                    {app.aiFeedback && (
-                      <div className="mt-3 bg-green-50 border border-green-200 rounded-lg p-3">
-                        <div className="text-[10px] font-bold uppercase text-green-700 mb-1">💬 Feedback from the hiring team</div>
-                        <div className="text-xs text-slate-700 whitespace-pre-wrap">{app.aiFeedback.text}</div>
-                        <div className="text-[10px] text-slate-400 mt-1">{fmtDate(app.aiFeedback.publishedAt)}</div>
+
+                      {/* Action row: re-upload resume + optimize resume (REQ-AI-RES-09) */}
+                      <div className="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                        <button
+                          onClick={() => handleReUploadClick(app.id)}
+                          disabled={reuploadingAppId === app.id}
+                          className="inline-flex items-center gap-1 text-xs text-sky-600 hover:text-sky-700 disabled:text-slate-400 disabled:cursor-wait"
+                          title="Replace the resume on file for this application"
+                        >
+                          <FiUpload className="w-3 h-3" />
+                          {reuploadingAppId === app.id ? 'Uploading…' : 'Re-upload resume'}
+                        </button>
+                        {!['hired', 'rejected'].includes(app.status) && app.matchScore == null && (
+                          <Link href={`/candidate-portal/resume-optimizer?applicationId=${app.id}`} className="inline-flex items-center gap-1 text-xs text-teal-600 hover:text-teal-700">
+                            <FiZap className="w-3 h-3" /> Optimize Resume with AI
+                          </Link>
+                        )}
+                        {app.matchScore != null && (
+                          <Link href={`/candidate-portal/resume-optimizer?applicationId=${app.id}`} className="inline-flex items-center gap-1 text-xs text-teal-600 hover:text-teal-700">
+                            <FiZap className="w-3 h-3" /> Re-optimize Resume (v{app.optimizationVersion || 1})
+                          </Link>
+                        )}
                       </div>
-                    )}
-                    {/* Action row: re-upload resume + optimize resume (REQ-AI-RES-09) */}
-                    <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5">
-                      <button
-                        onClick={() => handleReUploadClick(app.id)}
-                        disabled={reuploadingAppId === app.id}
-                        className="inline-flex items-center gap-1 text-xs text-sky-600 hover:text-sky-700 disabled:text-slate-400 disabled:cursor-wait"
-                        title="Replace the resume on file for this application"
-                      >
-                        <FiUpload className="w-3 h-3" />
-                        {reuploadingAppId === app.id ? 'Uploading…' : 'Re-upload resume'}
-                      </button>
-                      {!['hired', 'rejected'].includes(app.status) && app.matchScore == null && (
-                        <Link href={`/candidate-portal/resume-optimizer?applicationId=${app.id}`} className="inline-flex items-center gap-1 text-xs text-teal-600 hover:text-teal-700">
-                          <FiZap className="w-3 h-3" /> Optimize Resume with AI
-                        </Link>
-                      )}
-                      {app.matchScore != null && (
-                        <Link href={`/candidate-portal/resume-optimizer?applicationId=${app.id}`} className="inline-flex items-center gap-1 text-xs text-teal-600 hover:text-teal-700">
-                          <FiZap className="w-3 h-3" /> Re-optimize Resume (v{app.optimizationVersion || 1})
-                        </Link>
-                      )}
                     </div>
-                    {app.expectedSalary && (
-                      <p className="text-[11px] text-slate-500 mt-2">Expected: {app.expectedSalary}</p>
-                    )}
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </section>

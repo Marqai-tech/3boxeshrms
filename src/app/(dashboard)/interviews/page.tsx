@@ -271,6 +271,81 @@ function roundState(g: CandidateGroup, r: number): 'done' | 'active' | 'cancelle
   return 'todo'; // rescheduled / unknown → treated as not-yet
 }
 
+/* ═══════════ ISSUE-4: Hiring Pipeline helpers ═══════════ */
+
+const PIPELINE_TONES: Record<string, { ring: string; count: string; bar: string }> = {
+  teal: { ring: 'border-teal-200', count: 'bg-teal-50 text-teal-700', bar: 'bg-teal-500' },
+  sky: { ring: 'border-sky-200', count: 'bg-sky-50 text-sky-700', bar: 'bg-sky-500' },
+  violet: { ring: 'border-violet-200', count: 'bg-violet-50 text-violet-700', bar: 'bg-violet-500' },
+  amber: { ring: 'border-amber-200', count: 'bg-amber-50 text-amber-700', bar: 'bg-amber-500' },
+  rose: { ring: 'border-rose-200', count: 'bg-rose-50 text-rose-700', bar: 'bg-rose-400' },
+};
+
+function PipelineBucket({ id, title, subtitle, count, tone, isOpen, onToggle, children }: {
+  id: string;
+  title: string;
+  subtitle: string;
+  count: number;
+  tone: keyof typeof PIPELINE_TONES;
+  isOpen: boolean;
+  onToggle: () => void;
+  children: React.ReactNode;
+}) {
+  const t = PIPELINE_TONES[tone] || PIPELINE_TONES.teal;
+  const clickable = count > 0;
+  return (
+    <div className={`rounded-xl border ${t.ring} bg-white overflow-hidden self-start`}>
+      <button
+        onClick={clickable ? onToggle : undefined}
+        disabled={!clickable}
+        aria-expanded={isOpen}
+        className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 text-left ${clickable ? 'hover:bg-slate-50 transition' : 'cursor-default'}`}
+      >
+        <span className="flex items-center gap-2 min-w-0">
+          <span className={`w-1 h-6 rounded-full shrink-0 ${t.bar}`} aria-hidden />
+          <span className="min-w-0">
+            <span className="block text-[11.5px] font-extrabold text-slate-700 truncate">{title}</span>
+            <span className="block text-[10px] text-slate-400 truncate">{subtitle}</span>
+          </span>
+        </span>
+        <span className="flex items-center gap-1.5 shrink-0">
+          <span className={`min-w-[22px] h-[22px] px-1.5 rounded-full ${count > 0 ? t.count : 'bg-slate-100 text-slate-400'} text-[11px] font-extrabold inline-flex items-center justify-center`}>{count}</span>
+          {clickable && <FiChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform ${isOpen ? 'rotate-180' : ''}`} />}
+        </span>
+      </button>
+      {isOpen && count > 0 && (
+        <div className="px-2 pb-2 pt-1 space-y-1.5 max-h-72 overflow-y-auto border-t border-slate-100">
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PipelineCandidateChip({ c, onSchedule }: {
+  c: { applicationId: string; candidateName: string; jobTitle: string; lastRound: number; planTotal: number; appStatus?: string; lastRoundType?: string | null };
+  onSchedule?: () => void;
+}) {
+  const lastLabel = c.lastRound > 0 ? `R${c.lastRound} done` : (c.appStatus === 'shortlisted' ? 'Shortlisted' : c.appStatus === 'screening' ? 'Screened' : 'New');
+  return (
+    <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
+      <div className="min-w-0 flex-1">
+        <p className="text-[11px] font-bold text-slate-700 truncate leading-tight">{c.candidateName}</p>
+        <p className="text-[9.5px] text-slate-400 truncate leading-tight">{c.jobTitle} · {lastLabel}{c.lastRoundType ? ` (${c.lastRoundType})` : ''}</p>
+      </div>
+      {onSchedule && (
+        <button
+          onClick={(e) => { e.stopPropagation(); onSchedule(); }}
+          className="shrink-0 inline-flex items-center gap-1 h-[24px] px-2 rounded-[6px] bg-green-600 text-white text-[10px] font-bold hover:bg-green-700 transition"
+          title={`Schedule the next interview for ${c.candidateName}`}
+        >
+          <FiCalendar className="w-3 h-3" /> Schedule
+        </button>
+      )}
+    </div>
+  );
+}
+
 /* ═══════════════════════════════════════════════════════════════════════════
    Component
    ═══════════════════════════════════════════════════════════════════════════ */
@@ -378,6 +453,47 @@ export default function InterviewsPage() {
   useEffect(() => {
     if (isAdmin) queueMicrotask(() => fetchInterviews());
   }, [isAdmin, fetchInterviews]);
+
+  /* ── ISSUE-4: hiring pipeline — who is ready for which interview round ── */
+  interface PipelineCandidate {
+    applicationId: string;
+    candidateName: string;
+    candidateEmail: string;
+    jobTitle: string;
+    appStatus?: string;
+    lastRound: number;
+    lastRoundType?: string | null;
+    lastCompletedAt?: string | null;
+    planTotal: number;
+  }
+  const [pipeline, setPipeline] = useState<{
+    round1Ready: PipelineCandidate[];
+    nextRoundReady: Array<{ nextRound: number; isFinal: boolean; candidates: PipelineCandidate[] }>;
+    inProgress: PipelineCandidate[];
+    decisionPending: PipelineCandidate[];
+  } | null>(null);
+  const [pipelineLoading, setPipelineLoading] = useState(false);
+  const [openPipelineBucket, setOpenPipelineBucket] = useState<string | null>(null);
+  const [prefillAppId, setPrefillAppId] = useState<string | null>(null);
+
+  const fetchPipeline = useCallback(async () => {
+    setPipelineLoading(true);
+    try {
+      const res = await fetch('/api/interviews/pipeline', { headers: getAuthHeaders() });
+      if (res.ok) setPipeline(await res.json());
+    } catch { /* non-fatal — the pipeline strip just stays hidden */ }
+    finally { setPipelineLoading(false); }
+  }, []);
+
+  useEffect(() => {
+    if (isAdmin) queueMicrotask(() => fetchPipeline());
+  }, [isAdmin, fetchPipeline]);
+
+  /* Pipeline chip → Schedule Interview with that candidate pre-selected. */
+  const scheduleFromPipeline = (appId: string) => {
+    setPrefillAppId(appId);
+    setPageTab('schedule');
+  };
 
   /* Panel-replacement candidate list (all tenant employees with a User account). */
   const fetchPanelCandidates = useCallback(async () => {
@@ -710,7 +826,8 @@ export default function InterviewsPage() {
         </div>
         <ScheduleScreen
           interviews={interviews}
-          onScheduled={() => { fetchInterviews(); setPageTab('list'); }}
+          prefillApplicationId={prefillAppId}
+          onScheduled={() => { fetchInterviews(); queueMicrotask(() => fetchPipeline()); setPageTab('list'); }}
           onBack={() => setPageTab('list')}
         />
       </div>
@@ -860,6 +977,103 @@ export default function InterviewsPage() {
           </button>
         </div>
       </div>
+
+      {/* ── ISSUE-4: Hiring Pipeline — who should I interview next? ── */}
+      <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-slate-100">
+          <div>
+            <h3 className="text-[13px] font-bold text-slate-800">Hiring Pipeline — ready for interview</h3>
+            <p className="text-[11px] text-slate-400 mt-0.5">Exactly who to interview next, round by round. Click a candidate to schedule their next round.</p>
+          </div>
+          <button onClick={() => queueMicrotask(() => fetchPipeline())} className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-slate-200 text-[11px] font-bold text-slate-500 hover:bg-slate-50" title="Refresh pipeline">
+            <FiRefreshCw className={`w-3.5 h-3.5 ${pipelineLoading ? 'animate-spin' : ''}`} /> Refresh
+          </button>
+        </div>
+        <div className="p-3 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+          {pipelineLoading && !pipeline ? (
+            <div className="col-span-full py-6 text-center text-[12px] text-slate-400">Loading pipeline…</div>
+          ) : !pipeline ? (
+            <div className="col-span-full py-4 text-center text-[12px] text-slate-400">Pipeline unavailable — refresh to try again.</div>
+          ) : (
+            <>
+              {/* Round 1 ready */}
+              <PipelineBucket
+                id="r1"
+                title="Round 1 Ready"
+                subtitle="Screened & shortlisted — no interview yet"
+                count={pipeline.round1Ready.length}
+                tone="teal"
+                isOpen={openPipelineBucket === 'r1'}
+                onToggle={() => setOpenPipelineBucket(openPipelineBucket === 'r1' ? null : 'r1')}
+              >
+                {pipeline.round1Ready.map(c => (
+                  <PipelineCandidateChip key={c.applicationId} c={c} onSchedule={() => scheduleFromPipeline(c.applicationId)} />
+                ))}
+              </PipelineBucket>
+
+              {/* Round 2..N ready */}
+              {pipeline.nextRoundReady.length === 0 ? (
+                <PipelineBucket
+                  id="r2"
+                  title="Next Round Ready"
+                  subtitle="Completed a round — awaiting next"
+                  count={0}
+                  tone="sky"
+                  isOpen={false}
+                  onToggle={() => {}}
+                >
+                  {null}
+                </PipelineBucket>
+              ) : pipeline.nextRoundReady.map(b => (
+                <PipelineBucket
+                  key={`r${b.nextRound}`}
+                  id={`r${b.nextRound}`}
+                  title={b.isFinal ? 'Final Round Ready' : `Round ${b.nextRound} Ready`}
+                  subtitle={`Completed Round ${b.nextRound - 1}${b.isFinal ? ' — this is the last planned round' : ''}`}
+                  count={b.candidates.length}
+                  tone={b.isFinal ? 'violet' : 'sky'}
+                  isOpen={openPipelineBucket === `r${b.nextRound}`}
+                  onToggle={() => setOpenPipelineBucket(openPipelineBucket === `r${b.nextRound}` ? null : `r${b.nextRound}`)}
+                >
+                  {b.candidates.map(c => (
+                    <PipelineCandidateChip key={c.applicationId} c={c} onSchedule={() => scheduleFromPipeline(c.applicationId)} />
+                  ))}
+                </PipelineBucket>
+              ))}
+
+              {/* In progress */}
+              <PipelineBucket
+                id="prog"
+                title="Interview Scheduled"
+                subtitle="Round in progress — nothing to schedule"
+                count={pipeline.inProgress.length}
+                tone="amber"
+                isOpen={openPipelineBucket === 'prog'}
+                onToggle={() => setOpenPipelineBucket(openPipelineBucket === 'prog' ? null : 'prog')}
+              >
+                {pipeline.inProgress.map(c => (
+                  <PipelineCandidateChip key={c.applicationId} c={c} />
+                ))}
+              </PipelineBucket>
+
+              {/* Decision pending */}
+              <PipelineBucket
+                id="dec"
+                title="All Rounds Done"
+                subtitle="Decision pending — record it in the list below"
+                count={pipeline.decisionPending.length}
+                tone="rose"
+                isOpen={openPipelineBucket === 'dec'}
+                onToggle={() => setOpenPipelineBucket(openPipelineBucket === 'dec' ? null : 'dec')}
+              >
+                {pipeline.decisionPending.map(c => (
+                  <PipelineCandidateChip key={c.applicationId} c={c} />
+                ))}
+              </PipelineBucket>
+            </>
+          )}
+        </div>
+      </section>
 
       {/* KPI cards double as filters */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
