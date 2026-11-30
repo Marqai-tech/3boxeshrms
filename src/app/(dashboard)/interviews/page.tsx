@@ -26,6 +26,9 @@ import toast from 'react-hot-toast';
 import { useAuthStore } from '@/store/authStore';
 import { BackButton } from '@/components/hrms/BackButton';
 import ScheduleScreen from './ScheduleScreen';
+/* The panel-member view — rendered as the "My Interviews" tab inside this
+   Interview Management screen (same component the /my-interviews route uses). */
+import MyInterviewsPage from '../my-interviews/page';
 
 function getAuthHeaders() {
   const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
@@ -313,8 +316,17 @@ export default function InterviewsPage() {
 
   /* ── schedule sub-tab: the Schedule Interview screen is a SUB-TAB of this
      page (a full-width page with room for panel conflict details), not a
-     right-side drawer/modal. ── */
-  const [pageTab, setPageTab] = useState<'list' | 'schedule'>('list');
+     right-side drawer/modal.
+
+     Tab model (mirrors the approved mock): one "Interview Management" screen
+     with three tabs — Scheduled Interviews (HR-wide list) | My Interviews
+     (panel-member view, everyone) | Schedule Interview (HR only). ── */
+  const [chosenTab, setChosenTab] = useState<'list' | 'mine' | 'schedule' | null>(null);
+  /* Landing tab is DERIVED at render (no setState-in-effect): once the user
+     role hydrates from the auth store, non-admins land on "My Interviews";
+     until then the HR list is shown (same as the previous behaviour). */
+  const pageTab = chosenTab ?? (user?.role ? (isAdmin ? 'list' : 'mine') : 'list');
+  const setPageTab = setChosenTab;
 
   const [actionLoading, setActionLoading] = useState<string | null>(null);
 
@@ -600,6 +612,57 @@ export default function InterviewsPage() {
 
   /* ═══════════ RENDER ═══════════ */
 
+  /* ── My Interviews sub-tab — available to EVERYONE (panel-member view).
+     Non-admin users (plain employees / interviewers) land here directly —
+     they have no business seeing the HR-wide list. ── */
+  if (pageTab === 'mine') {
+    return (
+      <div className="space-y-4">
+        <div>
+          <BackButton fallbackHref="/recruitment" />
+        </div>
+        {/* breadcrumb + header — Interview Management umbrella */}
+        <div className="-mt-2 flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-xl font-bold text-slate-900">Interview Management</h2>
+            <nav aria-label="Breadcrumb" className="mt-1 flex items-center gap-1.5 text-sm text-slate-500">
+              <span>Recruitment</span><span className="text-slate-400">/</span>
+              <span className="font-medium text-slate-700">Interview Management</span><span className="text-slate-400">/</span>
+              <span className="font-medium text-slate-700">My Interviews</span>
+            </nav>
+            <p className="mt-1 text-sm text-slate-500">Your panel assignments — confirm, prepare, review the candidate profile, and submit feedback.</p>
+          </div>
+          {/* sub-tab switch: list | mine | schedule (admins see all three) */}
+          <div className="inline-flex rounded-[9px] border border-slate-300 bg-white p-0.5 shrink-0">
+            {isAdmin && (
+              <button
+                onClick={() => setPageTab('list')}
+                className={`h-10 px-4 rounded-[7px] text-sm font-semibold transition ${pageTab === 'list' ? 'bg-green-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}
+              >
+                Scheduled Interviews
+              </button>
+            )}
+            <button
+              onClick={() => setPageTab('mine')}
+              className={`h-10 px-4 rounded-[7px] text-sm font-semibold transition ${pageTab === 'mine' ? 'bg-green-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}
+            >
+              My Interviews
+            </button>
+            {isAdmin && (
+              <button
+                onClick={() => setPageTab('schedule')}
+                className={`h-10 px-4 rounded-[7px] text-sm font-semibold inline-flex items-center gap-1.5 transition ${pageTab === 'schedule' ? 'bg-green-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}
+              >
+                <FiCalendar className="w-4 h-4" /> Schedule Interview
+              </button>
+            )}
+          </div>
+        </div>
+        <MyInterviewsPage embedded />
+      </div>
+    );
+  }
+
   /* ── Schedule Interview sub-tab ── */
   if (pageTab === 'schedule') {
     return (
@@ -743,20 +806,26 @@ export default function InterviewsPage() {
       {/* breadcrumb + header — Employee-module typography */}
       <div className="-mt-2 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-xl font-bold text-slate-900">Scheduled Interviews</h2>
+          <h2 className="text-xl font-bold text-slate-900">Interview Management</h2>
           <nav aria-label="Breadcrumb" className="mt-1 flex items-center gap-1.5 text-sm text-slate-500">
             <span>Recruitment</span><span className="text-slate-400">/</span>
-            <span className="font-medium text-slate-700">Scheduled Interviews</span>
+            <span className="font-medium text-slate-700">Interview Management</span>
           </nav>
-          <p className="mt-1 text-sm text-slate-500">Panel acceptance, feedback, and final decisions — everything inline, nothing buried in modals.</p>
+          <p className="mt-1 text-sm text-slate-500">Schedule, track and act on every candidate interview — in one clean view.</p>
         </div>
-        {/* sub-tab switch: list | schedule */}
+        {/* sub-tab switch: list | mine | schedule — mirrors the approved mock */}
         <div className="inline-flex rounded-[9px] border border-slate-300 bg-white p-0.5 shrink-0">
           <button
             onClick={() => setPageTab('list')}
             className={`h-10 px-4 rounded-[7px] text-sm font-semibold transition ${pageTab === 'list' ? 'bg-green-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}
           >
-            All Interviews
+            Scheduled Interviews
+          </button>
+          <button
+            onClick={() => setPageTab('mine')}
+            className={`h-10 px-4 rounded-[7px] text-sm font-semibold inline-flex items-center gap-1.5 transition ${pageTab === 'mine' ? 'bg-green-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}
+          >
+            <FiVideo className="w-4 h-4" /> My Interviews
           </button>
           <button
             onClick={() => setPageTab('schedule')}

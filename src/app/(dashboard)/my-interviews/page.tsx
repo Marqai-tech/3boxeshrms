@@ -225,7 +225,10 @@ function fmtExp(years: number | null | undefined): string {
 /* ═══════════════════════════════════════════════════════════════════════════
    Component
    ═══════════════════════════════════════════════════════════════════════════ */
-export default function MyInterviewsPage() {
+/* `embedded` — when rendered inside the Interview Management page's
+   "My Interviews" tab, the BackButton + breadcrumb are omitted (the
+   parent screen already provides its own navigation chrome). */
+export default function MyInterviewsPage({ embedded = false }: { embedded?: boolean }) {
   const { user } = useAuthStore();
   const [interviews, setInterviews] = useState<Interview[]>([]);
   const [loading, setLoading] = useState(true);
@@ -523,14 +526,18 @@ export default function MyInterviewsPage() {
   return (
     /* Main-page scrolling — no fixed viewport height, no inner scroll */
     <div className="space-y-4">
-      <div>
-        <BackButton fallbackHref="/recruitment" />
-      </div>
-      {/* breadcrumb + header */}
-      <div className="flex items-center text-[10.5px] text-slate-400 gap-1.5">
-        <span>Recruitment</span><span className="text-slate-300">/</span>
-        <span className="font-semibold text-green-700">My Interviews</span>
-      </div>
+      {!embedded && (
+        <>
+          <div>
+            <BackButton fallbackHref="/recruitment" />
+          </div>
+          {/* breadcrumb + header */}
+          <div className="flex items-center text-[10.5px] text-slate-400 gap-1.5">
+            <span>Recruitment</span><span className="text-slate-300">/</span>
+            <span className="font-semibold text-green-700">My Interviews</span>
+          </div>
+        </>
+      )}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-[19px] font-bold text-slate-900 tracking-tight">My Interviews</h1>
