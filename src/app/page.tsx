@@ -9,9 +9,8 @@ import { RequisitionsList } from "@/components/hrms/requisitions-list";
 import { RequisitionDetail } from "@/components/hrms/requisition-detail";
 import { MyApproval } from "@/components/hrms/my-approval";
 import { Interviews } from "@/components/hrms/interviews";
-import { OffersListScreen, OfferDetailScreen, NewOfferScreen, MOCK_OFFERS } from "@/components/hrms/offers";
-import { TemplatesListScreen, NewTemplateScreen, MOCK_TEMPLATES } from "@/components/hrms/offer-templates";
-import type { OfferTemplate } from "@/lib/hrms/offer-templates";
+import { OffersListScreen, OfferDetailScreen, NewOfferScreen } from "@/components/hrms/offers";
+import { TemplatesListScreen, NewTemplateScreen } from "@/components/hrms/offer-templates";
 import {
   JobsScreen,
   FindCandidateScreen,
@@ -33,8 +32,8 @@ import type {
   PostingRecord,
   RequisitionRecord,
 } from "@/lib/hrms/types";
-import type { OfferRecord } from "@/lib/hrms/offers";
-import { offerActionLabel } from "@/lib/hrms/offers";
+import { type NewOfferInput, type OfferAction, type OfferRecord } from "@/lib/hrms/offers";
+import { type NewTemplateInput, type OfferTemplate } from "@/lib/hrms/offer-templates";
 
 const CURRENT_USER = { name: "Priya Sharma", role: "HR Lead · approvals: HR Team / Finance Team", initials: "PS" };
 
@@ -54,9 +53,7 @@ export default function Home() {
   const [portalAuth, setPortalAuth] = React.useState<{ mode: "register" | "login"; startAtVerify?: boolean }>({
     mode: "register",
   });
-  // Offer Management — mock data held in client state (never persisted)
-  const [offers, setOffers] = React.useState<OfferRecord[]>(MOCK_OFFERS);
-  const [templates, setTemplates] = React.useState<OfferTemplate[]>(MOCK_TEMPLATES);
+  // Offer Management — DB-backed via /api/bootstrap (offers + templates persisted in SQLite)
   const [templatePrefill, setTemplatePrefill] = React.useState<OfferTemplate | null>(null);
 
   const refresh = React.useCallback(async () => {
@@ -260,29 +257,83 @@ export default function Home() {
     navigate({ kind: "portal-jobs" });
   };
 
-  // ─────────────────────── offer management (mock) actions ───────────────────────
+  // ─────────────────────── offer management (DB-backed) actions ───────────────────────
 
-  const createOffer = (offer: OfferRecord, templateId?: string) => {
-    setOffers((prev) => [offer, ...prev]);
-    if (templateId) {
-      setTemplates((prev) => prev.map((t) => (t.id === templateId ? { ...t, usageCount: t.usageCount + 1 } : t)));
+  const createOffer = async (input: NewOfferInput, templateId?: string): Promise<void> => {
+    try {
+      const res = await fetch("/api/offers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...input, templateId: templateId ?? null }),
+      });
+      const d = (await res.json().catch(() => ({}))) as { error?: string; id?: string };
+      if (!res.ok) {
+        toast.error(d.error ?? "Could not create the offer.");
+        return;
+      }
+      setTemplatePrefill(null);
+      toast.success("Draft offer created.");
+      await refresh();
+      navigate({ kind: "offer-detail", id: d.id! }, { replace: true });
+    } catch {
+      toast.error("Network error — please try again.");
     }
-    setTemplatePrefill(null);
-    toast.success("Draft offer created.");
-    navigate({ kind: "offer-detail", id: offer.id }, { replace: true });
   };
 
-  // ─────────────────────── offer template (mock) actions ───────────────────────
-
-  const createTemplate = (t: OfferTemplate) => {
-    setTemplates((prev) => [t, ...prev]);
-    toast.success("Template created — it now appears on the New Offer form.");
-    navigate({ kind: "offer-templates" }, { replace: true });
+  const offerAction = async (id: string, action: OfferAction): Promise<void> => {
+    try {
+      const res = await fetch(`/api/offers/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      const d = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        toast.error(d.error ?? "Action failed.");
+        return;
+      }
+      toast.success("Offer updated.");
+      await refresh();
+    } catch {
+      toast.error("Network error — please try again.");
+    }
   };
 
-  const deleteTemplate = (id: string) => {
-    setTemplates((prev) => prev.filter((t) => t.id !== id));
-    toast.success("Template deleted.");
+  // ─────────────────────── offer template (DB-backed) actions ───────────────────────
+
+  const createTemplate = async (input: NewTemplateInput): Promise<void> => {
+    try {
+      const res = await fetch("/api/offer-templates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      });
+      const d = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        toast.error(d.error ?? "Could not create the template.");
+        return;
+      }
+      toast.success("Template created — it now appears on the New Offer form.");
+      await refresh();
+      navigate({ kind: "offer-templates" }, { replace: true });
+    } catch {
+      toast.error("Network error — please try again.");
+    }
+  };
+
+  const deleteTemplate = async (id: string): Promise<void> => {
+    try {
+      const res = await fetch(`/api/offer-templates/${id}`, { method: "DELETE" });
+      const d = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        toast.error(d.error ?? "Could not delete the template.");
+        return;
+      }
+      toast.success("Template deleted.");
+      await refresh();
+    } catch {
+      toast.error("Network error — please try again.");
+    }
   };
 
   const useTemplate = (t: OfferTemplate) => {
@@ -290,52 +341,11 @@ export default function Home() {
     navigate({ kind: "offer-new" });
   };
 
-  const offerAction = (id: string, action: "send_approval" | "approve_send" | "reject" | "accept" | "decline" | "reopen" | "resend") => {
-    setOffers((prev) =>
-      prev.map((o) => {
-        if (o.id !== id) return o;
-        const nextStatus =
-          action === "send_approval"
-            ? "in_approval"
-            : action === "approve_send"
-              ? "sent"
-              : action === "reject"
-                ? "declined"
-                : action === "accept"
-                  ? "accepted"
-                  : action === "decline"
-                    ? "declined"
-                    : action === "reopen"
-                      ? "draft"
-                      : "sent";
-        const expiryDate = action === "resend" ? new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString() : o.expiryDate;
-        return {
-          ...o,
-          status: nextStatus,
-          expiryDate,
-          updatedAt: new Date().toISOString(),
-          history: [
-            ...o.history,
-            {
-              action: offerActionLabel(action),
-              actor:
-                action === "accept" || action === "decline"
-                  ? o.candidate
-                  : action === "approve_send"
-                    ? "Finance Team (approved)"
-                    : action === "resend"
-                      ? "Priya Sharma (HR Lead)"
-                      : "Priya Sharma (HR Lead)",
-              at: new Date().toISOString(),
-            },
-          ],
-        };
-      }),
-    );
-    toast.success("Offer updated.");
-  };
-
   // ─────────────────────── render ───────────────────────
+
+  // Offer Management data comes from the server (persisted in SQLite).
+  const offers: OfferRecord[] = data?.offers ?? [];
+  const templates: OfferTemplate[] = data?.templates ?? [];
 
   let content: React.ReactNode = null;
 

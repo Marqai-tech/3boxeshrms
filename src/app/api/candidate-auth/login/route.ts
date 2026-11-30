@@ -8,7 +8,7 @@ import {
   deliverVerificationCode,
   normalizeEmail,
 } from "@/lib/hrms/portal";
-import type { PortalSession } from "@/lib/hrms/types";
+import type { PortalDeliveryDTO, PortalSession } from "@/lib/hrms/types";
 
 export const dynamic = "force-dynamic";
 
@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
     };
 
     // Unverified account → deliver the code immediately so the verify step is ready.
-    let verification = null;
+    let verification: PortalDeliveryDTO | null = null;
     if (!candidate.emailVerified) {
       const delivery = await deliverVerificationCode(candidate.email);
       if (delivery.ok) {

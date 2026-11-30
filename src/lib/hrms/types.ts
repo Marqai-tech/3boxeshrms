@@ -5,6 +5,9 @@
 // Every screen uses these same constants so typography/spacing never drifts.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import type { OfferRecord } from "./offers";
+import type { OfferTemplate } from "./offer-templates";
+
 export interface ApprovalStep {
   key: string;
   label: string; // shown in the timeline / path pills
@@ -194,6 +197,8 @@ export interface BootstrapData {
   candidates: CandidateRecord[];
   applications: ApplicationRecord[];
   interviews: InterviewRecord[];
+  offers: OfferRecord[];
+  templates: OfferTemplate[];
 }
 
 // ───────────────────────── Company-module option lists ─────────────────────────

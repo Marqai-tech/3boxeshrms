@@ -9,6 +9,13 @@ import type {
   PostingRecord,
   RequisitionRecord,
 } from "./types";
+import { offerActionLabel, type OfferHistoryEntry, type OfferRecord, type OfferStatus } from "./offers";
+import {
+  DEFAULT_BENEFITS,
+  DEFAULT_DEPARTMENT,
+  DEFAULT_LOCATION,
+  type OfferTemplate,
+} from "./offer-templates";
 
 // ───────────────── serialization: Prisma rows → API records ─────────────────
 
@@ -113,6 +120,46 @@ export function toInterview(i: Row): InterviewRecord {
   };
 }
 
+export function toOffer(o: Row): OfferRecord {
+  return {
+    id: o.id as string,
+    candidate: o.candidate as string,
+    email: o.email as string,
+    position: o.position as string,
+    department: o.department as string,
+    salary: o.salary as string,
+    fixed: o.fixed as string,
+    variable: o.variable as string,
+    benefits: o.benefits as string,
+    joiningDate: (o.joiningDate as Date).toISOString(),
+    expiryDate: (o.expiryDate as Date).toISOString(),
+    location: o.location as string,
+    reqNumber: o.reqNumber as string,
+    status: (o.status as OfferStatus) || "draft",
+    notes: (o.notes as string) ?? "",
+    history: parseJson<OfferHistoryEntry[]>(o.history, []),
+    templateId: (o.templateId as string) ?? null,
+    updatedAt: (o.updatedAt as Date).toISOString(),
+  };
+}
+
+export function toOfferTemplate(t: Row): OfferTemplate {
+  return {
+    id: t.id as string,
+    name: t.name as string,
+    position: t.position as string,
+    department: t.department as string,
+    fixed: t.fixed as string,
+    variable: t.variable as string,
+    benefits: t.benefits as string,
+    validDays: t.validDays as number,
+    location: t.location as string,
+    clauses: (t.clauses as string) ?? "",
+    usageCount: t.usageCount as number,
+    updatedAt: (t.updatedAt as Date).toISOString(),
+  };
+}
+
 // ─────────────────────────────── seed (idempotent) ───────────────────────────────
 
 function at(day: number, hour: number, min = 0): Date {
@@ -128,6 +175,12 @@ function plusDays(days: number, hour: number, min = 0): Date {
 }
 
 export async function ensureSeed(): Promise<void> {
+  if ((await db.requisition.count()) === 0) await seedRecruitment();
+  if ((await db.offerTemplate.count()) === 0) await seedOfferTemplates();
+  if ((await db.offer.count()) === 0) await seedOffers();
+}
+
+async function seedRecruitment(): Promise<void> {
   const existing = await db.requisition.count();
   if (existing > 0) return;
 
@@ -457,13 +510,232 @@ export async function ensureSeed(): Promise<void> {
   });
 }
 
+// Offers — mirrors the original demo pipeline (one per status)
+async function seedOffers(): Promise<void> {
+  const hist = (entries: [string, string, Date][]) =>
+    JSON.stringify(entries.map(([action, actor, at]) => ({ action, actor, at: at.toISOString() })));
+  const H = "Priya Sharma (HR Lead)";
+  const F = "Finance Team (approved)";
+
+  await db.offer.createMany({
+    data: [
+      {
+        id: "OFF-2026-001",
+        candidate: "Diya Kapoor",
+        email: "diya.kapoor@example.com",
+        position: "Payroll Analyst",
+        department: "Finance — TechCorp Global",
+        salary: "₹9.5 LPA",
+        fixed: "₹8.2 LPA",
+        variable: "₹1.3 LPA",
+        benefits: DEFAULT_BENEFITS,
+        joiningDate: plusDays(30, 9, 30),
+        expiryDate: plusDays(9, 9, 30),
+        location: DEFAULT_LOCATION,
+        reqNumber: "REQ-2026-0113",
+        status: "sent",
+        notes: "Discussed relocation support on the final call.",
+        history: hist([
+          ["Offer created", H, at(26, 10, 0)],
+          ["Sent for approval", H, at(27, 10, 0)],
+          ["Offer sent to candidate", F, at(28, 10, 0)],
+        ]),
+        templateId: "TPL-001",
+        createdAt: at(26, 10, 0),
+      },
+      {
+        id: "OFF-2026-002",
+        candidate: "Aarav Mehta",
+        email: "aarav.mehta@example.com",
+        position: "Senior Accountant",
+        department: "Finance — TechCorp Global",
+        salary: "₹12 LPA",
+        fixed: "₹10.5 LPA",
+        variable: "₹1.5 LPA",
+        benefits: DEFAULT_BENEFITS + " · Annual fitness allowance",
+        joiningDate: plusDays(21, 9, 30),
+        expiryDate: plusDays(4, 9, 30),
+        location: DEFAULT_LOCATION,
+        reqNumber: "REQ-2026-0114",
+        status: "accepted",
+        notes: "Accepted on the first call — fast turnaround.",
+        history: hist([
+          ["Offer created", H, at(22, 10, 0)],
+          ["Sent for approval", H, at(23, 10, 0)],
+          ["Offer sent to candidate", F, at(24, 10, 0)],
+          ["Offer accepted", "Aarav Mehta", at(27, 10, 0)],
+        ]),
+        templateId: "TPL-002",
+        createdAt: at(22, 10, 0),
+      },
+      {
+        id: "OFF-2026-003",
+        candidate: "Rohan Iyer",
+        email: "rohan.iyer@example.com",
+        position: "Financial Analyst",
+        department: "Finance — TechCorp Global",
+        salary: "₹8 LPA",
+        fixed: "₹7 LPA",
+        variable: "₹1 LPA",
+        benefits: DEFAULT_BENEFITS,
+        joiningDate: plusDays(30, 9, 30),
+        expiryDate: plusDays(14, 9, 30),
+        location: DEFAULT_LOCATION,
+        reqNumber: "REQ-2026-0113",
+        status: "in_approval",
+        notes: "Waiting on Finance sign-off for the Q1 band.",
+        history: hist([
+          ["Offer created", H, at(29, 9, 0)],
+          ["Sent for approval", H, at(29, 15, 0)],
+        ]),
+        templateId: "TPL-001",
+        createdAt: at(29, 9, 0),
+      },
+      {
+        id: "OFF-2026-004",
+        candidate: "Sneha Reddy",
+        email: "sneha.reddy@example.com",
+        position: "Recruiter",
+        department: "HR — TechCorp Global",
+        salary: "₹6.5 LPA",
+        fixed: "₹6 LPA",
+        variable: "₹0.5 LPA",
+        benefits: DEFAULT_BENEFITS,
+        joiningDate: plusDays(30, 9, 30),
+        expiryDate: plusDays(14, 9, 30),
+        location: DEFAULT_LOCATION,
+        reqNumber: "REQ-2026-0110",
+        status: "draft",
+        notes: "Draft — confirm the referral bonus before sending.",
+        history: hist([["Offer created", H, at(30, 9, 0)]]),
+        templateId: "TPL-003",
+        createdAt: at(30, 9, 0),
+      },
+      {
+        id: "OFF-2026-005",
+        candidate: "Karthik Rao",
+        email: "karthik.rao@example.com",
+        position: "Support Engineer",
+        department: "IT — HealthFirst Solutions",
+        salary: "₹5.2 LPA",
+        fixed: "₹5.2 LPA",
+        variable: "₹0 LPA",
+        benefits: "Health insurance · Night-shift allowance · Cab facility",
+        joiningDate: plusDays(45, 9, 30),
+        expiryDate: plusDays(-6, 9, 30),
+        location: "HealthFirst Hub — Bangalore",
+        reqNumber: "REQ-2026-0111",
+        status: "declined",
+        notes: "Accepted a competing offer with night-shift allowance.",
+        history: hist([
+          ["Offer created", H, at(18, 10, 0)],
+          ["Offer sent to candidate", F, at(20, 10, 0)],
+          ["Offer declined", "Karthik Rao", at(24, 10, 0)],
+        ]),
+        templateId: "TPL-004",
+        createdAt: at(18, 10, 0),
+      },
+      {
+        id: "OFF-2026-006",
+        candidate: "Meera Nair",
+        email: "meera.nair@example.com",
+        position: "HR Generalist",
+        department: "HR — TechCorp Global",
+        salary: "₹7 LPA",
+        fixed: "₹6.3 LPA",
+        variable: "₹0.7 LPA",
+        benefits: DEFAULT_BENEFITS,
+        joiningDate: at(30, 9, 30),
+        expiryDate: at(25, 17, 0),
+        location: DEFAULT_LOCATION,
+        reqNumber: "REQ-2026-0110",
+        status: "expired",
+        notes: "No response before the expiry date.",
+        history: hist([
+          ["Offer created", H, at(5, 10, 0)],
+          ["Offer sent to candidate", F, at(6, 10, 0)],
+          ["Offer expired", "System", at(25, 17, 0)],
+        ]),
+        templateId: "TPL-003",
+        createdAt: at(5, 10, 0),
+      },
+    ] as never,
+  });
+}
+
+// Offer templates — reusable salary bands + clauses
+async function seedOfferTemplates(): Promise<void> {
+  await db.offerTemplate.createMany({
+    data: [
+      {
+        id: "TPL-001",
+        name: "Analyst — Standard Offer",
+        position: "Payroll Analyst",
+        department: DEFAULT_DEPARTMENT,
+        fixed: "8.2",
+        variable: "1.3",
+        benefits: DEFAULT_BENEFITS,
+        validDays: 14,
+        location: DEFAULT_LOCATION,
+        clauses: "Standard probation of 6 months. Relocation support available on request.",
+        usageCount: 2,
+        createdAt: at(21, 10, 0),
+      },
+      {
+        id: "TPL-002",
+        name: "Senior Accountant — Standard",
+        position: "Senior Accountant",
+        department: DEFAULT_DEPARTMENT,
+        fixed: "10.5",
+        variable: "1.5",
+        benefits: DEFAULT_BENEFITS + " · Annual fitness allowance",
+        validDays: 14,
+        location: DEFAULT_LOCATION,
+        clauses: "Standard probation of 6 months. Certification bonus paid on completion.",
+        usageCount: 1,
+        createdAt: at(16, 10, 0),
+      },
+      {
+        id: "TPL-003",
+        name: "HR Roles — Standard",
+        position: "HR Generalist",
+        department: "HR — TechCorp Global",
+        fixed: "6.3",
+        variable: "0.7",
+        benefits: DEFAULT_BENEFITS,
+        validDays: 14,
+        location: DEFAULT_LOCATION,
+        clauses: "Standard probation of 6 months. Referral bonus confirmed before send.",
+        usageCount: 2,
+        createdAt: at(10, 10, 0),
+      },
+      {
+        id: "TPL-004",
+        name: "Support Engineer — Rotational",
+        position: "Support Engineer",
+        department: "IT — HealthFirst Solutions",
+        fixed: "5.2",
+        variable: "0",
+        benefits: "Health insurance · Night-shift allowance · Cab facility",
+        validDays: 21,
+        location: "HealthFirst Hub — Bangalore",
+        clauses: "Rotational shifts (5 days). Night-shift allowance credited monthly.",
+        usageCount: 1,
+        createdAt: at(6, 10, 0),
+      },
+    ] as never,
+  });
+}
+
 export async function loadAll(): Promise<BootstrapData> {
-  const [requisitions, postings, candidates, applications, interviews] = await Promise.all([
+  const [requisitions, postings, candidates, applications, interviews, offers, templates] = await Promise.all([
     db.requisition.findMany({ orderBy: { createdAt: "desc" } }),
     db.jobPosting.findMany({ orderBy: { createdAt: "desc" } }),
     db.candidate.findMany({ orderBy: { createdAt: "asc" } }),
     db.application.findMany({ orderBy: { appliedAt: "desc" } }),
     db.interview.findMany({ orderBy: { scheduledAt: "asc" } }),
+    db.offer.findMany({ orderBy: { updatedAt: "desc" } }),
+    db.offerTemplate.findMany({ orderBy: { createdAt: "desc" } }),
   ]);
   return {
     requisitions: requisitions.map((r) => toRequisition(r as unknown as Row)),
@@ -471,5 +743,7 @@ export async function loadAll(): Promise<BootstrapData> {
     candidates: candidates.map((c) => toCandidate(c as unknown as Row)),
     applications: applications.map((a) => toApplication(a as unknown as Row)),
     interviews: interviews.map((i) => toInterview(i as unknown as Row)),
+    offers: offers.map((o) => toOffer(o as unknown as Row)),
+    templates: templates.map((t) => toOfferTemplate(t as unknown as Row)),
   };
 }

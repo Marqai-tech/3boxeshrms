@@ -50,11 +50,20 @@ import {
 import {
   fmtDate,
   stageBadgeClass,
+  type PortalDeliveryDTO,
   type PortalSession,
   type PostingRecord,
   type ApplicationRecord,
 } from "@/lib/hrms/types";
 import { cn } from "@/lib/utils";
+
+/** Payload the Account step hands back after register/login succeeded. */
+export interface AccountNextData {
+  candidate: PortalSession;
+  verification?: PortalDeliveryDTO | null;
+  warning?: string;
+  needsVerification?: boolean;
+}
 
 // ───────────────────────────── validation model ─────────────────────────────
 
@@ -169,7 +178,7 @@ function AccountStep({
   mode: "register" | "login";
   values: AccountValues;
   onValues: (v: AccountValues) => void;
-  onNext: () => void;
+  onNext: (data: AccountNextData) => void;
   onSwitchMode: (m: "register" | "login") => void;
   pendingJobTitle: string | null;
 }) {
@@ -580,12 +589,7 @@ export function PortalAuthScreen({
   const [delivery, setDelivery] = React.useState<{ devCode: string; cooldownSec: number; reused: boolean; warning?: string } | null>(null);
   const [verifyEmail, setVerifyEmail] = React.useState(session?.email ?? "");
 
-  const handleAccountNext = (data: {
-    candidate: PortalSession;
-    verification?: { devCode: string; expiresAt: string; cooldownSec: number; reused: boolean } | null;
-    warning?: string;
-    needsVerification?: boolean;
-  }) => {
+  const handleAccountNext = (data: AccountNextData) => {
     setVerifyEmail(data.candidate.email);
     if (data.verification) {
       setDelivery({

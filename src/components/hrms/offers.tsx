@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import type { OfferTemplate } from "@/lib/hrms/offer-templates";
 import { DEFAULT_BENEFITS, DEFAULT_DEPARTMENT, DEFAULT_LOCATION } from "@/lib/hrms/offer-templates";
+import { type NewOfferInput } from "@/lib/hrms/offers";
 import {
   BackBtn,
   Badge,
@@ -40,7 +41,6 @@ import {
   Timeline,
 } from "./ui";
 import {
-  MOCK_OFFERS,
   OFFER_STATUSES,
   offerActionLabel,
   offerNextAction,
@@ -308,6 +308,11 @@ export function OfferDetailScreen({
               <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2.5">
                 <p className="text-[11px] font-extrabold text-red-700">Offer declined on {fmtDate(offer.updatedAt)}.</p>
                 <p className="mt-0.5 text-[10px] text-red-600/80">{offer.notes || "You can reopen it as a draft to revise the terms."}</p>
+                <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                  <Btn onClick={() => run("reopen")} disabled={busy} aria-busy={busy}>
+                    Reopen as draft
+                  </Btn>
+                </div>
               </div>
             ) : (
               <>
@@ -326,11 +331,6 @@ export function OfferDetailScreen({
                   {offer.status === "sent" ? (
                     <Btn onClick={() => run("decline")} disabled={busy}>
                       Mark declined
-                    </Btn>
-                  ) : null}
-                  {offer.status === "declined" ? (
-                    <Btn onClick={() => run("reopen")} disabled={busy}>
-                      Reopen as draft
                     </Btn>
                   ) : null}
                 </div>
@@ -398,10 +398,6 @@ function formFromTemplate(t: OfferTemplate): OfferForm {
 const required = (v: string) => (v.trim() ? null : "This field is required.");
 const emailOk = (v: string) => (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim().toLowerCase()) ? null : "Enter a valid email address.");
 const dateOk = (v: string) => (!Number.isNaN(new Date(v).getTime()) ? null : "Choose a valid date.");
-function toIsoOrNow(v: string): string {
-  const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString();
-}
 
 export function NewOfferScreen({
   templates,
@@ -411,7 +407,7 @@ export function NewOfferScreen({
 }: {
   templates: OfferTemplate[];
   initialTemplate?: OfferTemplate | null;
-  onCreate: (offer: OfferRecord, templateId?: string) => void;
+  onCreate: (input: NewOfferInput, templateId?: string) => Promise<void> | void;
   onBack: () => void;
 }) {
   const [values, setValues] = React.useState<OfferForm>(() =>
@@ -434,6 +430,7 @@ export function NewOfferScreen({
   const [appliedTemplate, setAppliedTemplate] = React.useState<OfferTemplate | null>(initialTemplate ?? null);
   const [blurred, setBlurred] = React.useState<Record<string, boolean>>({});
   const [submitAttempted, setSubmitAttempted] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
 
   const applyTemplate = (t: OfferTemplate) => {
     setValues((v) => ({ ...formFromTemplate(t), candidate: v.candidate, email: v.email }));
@@ -448,37 +445,34 @@ export function NewOfferScreen({
   const tone = (k: keyof OfferForm, validate: (v: string) => string | null): FieldTone =>
     fieldTone(values[k], validate, !!blurred[k], submitAttempted);
 
-  const submit = () => {
+  const submit = async () => {
+    if (busy) return;
     setSubmitAttempted(true);
     const invalid = [tone("candidate", required), tone("email", emailOk), tone("position", required), tone("fixed", required), tone("joining", dateOk), tone("expiry", dateOk)];
     if (invalid.includes("error")) {
       return;
     }
-    const fixedNum = parseFloat(values.fixed.replace(/[^\d.]/g, "")) || 0;
-    const varNum = parseFloat(values.variable.replace(/[^\d.]/g, "")) || 0;
-    const total = (fixedNum + varNum).toFixed(1).replace(/\.0$/, "");
-    onCreate(
-      {
-        id: `OFF-2026-${String(Math.floor(Math.random() * 900) + 100)}`,
-        candidate: values.candidate.trim(),
-        email: values.email.trim().toLowerCase(),
-        position: values.position.trim(),
-        department: values.department.trim() || DEFAULT_DEPARTMENT,
-        salary: `₹${total} LPA`,
-        fixed: `₹${fixedNum} LPA`,
-        variable: `₹${varNum} LPA`,
-        benefits: values.benefits.trim() || DEFAULT_BENEFITS,
-        joiningDate: toIsoOrNow(values.joining),
-        expiryDate: toIsoOrNow(values.expiry),
-        location: values.location,
-        reqNumber: "REQ-2026-0113",
-        status: "draft",
-        notes: values.notes.trim(),
-        history: [{ action: "Offer created", actor: "Priya Sharma (HR Lead)", at: new Date().toISOString() }],
-        updatedAt: new Date().toISOString(),
-      },
-      appliedTemplate?.id,
-    );
+    setBusy(true);
+    try {
+      await onCreate(
+        {
+          candidate: values.candidate.trim(),
+          email: values.email.trim().toLowerCase(),
+          position: values.position.trim(),
+          department: values.department.trim() || DEFAULT_DEPARTMENT,
+          fixed: values.fixed.trim(),
+          variable: values.variable.trim(),
+          benefits: values.benefits.trim() || DEFAULT_BENEFITS,
+          joining: values.joining,
+          expiry: values.expiry,
+          location: values.location.trim(),
+          notes: values.notes.trim(),
+        },
+        appliedTemplate?.id,
+      );
+    } finally {
+      setBusy(false);
+    }
   };
 
   const t = {
@@ -589,8 +583,8 @@ export function NewOfferScreen({
           <p className="max-w-md text-[10px] leading-snug text-slate-400">
             Fields turn <span className="font-bold text-green-600">green</span> as soon as they are valid — red appears only after a submit attempt.
           </p>
-          <Btn variant="primary" onClick={submit}>
-            <Plus className="h-3.5 w-3.5" aria-hidden /> Create draft offer
+          <Btn variant="primary" onClick={submit} disabled={busy} aria-busy={busy}>
+            <Plus className="h-3.5 w-3.5" aria-hidden /> {busy ? "Saving…" : "Create draft offer"}
           </Btn>
         </div>
       </Card>
@@ -598,5 +592,4 @@ export function NewOfferScreen({
   );
 }
 
-// re-export the mock seed so page.tsx can pull it from one place
-export { MOCK_OFFERS };
+// (Seed data moved to src/lib/hrms/server.ts — offers and templates are DB-backed.)

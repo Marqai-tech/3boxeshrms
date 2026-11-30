@@ -33,8 +33,8 @@ import {
   DEFAULT_BENEFITS,
   DEFAULT_DEPARTMENT,
   DEFAULT_LOCATION,
-  MOCK_TEMPLATES,
   templateTotalLpa,
+  type NewTemplateInput,
   type OfferTemplate,
 } from "@/lib/hrms/offer-templates";
 import { cn } from "@/lib/utils";
@@ -174,7 +174,7 @@ export function NewTemplateScreen({
   onCreate,
   onBack,
 }: {
-  onCreate: (t: OfferTemplate) => void;
+  onCreate: (input: NewTemplateInput) => Promise<void> | void;
   onBack: () => void;
 }) {
   const [values, setValues] = React.useState<TemplateForm>({
@@ -190,6 +190,7 @@ export function NewTemplateScreen({
   });
   const [blurred, setBlurred] = React.useState<Record<string, boolean>>({});
   const [submitAttempted, setSubmitAttempted] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
 
   const set = (k: keyof TemplateForm) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setValues((v) => ({ ...v, [k]: e.target.value }));
@@ -208,24 +209,27 @@ export function NewTemplateScreen({
     location: tone("location", required),
   };
 
-  const submit = () => {
+  const submit = async () => {
+    if (busy) return;
     setSubmitAttempted(true);
     const invalid = [t.name, t.position, t.department, t.fixed, t.validDays, t.location];
     if (invalid.includes("error")) return;
-    onCreate({
-      id: `TPL-${String(Math.floor(Math.random() * 900) + 100)}`,
-      name: values.name.trim(),
-      position: values.position.trim(),
-      department: values.department.trim(),
-      fixed: values.fixed.trim(),
-      variable: values.variable.trim() ? values.variable.trim() : "0",
-      benefits: values.benefits.trim() || DEFAULT_BENEFITS,
-      validDays: parseInt(values.validDays, 10) || 14,
-      location: values.location.trim(),
-      clauses: values.clauses.trim(),
-      usageCount: 0,
-      updatedAt: new Date().toISOString(),
-    });
+    setBusy(true);
+    try {
+      await onCreate({
+        name: values.name.trim(),
+        position: values.position.trim(),
+        department: values.department.trim(),
+        fixed: values.fixed.trim(),
+        variable: values.variable.trim(),
+        benefits: values.benefits.trim() || DEFAULT_BENEFITS,
+        validDays: values.validDays.trim(),
+        location: values.location.trim(),
+        clauses: values.clauses.trim(),
+      });
+    } finally {
+      setBusy(false);
+    }
   };
 
   // live preview values
@@ -296,8 +300,8 @@ export function NewTemplateScreen({
             <p className="max-w-md text-[10px] leading-snug text-slate-400">
               Saved templates appear as one-tap chips on the New Offer form.
             </p>
-            <Btn variant="primary" onClick={submit}>
-              <Plus className="h-3.5 w-3.5" aria-hidden /> Create template
+            <Btn variant="primary" onClick={submit} disabled={busy} aria-busy={busy}>
+              <Plus className="h-3.5 w-3.5" aria-hidden /> {busy ? "Saving…" : "Create template"}
             </Btn>
           </div>
         </Card>
@@ -371,5 +375,4 @@ export function NewTemplateScreen({
   );
 }
 
-// re-export the mock seed so page.tsx can pull it from one place
-export { MOCK_TEMPLATES };
+// (Seed data moved to src/lib/hrms/server.ts — offers and templates are DB-backed.)

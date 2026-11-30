@@ -37,63 +37,15 @@ export const DEFAULT_BENEFITS = "Health insurance · 18 paid leaves";
 export const DEFAULT_LOCATION = "Bangalore-Head Office — Bangalore";
 export const DEFAULT_DEPARTMENT = "Finance — TechCorp Global";
 
-// ───────────────────────────── mock seed ─────────────────────────────
-
-export const MOCK_TEMPLATES: OfferTemplate[] = [
-  {
-    id: "TPL-001",
-    name: "Analyst — Standard Offer",
-    position: "Payroll Analyst",
-    department: DEFAULT_DEPARTMENT,
-    fixed: "8.2",
-    variable: "1.3",
-    benefits: DEFAULT_BENEFITS,
-    validDays: 14,
-    location: DEFAULT_LOCATION,
-    clauses: "Standard probation of 6 months. Relocation support available on request.",
-    usageCount: 2,
-    updatedAt: new Date(Date.now() - 4 * 86400000).toISOString(),
-  },
-  {
-    id: "TPL-002",
-    name: "Senior Accountant — Standard",
-    position: "Senior Accountant",
-    department: DEFAULT_DEPARTMENT,
-    fixed: "10.5",
-    variable: "1.5",
-    benefits: DEFAULT_BENEFITS + " · Annual fitness allowance",
-    validDays: 14,
-    location: DEFAULT_LOCATION,
-    clauses: "Standard probation of 6 months. Certification bonus paid on completion.",
-    usageCount: 1,
-    updatedAt: new Date(Date.now() - 9 * 86400000).toISOString(),
-  },
-  {
-    id: "TPL-003",
-    name: "HR Roles — Standard",
-    position: "HR Generalist",
-    department: "HR — TechCorp Global",
-    fixed: "6.3",
-    variable: "0.7",
-    benefits: DEFAULT_BENEFITS,
-    validDays: 14,
-    location: DEFAULT_LOCATION,
-    clauses: "Standard probation of 6 months. Referral bonus confirmed before send.",
-    usageCount: 1,
-    updatedAt: new Date(Date.now() - 15 * 86400000).toISOString(),
-  },
-  {
-    id: "TPL-004",
-    name: "Support Engineer — Rotational",
-    position: "Support Engineer",
-    department: "IT — HealthFirst Solutions",
-    fixed: "5.2",
-    variable: "0",
-    benefits: "Health insurance · Night-shift allowance · Cab facility",
-    validDays: 21,
-    location: "HealthFirst Hub — Bangalore",
-    clauses: "Rotational shifts (5 days). Night-shift allowance credited monthly.",
-    usageCount: 0,
-    updatedAt: new Date(Date.now() - 21 * 86400000).toISOString(),
-  },
-];
+/** Payload sent from the New Template form → POST /api/offer-templates (server builds the record). */
+export interface NewTemplateInput {
+  name: string;
+  position: string;
+  department: string;
+  fixed: string; // "8.2"
+  variable: string; // "1.3" (may be empty)
+  benefits: string;
+  validDays: string; // "14"
+  location: string;
+  clauses: string;
+}
