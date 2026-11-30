@@ -492,6 +492,9 @@ export default function ScheduleScreen({
                   value={applicantSearch}
                   onChange={e => { setApplicantSearch(e.target.value); setShowApplicantDropdown(true); }}
                   onFocus={() => setShowApplicantDropdown(true)}
+                  /* onClick too: after closing via Esc the input keeps focus, so a
+                     fresh click would never re-fire onFocus — the list must reopen. */
+                  onClick={() => setShowApplicantDropdown(true)}
                   placeholder="Search candidate by name or email…"
                   className={INPUT_CLS + ' pl-9 pr-[64px]'}
                 />
