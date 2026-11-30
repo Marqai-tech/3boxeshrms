@@ -88,14 +88,19 @@ export default function Sidebar({ collapsed, onToggle, isMobileMenu = false, cur
             // 1. Module-level check (sidebar visibility for the whole module)
             if (item.moduleKey && !canRoleAccessModule(userRole, item.moduleKey)) {
               // Interviewer toggle: HR/Admin can mark a user as an interviewer
-              // (User.isInterviewer). Marked employees see ONLY the "My
-              // Interviews" tab from the recruitment module — everything else
-              // stays hidden for self-service roles. The page + scope=mine API
-              // are server-scoped to the logged-in panelist.
-              const itemPath = (item.href || '').split('?')[0];
-              if (!(itemPath === '/my-interviews' && user?.isInterviewer === true)) {
-                return false;
+              // (User.isInterviewer). Marked employees get their "My Interviews"
+              // tab AND the full Recruitment module so they can follow the hiring
+              // pipeline (requisitions, jobs, candidates, interview management).
+              // Everything outside recruitment stays hidden for self-service
+              // roles. Server APIs remain authoritative — writes (scheduling,
+              // job creation, requisitions) are still HR/Admin-only (403).
+              if (user?.isInterviewer === true) {
+                const itemPath = (item.href || '').split('?')[0];
+                if (itemPath === '/my-interviews' || item.moduleKey === 'recruitment') {
+                  return true;
+                }
               }
+              return false;
             }
             // 2. Per-item role check (granular — e.g., 'employee' can see 'Apply Leave'
             //    but not 'Leave Policy & Settings' even though both are moduleKey='leave')
