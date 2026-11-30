@@ -56,7 +56,7 @@ export const maxDuration = 60; // allow up to 60s (Vercel caps per plan)
 
 // ─── Company definitions (6 companies) ──────────────────────────────
 const COMPANIES = [
-  { name: 'TechNova Solutions', code: 'TNS', city: 'Hyderabad', state: 'Telangana', domain: 'technova.demo' },
+  { name: 'TechCorp Global', code: 'TCG', city: 'Hyderabad', state: 'Telangana', domain: 'techcorp.com' }, // was TechNova Solutions — renamed per HR: demo group company is TechCorp Global (matches prisma/seed-demo.ts)
   { name: 'Innovatech Systems', code: 'ISY', city: 'Bengaluru', state: 'Karnataka', domain: 'innovatech.demo' },
   { name: 'Global Dynamics Corp', code: 'GDC', city: 'Mumbai', state: 'Maharashtra', domain: 'globaldynamics.demo' },
   { name: 'Apex Services Ltd', code: 'ASG', city: 'Delhi', state: 'Delhi', domain: 'apexservices.demo' },
@@ -331,7 +331,7 @@ async function phase1(db: any, tenant: any, report: Report, reset: boolean = fal
   // Company group
   let group = await db.companyGroup.findFirst({ where: { tenantId: tenant.id } });
   if (!group) {
-    group = await db.companyGroup.create({ data: { name: '3 Boxes Enterprise Group', tenantId: tenant.id } });
+    group = await db.companyGroup.create({ data: { name: 'TechCorp Global Group', tenantId: tenant.id } });
   }
 
   // Companies (find existing by code in one query, create missing one-by-one — only 6)

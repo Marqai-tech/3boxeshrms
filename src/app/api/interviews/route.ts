@@ -136,13 +136,20 @@ export async function GET(req: NextRequest) {
       // assigned panel instead of "No panel members assigned".
       if ((!interview.panelMembers || interview.panelMembers.length === 0) && interview.interviewer) {
         try {
+          // User IDs come in TWO formats: classic UUIDs AND cuids
+          // (e.g. "cmvrywcxg000007jtlfbsjxar"). The cuid check used to be
+          // missing, so cuid segments fell through to the free-text branch and
+          // the panel showed the RAW ID as the member name (HR bug report:
+          // "Panel lead cmvrywcxg000007jtlfbsjxar"). Both are resolved now.
           const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+          const CUID_RE = /^c[a-z0-9]{20,40}$/i;
+          const isUserId = (s: string) => UUID_RE.test(s) || CUID_RE.test(s);
           const segments = String(interview.interviewer).split(',').map((s: string) => s.trim()).filter(Boolean);
           // Legacy rows store free-text names ("Meera Bansal (HR)", "CEO Panel")
           // while newer rows store user IDs. Resolve only the ID segments via the
           // User table; name segments are used as-is so the panel always shows
           // the assigned interviewer instead of "No panel members assigned".
-          const idSegments = segments.filter((s: string) => UUID_RE.test(s));
+          const idSegments = segments.filter((s: string) => isUserId(s));
           let resolved: Record<string, any> = {};
           if (idSegments.length > 0) {
             const placeholders = idSegments.map((_, idx) => `$${idx + 1}`).join(',');
@@ -158,7 +165,7 @@ export async function GET(req: NextRequest) {
             resolved = Object.fromEntries((rows || []).map((r: any) => [r.userId, r]));
           }
           interview.panelMembers = segments.map((seg: string, idx: number) => {
-            if (UUID_RE.test(seg)) {
+            if (isUserId(seg)) {
               const row = resolved[seg];
               return {
                 id: `fallback-${seg}`,

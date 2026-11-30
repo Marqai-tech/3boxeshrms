@@ -20,7 +20,7 @@ import { useEffect, useState, useCallback, Fragment } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   FiCalendar, FiClock, FiVideo, FiMapPin, FiUser, FiStar, FiCheck, FiX,
-  FiAlertCircle, FiSearch, FiChevronDown,
+  FiAlertCircle, FiSearch, FiChevronDown, FiXCircle,
   FiCheckCircle, FiRefreshCw, FiUserPlus, FiFileText,
 } from 'react-icons/fi';
 import toast from 'react-hot-toast';
@@ -288,7 +288,6 @@ export default function InterviewsPage() {
   const [jobFilter, setJobFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
   const [roundFilter, setRoundFilter] = useState('');
-  const [panelFilter, setPanelFilter] = useState('');
   const [dateFilter, setDateFilter] = useState('');
   const [sort, setSort] = useState('soonest');
 
@@ -300,7 +299,7 @@ export default function InterviewsPage() {
   /* ── inline decision composer (replaces the decision modal) ── */
   const [decisionDraft, setDecisionDraft] = useState<{
     interviewId: string; decision: string; reason: string;
-    nextDate: string; nextTime: string; nextDuration: number; nextType: string;
+    nextDate: string; nextTime: string; nextDuration: number;
     nextLocation: string; nextMeetingUrl: string; nextPanelMemberIds: string[];
     sendHoldEmail: boolean;
   } | null>(null);
@@ -563,8 +562,11 @@ export default function InterviewsPage() {
   const openDecisionDraft = (interview: Interview, decision: string) => {
     setDecisionDraft({
       interviewId: interview.id, decision, reason: '',
-      nextDate: '', nextTime: '10:00', nextDuration: 60, nextType: 'technical',
+      nextDate: '', nextTime: '10:00', nextDuration: 60,
       nextLocation: '', nextMeetingUrl: '', nextPanelMemberIds: [], sendHoldEmail: true,
+      // nextType intentionally omitted — the round TYPE comes automatically
+      // from the job's interview plan (server-side), same as the Schedule
+      // Interview screen. HR asked for the Type field to be removed.
     });
   };
 
@@ -587,7 +589,7 @@ export default function InterviewsPage() {
           date: decisionDraft.nextDate,
           time: decisionDraft.nextTime || undefined,
           duration: decisionDraft.nextDuration || 60,
-          type: decisionDraft.nextType,
+          // type omitted — derived from the job's interview plan server-side
           location: decisionDraft.nextLocation || undefined,
           meetingUrl: decisionDraft.nextMeetingUrl || undefined,
           panelMemberIds: decisionDraft.nextPanelMemberIds,
@@ -771,9 +773,6 @@ export default function InterviewsPage() {
     if (jobFilter && i.jobTitle !== jobFilter) return false;
     if (typeFilter && i.type !== typeFilter) return false;
     if (roundFilter && String(i.round || 1) !== roundFilter) return false;
-    if (panelFilter === 'awaiting' && !hasPendingPanel(i)) return false;
-    if (panelFilter === 'all_accepted' && (panel(i).length === 0 || !panel(i).every(p => p.confirmationStatus === 'accepted'))) return false;
-    if (panelFilter === 'declined' && !panel(i).some(p => p.confirmationStatus === 'declined')) return false;
 
     if (dateFilter) {
       const d = new Date(i.date);
@@ -817,10 +816,10 @@ export default function InterviewsPage() {
     return b.lastActivity - a.lastActivity;
   });
 
-  const hasActiveFilters = q || jobFilter || typeFilter || roundFilter || panelFilter || dateFilter || kpiFilter !== 'all';
+  const hasActiveFilters = q || jobFilter || typeFilter || roundFilter || dateFilter || kpiFilter !== 'all';
   const clearFilters = () => {
     setQ(''); setJobFilter(''); setTypeFilter(''); setRoundFilter('');
-    setPanelFilter(''); setDateFilter(''); setKpiFilter('all'); setSort('soonest');
+    setDateFilter(''); setKpiFilter('all'); setSort('soonest');
   };
 
   return (
@@ -897,12 +896,6 @@ export default function InterviewsPage() {
         <select value={roundFilter} onChange={e => setRoundFilter(e.target.value)} className={FILTER_CLS}>
           <option value="">All Rounds</option>
           {roundOptions.map(r => <option key={r} value={r}>Round {r}</option>)}
-        </select>
-        <select value={panelFilter} onChange={e => setPanelFilter(e.target.value)} className={FILTER_CLS}>
-          <option value="">Any Panel Reply</option>
-          <option value="awaiting">Awaiting someone</option>
-          <option value="all_accepted">All accepted</option>
-          <option value="declined">Someone declined</option>
         </select>
         <select value={dateFilter} onChange={e => setDateFilter(e.target.value)} className={FILTER_CLS}>
           <option value="">All Dates</option>
@@ -1106,7 +1099,6 @@ export default function InterviewsPage() {
                           const feedbackList = feedbackByInterview[interview.id] || [];
                           const planTotal = Number(interview.planTotal || 0);
                           const curRound = Number(interview.round || 1);
-                          const lead = pm.find(p => p.userId === interview.panelLeadId);
                           const evalAreas = parseEvalAreas(interview.evaluationAreas);
                           const myDraft = decisionDraft?.interviewId === interview.id ? decisionDraft : null;
                           const myAttendance = attendanceDraft?.interviewId === interview.id ? attendanceDraft : null;
@@ -1189,7 +1181,6 @@ export default function InterviewsPage() {
                                       )}
                                     </span>
                                   </p>
-                                  {lead && <p className="text-slate-600"><b className="text-slate-800 inline-block min-w-[68px]">Panel lead</b> {lead.name}</p>}
                                   {(interview.confirmationDeadline || interview.feedbackDeadline) && (
                                     <p className="text-slate-600"><b className="text-slate-800 inline-block min-w-[68px]">Deadlines</b>
                                       {interview.confirmationDeadline && <>confirm by {fmtDate(interview.confirmationDeadline)} </>}
@@ -1256,7 +1247,6 @@ export default function InterviewsPage() {
                                         <div className="flex-1 min-w-0">
                                           <p className="text-[11px] font-bold text-slate-800 truncate">
                                             {p.name}
-                                            {interview.panelLeadId === p.userId && <span className="ml-1.5 text-[9px] font-extrabold text-teal-700 bg-teal-50 border border-teal-200 rounded px-1 py-px">LEAD</span>}
                                           </p>
                                           <p className="text-[10px] text-slate-400 truncate">{p.designation} · {p.email}</p>
                                         </div>
@@ -1513,7 +1503,7 @@ export default function InterviewsPage() {
                                       <div className="rounded-lg border border-green-200 bg-green-50/50 p-2.5">
                                         {(myDraft.decision === 'next_round' || myDraft.decision === 'schedule_another') && (
                                           <div className="space-y-1.5 mb-2">
-                                            <div className="grid grid-cols-2 gap-1.5">
+                                            <div className="grid grid-cols-3 gap-1.5">
                                               <div>
                                                 <label className="block text-[10px] font-bold text-slate-500 mb-0.5">Next date *</label>
                                                 <input type="date" value={myDraft.nextDate} onChange={e => setDecisionDraft({ ...myDraft, nextDate: e.target.value })} className={INPUT_CLS} />
@@ -1528,13 +1518,9 @@ export default function InterviewsPage() {
                                                   {[30, 45, 60, 90].map(d => <option key={d} value={d}>{d} min</option>)}
                                                 </select>
                                               </div>
-                                              <div>
-                                                <label className="block text-[10px] font-bold text-slate-500 mb-0.5">Type</label>
-                                                <select value={myDraft.nextType} onChange={e => setDecisionDraft({ ...myDraft, nextType: e.target.value })} className={INPUT_CLS}>
-                                                  {Object.entries(TYPE_LABELS).map(([v, lab]) => <option key={v} value={v}>{lab}</option>)}
-                                                </select>
-                                              </div>
                                             </div>
+                                            {/* Round type is NOT asked — it comes automatically from the
+                                                job's interview plan (same as the Schedule Interview screen). */}
                                             <div>
                                               <label className="block text-[10px] font-bold text-slate-500 mb-1">Panel for the next round</label>
                                               <div className="max-h-28 overflow-auto rounded-lg border border-slate-200 bg-white p-1.5 space-y-1">
@@ -1579,7 +1565,17 @@ export default function InterviewsPage() {
                                         <div className="flex gap-2 justify-end mt-2">
                                           <button onClick={() => setDecisionDraft(null)} className={BTN_GHOST}>Cancel</button>
                                           <button onClick={handleHrDecision} disabled={actionLoading === interview.id + '-decision'} className={BTN_PRI}>
-                                            <FiCheckCircle className="w-3 h-3" /> Record Decision
+                                            {/* meaningful action name per decision — HR found
+                                                "Record Decision" confusing (e.g. next round IS scheduling) */}
+                                            {myDraft.decision === 'next_round' || myDraft.decision === 'schedule_another'
+                                              ? <><FiCalendar className="w-3 h-3" /> {actionLoading === interview.id + '-decision' ? 'Scheduling…' : 'Schedule Interview'}</>
+                                              : myDraft.decision === 'offer'
+                                                ? <><FiCheckCircle className="w-3 h-3" /> Give Offer</>
+                                                : myDraft.decision === 'reject'
+                                                  ? <><FiXCircle className="w-3 h-3" /> Reject Candidate</>
+                                                  : myDraft.decision === 'hold'
+                                                    ? <><FiClock className="w-3 h-3" /> Put on Hold</>
+                                                    : <><FiCheckCircle className="w-3 h-3" /> Record Decision</>}
                                           </button>
                                         </div>
                                       </div>

@@ -371,6 +371,52 @@ export async function recordHrDecision(ctx: DecisionContext): Promise<DecisionRe
       ).catch(() => []) as Array<{ maxRound: number | string | null }>;
       const nextRoundNumber = (Number(maxRoundRows[0]?.maxRound || 0) || 0) + 1;
 
+      // ── Round TYPE auto-derivation ──────────────────────────────────────
+      // HR removed the Type field from the decision composer ("the round takes
+      // it dynamically anyway"). When the caller does not send a type, derive
+      // it from the job's interview plan: the plan is a JSON array whose entry
+      // at index (roundNumber - 1) is either a plain label ("Technical") or an
+      // object ({ type: 'hr' } / { title } / { name }). Falls back to the
+      // caller-provided type, then 'technical'.
+      const derivedType = await (async () => {
+        if (nextRound.type) return nextRound.type;
+        try {
+          const planRows = await db.$queryRawUnsafe(
+            `SELECT jp."interviewPlan" FROM "JobPosting" jp
+             JOIN "JobApplication" ja ON ja."jobPostingId" = jp."id"
+             WHERE ja."id" = $1 LIMIT 1`,
+            interview.jobApplicationId,
+          ).catch(() => []) as Array<{ interviewPlan: string | null }>;
+          const rawPlan = planRows[0]?.interviewPlan;
+          if (!rawPlan) return 'technical';
+          const plan = JSON.parse(rawPlan);
+          if (!Array.isArray(plan) || plan.length === 0) return 'technical';
+          const entry = plan[nextRoundNumber - 1];
+          if (!entry) return 'technical';
+          if (typeof entry === 'string') {
+            // Reverse-map the label ("Technical" → 'technical'); pass through
+            // when it already looks like a raw type key.
+            const LABEL_TO_TYPE: Record<string, string> = {
+              technical: 'technical', hr: 'hr', managerial: 'managerial', cultural: 'cultural',
+              final: 'final', offline_panel: 'offline_panel', ai: 'ai', portfolio: 'portfolio',
+              'technical interview': 'technical', 'hr interview': 'hr',
+            };
+            const key = String(entry).trim().toLowerCase();
+            return LABEL_TO_TYPE[key] || 'technical';
+          }
+          if (entry && typeof entry === 'object') {
+            const o = entry as Record<string, unknown>;
+            const t = (o.type as string) || '';
+            if (t && typeof t === 'string') {
+              return t.toLowerCase().replace(/\s+/g, '_');
+            }
+          }
+          return 'technical';
+        } catch {
+          return 'technical';
+        }
+      })();
+
       // Ensure the Interview table has the columns we need (round + extras
       // already added by the existing POST handler; safe to re-run IF NOT EXISTS).
       await db.$executeRawUnsafe(`ALTER TABLE "Interview" ADD COLUMN IF NOT EXISTS "round" INT DEFAULT 1`).catch(() => null);
@@ -384,7 +430,7 @@ export async function recordHrDecision(ctx: DecisionContext): Promise<DecisionRe
                                   "createdAt", "updatedAt")
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'scheduled', $10, NOW(), NOW())`,
         newId, interview.jobApplicationId,
-        nextRound.type || 'technical',
+        derivedType,
         new Date(nextRound.date),
         nextRound.time || null,
         nextRound.duration || 60,
@@ -400,7 +446,7 @@ export async function recordHrDecision(ctx: DecisionContext): Promise<DecisionRe
                                     "location", "meetingUrl", "interviewer", "status", "createdAt", "updatedAt")
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'scheduled', NOW(), NOW())`,
           newId, interview.jobApplicationId,
-          nextRound.type || 'technical',
+          derivedType,
           new Date(nextRound.date),
           nextRound.time || null,
           nextRound.duration || 60,
