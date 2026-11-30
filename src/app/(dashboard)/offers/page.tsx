@@ -284,6 +284,24 @@ export default function OffersPage() {
         </div>
       </div>
 
+      {/* Status quick filters — one click per lifecycle stage (redesign 2026-11) */}
+      <div className="flex items-center gap-1.5 flex-wrap">
+        {(['all', ...STATUS_ORDER] as const).map(s => {
+          const n = s === 'all' ? offers.length : (counts[s] || 0);
+          if (s !== 'all' && n === 0) return null;
+          const active = statusFilter === s;
+          return (
+            <button
+              key={s}
+              onClick={() => setStatusFilter(s)}
+              className={`h-[26px] px-3 rounded-full text-[11px] font-bold inline-flex items-center gap-1.5 transition ${active ? 'bg-green-600 text-white shadow-sm shadow-green-600/25' : 'bg-white border border-slate-200 text-slate-600 hover:border-green-300 hover:text-green-700'}`}
+            >
+              {s === 'all' ? 'All' : STATUS_BADGE[s].label} ({n})
+            </button>
+          );
+        })}
+      </div>
+
       {/* Filters — one compact row */}
       <div className="bg-white border border-slate-200 rounded-xl px-2.5 py-2 flex items-center gap-2 flex-wrap">
         <span className="text-[9px] font-extrabold tracking-wider text-slate-400">FILTER</span>
@@ -368,7 +386,7 @@ export default function OffersPage() {
                             <div className="flex items-center gap-2.5 min-w-0">
                               <div className="w-[30px] h-[30px] rounded-full bg-green-50 text-green-700 grid place-items-center text-[10.5px] font-extrabold flex-shrink-0">{initials(o.candidateName)}</div>
                               <div className="min-w-0">
-                                <p className="text-[12.5px] font-bold text-slate-900 truncate max-w-[170px]">{o.candidateName}</p>
+                                <Link href={`/offers/${o.id}`} className="text-[12.5px] font-bold text-slate-900 truncate max-w-[170px] block hover:text-green-700 hover:underline underline-offset-2" title="Open offer detail">{o.candidateName}</Link>
                                 <p className="text-[10.5px] text-slate-400 truncate max-w-[170px]">{o.candidateEmail || '—'}</p>
                               </div>
                             </div>
@@ -408,14 +426,14 @@ export default function OffersPage() {
                               {/* pending_approval */}
                               {o.status === 'pending_approval' && (
                                 <>
-                                  <button onClick={() => viewLetter(o)} className="h-[26px] px-2.5 rounded-md border border-slate-200 text-slate-600 text-[10.5px] font-bold hover:bg-slate-50 inline-flex items-center gap-1"><FiEye className="w-3 h-3" /> View</button>
+                                  <Link href={`/offers/${o.id}`} className="h-[26px] px-2.5 rounded-md border border-slate-200 text-slate-600 text-[10.5px] font-bold hover:bg-slate-50 inline-flex items-center gap-1"><FiEye className="w-3 h-3" /> View</Link>
                                   <button onClick={() => patch(o.id, { status: 'withdrawn' }, 'Offer withdrawn')} disabled={busyId === o.id} className="h-[26px] px-2.5 rounded-md border border-red-200 text-red-600 text-[10.5px] font-bold hover:bg-red-50 disabled:opacity-50 inline-flex items-center gap-1"><FiXCircle className="w-3 h-3" /> Withdraw</button>
                                 </>
                               )}
                               {/* approved */}
                               {o.status === 'approved' && (
                                 <>
-                                  <button onClick={() => viewLetter(o)} className="h-[26px] px-2.5 rounded-md border border-slate-200 text-slate-600 text-[10.5px] font-bold hover:bg-slate-50 inline-flex items-center gap-1"><FiEye className="w-3 h-3" /> View</button>
+                                  <Link href={`/offers/${o.id}`} className="h-[26px] px-2.5 rounded-md border border-slate-200 text-slate-600 text-[10.5px] font-bold hover:bg-slate-50 inline-flex items-center gap-1"><FiEye className="w-3 h-3" /> View</Link>
                                   <button onClick={() => sendOffer(o.id)} disabled={busyId === o.id} className="h-[26px] px-2.5 rounded-md bg-green-600 text-white text-[10.5px] font-bold hover:bg-green-700 disabled:opacity-50 inline-flex items-center gap-1" title="Send the offer letter to the candidate with the secure accept/decline link"><FiSend className="w-3 h-3" /> Send Offer</button>
                                 </>
                               )}
