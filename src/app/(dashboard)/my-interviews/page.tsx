@@ -13,6 +13,7 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { useEffect, useState, useCallback, Fragment } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   FiClock, FiVideo, FiMapPin, FiCheck, FiStar, FiX,
   FiAlertCircle, FiRefreshCw, FiChevronDown, FiSearch, FiPlus, FiUser,
@@ -20,10 +21,6 @@ import {
 import toast from 'react-hot-toast';
 import { useAuthStore } from '@/store/authStore';
 import { BackButton } from '@/components/hrms/BackButton';
-/* Shared candidate-profile slide-over — the SAME component the Interview
-   Management screen uses, so the interviewer's profile/resume view is
-   identical everywhere. */
-import CandidateProfileDrawer, { type ProfileTarget } from '../interviews/CandidateProfileDrawer';
 
 function getAuthHeaders() {
   const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
@@ -67,9 +64,9 @@ interface Interview {
   panelMembers?: PanelMember[];
 }
 
-/* ── Candidate profile: the shape (and the whole slide-over UI) lives in the
-   shared CandidateProfileDrawer component — see
-   src/app/(dashboard)/interviews/CandidateProfileDrawer.tsx. ── */
+/* ── Candidate profile: opens as a FULL SCREEN page at
+   /interviews/candidate/[id] — the same page the Interview Management
+   screen uses (profile + resume in one clean view). ── */
 
 /* ── Design tokens (Find-Candidates style) ── */
 const FILTER_CLS = 'h-[30px] rounded-[7px] border border-slate-300 bg-white px-2 text-[11.5px] text-slate-800 outline-none transition focus:border-green-500 focus:ring-2 focus:ring-green-500/15';
@@ -175,6 +172,7 @@ function countdownLabel(iso?: string | null, time?: string | null): string | nul
    parent screen already provides its own navigation chrome). */
 export default function MyInterviewsPage({ embedded = false }: { embedded?: boolean }) {
   const { user } = useAuthStore();
+  const router = useRouter();
   const [interviews, setInterviews] = useState<Interview[]>([]);
   const [loading, setLoading] = useState(true);
   const [responding, setResponding] = useState<string | null>(null);
@@ -202,10 +200,9 @@ export default function MyInterviewsPage({ embedded = false }: { embedded?: bool
   /* Inline reason picker for decline / request-reschedule (replaces window.prompt). */
   const [reasonDraft, setReasonDraft] = useState<{ interviewId: string; action: 'decline' | 'request_reschedule'; reason: string } | null>(null);
 
-  /* ── Candidate profile slide-over — shared component (the same one the
-     Interview Management screen uses; keeps both experiences identical).
-     The drawer self-fetches the profile and streams the resume file. ── */
-  const [profileTarget, setProfileTarget] = useState<ProfileTarget | null>(null);
+  /* ── Candidate profile — now a FULL SCREEN page at /interviews/candidate/[id]
+     (same page the Interview Management screen opens). Its Back button
+     returns to the previous screen. ── */
 
   /* ── data ── */
   const fetchInterviews = useCallback(async () => {
@@ -264,10 +261,11 @@ export default function MyInterviewsPage({ embedded = false }: { embedded?: bool
     });
   };
 
-  /* Open the shared candidate profile drawer for one interview — the drawer
-     handles the profile fetch, resume streaming, Escape key and cleanup. */
+  /* Open the FULL-SCREEN candidate profile page — the interviewer sees the
+     resume, skills, experience, education in one clean view, and the Back
+     button returns right here. */
   const openProfile = (i: Interview) => {
-    setProfileTarget({ id: i.id, candidateName: i.candidateName, type: i.type, round: i.round });
+    router.push(`/interviews/candidate/${i.id}`);
   };
 
   const handleSubmitFeedback = async () => {
@@ -838,13 +836,6 @@ export default function MyInterviewsPage({ embedded = false }: { embedded?: bool
         </div>
       </div>
 
-      {/* ── Candidate profile slide-over — shared component with the
-          Interview Management screen (resume view for the interviewer) ── */}
-      <CandidateProfileDrawer
-        open={!!profileTarget}
-        target={profileTarget}
-        onClose={() => setProfileTarget(null)}
-      />
     </div>
   );
 }

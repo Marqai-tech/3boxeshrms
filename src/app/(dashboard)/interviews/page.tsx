@@ -17,6 +17,7 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { useEffect, useState, useCallback, Fragment } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   FiCalendar, FiClock, FiVideo, FiMapPin, FiUser, FiStar, FiCheck, FiX,
   FiAlertCircle, FiSearch, FiChevronDown,
@@ -26,10 +27,8 @@ import toast from 'react-hot-toast';
 import { useAuthStore } from '@/store/authStore';
 import { BackButton } from '@/components/hrms/BackButton';
 import ScheduleScreen from './ScheduleScreen';
-/* Shared candidate-profile slide-over (used by My Interviews too) — opens
-   IN PLACE with the resume and full parsed profile instead of navigating
-   away to the recruitment/Jobs screen. */
-import CandidateProfileDrawer, { type ProfileTarget } from './CandidateProfileDrawer';
+/* The full-screen candidate profile lives at /interviews/candidate/[id]
+   (opened in place of the old cramped side drawer — Back button returns here). */
 /* The panel-member view — rendered as the "My Interviews" tab inside this
    Interview Management screen (same component the /my-interviews route uses). */
 import MyInterviewsPage from '../my-interviews/page';
@@ -318,23 +317,43 @@ export default function InterviewsPage() {
   /* ── NEW LOCKED-3: HR final feedback composer (goes to the candidate) ── */
   const [finalFeedbackDraft, setFinalFeedbackDraft] = useState<{ interviewId: string; decision: string; feedback: string } | null>(null);
 
-  /* ── Candidate profile slide-over (HR reviews the candidate + resume in
-     place — replaces the old external link that jumped to /recruitment) ── */
-  const [profileTarget, setProfileTarget] = useState<ProfileTarget | null>(null);
-
   /* ── schedule sub-tab: the Schedule Interview screen is a SUB-TAB of this
      page (a full-width page with room for panel conflict details), not a
      right-side drawer/modal.
 
-     Tab model (mirrors the approved mock): one "Interview Management" screen
-     with three tabs — Scheduled Interviews (HR-wide list) | My Interviews
-     (panel-member view, everyone) | Schedule Interview (HR only). ── */
-  const [chosenTab, setChosenTab] = useState<'list' | 'mine' | 'schedule' | null>(null);
+     Tab model (per user request): the scheduled-interviews LIST is the main
+     screen (no tab of its own — it IS the screen); only two inner tabs
+     exist — My Interviews (panel-member view, everyone) and Schedule
+     Interview (HR only). The active tab is mirrored into ?tab= so the
+     browser Back button from a full-screen page returns to the same tab. ── */
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const urlTab = searchParams?.get('tab');
+  const [chosenTab, setChosenTab] = useState<'list' | 'mine' | 'schedule' | null>(
+    urlTab === 'mine' ? 'mine' : urlTab === 'schedule' ? 'schedule' : null
+  );
   /* Landing tab is DERIVED at render (no setState-in-effect): once the user
      role hydrates from the auth store, non-admins land on "My Interviews";
      until then the HR list is shown (same as the previous behaviour). */
   const pageTab = chosenTab ?? (user?.role ? (isAdmin ? 'list' : 'mine') : 'list');
-  const setPageTab = setChosenTab;
+  /* Switch tab AND mirror it into the URL (replace, not push — the tab switch
+     itself is not a history entry) so Back from a candidate profile page
+     returns to the exact tab the user was on. */
+  const setPageTab = (tab: 'list' | 'mine' | 'schedule') => {
+    setChosenTab(tab);
+    router.replace(tab === 'list' ? '/interviews' : `/interviews?tab=${tab}`);
+  };
+  /* Keep the tab in sync when the URL ?tab= changes externally (e.g. the
+     sidebar link re-navigates to /interviews while already on /interviews?tab=mine).
+     queueMicrotask per the repo convention — no synchronous setState in the
+     effect body. */
+  useEffect(() => {
+    queueMicrotask(() => {
+      if (urlTab === 'mine') setChosenTab('mine');
+      else if (urlTab === 'schedule') setChosenTab('schedule');
+      else setChosenTab(null);
+    });
+  }, [urlTab]);
 
   const [actionLoading, setActionLoading] = useState<string | null>(null);
 
@@ -412,12 +431,13 @@ export default function InterviewsPage() {
     }
   };
 
-  /* Open the candidate profile (with resume) for a whole candidate group —
-     any interview of the group resolves to the same job application. */
+  /* Open the FULL-SCREEN candidate profile (with resume) for a whole candidate
+     group — any interview of the group resolves to the same job application.
+     Back button on that page returns to this screen. */
   const openProfileForGroup = (g: CandidateGroup) => {
     const iv = g.next || g.ivs[0];
     if (!iv) return;
-    setProfileTarget({ id: iv.id, candidateName: g.candidateName, type: iv.type, round: iv.round });
+    router.push(`/interviews/candidate/${iv.id}`);
   };
 
   /* ═══════════ actions ═══════════ */
@@ -648,21 +668,15 @@ export default function InterviewsPage() {
             </nav>
             <p className="mt-1 text-sm text-slate-500">Your panel assignments — confirm, prepare, review the candidate profile, and submit feedback.</p>
           </div>
-          {/* sub-tab switch: list | mine | schedule (admins see all three) */}
+          {/* sub-tab switch: the scheduled-interviews list IS this main screen
+              (no tab of its own) — only My Interviews and Schedule Interview
+              are inner tabs */}
           <div className="inline-flex rounded-[9px] border border-slate-300 bg-white p-0.5 shrink-0">
-            {isAdmin && (
-              <button
-                onClick={() => setPageTab('list')}
-                className={`h-10 px-4 rounded-[7px] text-sm font-semibold transition ${pageTab === 'list' ? 'bg-green-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}
-              >
-                Scheduled Interviews
-              </button>
-            )}
             <button
               onClick={() => setPageTab('mine')}
-              className={`h-10 px-4 rounded-[7px] text-sm font-semibold transition ${pageTab === 'mine' ? 'bg-green-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}
+              className={`h-10 px-4 rounded-[7px] text-sm font-semibold inline-flex items-center gap-1.5 transition ${pageTab === 'mine' ? 'bg-green-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}
             >
-              My Interviews
+              <FiVideo className="w-4 h-4" /> My Interviews
             </button>
             {isAdmin && (
               <button
@@ -688,7 +702,7 @@ export default function InterviewsPage() {
         </div>
         <div className="flex items-center gap-1.5 text-sm text-slate-500">
           <span>Recruitment</span><span className="text-slate-400">/</span>
-          <button onClick={() => setPageTab('list')} className="transition hover:text-green-600">Scheduled Interviews</button>
+          <button onClick={() => setPageTab('list')} className="transition hover:text-green-600">Interview Management</button>
           <span className="text-slate-400">/</span>
           <span className="font-medium text-slate-700">Schedule Interview</span>
         </div>
@@ -829,14 +843,10 @@ export default function InterviewsPage() {
           </nav>
           <p className="mt-1 text-sm text-slate-500">Schedule, track and act on every candidate interview — in one clean view.</p>
         </div>
-        {/* sub-tab switch: list | mine | schedule — mirrors the approved mock */}
+        {/* sub-tab switch: the scheduled-interviews list IS this main screen
+            (no tab of its own) — only My Interviews and Schedule Interview
+            are inner tabs */}
         <div className="inline-flex rounded-[9px] border border-slate-300 bg-white p-0.5 shrink-0">
-          <button
-            onClick={() => setPageTab('list')}
-            className={`h-10 px-4 rounded-[7px] text-sm font-semibold transition ${pageTab === 'list' ? 'bg-green-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}
-          >
-            Scheduled Interviews
-          </button>
           <button
             onClick={() => setPageTab('mine')}
             className={`h-10 px-4 rounded-[7px] text-sm font-semibold inline-flex items-center gap-1.5 transition ${pageTab === 'mine' ? 'bg-green-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}
@@ -1207,9 +1217,9 @@ export default function InterviewsPage() {
                                 </div>
                                 <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center gap-3">
                                   <button
-                                    onClick={e => { e.stopPropagation(); setProfileTarget({ id: interview.id, candidateName: g.candidateName, type: interview.type, round: interview.round }); }}
+                                    onClick={e => { e.stopPropagation(); router.push(`/interviews/candidate/${interview.id}`); }}
                                     className="inline-flex items-center gap-1 text-[10.5px] font-bold text-green-700 hover:underline"
-                                    title="View candidate profile & resume"
+                                    title="Open the full-screen candidate profile with resume"
                                   >
                                     <FiFileText className="w-3 h-3" /> Candidate profile & resume
                                   </button>
@@ -1608,13 +1618,8 @@ export default function InterviewsPage() {
         </div>
       </div>
 
-      {/* ── Candidate profile slide-over — opens in place (resume, skills,
-          experience, education, certifications) instead of navigating away ── */}
-      <CandidateProfileDrawer
-        open={!!profileTarget}
-        target={profileTarget}
-        onClose={() => setProfileTarget(null)}
-      />
+      {/* ── Candidate profile now opens as a FULL SCREEN page at
+          /interviews/candidate/[id] — Back there returns to this screen. ── */}
     </div>
   );
 }
