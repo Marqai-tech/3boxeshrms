@@ -389,6 +389,98 @@ export async function PATCH(
         }
       }
 
+      // ─── Bug 19: Backdated proposed dates validation ───
+      // If the employee's leave rule has backDate=false or backDateWithin set,
+      // validate that the proposed start date doesn't violate the backdating policy.
+      if (proposedHoldDates) {
+        try {
+          const { loadWorkflowConfig } = await import('@/lib/leave-workflow');
+          const { config: wfCfg } = await loadWorkflowConfig(db, scope.tenantId, existingLeave.leaveTypeId);
+          // Check rule-level backDate settings from the LeavePolicyRule
+          const ruleRows = await db.$queryRawUnsafe(
+            `SELECT "backDate", "backDateWithin" FROM "LeavePolicyRule"
+             WHERE "leaveTypeId" = $1 AND status = 'active' LIMIT 1`,
+            existingLeave.leaveTypeId,
+          ) as any[];
+          if (ruleRows?.[0]) {
+            const allowBackDate = ruleRows[0].backDate !== false;
+            const backDateWithin = Number(ruleRows[0].backDateWithin || 0);
+            if (!allowBackDate) {
+              const propStart = new Date(proposedHoldDates.startDate);
+              const today = new Date();
+              today.setHours(0, 0, 0, 0);
+              if (propStart < today) {
+                return NextResponse.json({
+                  error: `Cannot propose backdated dates — the leave policy does not allow backdated leave applications.`,
+                  code: 'BACKDATED_NOT_ALLOWED',
+                }, { status: 400, headers: corsHeaders() });
+              }
+            } else if (backDateWithin > 0) {
+              const propStart = new Date(proposedHoldDates.startDate);
+              const today = new Date();
+              today.setHours(0, 0, 0, 0);
+              const daysBack = Math.floor((today.getTime() - propStart.getTime()) / 86400000);
+              if (daysBack > backDateWithin) {
+                return NextResponse.json({
+                  error: `Cannot propose dates more than ${backDateWithin} day(s) in the past — the leave policy allows backdating up to ${backDateWithin} day(s).`,
+                  code: 'BACKDATE_LIMIT_EXCEEDED',
+                  backDateWithin,
+                  daysBack,
+                }, { status: 400, headers: corsHeaders() });
+              }
+            }
+          }
+        } catch (backDateErr) {
+          console.warn('[leave hold] Backdated date validation failed (non-fatal):', backDateErr);
+        }
+      }
+
+      // ─── Bug 20: Proposed duration vs min/max days validation ───
+      // Validate that the proposed dates' duration is within the rule's
+      // minDaysPerRequest and maxDaysPerRequest limits.
+      if (proposedHoldDates) {
+        try {
+          const ruleRows2 = await db.$queryRawUnsafe(
+            `SELECT "minDaysPerRequest", "maxDaysPerRequest" FROM "LeavePolicyRule"
+             WHERE "leaveTypeId" = $1 AND status = 'active' LIMIT 1`,
+            existingLeave.leaveTypeId,
+          ) as any[];
+          if (ruleRows2?.[0]) {
+            const minDays = Number(ruleRows2[0].minDaysPerRequest || 0);
+            const maxDays = Number(ruleRows2[0].maxDaysPerRequest || 0);
+            // Compute proposed days (reuse the propDays from balance check if available)
+            let propDays2: number;
+            try {
+              let wkDow: number[] | undefined;
+              try { wkDow = await getWeekendDays(db, scope.tenantId, existingLeave.employee.companyId); } catch {}
+              const pHols = await getHolidaysInRange(db, new Date(proposedHoldDates.startDate), new Date(proposedHoldDates.endDate));
+              const pWalk = computeWorkingDays(new Date(proposedHoldDates.startDate), new Date(proposedHoldDates.endDate), wkDow, new Set(pHols.map(h => h.date)));
+              propDays2 = leaveDaysConsumed(pWalk, false);
+            } catch {
+              propDays2 = Math.ceil((new Date(proposedHoldDates.endDate).getTime() - new Date(proposedHoldDates.startDate).getTime()) / 86400000) + 1;
+            }
+            if (maxDays > 0 && propDays2 > maxDays) {
+              return NextResponse.json({
+                error: `Cannot propose ${propDays2} day(s) — the maximum leave duration allowed by the policy is ${maxDays} day(s) per request.`,
+                code: 'MAX_DAYS_EXCEEDED',
+                maxDays,
+                proposedDays: propDays2,
+              }, { status: 400, headers: corsHeaders() });
+            }
+            if (minDays > 0 && propDays2 < minDays) {
+              return NextResponse.json({
+                error: `Cannot propose ${propDays2} day(s) — the minimum leave duration required by the policy is ${minDays} day(s) per request.`,
+                code: 'MIN_DAYS_NOT_MET',
+                minDays,
+                proposedDays: propDays2,
+              }, { status: 400, headers: corsHeaders() });
+            }
+          }
+        } catch (minMaxErr) {
+          console.warn('[leave hold] Min/max days validation failed (non-fatal):', minMaxErr);
+        }
+      }
+
       await ensureHoldColumns(db);
       const holdPayload = {
         ...(proposedHoldDates ? { startDate: proposedHoldDates.startDate, endDate: proposedHoldDates.endDate } : {}),

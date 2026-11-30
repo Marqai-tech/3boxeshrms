@@ -74,38 +74,8 @@ export default function LeaveBalanceReport() {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
-  /* ---------- dummy rows (per employee × leave type) ---------- */
-  const DUMMY_ROWS = [
-    { employeeId: 'emp001', employeeName: 'Arijit Chopra', department: 'Software Engineering', branch: 'Bengaluru', designation: 'Senior Engineer', leaveTypeCode: 'EL', entitled: 15, taken: 7, remaining: 8 },
-    { employeeId: 'emp001', employeeName: 'Arijit Chopra', department: 'Software Engineering', branch: 'Bengaluru', designation: 'Senior Engineer', leaveTypeCode: 'CL', entitled: 12, taken: 4, remaining: 8 },
-    { employeeId: 'emp001', employeeName: 'Arijit Chopra', department: 'Software Engineering', branch: 'Bengaluru', designation: 'Senior Engineer', leaveTypeCode: 'SL', entitled: 12, taken: 2, remaining: 10 },
-    { employeeId: 'emp002', employeeName: 'Priya Kulkarni', department: 'Product Engineering', branch: 'Mumbai', designation: 'Product Lead', leaveTypeCode: 'EL', entitled: 15, taken: 3, remaining: 12 },
-    { employeeId: 'emp002', employeeName: 'Priya Kulkarni', department: 'Product Engineering', branch: 'Mumbai', designation: 'Product Lead', leaveTypeCode: 'CL', entitled: 12, taken: 12, remaining: 0 },
-    { employeeId: 'emp002', employeeName: 'Priya Kulkarni', department: 'Product Engineering', branch: 'Mumbai', designation: 'Product Lead', leaveTypeCode: 'SL', entitled: 12, taken: 5, remaining: 7 },
-    { employeeId: 'emp003', employeeName: 'Rahul Bhatia', department: 'Technical Support', branch: 'Hyderabad', designation: 'Support Lead', leaveTypeCode: 'EL', entitled: 15, taken: 9, remaining: 6 },
-    { employeeId: 'emp003', employeeName: 'Rahul Bhatia', department: 'Technical Support', branch: 'Hyderabad', designation: 'Support Lead', leaveTypeCode: 'CL', entitled: 12, taken: 6, remaining: 6 },
-    { employeeId: 'emp003', employeeName: 'Rahul Bhatia', department: 'Technical Support', branch: 'Hyderabad', designation: 'Support Lead', leaveTypeCode: 'SL', entitled: 12, taken: 1, remaining: 11 },
-    { employeeId: 'emp004', employeeName: 'Kavya Rao', department: 'Technical Support', branch: 'Chennai', designation: 'Support Engineer', leaveTypeCode: 'EL', entitled: 15, taken: 5, remaining: 10 },
-    { employeeId: 'emp004', employeeName: 'Kavya Rao', department: 'Technical Support', branch: 'Chennai', designation: 'Support Engineer', leaveTypeCode: 'CL', entitled: 12, taken: 3, remaining: 9 },
-    { employeeId: 'emp004', employeeName: 'Kavya Rao', department: 'Technical Support', branch: 'Chennai', designation: 'Support Engineer', leaveTypeCode: 'SL', entitled: 12, taken: 4, remaining: 8 },
-    { employeeId: 'emp005', employeeName: 'Vikram Chopra', department: 'Technical Support', branch: 'Pune', designation: 'Support Engineer', leaveTypeCode: 'EL', entitled: 15, taken: 10, remaining: 5 },
-    { employeeId: 'emp005', employeeName: 'Vikram Chopra', department: 'Technical Support', branch: 'Pune', designation: 'Support Engineer', leaveTypeCode: 'CL', entitled: 12, taken: 7, remaining: 5 },
-    { employeeId: 'emp005', employeeName: 'Vikram Chopra', department: 'Technical Support', branch: 'Pune', designation: 'Support Engineer', leaveTypeCode: 'SL', entitled: 12, taken: 0, remaining: 12 },
-    { employeeId: 'emp006', employeeName: 'Neha Reddy', department: 'Software Engineering', branch: 'Bengaluru', designation: 'Engineer', leaveTypeCode: 'EL', entitled: 15, taken: 4, remaining: 11 },
-    { employeeId: 'emp006', employeeName: 'Neha Reddy', department: 'Software Engineering', branch: 'Bengaluru', designation: 'Engineer', leaveTypeCode: 'CL', entitled: 12, taken: 8, remaining: 4 },
-    { employeeId: 'emp006', employeeName: 'Neha Reddy', department: 'Software Engineering', branch: 'Bengaluru', designation: 'Engineer', leaveTypeCode: 'SL', entitled: 12, taken: 3, remaining: 9 },
-    { employeeId: 'emp007', employeeName: 'Rahul Kulkarni', department: 'Software Engineering', branch: 'Bengaluru', designation: 'Engineer', leaveTypeCode: 'EL', entitled: 15, taken: 6, remaining: 9 },
-    { employeeId: 'emp007', employeeName: 'Rahul Kulkarni', department: 'Software Engineering', branch: 'Bengaluru', designation: 'Engineer', leaveTypeCode: 'CL', entitled: 12, taken: 2, remaining: 10 },
-    { employeeId: 'emp007', employeeName: 'Rahul Kulkarni', department: 'Software Engineering', branch: 'Bengaluru', designation: 'Engineer', leaveTypeCode: 'SL', entitled: 12, taken: 5, remaining: 7 },
-    { employeeId: 'emp008', employeeName: 'Ananya Joshi', department: 'Technical Support', branch: 'Remote', designation: 'Support Engineer', leaveTypeCode: 'EL', entitled: 15, taken: 8, remaining: 7 },
-    { employeeId: 'emp008', employeeName: 'Ananya Joshi', department: 'Technical Support', branch: 'Remote', designation: 'Support Engineer', leaveTypeCode: 'CL', entitled: 12, taken: 5, remaining: 7 },
-    { employeeId: 'emp008', employeeName: 'Ananya Joshi', department: 'Technical Support', branch: 'Remote', designation: 'Support Engineer', leaveTypeCode: 'SL', entitled: 12, taken: 2, remaining: 10 },
-    { employeeId: 'emp009', employeeName: 'Imran Mirza', department: 'Mechanical', branch: 'Pune', designation: 'Mech Engineer', leaveTypeCode: 'EL', entitled: 15, taken: 12, remaining: 3 },
-    { employeeId: 'emp009', employeeName: 'Imran Mirza', department: 'Mechanical', branch: 'Pune', designation: 'Mech Engineer', leaveTypeCode: 'CL', entitled: 12, taken: 10, remaining: 2 },
-    { employeeId: 'emp009', employeeName: 'Imran Mirza', department: 'Mechanical', branch: 'Pune', designation: 'Mech Engineer', leaveTypeCode: 'SL', entitled: 12, taken: 6, remaining: 6 },
-  ];
-
-  const rows = (data.rows || []).length > 0 ? data.rows : DUMMY_ROWS;
+  /* ---------- real data from API (no dummy fallback) ---------- */
+  const rows = data.rows || [];
 
   /* ---------- aggregate per-employee ---------- */
   const byEmp = useMemo(() => {
@@ -139,19 +109,20 @@ export default function LeaveBalanceReport() {
   );
 
   /* ---------- KPI summary ---------- */
+  // Bug 23 fix: remove ALL hardcoded fallback values. If the API returns
+  // no summary data, show 0 / "—" instead of fake numbers.
   const apiSummary = data.summary || {};
-  const hasRealSummary = apiSummary.totalEntitled > 0 || apiSummary.totalTaken > 0;
-  const summary = hasRealSummary ? apiSummary : {
-    totalELBalance: 6412,
-    encashmentValue: 94800,
-    avgCLBalance: 5.8,
-    clQuota: 12,
-    avgSLBalance: 7.1,
-    slQuota: 12,
-    compoffBalance: 214,
-    compoffExpiring: 36,
-    zeroBalanceCount: 27,
-    negativeBalanceCount: 4,
+  const summary = {
+    totalELBalance: apiSummary.totalELBalance || 0,
+    encashmentValue: apiSummary.encashmentValue || 0,
+    avgCLBalance: apiSummary.avgCLBalance ?? null,
+    clQuota: apiSummary.clQuota ?? 0,
+    avgSLBalance: apiSummary.avgSLBalance ?? null,
+    slQuota: apiSummary.slQuota ?? 0,
+    compoffBalance: apiSummary.compoffBalance || 0,
+    compoffExpiring: apiSummary.compoffExpiring || 0,
+    zeroBalanceCount: apiSummary.zeroBalanceCount || 0,
+    negativeBalanceCount: apiSummary.negativeBalanceCount || 0,
   };
 
   const handleExport = () => {
@@ -270,12 +241,12 @@ export default function LeaveBalanceReport() {
 
         {/* ---------- KPI cards ---------- */}
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 mb-5">
-          <KpiCard label="Total EL liability" value="6,412" unit="d" sub={`Encashment value ₹${fmtINR(summary.encashmentValue / 1000)}K`} iconClass="bg-emerald-500" icon={<FiClock className="w-3.5 h-3.5 text-white" />} />
-          <KpiCard label="Avg. CL balance" value={String(summary.avgCLBalance ?? 5.8)} unit="d" sub={`of ${(summary.clQuota ?? 12)} alloted`} iconClass="bg-emerald-500" icon={<FiClock className="w-3.5 h-3.5 text-white" />} />
-          <KpiCard label="Avg. SL balance" value={String(summary.avgSLBalance ?? 7.1)} unit="d" sub={`of ${(summary.slQuota ?? 12)} alloted`} iconClass="bg-orange-500" icon={<FiClock className="w-3.5 h-3.5 text-white" />} />
-          <KpiCard label="Comp-off balance" value={String(summary.compoffBalance ?? 214)} unit="d" sub={`${summary.compoffExpiring ?? 36} expiring ≤ 30 days`} iconClass="bg-lime-500" icon={<FiClock className="w-3.5 h-3.5 text-white" />} />
-          <KpiCard label="Zero balance" value={String(summary.zeroBalanceCount ?? 27)} sub="employees with 0, CIL ≥ 0" iconClass="bg-amber-400" icon={<FiAlertTriangle className="w-3.5 h-3.5 text-white" />} />
-          <KpiCard label="Negative balance" value={String(summary.negativeBalanceCount ?? 4)} sub="advance leave granted" iconClass="bg-rose-500" icon={<FiTrendingDown className="w-3.5 h-3.5 text-white" />} />
+          <KpiCard label="Total EL liability" value={summary.totalELBalance > 0 ? summary.totalELBalance.toLocaleString() : '—'} unit="d" sub={summary.encashmentValue > 0 ? `Encashment value ₹${fmtINR(summary.encashmentValue / 1000)}K` : 'No data'} iconClass="bg-emerald-500" icon={<FiClock className="w-3.5 h-3.5 text-white" />} />
+          <KpiCard label="Avg. CL balance" value={summary.avgCLBalance !== null ? String(summary.avgCLBalance) : '—'} unit="d" sub={summary.clQuota > 0 ? `of ${summary.clQuota} alloted` : 'No data'} iconClass="bg-emerald-500" icon={<FiClock className="w-3.5 h-3.5 text-white" />} />
+          <KpiCard label="Avg. SL balance" value={summary.avgSLBalance !== null ? String(summary.avgSLBalance) : '—'} unit="d" sub={summary.slQuota > 0 ? `of ${summary.slQuota} alloted` : 'No data'} iconClass="bg-orange-500" icon={<FiClock className="w-3.5 h-3.5 text-white" />} />
+          <KpiCard label="Comp-off balance" value={summary.compoffBalance > 0 ? String(summary.compoffBalance) : '—'} unit="d" sub={summary.compoffExpiring > 0 ? `${summary.compoffExpiring} expiring ≤ 30 days` : 'No data'} iconClass="bg-lime-500" icon={<FiClock className="w-3.5 h-3.5 text-white" />} />
+          <KpiCard label="Zero balance" value={String(summary.zeroBalanceCount)} sub="employees with 0" iconClass="bg-amber-400" icon={<FiAlertTriangle className="w-3.5 h-3.5 text-white" />} />
+          <KpiCard label="Negative balance" value={String(summary.negativeBalanceCount)} sub="advance leave granted" iconClass="bg-rose-500" icon={<FiTrendingDown className="w-3.5 h-3.5 text-white" />} />
         </div>
 
         {/* ---------- table ---------- */}
