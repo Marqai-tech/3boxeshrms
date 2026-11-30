@@ -40,6 +40,7 @@ export async function GET(request: Request) {
 
     const userId = decoded.userId as string;
     const tenantId = decoded.tenantId as string | undefined;
+    const jwtEmail = decoded.email as string | undefined;
     const tenantSlug = request.headers.get('x-tenant-slug') || '';
     const jwtRole = (decoded.role as string) || '';
     const cacheKey = `${userId}:${request.headers.get('host') || ''}:${jwtRole}`;
@@ -150,6 +151,28 @@ export async function GET(request: Request) {
         } catch (tenantLookupErr) {
           console.error('[Auth/Me] Tenant DB lookup failed:', tenantLookupErr);
         }
+      }
+    }
+
+    // ─── Email-based fallback (Bug fix: JWT userId from tenant DB doesn't
+    // exist in platform DB, and tenant DB lookup might fail silently).
+    // If we still don't have a user but the JWT has an email, try finding
+    // the User by email in the platform DB. This handles the case where
+    // the login API found the User in a tenant DB (different userId) but
+    // /api/auth/me can't find that userId in the platform DB.
+    if (!user && jwtEmail) {
+      try {
+        const emailUser = await platformDb.user.findUnique({
+          where: { email: jwtEmail },
+          select: { ...userSelectCore, tenant: { select: { id: true, name: true, slug: true, plan: true, currency: true, timezone: true, logo: true, status: true } } },
+        });
+        if (emailUser) {
+          user = emailUser;
+          db = platformDb;
+          console.log(`[Auth/Me] User found via email fallback: ${jwtEmail} (platform DB userId: ${emailUser.id})`);
+        }
+      } catch (emailErr) {
+        console.warn('[Auth/Me] Email fallback failed:', emailErr);
       }
     }
 
