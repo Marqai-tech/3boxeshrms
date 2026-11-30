@@ -283,24 +283,40 @@ export default function BulkPolicyMappingPage() {
     setLoadingEmployees(true);
     try {
       const cid = effectiveCompanyId;
+      // Fetch employees with companyId filter
       const url = `/api/employees?limit=200${cid ? `&companyId=${cid}` : ''}${scopeQueryStr ? `&${scopeQueryStr}` : ''}`;
       const r = await fetch(url, { headers: getAuthHeaders() });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
       const rawEmps = j.employees || j.data || [];
-      // Transform to EmployeeRow format
-      const rows: EmployeeRow[] = rawEmps.map((e: any) => ({
-        id: e.id,
-        empCode: e.employeeId || '—',
-        name: `${e.firstName || ''} ${e.lastName || ''}`.trim() || 'Unknown',
-        email: e.email || '',
-        designation: e.designation?.title || e.designation?.name || '—',
-        department: e.department?.name || '—',
-        location: e.branch?.name || e.location || '—',
-        employeeStatus: e.employeeStatus || 'active',
-        status: e.status || 'active',
-        currentPolicy: null, // We don't fetch current policy per leave type anymore
-      }));
+
+      // BUG FIX: Fetch all leave policies so we can resolve each employee's
+      // assigned leavePolicyId to a policy name for display
+      const polRes = await fetch(`/api/policies?category=leave&limit=100`, { headers: getAuthHeaders() }).catch(() => null);
+      const polData = polRes?.ok ? await polRes.json() : {};
+      const allPolicies = polData.data || polData.policies || [];
+      const policyById = new Map<string, { id: string; name: string; ruleCode: string }>();
+      for (const p of allPolicies) {
+        policyById.set(p.id, { id: p.id, name: p.title || p.name || 'Untitled', ruleCode: p.code || '—' });
+      }
+
+      // Transform to EmployeeRow format — resolve currentPolicy from leavePolicyId
+      const rows: EmployeeRow[] = rawEmps.map((e: any) => {
+        const lpId = e.leavePolicyId;
+        const currentPolicy = lpId ? (policyById.get(lpId) || null) : null;
+        return {
+          id: e.id,
+          empCode: e.employeeId || '—',
+          name: `${e.firstName || ''} ${e.lastName || ''}`.trim() || 'Unknown',
+          email: e.email || '',
+          designation: e.designation?.title || e.designation?.name || '—',
+          department: e.department?.name || '—',
+          location: e.branch?.name || e.location || '—',
+          employeeStatus: e.employeeStatus || 'active',
+          status: e.status || 'active',
+          currentPolicy, // Show the employee's currently assigned policy
+        };
+      });
       setEmployees(rows);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed to load employees');
