@@ -379,11 +379,6 @@ export default function InterviewsPage() {
     sendHoldEmail: boolean;
   } | null>(null);
 
-  /* ── inline attendance (replaces the attendance modal) ── */
-  const [attendanceDraft, setAttendanceDraft] = useState<{
-    interviewId: string; candidateAttendance: string; panelAttendance: Record<string, string>;
-  } | null>(null);
-
   /* ── inline replace-panel (uses the existing replace-panel endpoint) ── */
   const [replaceDraft, setReplaceDraft] = useState<{ interviewId: string; oldUserId: string; oldName: string; newUserId: string; reason: string } | null>(null);
   const [panelCandidates, setPanelCandidates] = useState<Array<{ id: string; name: string; email: string; designation: string }>>([]);
@@ -539,7 +534,6 @@ export default function InterviewsPage() {
     } else {
       setExpandedGroupId(g.key);
       setDecisionDraft(null);
-      setAttendanceDraft(null);
       setReplaceDraft(null);
       // pull full feedback detail for every round of this candidate
       g.ivs.forEach(iv => queueMicrotask(() => fetchFeedback(iv.id)));
@@ -557,34 +551,11 @@ export default function InterviewsPage() {
 
   /* ═══════════ actions ═══════════ */
 
-  /* Quick complete (no attendance). */
-  const handleMarkCompleted = async (interviewId: string, withAttendance = false) => {
-    if (!withAttendance) {
-      if (!confirm('Mark this interview as completed? Panel members will be notified to submit feedback.')) return;
-      setActionLoading(interviewId + '-complete');
-      try {
-        const res = await fetch('/api/interviews', {
-          method: 'PATCH',
-          headers: getAuthHeaders(),
-          body: JSON.stringify({ id: interviewId, action: 'mark_completed' }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Failed');
-        toast.success('Interview marked as completed. Panel members notified.');
-        fetchInterviews();
-      } catch (err) {
-        toast.error(err instanceof Error ? err.message : 'Failed');
-      } finally { setActionLoading(null); }
-      return;
-    }
-    // With attendance — open the inline attendance panel instead of a modal.
-    const interview = interviews.find((i) => i.id === interviewId);
-    const initialPanelAttendance: Record<string, string> = {};
-    (interview?.panelMembers || []).forEach((pm) => {
-      if (pm.confirmationStatus === 'accepted') initialPanelAttendance[pm.userId] = 'present';
-    });
-    setAttendanceDraft({ interviewId, candidateAttendance: 'attended', panelAttendance: initialPanelAttendance });
-  };
+  /* NOTE: HR no longer marks interviews completed from this screen (user
+     requirement) — the INTERVIEWER does it from My Interviews ("Mark
+     Completed") and HR is notified instantly, and a round also completes
+     automatically when its panel feedback comes in. The status below updates
+     itself; HR keeps Cancel / Reschedule for exceptions. */
 
   /* NEW LOCKED-2: nudge panel member(s) who haven't submitted feedback yet. */
   const handleSendFeedbackReminder = async (interviewId: string, userId?: string) => {
@@ -603,8 +574,10 @@ export default function InterviewsPage() {
     } finally { setActionLoading(null); }
   };
 
-  /* NEW LOCKED-3: HR writes the consolidated final feedback + decision.
-     It is stored on the interview and delivered to the candidate (portal + email). */
+  /* NEW LOCKED-3: HR writes the consolidated ROUND feedback + decision.
+     It is stored on the interview (one entry per round) and delivered to the
+     candidate (portal + email) once every panel member of that round has
+     submitted their feedback. */
   const handleSendFinalFeedback = async () => {
     if (!finalFeedbackDraft) return;
     if (!finalFeedbackDraft.feedback.trim()) { toast.error('Write the final feedback first'); return; }
@@ -617,7 +590,7 @@ export default function InterviewsPage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed');
-      toast.success('Final feedback sent to the candidate (portal + email)');
+      toast.success('Round feedback sent to the candidate (portal + email)');
       setFinalFeedbackDraft(null);
       fetchInterviews();
     } catch (err) {
@@ -644,31 +617,6 @@ export default function InterviewsPage() {
       toast.success('Interview cancelled. Now schedule the new slot.');
       fetchInterviews();
       setPageTab('schedule');
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed');
-    } finally { setActionLoading(null); }
-  };
-
-  const handleSubmitAttendance = async () => {
-    if (!attendanceDraft) return;
-    setActionLoading(attendanceDraft.interviewId + '-complete');
-    try {
-      const panelArray = Object.entries(attendanceDraft.panelAttendance).map(([userId, attendance]) => ({ userId, attendance }));
-      const res = await fetch('/api/interviews', {
-        method: 'PATCH',
-        headers: getAuthHeaders(),
-        body: JSON.stringify({
-          id: attendanceDraft.interviewId,
-          action: 'mark_completed',
-          candidateAttendance: attendanceDraft.candidateAttendance,
-          panelAttendance: panelArray,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed');
-      toast.success('Interview marked as completed with attendance recorded.');
-      setAttendanceDraft(null);
-      fetchInterviews();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed');
     } finally { setActionLoading(null); }
@@ -1315,10 +1263,8 @@ export default function InterviewsPage() {
                           const curRound = Number(interview.round || 1);
                           const evalAreas = parseEvalAreas(interview.evaluationAreas);
                           const myDraft = decisionDraft?.interviewId === interview.id ? decisionDraft : null;
-                          const myAttendance = attendanceDraft?.interviewId === interview.id ? attendanceDraft : null;
                           const st = STATUS_META[interview.status] || { label: interview.status, badge: 'bg-slate-100 text-slate-600 border-slate-200', border: 'border-l-slate-300' };
                           const wchip = whenChip(interview.date, interview.time);
-                          const canComplete = interview.status === 'scheduled';
                           // Dynamic panel-acceptance state (pending X of Y ↔ completed)
                           const accCount = pm.filter(p => p.confirmationStatus === 'accepted').length;
                           const decCount = pm.filter(p => p.confirmationStatus === 'declined').length;
@@ -1353,18 +1299,14 @@ export default function InterviewsPage() {
                             {interview.hrDecision && (
                               <span className="inline-flex items-center rounded-md border border-teal-200 bg-teal-50 px-1.5 py-0.5 text-[10px] font-bold text-teal-700">{DECISION_LABELS[interview.hrDecision] || interview.hrDecision}</span>
                             )}
-                            <div className="ml-auto flex items-center gap-1.5">
-                              {canComplete && (
-                                <button
-                                  onClick={() => handleMarkCompleted(interview.id)}
-                                  disabled={actionLoading === interview.id + '-complete'}
-                                  title="Mark this round completed"
-                                  className="h-[26px] px-2.5 rounded-[7px] border border-slate-300 bg-white inline-flex items-center gap-1 text-[10.5px] font-bold text-slate-600 hover:border-green-500 hover:text-green-700 hover:bg-green-50 transition disabled:opacity-40"
-                                >
-                                  <FiCheckCircle className="w-3 h-3" /> {actionLoading === interview.id + '-complete' ? 'Marking…' : 'Complete'}
-                                </button>
-                              )}
-                            </div>
+                            {/* Interviewer-driven completion: the round completes from the
+                                interviewer's My Interviews tab (or automatically on feedback).
+                                HR sees the status here update itself — no HR-side button. */}
+                            {interview.status === 'scheduled' && (
+                              <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-500">
+                                <FiClock className="w-2.5 h-2.5" /> awaits interviewer &quot;Mark Completed&quot;
+                              </span>
+                            )}
                           </div>
                           <div className="grid gap-3 p-3 lg:grid-cols-3">
                               {/* ── card 1: interview & plan ── */}
@@ -1451,7 +1393,7 @@ export default function InterviewsPage() {
                                   </span>
                                 </h4>
                                 {pm.length === 0 && <p className="text-[11.5px] text-slate-400">No panel members assigned.</p>}
-                                {pm.map(p => {
+                                {pm.map((p, pmIdx) => {
                                   const fb = feedbackList.find(f => f.userId === p.userId);
                                   const replaceUi = replaceDraft?.interviewId === interview.id && replaceDraft.oldUserId === p.userId;
                                   return (
@@ -1464,17 +1406,22 @@ export default function InterviewsPage() {
                                           </p>
                                           <p className="text-[10px] text-slate-400 truncate">{p.designation} · {p.email}</p>
                                         </div>
+                                        {/* Per-panelist feedback tracking: "Feedback 1 Completed",
+                                            "Feedback 2 Pending" — HR sends the round feedback only
+                                            when every numbered feedback is in. */}
+                                        <span className="inline-flex rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[9.5px] font-extrabold text-slate-500 shrink-0" title={`Feedback ${pmIdx + 1} of ${pm.length} for this round`}>
+                                          FB{pmIdx + 1}
+                                        </span>
                                         <span className={`inline-flex rounded-md border px-1.5 py-0.5 text-[9.5px] font-extrabold shrink-0 ${CONFIRM_META[p.confirmationStatus]?.cls || 'bg-slate-100 text-slate-600 border-slate-200'}`}>
                                           {CONFIRM_META[p.confirmationStatus]?.label || p.confirmationStatus}
                                         </span>
-                                        {p.hasFeedback && p.feedbackRating != null && (
-                                          <span className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[9.5px] font-extrabold shrink-0 ${REC_META[p.feedbackRecommendation || '']?.cls || 'bg-slate-100 text-slate-600 border-slate-200'}`}>
-                                            <FiStar className="w-2.5 h-2.5" />{p.feedbackRating}/5 · {REC_META[p.feedbackRecommendation || '']?.label || 'Feedback'}
+                                        {p.hasFeedback ? (
+                                          <span className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[9.5px] font-extrabold shrink-0 ${REC_META[p.feedbackRecommendation || '']?.cls || 'bg-green-50 text-green-700 border-green-200'}`}>
+                                            <FiCheck className="w-2.5 h-2.5" />Feedback {pmIdx + 1} completed{p.feedbackRating != null ? ` · ${p.feedbackRating}/5` : ''}{REC_META[p.feedbackRecommendation || ''] ? ` · ${REC_META[p.feedbackRecommendation || '']!.label}` : ''}
                                           </span>
-                                        )}
-                                        {!p.hasFeedback && (
+                                        ) : (
                                           <span className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[9.5px] font-extrabold text-amber-700 shrink-0">
-                                            <FiClock className="w-2.5 h-2.5" />Feedback Pending
+                                            <FiClock className="w-2.5 h-2.5" />Feedback {pmIdx + 1} pending
                                           </span>
                                         )}
                                         {!p.hasFeedback && (
@@ -1563,21 +1510,9 @@ export default function InterviewsPage() {
                                 <h4 className={SECTION_TITLE}><FiCheckCircle className="w-3 h-3 text-green-600" /> Actions &amp; Decision</h4>
 
                                 {interview.status === 'scheduled' && (
-                                  <>
-                                    <button
-                                      onClick={() => handleMarkCompleted(interview.id)}
-                                      disabled={actionLoading === interview.id + '-complete'}
-                                      className={BTN_PRI + ' w-full mb-1.5'}
-                                    >
-                                      <FiCheckCircle className="w-3 h-3" /> {actionLoading === interview.id + '-complete' ? 'Marking…' : 'Mark Completed'}
-                                    </button>
-                                    <button
-                                      onClick={() => handleMarkCompleted(interview.id, true)}
-                                      className={BTN_GHOST + ' w-full mb-1.5'}
-                                    >
-                                      <FiCalendar className="w-3 h-3" /> Complete + Attendance
-                                    </button>
-                                  </>
+                                  <p className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 mb-2 text-[10.5px] text-slate-500 leading-relaxed">
+                                    <b className="text-slate-700">Completion is interviewer-driven:</b> the assigned interviewer marks the session done from <b>My Interviews</b> (or the round completes automatically when feedback comes in). You are notified the moment it happens — this status updates itself.
+                                  </p>
                                 )}
 
                                 {/* NEW LOCKED-4: Reschedule = CANCEL first, then schedule fresh.
@@ -1594,13 +1529,13 @@ export default function InterviewsPage() {
                                   </button>
                                 )}
 
-                                {/* NEW LOCKED-3: HR final feedback — written by HR, delivered to the
-                                    candidate in the portal and by email. Individual interviewer
-                                    feedbacks stay internal. GATED: unlocks only when every panel
-                                    member has submitted their feedback. */}
+                                {/* NEW per-round flow: HR writes the consolidated feedback for
+                                    THIS round and sends it to the candidate (portal + email)
+                                    once every panel member of the round has submitted.
+                                    Every round's feedback goes to the candidate separately. */}
                                 {(interview.status === 'completed' || interview.status === 'scheduled' || interview.status === 'rescheduled') && (
                                   <div className="rounded-lg border border-teal-200 bg-teal-50/50 px-2.5 py-2 mb-2">
-                                    <p className="text-[10.5px] font-extrabold uppercase tracking-wide text-teal-800 mb-1">Final Feedback to Candidate</p>
+                                    <p className="text-[10.5px] font-extrabold uppercase tracking-wide text-teal-800 mb-1">Round Feedback to Candidate</p>
                                     <p className="text-[10px] text-teal-700 mb-1.5">
                                       Round {curRound}{planTotal > 0 ? ` of ${planTotal}` : ''}{roundsLeft !== null ? ` — ${roundsLeft === 0 ? 'final round' : `${roundsLeft} round${roundsLeft === 1 ? '' : 's'} left after this`}` : ''}
                                       {' · '}Panel feedback {fbReceived}/{pm.length || 0} received
@@ -1613,7 +1548,7 @@ export default function InterviewsPage() {
                                       </div>
                                     ) : !feedbackAllIn ? (
                                       <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-[10.5px] text-amber-800 leading-relaxed">
-                                        <b>Locked — panel feedback pending:</b> {fbReceived} of {pm.length} interviewers have submitted. The candidate hears nothing until all feedbacks are in. Use <b>Send Reminder</b> to nudge the pending interviewer{pm.length - fbReceived > 1 ? 's' : ''}, then send the consolidated feedback.
+                                        <b>Locked — panel feedback pending:</b> {fbReceived} of {pm.length} interviewers have submitted. The candidate hears nothing until all feedbacks are in. Use <b>Send Reminder</b> to nudge the pending interviewer{pm.length - fbReceived > 1 ? 's' : ''}, then send the round feedback.
                                       </div>
                                     ) : finalFeedbackDraft?.interviewId === interview.id ? (
                                       <div onClick={e => e.stopPropagation()}>
@@ -1642,50 +1577,9 @@ export default function InterviewsPage() {
                                         onClick={e => { e.stopPropagation(); setFinalFeedbackDraft({ interviewId: interview.id, decision: 'cleared', feedback: '' }); }}
                                         className={BTN_GHOST + ' w-full'}
                                       >
-                                        <FiUser className="w-3 h-3" /> Write &amp; Send Final Feedback
+                                        <FiUser className="w-3 h-3" /> Write &amp; Send Round Feedback
                                       </button>
                                     )}
-                                  </div>
-                                )}
-
-                                {/* inline attendance panel */}
-                                {myAttendance && (
-                                  <div className="rounded-lg border border-green-200 bg-green-50/60 p-2.5 mb-2">
-                                    <p className="text-[10.5px] font-extrabold uppercase tracking-wide text-slate-600 mb-1.5">Attendance</p>
-                                    <label className="block text-[10.5px] font-bold text-slate-600 mb-1">Candidate</label>
-                                    <div className="flex gap-1.5 mb-2">
-                                      {[['attended', 'Attended'], ['late', 'Late'], ['no_show', 'No-show'], ['reschedule_required', 'Needs reschedule']].map(([v, lab]) => (
-                                        <button
-                                          key={v}
-                                          onClick={() => setAttendanceDraft({ ...myAttendance, candidateAttendance: v })}
-                                          className={`flex-1 rounded-[7px] border px-1 py-1 text-[10px] font-bold transition ${myAttendance.candidateAttendance === v ? 'bg-green-600 border-green-600 text-white' : 'bg-white border-slate-300 text-slate-600 hover:border-green-400'}`}
-                                        >
-                                          {lab}
-                                        </button>
-                                      ))}
-                                    </div>
-                                    <label className="block text-[10.5px] font-bold text-slate-600 mb-1">Panel</label>
-                                    {pm.filter(p => p.confirmationStatus === 'accepted').map(p => (
-                                      <div key={p.id} className="flex items-center gap-2 mb-1.5">
-                                        <span className="text-[10.5px] text-slate-600 flex-1 truncate">{p.name}</span>
-                                        <select
-                                          value={myAttendance.panelAttendance[p.userId] || 'present'}
-                                          onChange={e => setAttendanceDraft({ ...myAttendance, panelAttendance: { ...myAttendance.panelAttendance, [p.userId]: e.target.value } })}
-                                          className={FILTER_CLS}
-                                        >
-                                          <option value="present">Present</option>
-                                          <option value="late">Late</option>
-                                          <option value="absent">Absent</option>
-                                          <option value="replacement_joined">Replacement</option>
-                                        </select>
-                                      </div>
-                                    ))}
-                                    <div className="flex gap-2 justify-end mt-2">
-                                      <button onClick={() => setAttendanceDraft(null)} className={BTN_GHOST}>Cancel</button>
-                                      <button onClick={handleSubmitAttendance} disabled={actionLoading === interview.id + '-complete'} className={BTN_PRI}>
-                                        <FiCheck className="w-3 h-3" /> Save + Complete
-                                      </button>
-                                    </div>
                                   </div>
                                 )}
 

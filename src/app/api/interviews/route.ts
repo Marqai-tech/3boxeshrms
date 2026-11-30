@@ -167,6 +167,20 @@ export async function GET(req: NextRequest) {
           feedbackRating: pm.feedbackRating,
           feedbackRecommendation: pm.feedbackRecommendation,
         }));
+        // UX fix (My Interviews tab): mark the caller's OWN panel row. The UI
+        // used to match panel members by platform/tenant user id and email —
+        // when the two User copies disagree the lookup failed and the
+        // Accept/Decline/Different-time buttons stayed visible even after the
+        // response was saved. The server now resolves the identity exactly
+        // like the accept endpoint does (id first, then email), so the UI
+        // always knows which row is "me".
+        if (scope === 'mine') {
+          const myEmailNorm = String(decoded.email || '').toLowerCase().trim();
+          for (const pmObj of interview.panelMembers) {
+            pmObj.isMe = (!!decoded.userId && pmObj.userId === decoded.userId) ||
+              (!!myEmailNorm && !!pmObj.email && String(pmObj.email).toLowerCase() === myEmailNorm);
+          }
+        }
       } catch {
         interview.panelMembers = [];
       }
@@ -847,36 +861,12 @@ export async function PATCH(req: NextRequest) {
         }
       } catch {}
 
-      // GAP FIX #4: Notify the CANDIDATE of reschedule (was missing)
-      try {
-        if (decoded.tenantId) {
-          const interviewRow = await db.$queryRawUnsafe(
-            `SELECT ja."candidateName", ja."candidateEmail", jp."title" AS "jobTitle", i."mode" AS "interviewMode"
-             FROM "Interview" i
-             JOIN "JobApplication" ja ON ja."id" = i."jobApplicationId"
-             LEFT JOIN "JobPosting" jp ON jp."id" = ja."jobPostingId"
-             WHERE i."id" = $1 LIMIT 1`, id,
-          ) as any[];
-          if (interviewRow[0]?.candidateEmail) {
-            await sendConfiguredEmail({
-              db, tenantId: decoded.tenantId as string,
-              module: 'recruitment', eventKey: 'recruitment.interview.candidate_decision',
-              to: interviewRow[0].candidateEmail,
-              toName: interviewRow[0].candidateName || undefined,
-              vars: {
-                Decision: 'rescheduled',
-                Job_Title: interviewRow[0].jobTitle || 'the position',
-                Interview_Date: String(newDate),
-                Interview_Time: String(newTime || 'TBD'),
-                Interview_Mode: interviewRow[0].interviewMode || 'TBD',
-                Portal_Url: `${process.env.NEXT_PUBLIC_APP_URL || ''}/candidate-portal/interviews`,
-              },
-              entityType: 'interview', entityId: id, entityLink: '/recruitment',
-              status: 'info',
-            }).catch(() => null);
-          }
-        }
-      } catch {}
+      // FLOW RULE (user requirement): the candidate is NOT emailed on
+      // reschedule. Panel confirmations were reset to pending above, and the
+      // candidate hears about the new schedule only after every interviewer
+      // has accepted — the accept-decline endpoint sends that email the
+      // moment full panel acceptance is reached (same rule as fresh
+      // scheduling, for every round).
 
       // Audit log
       await db.auditLog.create({
@@ -1340,6 +1330,35 @@ export async function PATCH(req: NextRequest) {
             message: `The interview with ${detail.candidateName || 'the candidate'} (${detail.jobTitle || 'position'}) on ${detail.date ? new Date(detail.date).toLocaleDateString() : 'TBD'} at ${detail.time || 'TBD'} has been marked as completed. Please submit your feedback now.`,
             type: 'info', category: 'recruitment', link: '/my-interviews',
           }).catch(() => null);
+        }
+
+        // 4b) The "complete interview" update comes FROM THE INTERVIEWER —
+        // when a panel member (not HR) marked the session done, notify every
+        // HR user immediately (in-app + email) so the update reaches HR
+        // without any manual HR-side action.
+        if (callerPanelUserId) {
+          const hrUsers = await db.user.findMany({
+            where: { role: { in: HR_ROLES }, status: 'active' },
+            select: { id: true, email: true },
+          }).catch(() => [] as Array<{ id: string; email: string | null }>);
+          const who = String(decoded.name || decoded.email || 'The interviewer');
+          const whenStr = detail.date ? new Date(detail.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'TBD';
+          const cand = detail.candidateName || 'the candidate';
+          const role = detail.jobTitle || 'position';
+          for (const hr of hrUsers) {
+            const notif = await createNotification({
+              tenantId: decoded.tenantId as string, userId: hr.id,
+              title: `Interview completed by ${who} — ${cand}`,
+              message: `${who} marked the interview with ${cand} (${role}) on ${whenStr} at ${detail.time || 'TBD'} as completed. The round status updated automatically on Interview Management — panel feedback is collected next.`,
+              type: 'success', category: 'recruitment', link: '/interviews',
+            }).catch(() => null);
+            if (notif?.id && hr.email) {
+              await sendNotificationEmail(db, decoded.tenantId as string, notif, hr.email,
+                `Interview completed by ${who} — ${cand}`,
+                `<p><b>${who}</b> marked the interview completed — candidate <b>${cand}</b> (${role}), ${whenStr} at ${detail.time || 'TBD'}.</p><p>The status updated automatically on the Interview Management screen; no manual HR action is needed. Panel members have been asked to submit their feedback, after which you can send the round feedback to the candidate.</p>`,
+              ).catch(() => null);
+            }
+          }
         }
       } catch { /* non-fatal */ }
 

@@ -353,7 +353,9 @@ export async function POST(
       },
     }).catch(() => null);
 
-    // GAP FIX #5: Notify HR when a panel member submits feedback
+    // GAP FIX #5: Notify HR when a panel member submits feedback — with the
+    // candidate, round and the running feedback count so HR knows exactly
+    // where the round stands (e.g. "Feedback 1 of 2 received").
     try {
       if (decoded.tenantId) {
         const hrUsers = await db.user.findMany({
@@ -365,11 +367,39 @@ export async function POST(
         // feedback-submitted notifications. Removed per user instruction —
         // every active HR user receives the feedback notification.
 
+        // Context for the notification: candidate, round, panel progress.
+        let candName = '';
+        let roundNo = 1;
+        let fbCount = 0;
+        let panelTotal = 0;
+        try {
+          const ctxRows = await db.$queryRawUnsafe(
+            `SELECT ja."candidateName", i."round",
+                    (SELECT COUNT(*) FROM "InterviewPanelMember" pm WHERE pm."interviewId" = i."id") AS "panelTotal",
+                    (SELECT COUNT(*) FROM "InterviewFeedback" f WHERE f."interviewId" = i."id") AS "fbCount"
+               FROM "Interview" i
+               JOIN "JobApplication" ja ON ja."id" = i."jobApplicationId"
+              WHERE i."id" = $1 LIMIT 1`,
+            id,
+          ) as Array<{ candidateName: string | null; round: number | null; panelTotal: number | string; fbCount: number | string }>;
+          candName = ctxRows[0]?.candidateName || '';
+          roundNo = Number(ctxRows[0]?.round || 1);
+          panelTotal = Number(ctxRows[0]?.panelTotal || 0);
+          fbCount = Number(ctxRows[0]?.fbCount || 0);
+        } catch { /* non-fatal — fall back to the generic message */ }
+        const who = decoded.name || decoded.email || 'A panel member';
+        const subject = candName
+          ? `Feedback ${fbCount}${panelTotal ? ` of ${panelTotal}` : ''} received — ${candName} (Round ${roundNo})`
+          : 'Interview Feedback Submitted';
+        const body = candName
+          ? `${who} submitted feedback for ${candName} — Round ${roundNo}. Panel progress: ${fbCount}${panelTotal ? ` of ${panelTotal}` : ''} feedback${fbCount === 1 && panelTotal !== 1 ? 's' : ''} received. The round is marked completed; once every interviewer's feedback is in you can send the round feedback to the candidate from Interview Management.`
+          : `A panel member has submitted feedback for interview ${id}. Rating: ${rating || 'N/A'}, Recommendation: ${finalRecommendation}.`;
+
         for (const hr of hrUsers) {
           await createNotification({
             tenantId: decoded.tenantId as string, userId: hr.id,
-            title: 'Interview Feedback Submitted',
-            message: `A panel member has submitted feedback for interview ${id}. Rating: ${rating || 'N/A'}, Recommendation: ${finalRecommendation}.`,
+            title: subject,
+            message: body,
             type: 'info', category: 'recruitment', link: '/interviews',
           }).catch(() => null);
         }

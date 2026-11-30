@@ -39,6 +39,11 @@ interface PanelMember {
   hasFeedback?: boolean;
   feedbackRating?: number | null;
   feedbackRecommendation?: string | null;
+  /** Server-resolved "this row is the signed-in interviewer" (id, then email —
+      the same resolution the accept endpoint uses). When platform/tenant user
+      copies disagree, this is the ONLY reliable match, and it is what keeps
+      the Accept/Decline buttons in sync after responding. */
+  isMe?: boolean;
 }
 
 interface Interview {
@@ -225,13 +230,16 @@ export default function MyInterviewsPage({ embedded = false }: { embedded?: bool
 
   useEffect(() => { queueMicrotask(() => fetchInterviews()); }, [fetchInterviews]);
 
-  /* My panel-member record on an interview. Primary match is the user id;
-     email is a safety net for tenants where the platform User copy and the
-     tenant User copy carry different ids for the same person. */
-  const myPanel = (i: Interview) => i.panelMembers?.find(p =>
-    p.userId === user?.id ||
-    (!!user?.email && !!p.email && p.email.toLowerCase() === user.email.toLowerCase())
-  );
+  /* My panel-member record on an interview. The server now flags the caller's
+     own row (isMe — resolved by id then email, exactly like the accept
+     endpoint); the local id/email match remains as a fallback for rows the
+     server could not resolve (e.g. legacy string panels). */
+  const myPanel = (i: Interview) =>
+    i.panelMembers?.find(p => p.isMe) ||
+    i.panelMembers?.find(p =>
+      p.userId === user?.id ||
+      (!!user?.email && !!p.email && p.email.toLowerCase() === user.email.toLowerCase())
+    );
   const myStatus = (i: Interview) => myPanel(i)?.confirmationStatus || 'pending';
 
   /* ── actions ── */
@@ -247,6 +255,20 @@ export default function MyInterviewsPage({ embedded = false }: { embedded?: bool
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed');
       toast.success(action === 'accept' ? 'Interview accepted' : `Interview ${action === 'decline' ? 'declined' : 'reschedule requested'}`);
+      // Optimistic in-place update — the Accept/Decline/Different-time buttons
+      // must disappear the moment the server confirms the response (the
+      // reported bug: toast said accepted but the row kept showing the
+      // buttons). The new status comes straight from the API response, and
+      // the refetch below reconciles everything else (panel counts etc.).
+      const newStatus = (data.status || (action === 'accept' ? 'accepted' : action === 'decline' ? 'declined' : 'requested_reschedule')) as PanelMember['confirmationStatus'];
+      setInterviews(prev => prev.map(iv => {
+        if (iv.id !== interviewId) return iv;
+        const members = iv.panelMembers || [];
+        const target = members.find(p => p.isMe) ||
+          members.find(p => p.userId === user?.id || (!!user?.email && !!p.email && p.email.toLowerCase() === user.email.toLowerCase()));
+        if (!target) return iv; // server isMe marking will fix the row on refetch
+        return { ...iv, panelMembers: members.map(pm => pm === target ? { ...pm, confirmationStatus: newStatus, respondedAt: new Date().toISOString() } : pm) };
+      }));
       setReasonDraft(null);
       fetchInterviews();
     } catch (err) {
@@ -575,7 +597,10 @@ export default function MyInterviewsPage({ embedded = false }: { embedded?: bool
                 const myst = myStatus(interview);
                 const mine = myPanel(interview);
                 const isOpen = expandedId === interview.id;
-                const canRespond = interview.status === 'scheduled' && myst === 'pending';
+                // Rescheduled interviews reset every panel confirmation to
+                // pending — the interviewer must be able to re-respond there
+                // too, otherwise the Accept/Decline buttons never come back.
+                const canRespond = (interview.status === 'scheduled' || interview.status === 'rescheduled') && myst === 'pending';
                 // LOCKED-1: the feedback form must always be reachable once the
                 // interview has actually happened — accepted members, completed
                 // interviews AND interviews whose scheduled time has passed.

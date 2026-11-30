@@ -470,31 +470,15 @@ export async function recordHrDecision(ctx: DecisionContext): Promise<DecisionRe
         ).catch(() => null);
       }
 
-      // Email the candidate — a specific "next round" email. NOT the generic
-      // "interview scheduled" email (avoids duplicate-email issue when the
-      // Interview POST path also dispatches one).
       const dateStr = new Date(nextRound.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
       const timeStr = nextRound.time || 'TBD';
-      const modeStr = nextRound.location ? `Offline — ${nextRound.location}`
-        : nextRound.meetingUrl ? `Online — ${nextRound.meetingUrl}` : 'TBD';
-      emailResult = await emailToCandidate(
-        `Selected for Next Round — ${candidateName} — ${jobTitle} (Round ${nextRoundNumber})`,
-        `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;padding:20px;">
-          <h2 style="color:#10b981;">You have been selected for the next interview round</h2>
-          <p>Dear ${candidateName},</p>
-          <p>Congratulations — you have been selected for the <strong>Round ${nextRoundNumber}</strong> interview for the <strong>${jobTitle}</strong> position.</p>
-          <table style="width:100%;border-collapse:collapse;margin:16px 0;font-size:14px;">
-            <tr><td style="padding:8px 12px;background:#f1f5f9;color:#475569;font-weight:600;width:35%;">Round</td><td style="padding:8px 12px;">${nextRoundNumber}</td></tr>
-            <tr><td style="padding:8px 12px;background:#f1f5f9;color:#475569;font-weight:600;">Date</td><td style="padding:8px 12px;">${dateStr}</td></tr>
-            <tr><td style="padding:8px 12px;background:#f1f5f9;color:#475569;font-weight:600;">Time</td><td style="padding:8px 12px;">${timeStr}</td></tr>
-            <tr><td style="padding:8px 12px;background:#f1f5f9;color:#475569;font-weight:600;">Duration</td><td style="padding:8px 12px;">${nextRound.duration || 60} min</td></tr>
-            <tr><td style="padding:8px 12px;background:#f1f5f9;color:#475569;font-weight:600;">Mode</td><td style="padding:8px 12px;">${modeStr}</td></tr>
-          </table>
-          ${nextRound.meetingUrl ? `<p><a href="${nextRound.meetingUrl}" style="display:inline-block;padding:10px 20px;background:#10b981;color:#fff;text-decoration:none;border-radius:6px;">Join Meeting</a></p>` : ''}
-          <p>Please be available 5 minutes before the scheduled time. A reminder will be sent closer to the interview.</p>
-          <p>Regards,<br/>HR Team</p>
-        </div>`,
-      );
+      // FLOW RULE (user requirement): the candidate is NOT emailed when HR
+      // schedules the next round. The panel must accept first — the
+      // accept-decline endpoint emails the candidate the moment EVERY
+      // interviewer has accepted, and that works identically for every round.
+      // Panel members still get their assignment notification below.
+      emailResult = { sent: false, error: 'deferred_until_panel_accepts' };
+      console.log(`[InterviewDecision] next_round: candidate email DEFERRED until all panel members accept (interview ${newId})`);
 
       // Notify the new panel members via in-app notification (uses the same
       // path as the schedule-interview flow, but with a "Round N" tag).
@@ -577,25 +561,17 @@ export async function recordHrDecision(ctx: DecisionContext): Promise<DecisionRe
 
       const dateStr = new Date(nextRound.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
       const timeStr = nextRound.time || 'TBD';
-      const modeStr = nextRound.location ? `Offline — ${nextRound.location}`
-        : nextRound.meetingUrl ? `Online — ${nextRound.meetingUrl}` : 'TBD';
-      emailResult = await emailToCandidate(
-        `Interview Rescheduled — ${candidateName} — ${jobTitle}`,
-        `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;padding:20px;">
-          <h2 style="color:#4f46e5;">Interview Rescheduled</h2>
-          <p>Dear ${candidateName},</p>
-          <p>Your interview for the <strong>${jobTitle}</strong> position has been rescheduled. The new schedule is below.</p>
-          <table style="width:100%;border-collapse:collapse;margin:16px 0;font-size:14px;">
-            <tr><td style="padding:8px 12px;background:#f1f5f9;color:#475569;font-weight:600;width:35%;">Date</td><td style="padding:8px 12px;">${dateStr}</td></tr>
-            <tr><td style="padding:8px 12px;background:#f1f5f9;color:#475569;font-weight:600;">Time</td><td style="padding:8px 12px;">${timeStr}</td></tr>
-            <tr><td style="padding:8px 12px;background:#f1f5f9;color:#475569;font-weight:600;">Duration</td><td style="padding:8px 12px;">${nextRound.duration || 60} min</td></tr>
-            <tr><td style="padding:8px 12px;background:#f1f5f9;color:#475569;font-weight:600;">Mode</td><td style="padding:8px 12px;">${modeStr}</td></tr>
-          </table>
-          ${nextRound.meetingUrl ? `<p><a href="${nextRound.meetingUrl}" style="display:inline-block;padding:10px 20px;background:#4f46e5;color:#fff;text-decoration:none;border-radius:6px;">Join Meeting</a></p>` : ''}
-          <p>Please be available 5 minutes before the scheduled time.</p>
-          <p>Regards,<br/>HR Team</p>
-        </div>`,
-      );
+
+      // A new time means every panel member re-confirms: reset all panel
+      // statuses to pending so the acceptance gate re-runs and the candidate
+      // email (sent by accept-decline on full acceptance) fires for the new
+      // schedule — per the flow rule, never before the interviewers accept.
+      await db.$executeRawUnsafe(
+        `UPDATE "InterviewPanelMember"
+            SET "status" = 'pending', "reason" = NULL, "respondedAt" = NULL, "updatedAt" = NOW()
+          WHERE "interviewId" = $1`,
+        interviewId,
+      ).catch(() => null);
 
       // Notify the panel members (existing accepted + any new pending) about the reschedule.
       try {
