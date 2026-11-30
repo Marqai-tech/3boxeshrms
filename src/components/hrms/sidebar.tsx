@@ -13,6 +13,7 @@ import {
   ClipboardList,
   CalendarCheck,
   CheckCheck,
+  Handshake,
   UserRound,
   Inbox,
 } from "lucide-react";
@@ -31,6 +32,9 @@ export type Screen =
   | { kind: "req-approval" }
   | { kind: "req-detail"; id: string }
   | { kind: "interviews" }
+  | { kind: "offers" }
+  | { kind: "offer-new" }
+  | { kind: "offer-detail"; id: string }
   | { kind: "portal-jobs" }
   | { kind: "portal-auth" }
   | { kind: "portal-applications" };
@@ -62,6 +66,10 @@ function activeItemFor(screen: Screen): string {
       return "req-approval";
     case "interviews":
       return "interviews";
+    case "offers":
+    case "offer-new":
+    case "offer-detail":
+      return "offers";
     case "portal-jobs":
     case "portal-auth":
       return "portal-jobs";
@@ -228,6 +236,12 @@ export function Sidebar({
         icon={<CalendarCheck className={ICON_CLS} aria-hidden />}
         label="Interviews"
         onClick={() => onNavigate({ kind: "interviews" })}
+      />
+      <NavItem
+        active={active === "offers"}
+        icon={<Handshake className={ICON_CLS} aria-hidden />}
+        label="Offers"
+        onClick={() => onNavigate({ kind: "offers" })}
       />
 
       <div className="my-1 border-t border-slate-100" aria-hidden />

@@ -260,7 +260,7 @@ export function Stat({
   value,
   onClick,
 }: {
-  tone: "green" | "amber" | "teal";
+  tone: "green" | "amber" | "teal" | "slate";
   icon: React.ReactNode;
   label: string;
   value: number;
@@ -270,6 +270,7 @@ export function Stat({
     green: "bg-green-50 [&_.stat-ic]:text-green-600",
     amber: "bg-amber-50 [&_.stat-ic]:text-amber-500",
     teal: "bg-teal-50 [&_.stat-ic]:text-teal-600",
+    slate: "bg-slate-50 [&_.stat-ic]:text-slate-500",
   };
   return (
     <button

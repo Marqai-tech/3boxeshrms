@@ -60,12 +60,14 @@ import { cn } from "@/lib/utils";
 
 type FieldTone = "neutral" | "valid" | "error";
 
+export type { FieldTone };
+
 /**
  * Pristine (empty, untouched, no submit) → neutral.
  * Valid while typing → GREEN immediately.
  * Invalid → RED only once the user blurred the filled field or tried to submit.
  */
-function fieldTone(
+export function fieldTone(
   value: string,
   validate: (v: string) => string | null,
   blurred: boolean,
@@ -89,7 +91,7 @@ const validators = {
   password: (v: string) => (v.length >= 6 ? null : "Use at least 6 characters."),
 };
 
-function PortalInput({
+export function PortalInput({
   tone,
   className,
   ...rest
@@ -113,7 +115,7 @@ function PortalInput({
 }
 
 /** Label + input + tone icon + message row — the single source of field styling. */
-function PortalField({
+export function PortalField({
   label,
   required,
   tone,
@@ -697,7 +699,9 @@ export function PortalJobsScreen({
     if (!q) return true;
     return [p.title, p.department, p.location ?? "", p.employmentType].join(" ").toLowerCase().includes(q);
   });
-  const appliedIds = new Set(applications.map((a) => a.postingId).filter(Boolean) as string[]);
+  const appliedIds = new Set(
+    applications.filter((a) => a.candidateId === session?.id).map((a) => a.postingId).filter(Boolean) as string[],
+  );
   const myApps = applications.filter((a) => a.candidateId === session?.id);
 
   return (

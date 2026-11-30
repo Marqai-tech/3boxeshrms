@@ -9,6 +9,7 @@ import { RequisitionsList } from "@/components/hrms/requisitions-list";
 import { RequisitionDetail } from "@/components/hrms/requisition-detail";
 import { MyApproval } from "@/components/hrms/my-approval";
 import { Interviews } from "@/components/hrms/interviews";
+import { OffersListScreen, OfferDetailScreen, NewOfferScreen, MOCK_OFFERS } from "@/components/hrms/offers";
 import {
   JobsScreen,
   FindCandidateScreen,
@@ -30,6 +31,8 @@ import type {
   PostingRecord,
   RequisitionRecord,
 } from "@/lib/hrms/types";
+import type { OfferRecord } from "@/lib/hrms/offers";
+import { offerActionLabel } from "@/lib/hrms/offers";
 
 const CURRENT_USER = { name: "Priya Sharma", role: "HR Lead · approvals: HR Team / Finance Team", initials: "PS" };
 
@@ -49,6 +52,8 @@ export default function Home() {
   const [portalAuth, setPortalAuth] = React.useState<{ mode: "register" | "login"; startAtVerify?: boolean }>({
     mode: "register",
   });
+  // Offer Management — mock data held in client state (never persisted)
+  const [offers, setOffers] = React.useState<OfferRecord[]>(MOCK_OFFERS);
 
   const refresh = React.useCallback(async () => {
     const res = await fetch("/api/bootstrap", { cache: "no-store" });
@@ -251,6 +256,59 @@ export default function Home() {
     navigate({ kind: "portal-jobs" });
   };
 
+  // ─────────────────────── offer management (mock) actions ───────────────────────
+
+  const createOffer = (offer: OfferRecord) => {
+    setOffers((prev) => [offer, ...prev]);
+    toast.success("Draft offer created.");
+    navigate({ kind: "offer-detail", id: offer.id }, { replace: true });
+  };
+
+  const offerAction = (id: string, action: "send_approval" | "approve_send" | "reject" | "accept" | "decline" | "reopen" | "resend") => {
+    setOffers((prev) =>
+      prev.map((o) => {
+        if (o.id !== id) return o;
+        const nextStatus =
+          action === "send_approval"
+            ? "in_approval"
+            : action === "approve_send"
+              ? "sent"
+              : action === "reject"
+                ? "declined"
+                : action === "accept"
+                  ? "accepted"
+                  : action === "decline"
+                    ? "declined"
+                    : action === "reopen"
+                      ? "draft"
+                      : "sent";
+        const expiryDate = action === "resend" ? new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString() : o.expiryDate;
+        return {
+          ...o,
+          status: nextStatus,
+          expiryDate,
+          updatedAt: new Date().toISOString(),
+          history: [
+            ...o.history,
+            {
+              action: offerActionLabel(action),
+              actor:
+                action === "accept" || action === "decline"
+                  ? o.candidate
+                  : action === "approve_send"
+                    ? "Finance Team (approved)"
+                    : action === "resend"
+                      ? "Priya Sharma (HR Lead)"
+                      : "Priya Sharma (HR Lead)",
+              at: new Date().toISOString(),
+            },
+          ],
+        };
+      }),
+    );
+    toast.success("Offer updated.");
+  };
+
   // ─────────────────────── render ───────────────────────
 
   let content: React.ReactNode = null;
@@ -355,6 +413,36 @@ export default function Home() {
           />
         );
         break;
+
+      case "offers":
+        content = (
+          <OffersListScreen
+            offers={offers}
+            onOpen={(id) => navigate({ kind: "offer-detail", id })}
+            onNew={() => navigate({ kind: "offer-new" })}
+            onBack={goBack}
+          />
+        );
+        break;
+
+      case "offer-new":
+        content = <NewOfferScreen onCreate={createOffer} onBack={goBack} />;
+        break;
+
+      case "offer-detail": {
+        const offer = offers.find((o) => o.id === screen.id);
+        if (!offer) {
+          content = (
+            <Card className="flex flex-col items-start gap-3 p-6">
+              <p className="text-[13px] font-extrabold text-slate-900">Offer not found</p>
+              <BackBtn onClick={goBack} label="Back to offers" />
+            </Card>
+          );
+        } else {
+          content = <OfferDetailScreen offer={offer} onAction={(a) => offerAction(offer.id, a)} onBack={goBack} />;
+        }
+        break;
+      }
 
       case "jobs":
         content = (
