@@ -20,12 +20,16 @@ import { useEffect, useState, useCallback, Fragment } from 'react';
 import {
   FiCalendar, FiClock, FiVideo, FiMapPin, FiUser, FiStar, FiCheck, FiX,
   FiAlertCircle, FiSearch, FiChevronDown,
-  FiCheckCircle, FiExternalLink, FiRefreshCw, FiUserPlus,
+  FiCheckCircle, FiRefreshCw, FiUserPlus, FiFileText,
 } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 import { useAuthStore } from '@/store/authStore';
 import { BackButton } from '@/components/hrms/BackButton';
 import ScheduleScreen from './ScheduleScreen';
+/* Shared candidate-profile slide-over (used by My Interviews too) — opens
+   IN PLACE with the resume and full parsed profile instead of navigating
+   away to the recruitment/Jobs screen. */
+import CandidateProfileDrawer, { type ProfileTarget } from './CandidateProfileDrawer';
 /* The panel-member view — rendered as the "My Interviews" tab inside this
    Interview Management screen (same component the /my-interviews route uses). */
 import MyInterviewsPage from '../my-interviews/page';
@@ -314,6 +318,10 @@ export default function InterviewsPage() {
   /* ── NEW LOCKED-3: HR final feedback composer (goes to the candidate) ── */
   const [finalFeedbackDraft, setFinalFeedbackDraft] = useState<{ interviewId: string; decision: string; feedback: string } | null>(null);
 
+  /* ── Candidate profile slide-over (HR reviews the candidate + resume in
+     place — replaces the old external link that jumped to /recruitment) ── */
+  const [profileTarget, setProfileTarget] = useState<ProfileTarget | null>(null);
+
   /* ── schedule sub-tab: the Schedule Interview screen is a SUB-TAB of this
      page (a full-width page with room for panel conflict details), not a
      right-side drawer/modal.
@@ -402,6 +410,14 @@ export default function InterviewsPage() {
       // pull full feedback detail for every round of this candidate
       g.ivs.forEach(iv => queueMicrotask(() => fetchFeedback(iv.id)));
     }
+  };
+
+  /* Open the candidate profile (with resume) for a whole candidate group —
+     any interview of the group resolves to the same job application. */
+  const openProfileForGroup = (g: CandidateGroup) => {
+    const iv = g.next || g.ivs[0];
+    if (!iv) return;
+    setProfileTarget({ id: iv.id, candidateName: g.candidateName, type: iv.type, round: iv.round });
   };
 
   /* ═══════════ actions ═══════════ */
@@ -913,14 +929,13 @@ export default function InterviewsPage() {
                 {['Candidate', 'Position', 'Rounds', 'Next Interview', 'Feedback', 'Status'].map(h => (
                   <th key={h} className="sticky top-0 z-[2] bg-slate-50 text-left text-[9.5px] font-extrabold uppercase tracking-[0.6px] text-slate-500 px-2.5 py-2 border-b border-slate-200">{h}</th>
                 ))}
-                <th className="sticky top-0 z-[2] bg-slate-50 text-right text-[9.5px] font-extrabold uppercase tracking-[0.6px] text-slate-500 px-2.5 py-2 border-b border-slate-200">Actions</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={8} className="py-14 text-center text-[12px] text-slate-400">Loading interviews…</td></tr>
+                <tr><td colSpan={7} className="py-14 text-center text-[12px] text-slate-400">Loading interviews…</td></tr>
               ) : sortedGroups.length === 0 ? (
-                <tr><td colSpan={8} className="py-14 text-center">
+                <tr><td colSpan={7} className="py-14 text-center">
                   <FiCalendar className="w-9 h-9 text-slate-300 mx-auto mb-2" />
                   <p className="text-[12.5px] font-bold text-slate-600">No candidates match these filters</p>
                   <p className="text-[11px] text-slate-400 mt-1">
@@ -945,14 +960,21 @@ export default function InterviewsPage() {
                       <td className="px-1 py-2 align-middle">
                         <FiChevronDown className={`w-3 h-3 text-slate-400 transition-transform ${isOpen ? 'rotate-180' : '-rotate-90'}`} />
                       </td>
-                      {/* candidate */}
+                      {/* candidate — the name opens the candidate profile
+                          (resume + all details) right here, no navigation */}
                       <td className="px-2.5 py-2">
                         <div className="flex items-center gap-2">
                           <span className={`w-7 h-7 rounded-full bg-gradient-to-br ${avatarColor(g.candidateName || g.key)} text-white text-[10px] font-extrabold flex items-center justify-center shrink-0`}>
                             {initials(g.candidateName)}
                           </span>
                           <div className="min-w-0">
-                            <p className="text-[11.5px] font-bold text-slate-800 truncate">{g.candidateName}</p>
+                            <button
+                              onClick={e => { e.stopPropagation(); openProfileForGroup(g); }}
+                              title="View candidate profile & resume"
+                              className="block max-w-full text-left text-[11.5px] font-bold text-slate-800 hover:text-green-700 hover:underline truncate"
+                            >
+                              {g.candidateName}
+                            </button>
                             <p className="text-[10px] text-slate-400 truncate">{g.candidateEmail || ''}</p>
                           </div>
                         </div>
@@ -1043,22 +1065,10 @@ export default function InterviewsPage() {
                           </span>
                         )}
                       </td>
-                      {/* actions */}
-                      <td className="px-2.5 py-2">
-                        <div className="flex gap-1.5 justify-end" onClick={e => e.stopPropagation()}>
-                          <a
-                            href="/recruitment?tab=candidates"
-                            title="Open Find Candidates"
-                            className="w-[26px] h-[26px] rounded-[7px] border border-slate-300 bg-white flex items-center justify-center text-slate-500 hover:border-green-500 hover:text-green-700 hover:bg-green-50 transition"
-                          >
-                            <FiExternalLink className="w-3 h-3" />
-                          </a>
-                        </div>
-                      </td>
                     </tr>
                     {isOpen && (
                     <tr>
-                      <td colSpan={8} className="p-0 border-b border-slate-200">
+                      <td colSpan={7} className="p-0 border-b border-slate-200">
                         <div className="p-3 space-y-2.5" style={{ background: 'linear-gradient(180deg,#f0fdf4,#ffffff)' }}>
                         {/* candidate summary strip */}
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[10px] border border-green-200 bg-green-50/60 px-3 py-2">
@@ -1072,6 +1082,13 @@ export default function InterviewsPage() {
                               {DECISION_LABELS[g.latestDecision] || g.latestDecision}
                             </span>
                           )}
+                          <button
+                            onClick={e => { e.stopPropagation(); openProfileForGroup(g); }}
+                            className="ml-auto inline-flex items-center gap-1.5 h-[26px] px-2.5 rounded-[7px] bg-white border border-green-300 text-green-700 text-[10.5px] font-extrabold hover:bg-green-100 transition shrink-0"
+                            title="View candidate profile, resume, skills, experience and feedback context"
+                          >
+                            <FiFileText className="w-3 h-3" /> View Candidate Profile
+                          </button>
                         </div>
                         {/* one block per round — everything about this candidate, stacked */}
                         {g.ivs.map(interview => {
@@ -1189,9 +1206,13 @@ export default function InterviewsPage() {
                                   )}
                                 </div>
                                 <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center gap-3">
-                                  <a href="/recruitment?tab=candidates" onClick={e => e.stopPropagation()} className="inline-flex items-center gap-1 text-[10.5px] font-bold text-green-700 hover:underline">
-                                    <FiExternalLink className="w-3 h-3" /> Candidate profile
-                                  </a>
+                                  <button
+                                    onClick={e => { e.stopPropagation(); setProfileTarget({ id: interview.id, candidateName: g.candidateName, type: interview.type, round: interview.round }); }}
+                                    className="inline-flex items-center gap-1 text-[10.5px] font-bold text-green-700 hover:underline"
+                                    title="View candidate profile & resume"
+                                  >
+                                    <FiFileText className="w-3 h-3" /> Candidate profile & resume
+                                  </button>
                                 </div>
                               </div>
 
@@ -1583,10 +1604,17 @@ export default function InterviewsPage() {
         </div>
         <div className="flex items-center justify-between px-3.5 py-1.5 border-t border-slate-200 bg-white text-[10.5px] text-slate-400 shrink-0">
           <span>Showing <b className="text-slate-600">{sortedGroups.length}</b> of <b className="text-slate-600">{allGroups.length}</b> candidates · <b className="text-slate-600">{filteredInterviews.length}</b> interviews{hasActiveFilters ? ' · filtered' : ''}</span>
-          <span>One row per candidate — click to open every round: panel, feedback, and decisions</span>
+          <span>One row per candidate — click the name for the profile & resume, click the row for every round</span>
         </div>
       </div>
 
+      {/* ── Candidate profile slide-over — opens in place (resume, skills,
+          experience, education, certifications) instead of navigating away ── */}
+      <CandidateProfileDrawer
+        open={!!profileTarget}
+        target={profileTarget}
+        onClose={() => setProfileTarget(null)}
+      />
     </div>
   );
 }
