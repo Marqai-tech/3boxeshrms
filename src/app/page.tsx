@@ -10,6 +10,8 @@ import { RequisitionDetail } from "@/components/hrms/requisition-detail";
 import { MyApproval } from "@/components/hrms/my-approval";
 import { Interviews } from "@/components/hrms/interviews";
 import { OffersListScreen, OfferDetailScreen, NewOfferScreen, MOCK_OFFERS } from "@/components/hrms/offers";
+import { TemplatesListScreen, NewTemplateScreen, MOCK_TEMPLATES } from "@/components/hrms/offer-templates";
+import type { OfferTemplate } from "@/lib/hrms/offer-templates";
 import {
   JobsScreen,
   FindCandidateScreen,
@@ -54,6 +56,8 @@ export default function Home() {
   });
   // Offer Management — mock data held in client state (never persisted)
   const [offers, setOffers] = React.useState<OfferRecord[]>(MOCK_OFFERS);
+  const [templates, setTemplates] = React.useState<OfferTemplate[]>(MOCK_TEMPLATES);
+  const [templatePrefill, setTemplatePrefill] = React.useState<OfferTemplate | null>(null);
 
   const refresh = React.useCallback(async () => {
     const res = await fetch("/api/bootstrap", { cache: "no-store" });
@@ -258,10 +262,32 @@ export default function Home() {
 
   // ─────────────────────── offer management (mock) actions ───────────────────────
 
-  const createOffer = (offer: OfferRecord) => {
+  const createOffer = (offer: OfferRecord, templateId?: string) => {
     setOffers((prev) => [offer, ...prev]);
+    if (templateId) {
+      setTemplates((prev) => prev.map((t) => (t.id === templateId ? { ...t, usageCount: t.usageCount + 1 } : t)));
+    }
+    setTemplatePrefill(null);
     toast.success("Draft offer created.");
     navigate({ kind: "offer-detail", id: offer.id }, { replace: true });
+  };
+
+  // ─────────────────────── offer template (mock) actions ───────────────────────
+
+  const createTemplate = (t: OfferTemplate) => {
+    setTemplates((prev) => [t, ...prev]);
+    toast.success("Template created — it now appears on the New Offer form.");
+    navigate({ kind: "offer-templates" }, { replace: true });
+  };
+
+  const deleteTemplate = (id: string) => {
+    setTemplates((prev) => prev.filter((t) => t.id !== id));
+    toast.success("Template deleted.");
+  };
+
+  const useTemplate = (t: OfferTemplate) => {
+    setTemplatePrefill(t);
+    navigate({ kind: "offer-new" });
   };
 
   const offerAction = (id: string, action: "send_approval" | "approve_send" | "reject" | "accept" | "decline" | "reopen" | "resend") => {
@@ -419,14 +445,41 @@ export default function Home() {
           <OffersListScreen
             offers={offers}
             onOpen={(id) => navigate({ kind: "offer-detail", id })}
-            onNew={() => navigate({ kind: "offer-new" })}
+            onNew={() => {
+              setTemplatePrefill(null);
+              navigate({ kind: "offer-new" });
+            }}
+            onTemplates={() => navigate({ kind: "offer-templates" })}
             onBack={goBack}
           />
         );
         break;
 
+      case "offer-templates":
+        content = (
+          <TemplatesListScreen
+            templates={templates}
+            onNew={() => navigate({ kind: "offer-template-new" })}
+            onUse={useTemplate}
+            onDelete={deleteTemplate}
+            onBack={goBack}
+          />
+        );
+        break;
+
+      case "offer-template-new":
+        content = <NewTemplateScreen onCreate={createTemplate} onBack={goBack} />;
+        break;
+
       case "offer-new":
-        content = <NewOfferScreen onCreate={createOffer} onBack={goBack} />;
+        content = (
+          <NewOfferScreen
+            templates={templates}
+            initialTemplate={templatePrefill}
+            onCreate={createOffer}
+            onBack={goBack}
+          />
+        );
         break;
 
       case "offer-detail": {

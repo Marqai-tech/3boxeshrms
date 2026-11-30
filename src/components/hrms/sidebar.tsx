@@ -35,6 +35,8 @@ export type Screen =
   | { kind: "offers" }
   | { kind: "offer-new" }
   | { kind: "offer-detail"; id: string }
+  | { kind: "offer-templates" }
+  | { kind: "offer-template-new" }
   | { kind: "portal-jobs" }
   | { kind: "portal-auth" }
   | { kind: "portal-applications" };
@@ -69,6 +71,8 @@ function activeItemFor(screen: Screen): string {
     case "offers":
     case "offer-new":
     case "offer-detail":
+    case "offer-templates":
+    case "offer-template-new":
       return "offers";
     case "portal-jobs":
     case "portal-auth":

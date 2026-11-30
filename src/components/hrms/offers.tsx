@@ -19,8 +19,13 @@ import {
   Handshake,
   History,
   Inbox,
+  LayoutTemplate,
   Plus,
+  Sparkles,
+  X,
 } from "lucide-react";
+import type { OfferTemplate } from "@/lib/hrms/offer-templates";
+import { DEFAULT_BENEFITS, DEFAULT_DEPARTMENT, DEFAULT_LOCATION } from "@/lib/hrms/offer-templates";
 import {
   BackBtn,
   Badge,
@@ -78,11 +83,13 @@ export function OffersListScreen({
   offers,
   onOpen,
   onNew,
+  onTemplates,
   onBack,
 }: {
   offers: OfferRecord[];
   onOpen: (id: string) => void;
   onNew: () => void;
+  onTemplates: () => void;
   onBack: () => void;
 }) {
   const [filter, setFilter] = React.useState<OfferStatus | "all">("all");
@@ -105,6 +112,9 @@ export function OffersListScreen({
         right={
           <>
             <BackBtn onClick={onBack} label="Back" />
+            <Btn variant="outlineGreen" onClick={onTemplates}>
+              <LayoutTemplate className="h-3.5 w-3.5" aria-hidden /> Templates
+            </Btn>
             <Btn variant="primary" onClick={onNew}>
               <Plus className="h-3.5 w-3.5" aria-hidden /> New Offer
             </Btn>
@@ -358,13 +368,32 @@ type OfferForm = {
   candidate: string;
   email: string;
   position: string;
+  department: string;
   fixed: string;
   variable: string;
+  benefits: string;
   joining: string;
   expiry: string;
   location: string;
   notes: string;
 };
+
+function formFromTemplate(t: OfferTemplate): OfferForm {
+  const expiry = new Date(Date.now() + (t.validDays || 14) * 86400000).toISOString().slice(0, 10);
+  return {
+    candidate: "",
+    email: "",
+    position: t.position,
+    department: t.department,
+    fixed: t.fixed,
+    variable: t.variable === "0" ? "" : t.variable,
+    benefits: t.benefits,
+    joining: "",
+    expiry,
+    location: t.location,
+    notes: t.clauses,
+  };
+}
 
 const required = (v: string) => (v.trim() ? null : "This field is required.");
 const emailOk = (v: string) => (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim().toLowerCase()) ? null : "Enter a valid email address.");
@@ -375,25 +404,42 @@ function toIsoOrNow(v: string): string {
 }
 
 export function NewOfferScreen({
+  templates,
+  initialTemplate,
   onCreate,
   onBack,
 }: {
-  onCreate: (offer: OfferRecord) => void;
+  templates: OfferTemplate[];
+  initialTemplate?: OfferTemplate | null;
+  onCreate: (offer: OfferRecord, templateId?: string) => void;
   onBack: () => void;
 }) {
-  const [values, setValues] = React.useState<OfferForm>({
-    candidate: "",
-    email: "",
-    position: "",
-    fixed: "",
-    variable: "",
-    joining: "",
-    expiry: "",
-    location: "Bangalore-Head Office — Bangalore",
-    notes: "",
-  });
+  const [values, setValues] = React.useState<OfferForm>(() =>
+    initialTemplate
+      ? formFromTemplate(initialTemplate)
+      : {
+          candidate: "",
+          email: "",
+          position: "",
+          department: DEFAULT_DEPARTMENT,
+          fixed: "",
+          variable: "",
+          benefits: DEFAULT_BENEFITS,
+          joining: "",
+          expiry: "",
+          location: DEFAULT_LOCATION,
+          notes: "",
+        },
+  );
+  const [appliedTemplate, setAppliedTemplate] = React.useState<OfferTemplate | null>(initialTemplate ?? null);
   const [blurred, setBlurred] = React.useState<Record<string, boolean>>({});
   const [submitAttempted, setSubmitAttempted] = React.useState(false);
+
+  const applyTemplate = (t: OfferTemplate) => {
+    setValues((v) => ({ ...formFromTemplate(t), candidate: v.candidate, email: v.email }));
+    setAppliedTemplate(t);
+  };
+  const clearTemplate = () => setAppliedTemplate(null);
 
   const set = (k: keyof OfferForm) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setValues((v) => ({ ...v, [k]: e.target.value }));
@@ -411,33 +457,38 @@ export function NewOfferScreen({
     const fixedNum = parseFloat(values.fixed.replace(/[^\d.]/g, "")) || 0;
     const varNum = parseFloat(values.variable.replace(/[^\d.]/g, "")) || 0;
     const total = (fixedNum + varNum).toFixed(1).replace(/\.0$/, "");
-    onCreate({
-      id: `OFF-2026-${String(Math.floor(Math.random() * 900) + 100)}`,
-      candidate: values.candidate.trim(),
-      email: values.email.trim().toLowerCase(),
-      position: values.position.trim(),
-      department: "Finance — TechCorp Global",
-      salary: `₹${total} LPA`,
-      fixed: `₹${fixedNum} LPA`,
-      variable: `₹${varNum} LPA`,
-      benefits: "Health insurance · 18 paid leaves",
-      joiningDate: toIsoOrNow(values.joining),
-      expiryDate: toIsoOrNow(values.expiry),
-      location: values.location,
-      reqNumber: "REQ-2026-0113",
-      status: "draft",
-      notes: values.notes.trim(),
-      history: [{ action: "Offer created", actor: "Priya Sharma (HR Lead)", at: new Date().toISOString() }],
-      updatedAt: new Date().toISOString(),
-    });
+    onCreate(
+      {
+        id: `OFF-2026-${String(Math.floor(Math.random() * 900) + 100)}`,
+        candidate: values.candidate.trim(),
+        email: values.email.trim().toLowerCase(),
+        position: values.position.trim(),
+        department: values.department.trim() || DEFAULT_DEPARTMENT,
+        salary: `₹${total} LPA`,
+        fixed: `₹${fixedNum} LPA`,
+        variable: `₹${varNum} LPA`,
+        benefits: values.benefits.trim() || DEFAULT_BENEFITS,
+        joiningDate: toIsoOrNow(values.joining),
+        expiryDate: toIsoOrNow(values.expiry),
+        location: values.location,
+        reqNumber: "REQ-2026-0113",
+        status: "draft",
+        notes: values.notes.trim(),
+        history: [{ action: "Offer created", actor: "Priya Sharma (HR Lead)", at: new Date().toISOString() }],
+        updatedAt: new Date().toISOString(),
+      },
+      appliedTemplate?.id,
+    );
   };
 
   const t = {
     candidate: tone("candidate", required),
     email: tone("email", emailOk),
     position: tone("position", required),
+    department: tone("department", required),
     fixed: tone("fixed", required),
     variable: "neutral" as FieldTone,
+    benefits: "neutral" as FieldTone,
     joining: tone("joining", dateOk),
     expiry: tone("expiry", dateOk),
     location: "neutral" as FieldTone,
@@ -457,6 +508,40 @@ export function NewOfferScreen({
           <p className="text-[10px] text-slate-400">Saved as a Draft — send it for approval when ready.</p>
         </div>
 
+        {/* start from a template — one-tap prefill */}
+        <div className="flex flex-col gap-2 border-b border-slate-100 bg-slate-50/60 px-4 py-3">
+          <div className="flex items-center gap-1.5">
+            <Sparkles className="h-3.5 w-3.5 flex-none text-green-600" aria-hidden />
+            <Micro>Start from a template</Micro>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Chip on={!appliedTemplate} onClick={clearTemplate}>
+              Blank
+            </Chip>
+            {templates.map((tpl) => (
+              <Chip key={tpl.id} on={appliedTemplate?.id === tpl.id} onClick={() => applyTemplate(tpl)}>
+                {tpl.name}
+              </Chip>
+            ))}
+          </div>
+          {appliedTemplate ? (
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-green-200 bg-green-50 px-3 py-2">
+              <p className="min-w-0 text-[10px] font-bold text-green-800">
+                <span className="truncate">
+                  Using “{appliedTemplate.name}” — position, salary, benefits, validity and clauses are prefilled. Everything stays editable.
+                </span>
+              </p>
+              <button
+                type="button"
+                onClick={clearTemplate}
+                className="flex flex-none items-center gap-1 rounded-md px-2 py-1 text-[10px] font-bold text-green-700 hover:bg-green-100"
+              >
+                <X className="h-3 w-3" aria-hidden /> Clear
+              </button>
+            </div>
+          ) : null}
+        </div>
+
         <div className="grid grid-cols-1 gap-4 px-4 py-4 sm:grid-cols-2">
           <PortalField label="Candidate name" required tone={t.candidate} message={t.candidate === "error" ? required(values.candidate) : null}>
             <PortalInput tone={t.candidate} value={values.candidate} onChange={set("candidate")} onBlur={blur("candidate")} placeholder="e.g. Diya Kapoor" />
@@ -467,6 +552,9 @@ export function NewOfferScreen({
           <PortalField label="Position" required tone={t.position} message={t.position === "error" ? required(values.position) : null}>
             <PortalInput tone={t.position} value={values.position} onChange={set("position")} onBlur={blur("position")} placeholder="e.g. Payroll Analyst" />
           </PortalField>
+          <PortalField label="Department" required tone={t.department} message={t.department === "error" ? required(values.department) : null}>
+            <PortalInput tone={t.department} value={values.department} onBlur={blur("department")} onChange={set("department")} />
+          </PortalField>
           <PortalField label="Location" tone={t.location}>
             <PortalInput tone={t.location} value={values.location} onChange={set("location")} />
           </PortalField>
@@ -475,6 +563,9 @@ export function NewOfferScreen({
           </PortalField>
           <PortalField label="Variable pay (LPA)" tone={t.variable} hint="Optional, e.g. 1.3">
             <PortalInput tone={t.variable} value={values.variable} onChange={set("variable")} placeholder="1.3" />
+          </PortalField>
+          <PortalField label="Benefits" tone={t.benefits} hint="One line shown on the offer.">
+            <PortalInput tone={t.benefits} value={values.benefits} onChange={set("benefits")} />
           </PortalField>
           <PortalField label="Joining date" required tone={t.joining} message={t.joining === "error" ? dateOk(values.joining) : null}>
             <PortalInput tone={t.joining} type="date" value={values.joining} onChange={set("joining")} onBlur={blur("joining")} />
