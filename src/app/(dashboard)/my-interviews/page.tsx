@@ -196,6 +196,7 @@ export default function MyInterviewsPage({ embedded = false }: { embedded?: bool
     newFieldName: string; newFieldValue: string;
   } | null>(null);
   const [submittingFeedback, setSubmittingFeedback] = useState(false);
+  const [markingDone, setMarkingDone] = useState<string | null>(null);
 
   /* Inline reason picker for decline / request-reschedule (replaces window.prompt). */
   const [reasonDraft, setReasonDraft] = useState<{ interviewId: string; action: 'decline' | 'request_reschedule'; reason: string } | null>(null);
@@ -252,6 +253,29 @@ export default function MyInterviewsPage({ embedded = false }: { embedded?: bool
       toast.error(err instanceof Error ? err.message : 'Failed');
     } finally {
       setResponding(null);
+    }
+  };
+
+  /* Issue-2 fix: the INTERVIEWER marks the session done themselves — the
+     server sets status='completed' + candidateAttendance='attended' and
+     records the caller's panel attendance, so HR's screen reflects it
+     automatically (no manual HR update needed). */
+  const handleMarkCompleted = async (interviewId: string) => {
+    setMarkingDone(interviewId);
+    try {
+      const res = await fetch('/api/interviews', {
+        method: 'PATCH',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ id: interviewId, action: 'mark_completed' }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed');
+      toast.success('Interview marked as completed — HR has been updated');
+      fetchInterviews();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed');
+    } finally {
+      setMarkingDone(null);
     }
   };
 
@@ -643,6 +667,11 @@ export default function MyInterviewsPage({ embedded = false }: { embedded?: bool
                             <a href={interview.meetingUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 h-[26px] px-2.5 rounded-[7px] bg-green-600 text-white text-[10.5px] font-bold hover:bg-green-700 transition">
                               <FiVideo className="w-3 h-3" /> Join
                             </a>
+                          )}
+                          {interview.status === 'scheduled' && myst === 'accepted' && (
+                            <button onClick={() => handleMarkCompleted(interview.id)} disabled={markingDone === interview.id} className={BTN_SOFT_GREEN} title="The session happened — mark it completed; HR sees it automatically">
+                              <FiCheck className="w-3 h-3" /> {markingDone === interview.id ? 'Saving…' : 'Mark Completed'}
+                            </button>
                           )}
                           {canFeedback && (
                             <button onClick={() => openFeedbackForm(interview)} className="inline-flex items-center gap-1 h-[26px] px-2.5 rounded-[7px] bg-green-600 text-white text-[10.5px] font-bold hover:bg-green-700 transition">

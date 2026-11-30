@@ -1184,8 +1184,34 @@ export async function PATCH(req: NextRequest) {
     // Sends a feedback-pending notification to every accepted panel member so
     // they know the interview is done and they should submit their feedback.
     if (action === 'mark_completed') {
-      if (!HR_ROLES.includes((decoded.role as string) || '')) {
-        return NextResponse.json({ error: 'Only HR/Admin can mark interviews as completed' }, { status: 403, headers: corsHeaders() });
+      // Issue-2 fix: the INTERVIEWER (assigned panel member) knows whether the
+      // session actually happened, so they can mark it completed too — HR then
+      // sees 'completed' automatically on their screen without manual updates.
+      // HR/Admin keep the same ability; everyone else is rejected.
+      const callerIsHr = HR_ROLES.includes((decoded.role as string) || '');
+      let callerPanelUserId: string | null = null;
+      if (!callerIsHr) {
+        const pmRows = await db.$queryRawUnsafe(
+          `SELECT pm."userId" FROM "InterviewPanelMember" pm
+            WHERE pm."interviewId" = $1 AND pm."userId" = $2 LIMIT 1`,
+          id, decoded.userId,
+        ).catch(() => []) as Array<{ userId: string }>;
+        if (pmRows[0]) {
+          callerPanelUserId = pmRows[0].userId;
+        } else {
+          // Email fallback — platform/tenant User copies can carry different
+          // ids for the same person (mirrors the UI's myPanel() safety net).
+          const emRows = await db.$queryRawUnsafe(
+            `SELECT pm."userId" FROM "InterviewPanelMember" pm
+               JOIN "User" u ON u."id" = pm."userId"
+              WHERE pm."interviewId" = $1 AND LOWER(u."email") = LOWER($2) LIMIT 1`,
+            id, String(decoded.email || ''),
+          ).catch(() => []) as Array<{ userId: string }>;
+          if (emRows[0]) callerPanelUserId = emRows[0].userId;
+        }
+        if (!callerPanelUserId) {
+          return NextResponse.json({ error: 'Only HR/Admin or an assigned panel member can mark interviews as completed' }, { status: 403, headers: corsHeaders() });
+        }
       }
 
       // Read current interview (validate status — only 'scheduled' interviews can be completed)
@@ -1216,11 +1242,30 @@ export async function PATCH(req: NextRequest) {
       const validCandidateAttendance = ['attended', 'late', 'no_show', 'reschedule_required'];
       const validPanelAttendance = ['present', 'late', 'absent', 'replacement_joined'];
 
-      if (candidateAttendance && validCandidateAttendance.includes(candidateAttendance)) {
+      // Issue-2 fix: a panelist marking the session completed implies the
+      // candidate attended (same default HR's UI uses). An explicit body value
+      // always wins; HR callers without a value keep the old optional behavior.
+      const effectiveCandidateAttendance =
+        candidateAttendance && validCandidateAttendance.includes(candidateAttendance)
+          ? candidateAttendance
+          : (callerPanelUserId ? 'attended' : undefined);
+
+      if (effectiveCandidateAttendance) {
         await db.$executeRawUnsafe(
           `UPDATE "Interview" SET "candidateAttendance" = $1, "updatedAt" = NOW() WHERE "id" = $2`,
-          candidateAttendance, id,
+          effectiveCandidateAttendance, id,
         );
+      }
+
+      // Issue-2 fix: record the marking panelist themselves as present so the
+      // HR attendance screen reflects them without a second manual step.
+      if (callerPanelUserId) {
+        try {
+          await db.$executeRawUnsafe(
+            `UPDATE "InterviewPanelMember" SET "attendance" = 'present', "updatedAt" = NOW() WHERE "interviewId" = $1 AND "userId" = $2`,
+            id, callerPanelUserId,
+          );
+        } catch { /* non-fatal */ }
       }
 
       // 3) Optionally record panel member attendance

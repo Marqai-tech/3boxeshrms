@@ -99,8 +99,12 @@ export async function GET(req: NextRequest) {
         continue;
       }
       if (!everInterviewed) {
-        // screening/shortlisted (or fresh applied) with zero interviews → Round 1 ready
-        if (['screening', 'shortlisted'].includes(String(r.appStatus))) round1Ready.push(c);
+        // Zero interviews → Round 1 ready. Include 'applied' (fresh resume) and
+        // 'interview' (HR already moved them to the Interview stage — which the
+        // scheduling screen itself requires). Excluding 'interview' here caused
+        // the catch-22 where a candidate vanished from Round 1 Ready the moment
+        // HR moved them forward, so no interview could ever be scheduled.
+        if (['applied', 'screening', 'shortlisted', 'interview'].includes(String(r.appStatus))) round1Ready.push(c);
         continue;
       }
       const next = last + 1;
