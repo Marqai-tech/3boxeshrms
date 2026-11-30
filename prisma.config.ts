@@ -6,7 +6,10 @@ export default defineConfig({
     path: "prisma/migrations",
     seed: "npx tsx prisma/seed.ts",
   },
+  // Single database URL — only DATABASE_URL is used.
+  // Set this one variable in Vercel + local .env and you're done.
+  // No more POSTGRES_PRISMA_URL or POSTGRES_URL needed.
   datasource: {
-    url: process.env.POSTGRES_PRISMA_URL || process.env.POSTGRES_URL || process.env.DATABASE_URL || "",
+    url: process.env.DATABASE_URL || "",
   },
 });
