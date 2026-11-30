@@ -99,31 +99,30 @@ function avatarColor(id: string): string {
 export default function BulkPolicyMappingPage() {
   const role = useAuthStore(s => s.user?.role || 'employee');
   const scopeQueryStr = useCompanyContextStore(s => s.scopeQuery());
+  // BUG FIX: Read selectedCompanyId directly from the store (not via scopeQuery).
+  // scopeQuery() returns '' for admin/hr_admin roles even when a company is
+  // selected in the switcher. selectedCompanyId is set by the header switcher.
+  const selectedCompanyId = useCompanyContextStore(s => s.selectedCompanyId);
 
-  // BUG FIX: Fetch policies directly from the Policy table (where the user
-  // creates them in Leave Setup Step 2), NOT from LeavePolicyRule (Step 3).
-  // The previous code used /api/leave/bulk-policy-mapping?mode=policies which
-  // reads from LeavePolicyRule — if no rules were created, it returned empty
-  // or seed data. Now we fetch from /api/policies?category=leave which has
-  // the company fallback and reads the actual Policy table.
+  // Effective companyId: prefer the switcher selection, fall back to resolved
   const [resolvedCompanyId, setResolvedCompanyId] = useState<string>('');
+  const effectiveCompanyId = selectedCompanyId || resolvedCompanyId || '';
+
   useEffect(() => {
-    if (scopeQueryStr) return;
+    if (scopeQueryStr || selectedCompanyId) return; // already have company from switcher or scope
     (async () => {
       try {
-        // Try to get companyId from own employee record
         const r = await fetch('/api/employees?own=1&limit=1', { headers: getAuthHeaders() });
         if (r.ok) {
           const d = await r.json();
           const emp = d.employees?.[0];
           if (emp?.companyId) { setResolvedCompanyId(emp.companyId); return; }
         }
-        // Fallback: look up "TechCorp Global" company by name
         const cr = await fetch('/api/companies?limit=100', { headers: getAuthHeaders() });
         if (cr.ok) {
           const cd = await cr.json();
           const companies = cd.data || cd.companies || cd || [];
-          const techcorp = companies.find((c: any) => 
+          const techcorp = companies.find((c: any) =>
             (c.name || '').toLowerCase().includes('techcorp') ||
             (c.name || '').toLowerCase().includes('acme')
           );
@@ -132,7 +131,7 @@ export default function BulkPolicyMappingPage() {
         }
       } catch {}
     })();
-  }, [scopeQueryStr]);
+  }, [scopeQueryStr, selectedCompanyId]);
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [groups, setGroups] = useState<PolicyGroup[]>([]);
@@ -276,25 +275,40 @@ export default function BulkPolicyMappingPage() {
     return () => { cancelled = true; };
   }, [isAdmin, scopeQueryStr, resolvedCompanyId]);
 
-  // ─── fetch employees for chosen policy's leave type ───
+  // ─── fetch employees for the selected company ───
+  // BUG FIX: Fetch directly from /api/employees with companyId from the
+  // header switcher (selectedCompanyId). Previously used the bulk-policy-mapping
+  // API which required leaveTypeId and didn't work without a companyId.
   const loadEmployees = useCallback(async (policy: PolicyCard) => {
     setLoadingEmployees(true);
     try {
-      const qs = scopeQueryStr ? `&${scopeQueryStr}` : (resolvedCompanyId ? `&companyId=${resolvedCompanyId}` : '');
-      const r = await fetch(
-        `/api/leave/bulk-policy-mapping?mode=employees&leaveTypeId=${policy.leaveTypeId}${qs}`,
-        { headers: getAuthHeaders() },
-      );
+      const cid = effectiveCompanyId;
+      const url = `/api/employees?limit=200${cid ? `&companyId=${cid}` : ''}${scopeQueryStr ? `&${scopeQueryStr}` : ''}`;
+      const r = await fetch(url, { headers: getAuthHeaders() });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
-      setEmployees(j.employees || []);
+      const rawEmps = j.employees || j.data || [];
+      // Transform to EmployeeRow format
+      const rows: EmployeeRow[] = rawEmps.map((e: any) => ({
+        id: e.id,
+        empCode: e.employeeId || '—',
+        name: `${e.firstName || ''} ${e.lastName || ''}`.trim() || 'Unknown',
+        email: e.email || '',
+        designation: e.designation?.title || e.designation?.name || '—',
+        department: e.department?.name || '—',
+        location: e.branch?.name || e.location || '—',
+        employeeStatus: e.employeeStatus || 'active',
+        status: e.status || 'active',
+        currentPolicy: null, // We don't fetch current policy per leave type anymore
+      }));
+      setEmployees(rows);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed to load employees');
       setEmployees([]);
     } finally {
       setLoadingEmployees(false);
     }
-  }, [scopeQueryStr, resolvedCompanyId]);
+  }, [scopeQueryStr, effectiveCompanyId]);
 
   // ─── step transitions ───
   const goStep2 = () => {
@@ -320,7 +334,7 @@ export default function BulkPolicyMappingPage() {
       const r = await fetch(`/api/leave/bulk-policy-mapping${qs}`, {
         method: 'POST',
         headers: getAuthHeaders(),
-        body: JSON.stringify({ policyId: selectedPolicies[0].id, policyIds: selectedPolicies.map(p => p.id), employeeIds: [...selectedIds] }),
+        body: JSON.stringify({ policyId: selectedPolicies[0].id, policyIds: selectedPolicies.map(p => p.id), employeeIds: [...selectedIds], companyId: effectiveCompanyId }),
       });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
