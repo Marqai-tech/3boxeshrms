@@ -110,18 +110,39 @@ export async function POST(
     }
 
     // CRITICAL FIX #7: The userId in the body MUST match the signed-in user's ID.
-    // Previously anyone with a valid token could submit feedback on behalf of another user.
+    // Email safety net for platform/tenant User copies with different ids
+    // (same rule as accept-decline): both ids are the same person when their
+    // User rows carry the same email.
     if (decoded.userId !== userId) {
-      return NextResponse.json({ error: 'You can only submit feedback as yourself.' }, { status: 403, headers: corsHeaders() });
+      const samePerson = await db.$queryRawUnsafe(
+        `SELECT 1 FROM "User" WHERE "id" = $1 AND LOWER("email") = LOWER($2) LIMIT 1`,
+        userId, String(decoded.email || ''),
+      ).catch(() => [] as any[]) as any[];
+      if (!samePerson[0]) {
+        return NextResponse.json({ error: 'You can only submit feedback as yourself.' }, { status: 403, headers: corsHeaders() });
+      }
     }
 
     // CRITICAL FIX #7: Verify the user is actually assigned as a panel member
-    // for this interview before allowing feedback submission.
+    // for this interview before allowing feedback submission. Exact userId
+    // first, then email fallback — the panel row can carry the OTHER User
+    // copy's id (platform vs tenant), and the feedback row must key on the
+    // panel row's userId so GET (f."userId" = pm."userId") finds it.
+    let panelUserId: string = userId;
     try {
-      const assignment = await db.$queryRawUnsafe(
-        `SELECT "id", "status" FROM "InterviewPanelMember" WHERE "interviewId" = $1 AND "userId" = $2 LIMIT 1`,
+      let assignment = await db.$queryRawUnsafe(
+        `SELECT "id", "status", "userId" FROM "InterviewPanelMember" WHERE "interviewId" = $1 AND "userId" = $2 LIMIT 1`,
         id, userId,
       ) as any[];
+      if (!assignment[0]) {
+        assignment = await db.$queryRawUnsafe(
+          `SELECT pm."id", pm."status", pm."userId" FROM "InterviewPanelMember" pm
+            JOIN "User" u ON u."id" = pm."userId"
+           WHERE pm."interviewId" = $1 AND LOWER(u."email") = LOWER($2) LIMIT 1`,
+          id, String(decoded.email || ''),
+        ) as any[];
+        if (assignment[0]) panelUserId = String(assignment[0].userId);
+      }
       if (!assignment[0]) {
         return NextResponse.json({ error: 'You are not assigned as a panel member for this interview.' }, { status: 403, headers: corsHeaders() });
       }
@@ -206,7 +227,7 @@ export async function POST(
     try {
       const existingFb = await db.$queryRawUnsafe(
         `SELECT "isFinal" FROM "InterviewFeedback" WHERE "interviewId" = $1 AND "userId" = $2 LIMIT 1`,
-        id, userId,
+        id, panelUserId,
       ) as any[];
       if (existingFb[0]?.isFinal === true) {
         return NextResponse.json({ error: 'Feedback has been finalized and cannot be edited. Ask HR to reopen it.' }, { status: 403, headers: corsHeaders() });
@@ -254,7 +275,7 @@ export async function POST(
            "isFinal" = EXCLUDED."isFinal",
            "customFields" = EXCLUDED."customFields",
            "updatedAt" = NOW()`,
-        feedbackId, id, userId,
+        feedbackId, id, panelUserId,
         technicalSkills ?? null, communication ?? null, experience ?? null, problemSolving ?? null,
         roleSuitability ?? null, culturalFit ?? null, strengths ?? null, concerns ?? null,
         rating !== undefined && rating !== null && rating !== '' ? Number(rating) : null, finalRecommendation, comments ?? null,
@@ -266,19 +287,60 @@ export async function POST(
       try {
         const updRes = await db.$executeRawUnsafe(
           `UPDATE "InterviewFeedback" SET "technicalSkills" = $1, "communication" = $2, "rating" = $3, "recommendation" = $4, "comments" = $5, "updatedAt" = NOW() WHERE "interviewId" = $6 AND "userId" = $7`,
-          technicalSkills || null, communication || null, rating ? Number(rating) : null, finalRecommendation, comments || null, id, userId,
+          technicalSkills || null, communication || null, rating ? Number(rating) : null, finalRecommendation, comments || null, id, panelUserId,
         );
         if (updRes === 0) {
           // No rows updated — do plain INSERT
           await db.$executeRawUnsafe(
             `INSERT INTO "InterviewFeedback" ("id", "interviewId", "userId", "rating", "recommendation", "comments", "submittedAt", "updatedAt")
              VALUES ($1, $2, $3, $4, $5, $6, NOW(), NOW())`,
-            feedbackId, id, userId, rating ? Number(rating) : null, finalRecommendation, comments || null,
+            feedbackId, id, panelUserId, rating ? Number(rating) : null, finalRecommendation, comments || null,
           );
         }
       } catch (e2) {
         throw e2;
       }
+    }
+
+    // ─── AUTO-COMPLETE THE ROUND (user requirement: once feedback is given for
+    // a round, the interview updates itself — no manual "mark completed" trip).
+    // Feedback implies the session happened: complete THIS round's interview
+    // row (each round is its own Interview row), record the submitter's panel
+    // attendance, and nudge the other accepted panel members who haven't
+    // submitted yet so every round collects feedback. Never touches
+    // completed / cancelled rows. ───
+    try {
+      await db.$executeRawUnsafe(
+        `UPDATE "Interview" SET "status" = 'completed',
+            "candidateAttendance" = COALESCE("candidateAttendance", 'attended'),
+            "updatedAt" = NOW()
+         WHERE "id" = $1 AND "status" IN ('scheduled', 'rescheduled')`,
+        id,
+      );
+      await db.$executeRawUnsafe(
+        `UPDATE "InterviewPanelMember" SET "attendance" = 'present', "updatedAt" = NOW()
+         WHERE "interviewId" = $1 AND "userId" = $2 AND "attendance" IS NULL`,
+        id, panelUserId,
+      );
+      const pendingCols = await db.$queryRawUnsafe(
+        `SELECT pm."userId", u."email" FROM "InterviewPanelMember" pm
+          LEFT JOIN "User" u ON u."id" = pm."userId"
+         WHERE pm."interviewId" = $1 AND pm."userId" <> $2
+           AND pm."status" = 'accepted'
+           AND NOT EXISTS (SELECT 1 FROM "InterviewFeedback" f WHERE f."interviewId" = $1 AND f."userId" = pm."userId")`,
+        id, panelUserId,
+      ) as any[];
+      for (const col of pendingCols) {
+        if (!col.email) continue;
+        await createNotification({
+          tenantId: decoded.tenantId as string, userId: col.userId,
+          title: 'Feedback pending — interview completed',
+          message: `The interview you participated in was marked completed (feedback received from a panel member). Please submit your own feedback so HR has every round's evaluation.`,
+          type: 'info', category: 'recruitment', link: '/my-interviews',
+        }).catch(() => null);
+      }
+    } catch (autoErr) {
+      console.warn('[InterviewFeedback] auto-complete failed (non-fatal):', autoErr instanceof Error ? autoErr.message : autoErr);
     }
 
     // Audit log

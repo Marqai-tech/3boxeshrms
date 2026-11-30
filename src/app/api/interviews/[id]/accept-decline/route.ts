@@ -45,8 +45,19 @@ export async function POST(
 
     // CRITICAL FIX #7: The userId in the body MUST match the signed-in user's ID.
     // Previously anyone with a valid token could respond on behalf of another user.
+    // Email safety net: platform and tenant User copies can carry DIFFERENT ids
+    // for the same person (mirrors mark_completed / GET scope=mine) — the JWT
+    // id then never equals the panel row id and every accept 404'd even though
+    // the interview shows in My Interviews. Allow it when both ids resolve to
+    // the same email.
     if (decoded.userId !== userId) {
-      return NextResponse.json({ error: 'You can only respond to interviews assigned to your own account.' }, { status: 403, headers: corsHeaders() });
+      const samePerson = await db.$queryRawUnsafe(
+        `SELECT 1 FROM "User" WHERE "id" = $1 AND LOWER("email") = LOWER($2) LIMIT 1`,
+        userId, String(decoded.email || ''),
+      ).catch(() => [] as any[]) as any[];
+      if (!samePerson[0]) {
+        return NextResponse.json({ error: 'You can only respond to interviews assigned to your own account.' }, { status: 403, headers: corsHeaders() });
+      }
     }
 
     // Phase 9 fix: Decline and reschedule MUST include a reason
@@ -71,15 +82,28 @@ export async function POST(
       await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "InterviewPanelMember_userId_idx" ON "InterviewPanelMember"("userId")`);
     } catch {}
 
-    // Check if the panel member record exists
-    const existing = await db.$queryRawUnsafe(
-      `SELECT "id", "status" FROM "InterviewPanelMember" WHERE "interviewId" = $1 AND "userId" = $2 LIMIT 1`,
+    // Check if the panel member record exists — by exact userId first, then by
+    // email (the panel row can carry the OTHER User copy's id; the email join
+    // still finds the person, same safety net as GET scope=mine / mark_completed).
+    let existing = await db.$queryRawUnsafe(
+      `SELECT "id", "userId", "status" FROM "InterviewPanelMember" WHERE "interviewId" = $1 AND "userId" = $2 LIMIT 1`,
       id, userId,
     ) as any[];
 
     if (existing.length === 0) {
+      existing = await db.$queryRawUnsafe(
+        `SELECT pm."id", pm."userId", pm."status" FROM "InterviewPanelMember" pm
+          JOIN "User" u ON u."id" = pm."userId"
+         WHERE pm."interviewId" = $1 AND LOWER(u."email") = LOWER($2) LIMIT 1`,
+        id, String(decoded.email || ''),
+      ) as any[];
+    }
+
+    if (existing.length === 0) {
       return NextResponse.json({ error: 'You are not assigned to this interview' }, { status: 404, headers: corsHeaders() });
     }
+    const panelRowId = existing[0].id;
+    const panelUserId = existing[0].userId;
 
     const statusMap: Record<string, string> = {
       accept: 'accepted',
@@ -89,8 +113,8 @@ export async function POST(
     const newStatus = statusMap[action];
 
     await db.$executeRawUnsafe(
-      `UPDATE "InterviewPanelMember" SET "status" = $1, "reason" = $2, "respondedAt" = NOW(), "updatedAt" = NOW() WHERE "interviewId" = $3 AND "userId" = $4`,
-      newStatus, reason || null, id, userId,
+      `UPDATE "InterviewPanelMember" SET "status" = $1, "reason" = $2, "respondedAt" = NOW(), "updatedAt" = NOW() WHERE "id" = $3`,
+      newStatus, reason || null, panelRowId,
     );
 
     // ─── PANEL ACCEPTANCE STATUS (dynamic, drives the candidate-mail gate) ───
