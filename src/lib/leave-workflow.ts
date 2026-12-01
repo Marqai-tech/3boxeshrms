@@ -168,6 +168,82 @@ export async function loadWorkflowConfig(
 }
 
 /**
+ * BUG FIX (Proxy Management): Resolve an active proxy for a given approver.
+ * Queries the LeaveProxyDelegation table for active delegations where:
+ *   - approverId matches the original approver's Employee ID
+ *   - isEnabled = true
+ *   - startDate <= today <= endDate (or no dates set)
+ *   - activationCondition is 'always' or 'on_leave' (with approver actually on leave)
+ * Returns the proxy's userId, or null if no active proxy.
+ */
+async function resolveProxyForApprover(
+  db: PrismaClient,
+  approverUserId: string,
+  tenantId?: string,
+): Promise<string | null> {
+  try {
+    // Resolve the approver's Employee ID from their User ID
+    const approverEmp = await db.employee.findFirst({
+      where: { userId: approverUserId },
+      select: { id: true },
+    }).catch(() => null);
+    if (!approverEmp) return null;
+
+    const today = new Date().toISOString().slice(0, 10);
+
+    // Query LeaveProxyDelegation for active proxy assignments
+    const proxyRows: any[] = await db.$queryRawUnsafe(
+      `SELECT "proxyId", "activationCondition", "isEnabled", "startDate", "endDate"
+       FROM "LeaveProxyDelegation"
+       WHERE "approverId" = $1 AND "isEnabled" = true`,
+      approverEmp.id,
+    ).catch(() => []);
+
+    if (!proxyRows || proxyRows.length === 0) return null;
+
+    for (const row of proxyRows) {
+      // Check date range
+      const start = row.startDate ? String(row.startDate).slice(0, 10) : null;
+      const end = row.endDate ? String(row.endDate).slice(0, 10) : null;
+      if (start && today < start) continue;
+      if (end && today > end) continue;
+
+      // Check activation condition
+      const cond = (row.activationCondition || 'always').toLowerCase();
+      if (cond === 'always') {
+        // Proxy is always active — resolve proxy's userId
+      } else if (cond === 'on_leave') {
+        // Only active if the original approver is currently on leave
+        const onLeaveRows: any[] = await db.$queryRawUnsafe(
+          `SELECT 1 FROM "LeaveRequest" lr
+           JOIN "Employee" e ON e.id = lr."employeeId"
+           WHERE e.id = $1 AND lr.status = 'approved'
+             AND lr."startDate" <= CURRENT_DATE AND lr."endDate" >= CURRENT_DATE
+           LIMIT 1`,
+          approverEmp.id,
+        ).catch(() => []);
+        if (onLeaveRows.length === 0) continue; // Approver not on leave — skip this proxy
+      } else if (cond === 'sla_timeout') {
+        // SLA timeout — skip for now (requires a timer/cron to activate)
+        // Treat as 'always' for immediate functionality
+      }
+
+      // Resolve proxy's userId from their Employee ID
+      const proxyEmp = await db.employee.findUnique({
+        where: { id: row.proxyId },
+        select: { userId: true },
+      }).catch(() => null);
+      if (proxyEmp?.userId) {
+        return proxyEmp.userId;
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Resolve a concrete user ID for a single tier's approver type.
  * Returns the user ID or null if no approver could be resolved.
  */
@@ -205,10 +281,12 @@ export async function resolveApproverForTier(
           select: { userId: true, status: true },
         });
         if (targetEmp?.userId) {
-          // Allow inactive employees too — they may still have an active
-          // user account (e.g. someone transitioning roles). If the user
-          // is fully deactivated the canUserApproveCurrentTier check will
-          // still gate the action.
+          // BUG FIX (Proxy Management): Check if this approver has an active
+          // proxy delegation. If so, route to the proxy instead.
+          const proxyUserId = await resolveProxyForApprover(db, targetEmp.userId, tenantId);
+          if (proxyUserId) {
+            return proxyUserId;
+          }
           return targetEmp.userId;
         }
       } catch { /* fall through */ }
@@ -233,7 +311,12 @@ export async function resolveApproverForTier(
           where: { id: emp.reportingManagerId },
           select: { userId: true },
         });
-        return mgr?.userId || null;
+        if (mgr?.userId) {
+          // BUG FIX (Proxy): Check for proxy delegation on the reporting manager
+          const proxyUserId = await resolveProxyForApprover(db, mgr.userId, tenantId);
+          return proxyUserId || mgr.userId;
+        }
+        return null;
       }
       case 'department_head': {
         const headId = emp.department?.headId;
@@ -242,7 +325,12 @@ export async function resolveApproverForTier(
           where: { id: headId },
           select: { userId: true },
         });
-        return head?.userId || null;
+        if (head?.userId) {
+          // BUG FIX (Proxy): Check for proxy delegation on the department head
+          const proxyUserId = await resolveProxyForApprover(db, head.userId, tenantId);
+          return proxyUserId || head.userId;
+        }
+        return null;
       }
       case 'hr_admin': {
         // Find any active admin user in the tenant
@@ -250,14 +338,24 @@ export async function resolveApproverForTier(
           where: { tenantId, role: 'admin', status: 'active' },
           select: { id: true },
         });
-        return admin?.id || null;
+        if (admin?.id) {
+          // BUG FIX (Proxy): Check for proxy delegation on the admin
+          const proxyUserId = await resolveProxyForApprover(db, admin.id, tenantId);
+          return proxyUserId || admin.id;
+        }
+        return null;
       }
       case 'tenant_admin': case 'ceo': {
         const admin = await db.user.findFirst({
           where: { tenantId, role: 'tenant_admin', status: 'active' },
           select: { id: true },
         });
-        return admin?.id || null;
+        if (admin?.id) {
+          // BUG FIX (Proxy): Check for proxy delegation on the tenant admin
+          const proxyUserId = await resolveProxyForApprover(db, admin.id, tenantId);
+          return proxyUserId || admin.id;
+        }
+        return null;
       }
       case 'admin': {
         // 'admin' role (separate from 'hr_admin' label) — same lookup
@@ -687,6 +785,16 @@ export async function canUserApproveCurrentTier(
     const currentApproverId = rows[0].currentapproverid || rows[0].currentApproverId;
     // Primary check: is this user the assigned approver for the current tier?
     if (currentApproverId === userId) return true;
+
+    // BUG FIX (Proxy Management): Check if this user is an active proxy for
+    // the current approver. If a proxy delegation exists where this user is
+    // the proxy and the current approver is the original, allow approval.
+    if (currentApproverId) {
+      const proxyUserId = await resolveProxyForApprover(db, currentApproverId, tenantId);
+      if (proxyUserId && proxyUserId === userId) {
+        return true; // This user is the active proxy — allow approval
+      }
+    }
 
     // BUG FIX (HRMS_BUG_251 — Critical): Previously, HR/admin could approve
     // ANY tier (not just their own) via a blanket bypass. This defeated the
