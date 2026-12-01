@@ -425,29 +425,36 @@ export async function POST(req: NextRequest) {
           previousStatus: previous.status,
         }, { status: 409, headers: corsHeaders() });
       }
-      if (computedRound === 2 && type && type !== 'technical') {
-        return NextResponse.json({ error: 'Technical Round 2 must use the Technical Interview type.' }, { status: 400, headers: corsHeaders() });
-      }
-      if (computedRound >= 3 && type && type !== 'hr') {
-        return NextResponse.json({ error: 'The final HR round must use the HR Interview type.' }, { status: 400, headers: corsHeaders() });
-      }
-
       // A job posting may define its own ordered interview plan. When present,
       // that plan is authoritative for the next round and prevents HR from
-      // skipping or inventing rounds for this position.
+      // skipping or inventing rounds for this position. The generic
+      // "Round 2 = Technical / Round 3+ = HR" rules below are only a fallback
+      // for positions WITHOUT a plan — applying them to planned positions
+      // contradicts the plan (e.g. a plan that defines Round 2 as an HR Round
+      // could never be scheduled, blocking the whole pipeline).
       const planRows = await db.$queryRawUnsafe(
         `SELECT jp."interviewPlan" FROM "JobPosting" jp JOIN "JobApplication" ja ON ja."jobPostingId" = jp."id" WHERE ja."id" = $1 LIMIT 1`,
         jobApplicationId,
       ) as any[];
       const rawPlan = planRows[0]?.interviewPlan;
-      if (rawPlan) {
-        const plan = typeof rawPlan === 'string' ? JSON.parse(rawPlan) : rawPlan;
-        const planned = Array.isArray(plan) ? plan.find((r: any) => Number(r.sequence) === computedRound) : null;
+      const plan = rawPlan ? (typeof rawPlan === 'string' ? JSON.parse(rawPlan) : rawPlan) : null;
+      const hasPlan = Array.isArray(plan) && plan.length > 0;
+
+      if (hasPlan) {
+        const planned = plan.find((r: any) => Number(r.sequence) === computedRound);
         if (!planned) {
           return NextResponse.json({ error: `All configured interview rounds for this position are complete.`, code: 'INTERVIEW_PLAN_COMPLETE' }, { status: 409, headers: corsHeaders() });
         }
         if (type && type !== planned.type) {
           return NextResponse.json({ error: `This position requires ${planned.name} for Round ${computedRound}.`, code: 'INTERVIEW_PLAN_TYPE_MISMATCH', expectedType: planned.type, expectedRound: computedRound }, { status: 409, headers: corsHeaders() });
+        }
+      } else {
+        // No plan configured on the job → fall back to the default convention.
+        if (computedRound === 2 && type && type !== 'technical') {
+          return NextResponse.json({ error: 'Technical Round 2 must use the Technical Interview type.' }, { status: 400, headers: corsHeaders() });
+        }
+        if (computedRound >= 3 && type && type !== 'hr') {
+          return NextResponse.json({ error: 'The final HR round must use the HR Interview type.' }, { status: 400, headers: corsHeaders() });
         }
       }
     } catch (e) {
