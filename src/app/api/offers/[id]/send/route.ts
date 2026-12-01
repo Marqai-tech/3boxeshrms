@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getDb } from '@/lib/tenant-db';
 import { verifyToken, getTokenFromHeaders } from '@/lib/auth';
 import { sendConfiguredEmail, getOfferExpiryDays } from '@/lib/configured-email';
+import { generateBrandedPdfForOffer } from '@/lib/offer-branded-pdf';
 
 function corsHeaders() {
   return {
@@ -98,11 +99,41 @@ export async function POST(
       }, { status: 400, headers: corsHeaders() });
     }
 
-    // PDF / letter check
-    const pdfUrl = offer.generatedPdfUrl || offer.offerLetterUrl;
+    // PDF / letter check — SELF-HEALING (2026-11 workflow-gap fix).
+    // Previously this hard-failed with "No PDF or offer letter attached.
+    // Generate the branded PDF first." but no screen in the approved state
+    // ever generated one, so Send was a dead end. Now: if neither a
+    // generated PDF nor an uploaded letter exists, we generate the branded
+    // letter right here (same builder the Generate Branded PDF button uses)
+    // and attach it before sending.
+    let pdfUrl = offer.generatedPdfUrl || offer.offerLetterUrl;
+    if (!pdfUrl) {
+      try {
+        console.log(`[Offers Send] offer ${offerId} has no PDF/letter — auto-generating the branded PDF`);
+        const generated = await generateBrandedPdfForOffer(db, tenantId, offer);
+        if (generated.persisted) {
+          pdfUrl = generated.pdfDataUrl;
+          console.log(`[Offers Send] branded PDF auto-generated for ${offerId} (${generated.pageCount} page(s), template=${generated.templateId || 'default'})`);
+          try {
+            await db.auditLog.create({
+              data: {
+                userId,
+                action: 'OFFER_PDF_AUTO_GENERATED_ON_SEND',
+                module: 'offers',
+                details: `Auto-generated branded PDF for offer ${offerId} during send — template=${generated.templateId || 'default'}`,
+              },
+            }).catch(() => null);
+          } catch { /* non-fatal */ }
+        } else {
+          console.error(`[Offers Send] branded PDF generated for ${offerId} but could not be persisted`);
+        }
+      } catch (genErr) {
+        console.error('[Offers Send] auto-generation failed:', genErr instanceof Error ? genErr.message : genErr);
+      }
+    }
     if (!pdfUrl) {
       return NextResponse.json({
-        error: 'No PDF or offer letter attached. Generate the branded PDF first.',
+        error: 'Could not generate the branded offer letter automatically. Open the offer and use "Generate PDF" (or upload a letter via the draft flow), then try sending again.',
         code: 'NO_PDF',
       }, { status: 400, headers: corsHeaders() });
     }
