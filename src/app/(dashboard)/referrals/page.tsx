@@ -280,17 +280,12 @@ export default function ReferralsPage() {
     }
   }, []);
 
-  // queueMicrotask defers the setState-triggering fetch call out of the
-  // synchronous effect body. This avoids the react-hooks/set-state-in-effect
-  // lint error (cascading renders) without changing runtime semantics.
-  useEffect(() => {
-    queueMicrotask(() => {
-      fetchJobs();
-      fetchReferrals();
-      fetchCockpit();
-      fetchStageLabels();
-    });
-  }, [fetchJobs, fetchReferrals, fetchCockpit, fetchStageLabels]);
+  // NOTE: the initial-data effect lives further down (after fetchCockpit /
+  // fetchStageLabels are declared) — referencing them here put the consts in
+  // the temporal dead zone and crashed the whole screen with
+  // "ReferenceError: Cannot access 'fetchCockpit' before initialization"
+  // (confirmed live on production 2026-12-01: /referrals rendered the error
+  // boundary instead of the cockpit).
 
   /* ── Generate trackable link for a job ── */
   const handleGenerateLink = async (jobId: string) => {
@@ -517,6 +512,21 @@ export default function ReferralsPage() {
       }
     } catch { /* cockpit is optional — employee view still works */ }
   }, []);
+
+  // queueMicrotask defers the setState-triggering fetch call out of the
+  // synchronous effect body. This avoids the react-hooks/set-state-in-effect
+  // lint error (cascading renders) without changing runtime semantics.
+  // Declared AFTER fetchStageLabels/fetchCockpit above — the previous
+  // placement referenced them before their const declarations existed
+  // (TDZ) and crashed the screen on mount.
+  useEffect(() => {
+    queueMicrotask(() => {
+      fetchJobs();
+      fetchReferrals();
+      fetchCockpit();
+      fetchStageLabels();
+    });
+  }, [fetchJobs, fetchReferrals, fetchCockpit, fetchStageLabels]);
 
   const handlePayoutAction = async (id: string, action: 'approve_bonus' | 'mark_paid') => {
     let payoutRef: string | undefined;
