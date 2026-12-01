@@ -423,7 +423,6 @@ export const navSections: NavSection[] = [
       { label: 'Create Offer', href: '/offers/create', icon: <FiPlus className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
       { label: 'All Offers', href: '/offers', icon: <FiList className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
       { label: 'Offer Templates', href: '/offers/templates', icon: <FiFileText className="w-4 h-4" />, moduleKey: 'recruitment' },
-      { label: 'Offer Approvals', href: '/offers/approvals', icon: <FiClock className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
 
       // ── Analytics ──
       { label: 'Analytics', href: '#analytics-divider', icon: <FiBarChart2 className="w-3.5 h-3.5" />, moduleKey: 'recruitment', isDivider: true },

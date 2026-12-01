@@ -87,7 +87,81 @@ export default function OfferDashboardPage() {
     }
   }, []);
 
-  useEffect(() => { queueMicrotask(() => fetchOffers()); }, [fetchOffers]);
+  useEffect(() => { queueMicrotask(() => { fetchOffers(); fetchPendingApprovals(); }); }, [fetchOffers]);
+
+  /* ── Quick actions: approve/reject/send straight from the dashboard cards ── */
+  const [pendingByOffer, setPendingByOffer] = useState<Record<string, { id: string; level: number; approverRole?: string | null }[]>>({});
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const fetchPendingApprovals = useCallback(async () => {
+    try {
+      const res = await fetch('/api/offers/approvals?status=pending', { headers: getAuthHeaders() });
+      if (!res.ok) return;
+      const data = await res.json();
+      const rows = Array.isArray(data) ? data : (data.approvals || []);
+      const map: Record<string, { id: string; level: number; approverRole?: string | null }[]> = {};
+      for (const r of rows) {
+        (map[r.offerId] = map[r.offerId] || []).push({ id: r.id, level: r.level, approverRole: r.approverRole });
+      }
+      setPendingByOffer(map);
+    } catch { /* best-effort */ }
+  }, []);
+
+  // Same rights as the server: admin/HR sign any level; others need role match.
+  const mySignableFor = (offerId: string) => {
+    const rows = pendingByOffer[offerId] || [];
+    if (rows.length === 0) return null;
+    try {
+      const token = localStorage.getItem('tb_token') || '';
+      const payload = token.split('.')[1] || '';
+      const claims = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(payload.length / 4) * 4, '=')));
+      const role = String(claims.role || '').toLowerCase();
+      const SIGN_ANY = ['super_admin', 'tenant_admin', 'admin', 'hr_admin', 'company_hr_admin'];
+      const rowsForMe = rows.filter((r) =>
+        SIGN_ANY.includes(role)
+        || r.approverRole === role
+        || (role === 'finance_admin' && r.approverRole === 'finance')
+      );
+      if (rowsForMe.length > 0) return rowsForMe.sort((a, b) => a.level - b.level)[0];
+    } catch { /* token unreadable */ }
+    return null;
+  };
+
+  const signFromCard = async (offerId: string, action: 'approve' | 'reject') => {
+    const row = mySignableFor(offerId);
+    if (!row) { toast.error('No pending approval level assigned to you on this offer'); return; }
+    let comments: string | undefined;
+    if (action === 'reject') {
+      comments = window.prompt('Rejection reason (required):') || undefined;
+      if (!comments) return;
+    }
+    setBusyId(offerId);
+    try {
+      const res = await fetch('/api/offers/approvals', { method: 'POST', headers: getAuthHeaders(), body: JSON.stringify({ approvalId: row.id, action, comments }) });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || 'Action failed');
+      toast.success(action === 'approve' ? `Level ${row.level} approved${d.offerStatus === 'approved' ? ' — offer fully approved!' : ''}` : 'Offer rejected');
+      fetchOffers();
+      fetchPendingApprovals();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Action failed');
+    } finally { setBusyId(null); }
+  };
+
+  const sendOffer = async (id: string) => {
+    setBusyId(id);
+    try {
+      const res = await fetch(`/api/offers/${id}/send`, { method: 'POST', headers: getAuthHeaders() });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(d.emailError ? `Email not delivered — ${d.emailError}` : (d.error || 'Send failed'));
+      }
+      toast.success('Offer letter sent to the candidate');
+      fetchOffers();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Send failed');
+    } finally { setBusyId(null); }
+  };
 
   const stats = useMemo(() => {
     const by = (s: string) => offers.filter(o => o.status === s);
@@ -143,17 +217,6 @@ export default function OfferDashboardPage() {
       fetchOffers();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Action failed');
-    }
-  };
-
-  const sendOffer = async (id: string) => {
-    try {
-      const res = await fetch(`/api/offers/${id}/send`, { method: 'POST', headers: getAuthHeaders() });
-      if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || 'Send failed'); }
-      toast.success('Offer letter sent to the candidate');
-      fetchOffers();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Send failed');
     }
   };
 
@@ -216,7 +279,15 @@ export default function OfferDashboardPage() {
             <>
               <b className="text-[12.5px] text-slate-900">{attention.pending.candidateName} · {attention.pending.position}</b>
               <small className="text-[11px] text-slate-500 leading-relaxed">Submitted {ago(attention.pending.updatedAt || attention.pending.createdAt)} — waiting for the approver defined in Offer Rules.</small>
-              <Link href="/offers?status=pending_approval" className="mt-1 h-7 px-2.5 rounded-lg bg-green-600 text-white text-[11px] font-bold hover:bg-green-700 self-start inline-flex items-center gap-1"><FiEye className="w-3 h-3" /> Review</Link>
+              <div className="mt-1 flex items-center gap-1.5">
+                {mySignableFor(attention.pending.id) && (
+                  <>
+                    <button onClick={() => signFromCard(attention.pending!.id, 'approve')} disabled={busyId === attention.pending!.id} className="h-7 px-2.5 rounded-lg bg-green-600 text-white text-[11px] font-bold hover:bg-green-700 disabled:opacity-50 inline-flex items-center gap-1">✓ Approve</button>
+                    <button onClick={() => signFromCard(attention.pending!.id, 'reject')} disabled={busyId === attention.pending!.id} className="h-7 px-2.5 rounded-lg border border-red-200 bg-white text-red-600 text-[11px] font-bold hover:bg-red-50 disabled:opacity-50 inline-flex items-center gap-1">✕ Reject</button>
+                  </>
+                )}
+                <Link href="/offers?status=pending_approval" className="h-7 px-2.5 rounded-lg border border-slate-200 bg-white text-slate-600 text-[11px] font-bold hover:bg-slate-50 inline-flex items-center gap-1"><FiEye className="w-3 h-3" /> Review</Link>
+              </div>
             </>
           ) : <p className="text-[11.5px] text-slate-400">Nothing waiting on approval right now.</p>}
         </div>

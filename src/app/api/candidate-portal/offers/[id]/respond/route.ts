@@ -110,6 +110,29 @@ export async function POST(
       } catch { /* try next tenant */ }
     }
 
+    // 2b) Shared/platform database — the default for non-isolated tenants.
+    // The portal OFFERS LIST sweeps the shared DB first (BUG-7 fix), but this
+    // respond route never did — so candidates saw the offer in their list and
+    // then hit "Offer not found" on accept/decline. Mirror the list sweep.
+    if (!foundDb || !foundOffer) {
+      try {
+        const { getDb } = await import('@/lib/tenant-db');
+        const sharedDb = await getDb(req);
+        const sharedRows = await sharedDb.$queryRawUnsafe(
+          `SELECT "id", "candidateEmail", "candidateName", "position", "status", "jobApplicationId"
+             FROM "Offer" WHERE "id" = $1 LIMIT 1`,
+          id,
+        ).catch(() => []) as Array<{ id: string; candidateEmail: string; candidateName: string; position: string; status: string; jobApplicationId: string | null }>;
+        if (sharedRows[0]) {
+          if (!sharedRows[0].candidateEmail || String(sharedRows[0].candidateEmail).toLowerCase() !== String(candidateEmail).toLowerCase()) {
+            return NextResponse.json({ error: 'This offer does not belong to your account.' }, { status: 403, headers: corsHeaders() });
+          }
+          foundDb = sharedDb;
+          foundOffer = sharedRows[0];
+        }
+      } catch { /* shared DB not reachable — fall through to 404 */ }
+    }
+
     if (!foundDb || !foundOffer) {
       return NextResponse.json({ error: 'Offer not found' }, { status: 404, headers: corsHeaders() });
     }

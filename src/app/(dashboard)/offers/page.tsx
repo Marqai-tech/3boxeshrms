@@ -129,7 +129,79 @@ export default function OffersPage() {
     }
   }, []);
 
-  useEffect(() => { queueMicrotask(() => fetchOffers()); }, [fetchOffers]);
+  useEffect(() => { queueMicrotask(() => { fetchOffers(); fetchPendingApprovals(); }); }, [fetchOffers]);
+
+  /* ── Inline approval actions (no separate tab — the lifecycle lives here) ── */
+  const [pendingByOffer, setPendingByOffer] = useState<Record<string, { id: string; level: number; approverRole?: string | null }[]>>({});
+
+  const fetchPendingApprovals = useCallback(async () => {
+    try {
+      const res = await fetch('/api/offers/approvals?status=pending', { headers: getAuthHeaders() });
+      if (!res.ok) return;
+      const data = await res.json();
+      const rows = Array.isArray(data) ? data : (data.approvals || []);
+      const map: Record<string, { id: string; level: number; approverRole?: string | null }[]> = {};
+      for (const r of rows) {
+        (map[r.offerId] = map[r.offerId] || []).push({ id: r.id, level: r.level, approverRole: r.approverRole });
+      }
+      setPendingByOffer(map);
+    } catch { /* inline actions are best-effort */ }
+  }, []);
+
+  // Same rights as the server: admin/HR sign any level; others need role match.
+  const mySignableFor = (offerId: string) => {
+    const rows = pendingByOffer[offerId] || [];
+    if (rows.length === 0) return null;
+    try {
+      const token = localStorage.getItem('tb_token') || '';
+      const payload = token.split('.')[1] || '';
+      const claims = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(payload.length / 4) * 4, '=')));
+      const role = String(claims.role || '').toLowerCase();
+      const SIGN_ANY = ['super_admin', 'tenant_admin', 'admin', 'hr_admin', 'company_hr_admin'];
+      const rowsForMe = rows.filter((r) =>
+        SIGN_ANY.includes(role)
+        || r.approverRole === role
+        || (role === 'finance_admin' && r.approverRole === 'finance')
+      );
+      if (rowsForMe.length > 0) return rowsForMe.sort((a, b) => a.level - b.level)[0];
+    } catch { /* token unreadable */ }
+    return null;
+  };
+
+  const submitForApproval = async (id: string) => {
+    setBusyId(id);
+    try {
+      const res = await fetch(`/api/offers/${id}/submit-approval`, { method: 'POST', headers: getAuthHeaders() });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || 'Submit failed');
+      toast.success(`Sent for approval${d.levels ? ` — ${d.levels} level${d.levels > 1 ? 's' : ''} in the chain` : ''}`);
+      fetchOffers();
+      fetchPendingApprovals();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Submit failed');
+    } finally { setBusyId(null); }
+  };
+
+  const signFromRow = async (offerId: string, action: 'approve' | 'reject') => {
+    const row = mySignableFor(offerId);
+    if (!row) { toast.error('No pending approval level assigned to you on this offer'); return; }
+    let comments: string | undefined;
+    if (action === 'reject') {
+      comments = window.prompt('Rejection reason (required):') || undefined;
+      if (!comments) return;
+    }
+    setBusyId(offerId);
+    try {
+      const res = await fetch('/api/offers/approvals', { method: 'POST', headers: getAuthHeaders(), body: JSON.stringify({ approvalId: row.id, action, comments }) });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || 'Action failed');
+      toast.success(action === 'approve' ? `Level ${row.level} approved${d.offerStatus === 'approved' ? ' — offer fully approved!' : ''}` : 'Offer rejected');
+      fetchOffers();
+      fetchPendingApprovals();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Action failed');
+    } finally { setBusyId(null); }
+  };
 
   // Old entry points (recruitment pipeline "Extend Offer") now land in the wizard.
   useEffect(() => {
@@ -195,9 +267,9 @@ export default function OffersPage() {
     setBusyId(id);
     try {
       const res = await fetch(`/api/offers/${id}/send`, { method: 'POST', headers: getAuthHeaders() });
+      const d0 = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const d = await res.json().catch(() => ({}));
-        throw new Error(d.error || 'Send failed');
+        throw new Error(d0.emailError ? `Email not delivered — ${d0.emailError}` : (d0.error || 'Send failed'));
       }
       toast.success('Offer letter sent to the candidate');
       fetchOffers();
@@ -415,6 +487,7 @@ export default function OffersPage() {
                               {/* draft */}
                               {o.status === 'draft' && (
                                 <>
+                                  <button onClick={() => submitForApproval(o.id)} disabled={busyId === o.id} className="h-[26px] px-2.5 rounded-md bg-teal-600 text-white text-[10.5px] font-bold hover:bg-teal-700 disabled:opacity-50 inline-flex items-center gap-1" title="Route to the approval chain configured in Offer Rules"><FiSend className="w-3 h-3" /> Send for approval</button>
                                   <Link href={`/offers/create?edit=${o.id}`} className="h-[26px] px-2.5 rounded-md bg-green-600 text-white text-[10.5px] font-bold hover:bg-green-700 inline-flex items-center gap-1"><FiEdit2 className="w-3 h-3" /> Continue Draft</Link>
                                   <button onClick={() => setConfirmDeleteId(o.id)} className="h-[26px] px-2.5 rounded-md border border-red-200 text-red-600 text-[10.5px] font-bold hover:bg-red-50 inline-flex items-center gap-1"><FiTrash2 className="w-3 h-3" /> Discard</button>
                                   <label className={`h-[26px] px-2.5 rounded-md border border-slate-200 text-slate-600 text-[10.5px] font-bold hover:bg-slate-50 inline-flex items-center gap-1 cursor-pointer ${uploadingId === o.id ? 'opacity-50 pointer-events-none' : ''}`} title="Upload the offer letter PDF">
@@ -426,6 +499,12 @@ export default function OffersPage() {
                               {/* pending_approval */}
                               {o.status === 'pending_approval' && (
                                 <>
+                                  {mySignableFor(o.id) && (
+                                    <>
+                                      <button onClick={() => signFromRow(o.id, 'approve')} disabled={busyId === o.id} className="h-[26px] px-2.5 rounded-md bg-green-600 text-white text-[10.5px] font-bold hover:bg-green-700 disabled:opacity-50 inline-flex items-center gap-1" title={`Sign level ${(mySignableFor(o.id) as { level: number }).level} of the approval chain`}><FiCheck className="w-3 h-3" /> Approve</button>
+                                      <button onClick={() => signFromRow(o.id, 'reject')} disabled={busyId === o.id} className="h-[26px] px-2.5 rounded-md border border-red-200 text-red-600 text-[10.5px] font-bold hover:bg-red-50 disabled:opacity-50 inline-flex items-center gap-1"><FiXCircle className="w-3 h-3" /> Reject</button>
+                                    </>
+                                  )}
                                   <Link href={`/offers/${o.id}`} className="h-[26px] px-2.5 rounded-md border border-slate-200 text-slate-600 text-[10.5px] font-bold hover:bg-slate-50 inline-flex items-center gap-1"><FiEye className="w-3 h-3" /> View</Link>
                                   <button onClick={() => patch(o.id, { status: 'withdrawn' }, 'Offer withdrawn')} disabled={busyId === o.id} className="h-[26px] px-2.5 rounded-md border border-red-200 text-red-600 text-[10.5px] font-bold hover:bg-red-50 disabled:opacity-50 inline-flex items-center gap-1"><FiXCircle className="w-3 h-3" /> Withdraw</button>
                                 </>
