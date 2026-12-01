@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import {
   FiPlus, FiX, FiCheck, FiXCircle, FiAlertCircle, FiEdit2, FiTrash2,
   FiArrowLeft, FiRotateCcw, FiClock, FiSearch, FiBriefcase, FiCalendar,
-  FiFileText, FiUsers, FiUser, FiDollarSign, FiLayers, FiExternalLink, FiCheckCircle, FiHome, FiVolume2, FiClipboard,
+  FiFileText, FiUsers, FiUser, FiDollarSign, FiLayers, FiExternalLink, FiCheckCircle, FiHome, FiVolume2, FiClipboard, FiAlertTriangle,
 } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 import { useAuthStore } from '@/store/authStore';
@@ -19,6 +19,7 @@ function getAuthHeaders() {
 interface Requisition {
   id: string; requisitionId: string; positionType: string; numberOfOpenings: number; employmentType: string; priority: string; approvalStatus: string; status: string; skillsRequired: string | null; experienceRequired: string | null; qualification: string | null; salaryBudget: string | null; expectedJoiningDate: string | null; interviewPlan?: string | null; companyId?: string; hiringManagerId?: string; positionTitle?: string;
   grade?: string | null;
+  rejectionReason?: string | null;
   department?: { id?: string; name: string } | null; designation?: { id?: string; title: string } | null;
   branch?: { id: string; name: string; city?: string | null } | null;
   shift?: { id: string; name: string; startTime: string; endTime: string } | null;
@@ -197,6 +198,11 @@ function RequisitionsInner() {
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  // 2026-11 resubmission flow: when the requisition being edited was RETURNED
+  // by an approver, the form shows the return reason and the save button says
+  // "Resubmit for Approval" instead of "Submit for Approval".
+  const [editingStatus, setEditingStatus] = useState<string>('');
+  const [editReturnReason, setEditReturnReason] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -419,6 +425,8 @@ function RequisitionsInner() {
     setForm(managerDepartment ? { ...initialForm, departmentId: managerDepartment.id } : initialForm);
     resetFormExtras();
     setEditingId(null);
+    setEditingStatus('');
+    setEditReturnReason('');
     setShowForm(true);
     setViewingId(null);
     setTimeout(() => document.getElementById('crud-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
@@ -450,6 +458,10 @@ function RequisitionsInner() {
     setSkillChips((item.skillsRequired || '').split(',').map(s => s.trim()).filter(Boolean));
     setSkillInput('');
     setEditingId(item.id);
+    // Resubmission flow: remember whether this requisition was RETURNED and
+    // why, so the form shows the reason banner and the correct button label.
+    setEditingStatus(item.approvalStatus || '');
+    setEditReturnReason(item.approvalStatus === 'returned' ? (item.rejectionReason || '') : '');
     setShowForm(true);
     setViewingId(null);
     setTimeout(() => document.getElementById('crud-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
@@ -458,6 +470,8 @@ function RequisitionsInner() {
   const handleCancelForm = () => {
     setShowForm(false);
     setEditingId(null);
+    setEditingStatus('');
+    setEditReturnReason('');
     setForm(initialForm);
     resetFormExtras();
     // Clean the URL so a refresh does not re-open the form (?view=form).
@@ -497,7 +511,7 @@ function RequisitionsInner() {
           body: JSON.stringify({ ...form, skillsRequired: skillChips.join(', '), action: action === 'submit' ? 'submit' : undefined }),
         });
         if (!res.ok) { const d = await res.json(); throw new Error(d.error || 'Failed'); }
-        toast.success(action === 'draft' ? 'Draft saved' : 'Requisition submitted for HR approval');
+        toast.success(action === 'draft' ? 'Draft saved' : (editingStatus === 'returned' ? 'Requisition resubmitted for approval' : 'Requisition submitted for HR approval'));
       } else {
         const res = await fetch('/api/requisitions', {
           method: 'POST',
@@ -544,7 +558,17 @@ function RequisitionsInner() {
         body: JSON.stringify({ action, comments: comments || undefined }),
       });
       if (!res.ok) { const d = await res.json(); throw new Error(d.error || 'Failed'); }
-      toast.success(`Requisition ${action.replace('_', ' ')}`);
+      const approvalToasts: Record<string, string> = {
+        submit: 'Requisition resubmitted for approval',
+        return: 'Requisition returned to the requester with your reason',
+        approve: 'Requisition approved',
+        hr_approve: 'Requisition approved by HR',
+        finance_approve: 'Requisition fully approved',
+        reject: 'Requisition rejected',
+        hr_reject: 'Requisition rejected',
+        finance_reject: 'Requisition rejected',
+      };
+      toast.success(approvalToasts[action] || `Requisition ${action.replace('_', ' ')}`);
       fetchData();
       if (viewingId === id) fetchHistory(id);
     } catch (err: unknown) { toast.error(err instanceof Error ? err.message : 'Action failed'); }
@@ -746,10 +770,24 @@ function RequisitionsInner() {
 
         {/* Compact title row */}
         <div className="flex shrink-0 items-center gap-2.5">
-          <h1 className="text-2xl font-bold leading-[26px] text-slate-900">{editingId ? 'Edit Requisition' : 'Raise New Requisition'}</h1>
-          <span className="inline-flex h-6 items-center gap-1 rounded-md bg-green-100 px-2 text-xs font-bold text-green-700"><FiFileText className="h-3 w-3" />{editingId ? 'Editing' : 'Draft'}</span>
+          <h1 className="text-2xl font-bold leading-[26px] text-slate-900">{editingId ? (editingStatus === 'returned' ? 'Resubmit Requisition' : 'Edit Requisition') : 'Raise New Requisition'}</h1>
+          <span className="inline-flex h-6 items-center gap-1 rounded-md bg-green-100 px-2 text-xs font-bold text-green-700"><FiFileText className="h-3 w-3" />{editingId ? (editingStatus === 'returned' ? 'Resubmission' : 'Editing') : 'Draft'}</span>
         </div>
         <p className="shrink-0 text-xs leading-4 text-slate-500 [@media(max-height:760px)]:hidden">Create a hiring request with role details, requirements, budget and interview rounds.</p>
+
+        {/* Return reason banner: when an approver returned this requisition the
+            requester must see WHY before they fix and resubmit. */}
+        {editingId && editingStatus === 'returned' && (
+          <div className="shrink-0 rounded-lg border border-red-200 bg-red-50 px-3 py-2 shadow-sm">
+            <div className="flex items-start gap-2">
+              <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-red-100 text-red-600"><FiAlertTriangle className="h-3.5 w-3.5" /></span>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-red-700">This requisition was returned for correction — please update it and resubmit.</p>
+                <p className="mt-0.5 break-words text-xs text-red-600"><span className="font-semibold">Approver’s reason:</span> {editReturnReason || 'No reason was provided.'}</p>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Required-field note + compact approval path (dynamic: rendered from
             the tenant's configured approval chain — Approval Chain Settings —
@@ -991,7 +1029,7 @@ function RequisitionsInner() {
         <div className="flex shrink-0 items-center justify-end gap-2 rounded-lg border border-thb-border bg-white px-3 py-2 shadow-sm">
           <button onClick={handleCancelForm} className="inline-flex h-9 items-center rounded-md border border-thb-border bg-white px-4 text-sm font-bold text-slate-600 transition hover:bg-slate-50">Cancel</button>
           <button onClick={() => handleSave('draft')} disabled={submitting} className="inline-flex h-9 items-center rounded-md border-2 border-green-600 bg-white px-4 text-sm font-bold text-green-700 transition hover:bg-green-50 disabled:opacity-50">{submitting ? 'Saving…' : 'Save as Draft'}</button>
-          <button onClick={() => handleSave('submit')} disabled={submitting} className="inline-flex h-9 items-center gap-1.5 rounded-md bg-green-600 px-5 text-sm font-bold text-white shadow-sm transition hover:bg-green-700 disabled:opacity-50"><FiCheck className="h-3.5 w-3.5" />{submitting ? 'Saving…' : 'Submit for Approval'}</button>
+          <button onClick={() => handleSave('submit')} disabled={submitting} className="inline-flex h-9 items-center gap-1.5 rounded-md bg-green-600 px-5 text-sm font-bold text-white shadow-sm transition hover:bg-green-700 disabled:opacity-50"><FiCheck className="h-3.5 w-3.5" />{submitting ? 'Saving…' : (editingId && editingStatus === 'returned' ? 'Resubmit for Approval' : 'Submit for Approval')}</button>
         </div>
         </div>
       </div>
@@ -1083,7 +1121,7 @@ function RequisitionsInner() {
                   <span className="min-w-0" title={`${r.designation?.title || r.positionTitle || 'Position not specified'} — ${r.department?.name || 'Department not specified'}`}><span className="block break-words text-xs font-bold text-slate-900">{r.designation?.title || r.positionTitle || 'Position not specified'}</span><span className="block break-words text-xs text-slate-500">{r.department?.name || 'Department not specified'}</span></span>
                   <span className="text-center text-xs font-bold tabular-nums text-slate-900">{r.numberOfOpenings}</span>
                   <span className="flex justify-center"><span className={`${getPriorityBadge(r.priority)} justify-center`}><span className="capitalize">{r.priority}</span></span></span>
-                  <span className="flex justify-center"><span className={`${getApprovalBadge(r.approvalStatus)} justify-center whitespace-nowrap`}>{getApprovalLabel(r.approvalStatus)}</span></span>
+                  <span className="flex flex-col items-center justify-center gap-0.5"><span className={`${getApprovalBadge(r.approvalStatus)} justify-center whitespace-nowrap`}>{getApprovalLabel(r.approvalStatus)}</span>{r.approvalStatus === 'returned' && r.rejectionReason && <span className="max-w-[135px] truncate text-[10px] font-medium text-red-600" title={r.rejectionReason}>Returned: {r.rejectionReason}</span>}</span>
                   {activeTab === 'approvals' && <div className="flex flex-wrap items-center justify-center gap-1" onClick={(e) => e.stopPropagation()}>{getApprovalButtons(r)}</div>}
                 </div>;
               })}
@@ -1125,6 +1163,20 @@ function RequisitionsInner() {
                   </div>
                   <span className="shrink-0"><span className="inline-flex items-center rounded-md bg-red-100 px-2 py-0.5 text-xs font-bold text-red-600"><span className="capitalize">{r.priority}</span> Priority</span></span>
                 </div>
+
+                {/* Return reason banner: the requester must see WHY the
+                    approver returned this requisition before resubmitting. */}
+                {r.approvalStatus === 'returned' && (
+                  <div className="mt-2.5 rounded-lg border border-red-200 bg-red-50 px-3 py-2">
+                    <div className="flex items-start gap-2">
+                      <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-red-100 text-red-600"><FiAlertTriangle className="h-3.5 w-3.5" /></span>
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-red-700">Returned for correction — please review the approver’s reason, update the requisition and resubmit.</p>
+                        <p className="mt-0.5 break-words text-xs text-red-600"><span className="font-semibold">Reason:</span> {r.rejectionReason || 'No reason was provided.'}</p>
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {/* Mini stat tiles */}
                 <div className="mt-2.5 grid grid-cols-2 gap-2 lg:grid-cols-4">

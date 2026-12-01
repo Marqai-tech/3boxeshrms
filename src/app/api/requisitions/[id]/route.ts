@@ -193,6 +193,31 @@ export async function GET(
       return NextResponse.json({ error: 'Requisition not found' }, { status: 404, headers: corsHeaders() });
     }
 
+    // 2026-11 redesign: annotate runtime columns + Branch/Shift lookups (same
+    // as the list GET in ../route.ts). positionTitle / grade / shiftTimings /
+    // reason / shiftId are runtime-added columns not in the Prisma schema, so
+    // findUnique() never returns them — without this the edit form cannot
+    // prefill Location/Shift/Grade and the detail view shows "Not specified".
+    try {
+      await db.$executeRawUnsafe(`ALTER TABLE "Requisition" ADD COLUMN IF NOT EXISTS "reason" TEXT`);
+      await db.$executeRawUnsafe(`ALTER TABLE "Requisition" ADD COLUMN IF NOT EXISTS "shiftId" TEXT`);
+      const extraRows = await db.$queryRawUnsafe(
+        `SELECT "positionTitle", "grade", "shiftTimings", "reason", "shiftId" FROM "Requisition" WHERE "id" = $1 LIMIT 1`,
+        id,
+      ) as any[];
+      if (extraRows[0]) Object.assign(requisition as any, extraRows[0]);
+      const branchIdVal = (requisition as any).branchId;
+      if (branchIdVal) {
+        const br = (await db.$queryRawUnsafe(`SELECT "id", "name", "city" FROM "Branch" WHERE "id" = $1 LIMIT 1`, branchIdVal) as any[])[0];
+        if (br) (requisition as any).branch = br;
+      }
+      const shiftIdVal = (requisition as any).shiftId;
+      if (shiftIdVal) {
+        const sh = (await db.$queryRawUnsafe(`SELECT "id", "name", "startTime", "endTime" FROM "Shift" WHERE "id" = $1 LIMIT 1`, shiftIdVal) as any[])[0];
+        if (sh) (requisition as any).shift = sh;
+      }
+    } catch { /* best-effort annotation */ }
+
     // Task 164: also fetch approval history from AuditLog
     let approvalHistory: any[] = [];
     try {
@@ -262,7 +287,7 @@ export async function PATCH(
     const { action, comments, departmentId, designationId, positionType, numberOfOpenings,
             employmentType, skillsRequired, experienceRequired, qualification,
             salaryBudget, priority, expectedJoiningDate, reason, interviewPlan,
-            grade, shiftTimings } = body;
+            grade, shiftTimings, branchId, shiftId } = body;
 
     // Task 164: fetch existing via RAW SQL fallback
     const existing = await db.requisition.findUnique({ where: { id } }).catch(async () => {
@@ -335,6 +360,17 @@ export async function PATCH(
     if (salaryBudget !== undefined) updateData.salaryBudget = salaryBudget || null;
     if (grade !== undefined) updateData.grade = grade || null;
     if (shiftTimings !== undefined) updateData.shiftTimings = shiftTimings || null;
+    // 2026-11 redesign: company-module sourced Location (branch) and Shift.
+    // shiftId is a runtime-added column (not in the Prisma schema) — the raw
+    // SQL fallback below handles it; branchId IS in the schema.
+    if (branchId !== undefined) updateData.branchId = branchId || null;
+    if (shiftId !== undefined) updateData.shiftId = shiftId || null;
+    // 2026-12: Location (Branch) and Shift Timings (Shift) are company-module
+    // FKs collected by the form. branchId is in the Prisma schema; shiftId is a
+    // runtime-added column, so an update touching it falls back to raw SQL
+    // (the pre-flight ALTER below guarantees both columns exist).
+    if (branchId !== undefined) updateData.branchId = branchId || null;
+    if (shiftId !== undefined) updateData.shiftId = shiftId || null;
     if (priority !== undefined) updateData.priority = priority;
     if (expectedJoiningDate !== undefined) updateData.expectedJoiningDate = expectedJoiningDate ? new Date(expectedJoiningDate) : null;
     if (interviewPlan !== undefined) {
@@ -490,6 +526,17 @@ export async function PATCH(
         if (currentStatus === 'draft' || currentStatus === 'returned' || currentStatus === 'rejected' || currentStatus === 'budget_approved') {
           return NextResponse.json({ error: `Cannot return: current status is ${currentStatus}` }, { status: 400, headers: corsHeaders() });
         }
+        // The return reason is MANDATORY — the requester must be able to see
+        // WHY the requisition was returned before they can fix and resubmit.
+        if (!comments || !String(comments).trim()) {
+          return NextResponse.json({ error: 'Return reason is required — tell the requester why it is being returned' }, { status: 400, headers: corsHeaders() });
+        }
+        // 2026-12: the return reason is MANDATORY — the requester gets a
+        // notification with this text and a banner on the requisition, so a
+        // bare "Returned for correction" default is not acceptable anymore.
+        if (!comments || !String(comments).trim()) {
+          return NextResponse.json({ error: 'A return reason is required — tell the requester why it is being returned' }, { status: 400, headers: corsHeaders() });
+        }
         const tierIdxDone = STATUS_TO_TIER_INDEX[currentStatus] ?? 0;
         const currentTierIdx = tierIdxDone;
         if (currentTierIdx >= effectiveTotalTiers) {
@@ -508,7 +555,7 @@ export async function PATCH(
           return NextResponse.json({ error: `Only ${tierLabel} can return at this tier` }, { status: 403, headers: corsHeaders() });
         }
         updateData.approvalStatus = 'returned';
-        updateData.rejectionReason = comments || 'Returned for correction';
+        updateData.rejectionReason = String(comments).trim();
         updateData.approvedBy = decoded.userId;
         updateData.approvedAt = new Date();
       }
@@ -519,12 +566,17 @@ export async function PATCH(
     }
 
     // ─── Update the requisition ───
-    // Ensure runtime-added columns (positionTitle / grade / shiftTimings) exist
-    // before the update touches them — additive, idempotent.
+    // Ensure runtime-added columns (positionTitle / grade / shiftTimings / reason /
+    // shiftId) exist before the update touches them — additive, idempotent.
+    // NOTE: 'reason' MUST be here — updateData.reason (sent by the edit form)
+    // made the Prisma update fail into the raw SQL fallback, and the missing
+    // column made THAT fail with a 500 on every resubmission.
     try {
       await db.$executeRawUnsafe(`ALTER TABLE "Requisition" ADD COLUMN IF NOT EXISTS "positionTitle" TEXT`);
       await db.$executeRawUnsafe(`ALTER TABLE "Requisition" ADD COLUMN IF NOT EXISTS "grade" TEXT`);
       await db.$executeRawUnsafe(`ALTER TABLE "Requisition" ADD COLUMN IF NOT EXISTS "shiftTimings" TEXT`);
+      await db.$executeRawUnsafe(`ALTER TABLE "Requisition" ADD COLUMN IF NOT EXISTS "reason" TEXT`);
+      await db.$executeRawUnsafe(`ALTER TABLE "Requisition" ADD COLUMN IF NOT EXISTS "shiftId" TEXT`);
     } catch { /* already exists */ }
     const requisition = await db.requisition.update({
       where: { id },

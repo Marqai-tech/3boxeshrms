@@ -101,25 +101,56 @@ export async function GET(request: Request) {
     // conversion both need the typed position name — annotate it back onto
     // each row with one raw query.
     try {
-      // Runtime columns (positionTitle / grade / shiftTimings) are NOT part of
-      // the Prisma schema — ensure they exist, then annotate them back onto
-      // each row with one raw query so the UI can display them.
+      // Runtime columns (positionTitle / grade / shiftTimings / reason / shiftId)
+      // are NOT part of the Prisma schema — ensure they exist, then annotate them
+      // back onto each row with one raw query so the UI can display them, and
+      // resolve the Branch/Shift master objects behind branchId / shiftId so the
+      // list and detail views show Location + Shift Timings (and the edit form
+      // prefills them).
       await db.$executeRawUnsafe(`ALTER TABLE "Requisition" ADD COLUMN IF NOT EXISTS "positionTitle" TEXT`);
       await db.$executeRawUnsafe(`ALTER TABLE "Requisition" ADD COLUMN IF NOT EXISTS "grade" TEXT`);
       await db.$executeRawUnsafe(`ALTER TABLE "Requisition" ADD COLUMN IF NOT EXISTS "shiftTimings" TEXT`);
+      await db.$executeRawUnsafe(`ALTER TABLE "Requisition" ADD COLUMN IF NOT EXISTS "reason" TEXT`);
+      await db.$executeRawUnsafe(`ALTER TABLE "Requisition" ADD COLUMN IF NOT EXISTS "shiftId" TEXT`);
       const reqIds = (requisitions as any[]).map((r) => r.id).filter(Boolean);
       if (reqIds.length > 0) {
         const ptRows = await db.$queryRawUnsafe(
-          `SELECT "id", "positionTitle", "grade", "shiftTimings" FROM "Requisition" WHERE "id" IN (${reqIds.map((_, i) => `$${i + 1}`).join(',')})`,
+          `SELECT "id", "positionTitle", "grade", "shiftTimings", "reason", "shiftId" FROM "Requisition" WHERE "id" IN (${reqIds.map((_, i) => `$${i + 1}`).join(',')})`,
           ...reqIds,
         ) as any[];
-        const ptMap = new Map<string, { positionTitle: string | null; grade: string | null; shiftTimings: string | null }>(ptRows.map((row: any) => [row.id, { positionTitle: row.positionTitle ?? null, grade: row.grade ?? null, shiftTimings: row.shiftTimings ?? null }]));
+        const ptMap = new Map<string, { positionTitle: string | null; grade: string | null; shiftTimings: string | null; reason: string | null; shiftId: string | null }>(ptRows.map((row: any) => [row.id, { positionTitle: row.positionTitle ?? null, grade: row.grade ?? null, shiftTimings: row.shiftTimings ?? null, reason: row.reason ?? null, shiftId: row.shiftId ?? null }]));
         for (const r of requisitions as any[]) {
           const extra = ptMap.get(r.id);
           if (extra) {
             r.positionTitle = extra.positionTitle;
             r.grade = extra.grade;
             r.shiftTimings = extra.shiftTimings;
+            r.reason = extra.reason;
+            r.shiftId = extra.shiftId;
+          }
+        }
+        // Location → Branch master object (id / name / city) for the rows that have one.
+        const brIds = Array.from(new Set((requisitions as any[]).map((r) => r.branchId).filter(Boolean)));
+        if (brIds.length > 0) {
+          const brRows = await db.$queryRawUnsafe(
+            `SELECT "id", "name", "city" FROM "Branch" WHERE "id" IN (${brIds.map((_, i) => `$${i + 1}`).join(',')})`,
+            ...brIds,
+          ) as any[];
+          const brMap = new Map<string, { id: string; name: string; city: string | null }>(brRows.map((row: any) => [row.id, { id: row.id, name: row.name ?? null, city: row.city ?? null }]));
+          for (const r of requisitions as any[]) {
+            if (r.branchId && brMap.has(r.branchId)) r.branch = brMap.get(r.branchId);
+          }
+        }
+        // Shift Timings → Shift master object (id / name / start / end) for the rows that have one.
+        const shIds = Array.from(new Set((requisitions as any[]).map((r) => r.shiftId).filter(Boolean)));
+        if (shIds.length > 0) {
+          const shRows = await db.$queryRawUnsafe(
+            `SELECT "id", "name", "startTime", "endTime" FROM "Shift" WHERE "id" IN (${shIds.map((_, i) => `$${i + 1}`).join(',')})`,
+            ...shIds,
+          ) as any[];
+          const shMap = new Map<string, { id: string; name: string; startTime: string; endTime: string }>(shRows.map((row: any) => [row.id, { id: row.id, name: row.name ?? null, startTime: row.startTime ?? null, endTime: row.endTime ?? null }]));
+          for (const r of requisitions as any[]) {
+            if (r.shiftId && shMap.has(r.shiftId)) r.shift = shMap.get(r.shiftId);
           }
         }
         // Requested By: resolve the hiring manager's display name for the list rows.
@@ -219,6 +250,7 @@ export async function POST(request: Request) {
       positionTitle, // Task 167: raw position name (e.g. "Data Engineer 2")
       grade, // company-module linked: designation level grade (e.g. "Grade 2")
       shiftTimings, // company-module linked: shift name + timings from Company → Shifts
+      shiftId, // 2026-11 redesign: Shift master id from Company → Shifts
     } = body;
     // E2E fix: salaryBudget column is TEXT — clients sending a JS number caused
     // a Prisma "Invalid value" 500. Coerce numbers to string; empty → null.
@@ -384,6 +416,9 @@ export async function POST(request: Request) {
       // Company-module linked fields (grade / shift timings) — same additive pattern
       await db.$executeRawUnsafe(`ALTER TABLE "Requisition" ADD COLUMN IF NOT EXISTS "grade" TEXT`);
       await db.$executeRawUnsafe(`ALTER TABLE "Requisition" ADD COLUMN IF NOT EXISTS "shiftTimings" TEXT`);
+      // 2026-11 redesign: hiring reason + Shift master link
+      await db.$executeRawUnsafe(`ALTER TABLE "Requisition" ADD COLUMN IF NOT EXISTS "reason" TEXT`);
+      await db.$executeRawUnsafe(`ALTER TABLE "Requisition" ADD COLUMN IF NOT EXISTS "shiftId" TEXT`);
     } catch { /* already exists */ }
 
     // Task 164: draft vs submit
@@ -417,6 +452,7 @@ export async function POST(request: Request) {
         grade: grade || null,
         shiftTimings: shiftTimings || null,
         reason: reason || null,
+        shiftId: shiftId || null,
         interviewPlan: normalizedInterviewPlan,
       } as any, // cast to any to allow optional fields not in the Prisma schema yet
       include: {
@@ -431,14 +467,14 @@ export async function POST(request: Request) {
         `INSERT INTO "Requisition" ("id", "requisitionId", "companyId", "branchId", "departmentId", "designationId",
           "hiringManagerId", "positionType", "replacementEmployeeId", "numberOfOpenings", "employmentType",
           "skillsRequired", "experienceRequired", "qualification", "salaryBudget", "projectId", "clientId",
-          "priority", "expectedJoiningDate", "approvalStatus", "status", "positionTitle", "grade", "shiftTimings", "interviewPlan", "createdAt", "updatedAt")
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, NOW(), NOW())`,
+          "priority", "expectedJoiningDate", "approvalStatus", "status", "positionTitle", "grade", "shiftTimings", "reason", "shiftId", "interviewPlan", "createdAt", "updatedAt")
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, NOW(), NOW())`,
         id, requisitionId, resolvedCompanyId, branchId || null, resolvedDepartmentId, resolvedDesignationId || null,
         decoded.userId, positionType || 'new', replacementEmployeeId || null, numberOfOpenings ?? 1, employmentType || 'full-time',
         skillsRequired || null, experienceRequired || null, qualification || null, salaryBudget || null,
         projectId || null, clientId || null, priority || 'medium',
         expectedJoiningDate ? new Date(expectedJoiningDate) : null,
-        approvalStatus, isDraft ? 'draft' : 'open', positionTitle || null, grade || null, shiftTimings || null, normalizedInterviewPlan
+        approvalStatus, isDraft ? 'draft' : 'open', positionTitle || null, grade || null, shiftTimings || null, reason || null, shiftId || null, normalizedInterviewPlan
       );
       return { id, requisitionId, ...body, positionTitle, department: { name: departmentId }, designation: { title: positionTitle || designationId || '' } };
     });
