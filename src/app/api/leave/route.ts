@@ -506,58 +506,132 @@ export async function POST(request: Request) {
       );
     }
     if (leaveType.companyId !== targetEmployee.companyId) {
-      // ─── MAPPING-BASED CROSS-COMPANY CHECK ───
-      // Instead of hard-blocking based on companyId mismatch, check if there's
-      // an active LeaveTypePolicyMapping for this leave type that matches the
-      // employee's scope. If a mapping exists → the employee is eligible → allow.
-      // If no mapping exists → reject with clear "not eligible" message.
+      // ─── CROSS-COMPANY ELIGIBILITY CHECK ───
+      // The leave type's companyId differs from the employee's companyId (this
+      // happens when the company switcher had a different selection at leave-type
+      // creation time). Instead of hard-blocking, check if the employee is
+      // eligible via ANY of the three sources the rest of the system honours:
+      //
+      //   1. LeaveTypePolicyMapping row matching the employee's scope
+      //   2. Company-wide leave Policy documents whose "Applies to" filters
+      //      match the employee AND whose leaveTypeIds include this leave type
+      //   3. The employee's directly-assigned policies (Employee.leavePolicyId /
+      //      leavePolicyIds → Policy.leaveTypeIds)
+      //
+      // BUG FIX (2026-12-01): previously this block ONLY checked source #1
+      // (LeaveTypePolicyMapping). When an admin assigned a leave type via a
+      // Policy (the Leave Setup → Policy form) and mapped that policy to the
+      // employee, there was no LeaveTypePolicyMapping row — so the GET
+      // /api/leave-types route showed the type in the dropdown (it has a
+      // policy-based fallback) but this POST block rejected the apply with a
+      // 403 "not eligible" before the comprehensive check later in this
+      // handler could run. The dropdown and the apply gate disagreed.
+      // Now all three sources are checked here, mirroring both the GET route
+      // and the later comprehensive block, so the gate is consistent.
       let hasMapping = false;
       try {
         const empFull = await db.employee.findUnique({
           where: { id: employeeId },
-          select: { id: true, gender: true, employeeType: true, branchId: true, departmentId: true },
+          select: { id: true, gender: true, employeeType: true, branchId: true, departmentId: true, employeeStatus: true },
         });
         if (empFull) {
-          const mappingRows: any[] = await db.$queryRawUnsafe(
-            `SELECT "employmentType", "genderApplicability", "branchId", "departmentId", "employeeIds"
-             FROM "LeaveTypePolicyMapping"
-             WHERE "leaveTypeId" = $1 AND status = 'active'`,
-            leaveTypeId
-          );
-          if (mappingRows.length > 0) {
-            const empGender = (empFull.gender || '').toLowerCase();
-            const empEmpType = (empFull.employeeType || '').toLowerCase().replace('_', '-');
-            hasMapping = mappingRows.some((m: any) => {
-              const mEmpType = (m.employmentType || 'all').toLowerCase();
-              if (mEmpType !== 'all') {
-                const rt = mEmpType.replace('_', '-');
-                if (rt === 'full-time' && empEmpType !== 'full-time') return false;
-                if (rt === 'part-time' && empEmpType !== 'part-time') return false;
-                if (rt === 'contract' && empEmpType !== 'contract') return false;
-                if (rt === 'internship' && empEmpType !== 'internship' && empEmpType !== 'intern') return false;
-                if (rt !== empEmpType) return false;
+          // ── Source 1: LeaveTypePolicyMapping ──
+          if (!hasMapping) {
+            const mappingRows: any[] = await db.$queryRawUnsafe(
+              `SELECT "employmentType", "genderApplicability", "branchId", "departmentId", "employeeIds"
+               FROM "LeaveTypePolicyMapping"
+               WHERE "leaveTypeId" = $1 AND status = 'active'`,
+              leaveTypeId
+            );
+            if (mappingRows.length > 0) {
+              const empGender = (empFull.gender || '').toLowerCase();
+              const empEmpType = (empFull.employeeType || '').toLowerCase().replace('_', '-');
+              hasMapping = mappingRows.some((m: any) => {
+                const mEmpType = (m.employmentType || 'all').toLowerCase();
+                if (mEmpType !== 'all') {
+                  const rt = mEmpType.replace('_', '-');
+                  if (rt === 'full-time' && empEmpType !== 'full-time') return false;
+                  if (rt === 'part-time' && empEmpType !== 'part-time') return false;
+                  if (rt === 'contract' && empEmpType !== 'contract') return false;
+                  if (rt === 'internship' && empEmpType !== 'internship' && empEmpType !== 'intern') return false;
+                  if (rt !== empEmpType) return false;
+                }
+                const mGender = (m.genderApplicability || 'all').toLowerCase();
+                if (mGender !== 'all' && mGender !== 'both') {
+                  if (empGender === 'male' && mGender !== 'male' && mGender !== 'm') return false;
+                  if (empGender === 'female' && mGender !== 'female' && mGender !== 'f') return false;
+                  if (empGender === 'other' && mGender !== 'other' && mGender !== 'o') return false;
+                  if (!empGender) return false;
+                }
+                if (m.branchId && m.branchId !== empFull.branchId) return false;
+                if (m.departmentId && m.departmentId !== empFull.departmentId) return false;
+                if (m.employeeIds) {
+                  try {
+                    const ids = JSON.parse(m.employeeIds);
+                    if (Array.isArray(ids) && ids.length > 0 && !ids.includes(empFull.id)) return false;
+                  } catch {}
+                }
+                return true;
+              });
+            }
+          }
+
+          // ── Source 2: Company-wide leave Policy documents ──
+          // Any active leave-category Policy whose "Applies to" filters
+          // (empStatus / branchIds / departmentIds) match the employee AND
+          // whose leaveTypeIds include this leave type → eligible.
+          if (!hasMapping) {
+            try {
+              const { resolvePolicyBasedLeaveTypeIds } = await import('@/lib/leave-policy-resolver');
+              const policyLtIds = await resolvePolicyBasedLeaveTypeIds(db, empFull);
+              if (policyLtIds.has(leaveTypeId)) {
+                hasMapping = true;
+                console.log(`[leave POST] Cross-company eligibility via company-wide policy document: leaveType=${leaveTypeId} (${leaveType.name})`);
               }
-              const mGender = (m.genderApplicability || 'all').toLowerCase();
-              if (mGender !== 'all' && mGender !== 'both') {
-                if (empGender === 'male' && mGender !== 'male' && mGender !== 'm') return false;
-                if (empGender === 'female' && mGender !== 'female' && mGender !== 'f') return false;
-                if (empGender === 'other' && mGender !== 'other' && mGender !== 'o') return false;
-                if (!empGender) return false;
+            } catch (policyDocErr: any) {
+              console.warn('[leave POST] Company-wide policy document check failed (non-fatal):', policyDocErr?.message || policyDocErr);
+            }
+          }
+
+          // ── Source 3: Employee's directly-assigned policies ──
+          // Employee.leavePolicyId / leavePolicyIds → Policy.leaveTypeIds.
+          // This is the path used when HR maps a policy to an employee via
+          // the Leave Setup → Bulk Policy Mapping page or the employee profile.
+          if (!hasMapping) {
+            try {
+              const empRows: any[] = await db.$queryRawUnsafe(
+                `SELECT "leavePolicyIds", "leavePolicyId" FROM "Employee" WHERE "id" = $1`,
+                employeeId
+              );
+              if (empRows.length > 0) {
+                const parseJson = (v: any): string[] => {
+                  try { const a = typeof v === 'string' ? JSON.parse(v) : v; return Array.isArray(a) ? a : (v ? [v] : []); } catch { return v ? [v] : []; }
+                };
+                const empPolicyIds = parseJson(empRows[0].leavePolicyIds || empRows[0].leavePolicyId);
+                for (const pid of empPolicyIds) {
+                  try {
+                    const polRows: any[] = await db.$queryRawUnsafe(
+                      `SELECT id, title, status, "leaveTypeIds" FROM "Policy" WHERE "id" = $1`,
+                      pid
+                    );
+                    if (polRows.length > 0 && polRows[0].status === 'active') {
+                      const ltIds = parseJson(polRows[0].leaveTypeIds);
+                      if (ltIds.includes(leaveTypeId)) {
+                        hasMapping = true;
+                        console.log(`[leave POST] Cross-company eligibility via direct policy attachment: policy ${pid} (${polRows[0].title}) contains leaveType=${leaveTypeId}`);
+                        break;
+                      }
+                    }
+                  } catch {}
+                }
               }
-              if (m.branchId && m.branchId !== empFull.branchId) return false;
-              if (m.departmentId && m.departmentId !== empFull.departmentId) return false;
-              if (m.employeeIds) {
-                try {
-                  const ids = JSON.parse(m.employeeIds);
-                  if (Array.isArray(ids) && ids.length > 0 && !ids.includes(empFull.id)) return false;
-                } catch {}
-              }
-              return true;
-            });
+            } catch (directPolicyErr: any) {
+              console.warn('[leave POST] Direct policy attachment check failed (non-fatal):', directPolicyErr?.message || directPolicyErr);
+            }
           }
         }
       } catch (mappingErr: any) {
-        console.warn('[leave POST] Mapping check failed (non-fatal):', mappingErr?.message || mappingErr);
+        console.warn('[leave POST] Cross-company eligibility check failed (non-fatal):', mappingErr?.message || mappingErr);
       }
 
       if (!hasMapping) {
@@ -566,7 +640,7 @@ export async function POST(request: Request) {
           { status: 403, headers: corsHeaders() }
         );
       }
-      // If hasMapping → continue (the employee has a valid mapping for this leave type)
+      // If hasMapping → continue (the employee is eligible via mapping, company policy, or direct policy attachment)
     }
 
     // ─── GENDER-BASED VALIDATION ───
