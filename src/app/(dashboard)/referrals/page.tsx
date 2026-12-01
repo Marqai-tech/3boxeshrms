@@ -1,12 +1,13 @@
 'use client';
 
-import { Fragment, useEffect, useState, useCallback, useMemo } from 'react';
+import { Fragment, useEffect, useState, useCallback, useMemo, Suspense } from 'react';
 import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   FiBriefcase, FiCopy, FiCheckCircle, FiShare2, FiUsers,
   FiMapPin, FiPlus, FiX, FiSearch, FiExternalLink, FiTrash2,
   FiFilter, FiAward, FiTrendingUp, FiLink2, FiMail, FiChevronDown,
-  FiChevronUp, FiInfo, FiUpload, FiDollarSign,
+  FiChevronUp, FiInfo, FiUpload, FiDollarSign, FiGrid, FiUserPlus,
 } from 'react-icons/fi';
 import { FaWhatsapp, FaLinkedinIn, FaTwitter, FaFacebookF } from 'react-icons/fa';
 import toast from 'react-hot-toast';
@@ -176,7 +177,26 @@ const referralTips = [
 /* Page                                                                 */
 /* ──────────────────────────────────────────────────────────────────── */
 export default function ReferralsPage() {
+  // ?view=dashboard (default) / ?view=create / ?view=apply — the sidebar's
+  // Referral Management sub-tabs deep-link here. useSearchParams (inside a
+  // Suspense boundary) keeps the tab reactive when only the query string
+  // changes, so switching tabs never remounts the page.
+  return (
+    <Suspense fallback={<div className="p-6 text-xs text-slate-400">Loading…</div>}>
+      <ReferralsInner />
+    </Suspense>
+  );
+}
+
+function ReferralsInner() {
   const { user } = useAuthStore();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const viewParam = searchParams.get('view');
+  const activeView: 'dashboard' | 'create' | 'apply' =
+    viewParam === 'create' || viewParam === 'apply' ? viewParam : 'dashboard';
+  const switchTab = (v: 'dashboard' | 'create' | 'apply') =>
+    router.push(v === 'dashboard' ? '/referrals' : `/referrals?view=${v}`);
   const isAdmin = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin'].includes(user?.role || '');
   const [jobs, setJobs] = useState<JobPosting[]>([]);
   const [referrals, setReferrals] = useState<Referral[]>([]);
@@ -194,7 +214,8 @@ export default function ReferralsPage() {
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
 
   // Manual referral form
-  const [showForm, setShowForm] = useState(false);
+  // Form open state is now driven purely by the ?view=create tab — no legacy
+  // showForm boolean needed.
   const [formJobId, setFormJobId] = useState('');
   const [form, setForm] = useState({
     candidateName: '',
@@ -366,15 +387,20 @@ export default function ReferralsPage() {
   const handleOpenForm = (jobId?: string) => {
     setFormJobId(jobId || '');
     setForm({ candidateName: '', candidateEmail: '', candidatePhone: '', notes: '' });
-    setShowForm(true);
+    setFormResume(null);
+    setFormResumeName('');
+    // The Create Referral tab hosts the form — switching there keeps the
+    // sidebar sub-tabs + page tabs in sync (2026-12 Referral Management redesign).
+    if (activeView !== 'create') switchTab('create');
   };
 
   const handleCancelForm = () => {
-    setShowForm(false);
     setFormJobId('');
     setForm({ candidateName: '', candidateEmail: '', candidatePhone: '', notes: '' });
     setFormResume(null);
     setFormResumeName('');
+    // Submit and Cancel both land the user back on the Referral Dashboard.
+    if (activeView === 'create') switchTab('dashboard');
   };
 
   const handleSubmitReferral = async () => {
@@ -694,12 +720,14 @@ export default function ReferralsPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <button
-            onClick={() => policyCardRef?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
-            className="inline-flex items-center gap-2 px-3.5 py-2.5 border border-slate-200 bg-white text-slate-700 rounded-lg hover:bg-slate-50 font-medium text-sm"
-          >
-            <FiInfo className="w-4 h-4" /> Bonus policy
-          </button>
+          {activeView === 'dashboard' && (
+            <button
+              onClick={() => policyCardRef?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+              className="inline-flex items-center gap-2 px-3.5 py-2.5 border border-slate-200 bg-white text-slate-700 rounded-lg hover:bg-slate-50 font-medium text-sm"
+            >
+              <FiInfo className="w-4 h-4" /> Bonus policy
+            </button>
+          )}
           <button
             onClick={() => handleOpenForm()}
             className="inline-flex items-center gap-2 px-4 py-2.5 bg-teal-500 text-white rounded-lg hover:bg-teal-600 font-medium text-sm shadow-sm shadow-teal-500/25 transition-colors"
@@ -709,6 +737,29 @@ export default function ReferralsPage() {
         </div>
       </div>
 
+      {/* Sub-tabs — mirror the sidebar's Referral Management children
+          (Referral Dashboard / Create Referral / Apply Referral) */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {([
+          { key: 'dashboard', label: 'Referral Dashboard', icon: <FiGrid className="w-4 h-4" /> },
+          { key: 'create', label: 'Create Referral', icon: <FiUserPlus className="w-4 h-4" /> },
+          { key: 'apply', label: 'Apply Referral', icon: <FiShare2 className="w-4 h-4" /> },
+        ] as Array<{ key: 'dashboard' | 'create' | 'apply'; label: string; icon: React.ReactNode }>).map((t) => (
+          <button
+            key={t.key}
+            onClick={() => switchTab(t.key)}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-colors ${
+              activeView === t.key
+                ? 'bg-teal-500 text-white shadow-sm shadow-teal-500/25'
+                : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            {t.icon} {t.label}
+          </button>
+        ))}
+      </div>
+
+      {activeView === 'dashboard' && (<>
       {cockpit ? (
         <>
           {/* KPI row — Referrals cockpit */}
@@ -984,8 +1035,10 @@ export default function ReferralsPage() {
           />
         </div>
       )}
+      </>) }
 
       {/* Bonus currency selector (defaults new referrals to this currency) */}
+      {activeView === 'create' && (
       <div className="thb-card p-4 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-6">
         <div className="flex items-center gap-2 text-sm text-thb-text-secondary">
           <FiInfo className="w-4 h-4 text-teal-500" />
@@ -1004,8 +1057,10 @@ export default function ReferralsPage() {
           Actual bonus amount is set by HR after the offer is accepted.
         </p>
       </div>
+      )}
 
       {/* Open Jobs section */}
+      {activeView === 'apply' && (
       <div className="thb-card p-5">
         <div className="flex items-center justify-between mb-4">
           <div>
@@ -1053,8 +1108,10 @@ export default function ReferralsPage() {
           </div>
         )}
       </div>
+      )}
 
       {/* My Referrals table */}
+      {activeView === 'dashboard' && (
       <div className="thb-card p-5">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
           <div>
@@ -1271,9 +1328,10 @@ export default function ReferralsPage() {
           </div>
         )}
       </div>
+      )}
 
-      {/* Manual referral form */}
-      {showForm && (
+      {/* Manual referral form — rendered directly on the Create Referral tab */}
+      {activeView === 'create' && (
         <div className="thb-card border-l-4 border-l-teal-500 p-5">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-lg font-semibold text-thb-text-primary">Refer a Candidate</h2>
