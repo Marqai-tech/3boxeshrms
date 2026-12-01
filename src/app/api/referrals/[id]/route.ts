@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, getPlatformDb } from '@/lib/tenant-db';
 import { verifyToken, getTokenFromHeaders } from '@/lib/auth';
-import { ensureSchemaSynced, withSchemaSync } from '@/lib/schema-sync';
+import { ensureSchemaSynced, withSchemaSync, REFERRAL_HEAL_STATEMENTS } from '@/lib/schema-sync';
+
+// Heals a drifted/missing Referral table on whichever DB this route uses
+// (platform or dedicated tenant DB) before retrying the failed query.
+const referralSyncOpts = (client: unknown) => ({ db: client as { $executeRawUnsafe: (q: string) => Promise<unknown> }, healStatements: REFERRAL_HEAL_STATEMENTS });
 
 function corsHeaders() {
   return {
@@ -58,7 +62,7 @@ export async function GET(
             select: { id: true, firstName: true, lastName: true, employeeId: true, email: true },
           },
         },
-      })
+      }), referralSyncOpts(db)
     );
 
     if (!referral) {
@@ -150,7 +154,7 @@ export async function PATCH(
           bonusAmount: true,
           bonusCurrency: true,
         },
-      })
+      }), referralSyncOpts(db)
     );
     if (!existing) {
       return NextResponse.json(
@@ -283,7 +287,7 @@ export async function PATCH(
             select: { id: true, firstName: true, lastName: true, employeeId: true },
           },
         },
-      })
+      }), referralSyncOpts(db)
     );
 
     // Best-effort audit log.
@@ -427,7 +431,7 @@ export async function DELETE(
       db.referral.findUnique({
         where: { id },
         select: { id: true, referrerEmployeeId: true, status: true },
-      })
+      }), referralSyncOpts(db)
     );
     if (!existing) {
       return NextResponse.json(
@@ -459,7 +463,7 @@ export async function DELETE(
       );
     }
 
-    await withSchemaSync(() => db.referral.delete({ where: { id } }));
+    await withSchemaSync(() => db.referral.delete({ where: { id } }), referralSyncOpts(db));
 
     // Best-effort audit log.
     try {

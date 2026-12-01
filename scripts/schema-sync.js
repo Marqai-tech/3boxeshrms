@@ -112,6 +112,23 @@ async function main() {
     `ALTER TABLE "VendorUser" ADD COLUMN IF NOT EXISTS "inviteStatus" TEXT`,
     `CREATE INDEX IF NOT EXISTS "VendorUser_inviteTokenHash_idx" ON "VendorUser"("inviteTokenHash")`,
 
+    // ─── Referral: heal drifted tables (2026-12-01) ───
+    // The Referral table was historically created by the runtime schema-sync
+    // BEFORE the bonus-payout lifecycle columns were added to the Prisma model.
+    // CREATE TABLE IF NOT EXISTS is a no-op on that pre-existing table, so the
+    // 5 new columns never appeared → every /api/referrals call failed with
+    // P2022 "column does not exist". These ADD COLUMN IF NOT EXISTS statements
+    // heal both drifted and fresh tables, matching prisma/schema.prisma.
+    `ALTER TABLE "Referral" ADD COLUMN IF NOT EXISTS "acknowledgedAt" TIMESTAMP(3)`,
+    `ALTER TABLE "Referral" ADD COLUMN IF NOT EXISTS "bonusApprovedBy" TEXT`,
+    `ALTER TABLE "Referral" ADD COLUMN IF NOT EXISTS "bonusApprovedAt" TIMESTAMP(3)`,
+    `ALTER TABLE "Referral" ADD COLUMN IF NOT EXISTS "bonusPaidBy" TEXT`,
+    `ALTER TABLE "Referral" ADD COLUMN IF NOT EXISTS "bonusPayoutRef" TEXT`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS "Referral_trackToken_key" ON "Referral"("trackToken")`,
+    `CREATE INDEX IF NOT EXISTS "Referral_jobPostingId_idx" ON "Referral"("jobPostingId")`,
+    `CREATE INDEX IF NOT EXISTS "Referral_referrerEmployeeId_idx" ON "Referral"("referrerEmployeeId")`,
+    `CREATE INDEX IF NOT EXISTS "Referral_status_idx" ON "Referral"("status")`,
+
     // ─── BgvRequest: caseNumber + rework + optimistic version ───
     `ALTER TABLE "BgvRequest" ADD COLUMN IF NOT EXISTS "caseNumber" TEXT`,
     `ALTER TABLE "BgvRequest" ADD COLUMN IF NOT EXISTS "reworkReason" TEXT`,

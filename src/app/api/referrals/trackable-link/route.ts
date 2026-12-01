@@ -1,7 +1,11 @@
 import { NextResponse } from 'next/server';
 import { getDb, getPlatformDb } from '@/lib/tenant-db';
 import { verifyToken, getTokenFromHeaders } from '@/lib/auth';
-import { ensureSchemaSynced, withSchemaSync } from '@/lib/schema-sync';
+import { ensureSchemaSynced, withSchemaSync, REFERRAL_HEAL_STATEMENTS } from '@/lib/schema-sync';
+
+// Heals a drifted/missing Referral table on whichever DB this route uses
+// (platform or dedicated tenant DB) before retrying the failed query.
+const referralSyncOpts = (client: unknown) => ({ db: client as { $executeRawUnsafe: (q: string) => Promise<unknown> }, healStatements: REFERRAL_HEAL_STATEMENTS });
 
 function corsHeaders() {
   return {
@@ -112,7 +116,7 @@ export async function POST(request: Request) {
           clickCount: true,
           createdAt: true,
         },
-      })
+      }), referralSyncOpts(db)
     );
 
     let referral: { id: string; trackToken: string; clickCount: number; createdAt: Date };
@@ -142,7 +146,7 @@ export async function POST(request: Request) {
             clickCount: true,
             createdAt: true,
           },
-        })
+        }), referralSyncOpts(db)
       );
       referral = created;
     }

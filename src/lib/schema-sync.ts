@@ -376,6 +376,11 @@ const SYNC_STATEMENTS: string[] = [
   // REQ-OFR-01/03/04, REQ-ONB-01/03/04/05/08/09, REQ-SRC-01/02/03.
   //
   // 1) Referral table (REQ-SRC-05) — fixes broken /api/referrals route.
+  // 2026-12-01: synced with prisma/schema.prisma — includes the bonus-payout
+  // lifecycle columns (acknowledgedAt, bonusApprovedBy, bonusApprovedAt,
+  // bonusPaidBy, bonusPayoutRef). The previous CREATE was missing them, so
+  // databases where the table pre-dated those columns kept failing with
+  // P2022 "column does not exist" on every /api/referrals call.
   `CREATE TABLE IF NOT EXISTS "Referral" (
     "id" TEXT NOT NULL,
     "jobPostingId" TEXT NOT NULL,
@@ -392,10 +397,22 @@ const SYNC_STATEMENTS: string[] = [
     "status" TEXT NOT NULL DEFAULT 'pending',
     "hiredAt" TIMESTAMP(3),
     "bonusPaidAt" TIMESTAMP(3),
+    "acknowledgedAt" TIMESTAMP(3),
+    "bonusApprovedBy" TEXT,
+    "bonusApprovedAt" TIMESTAMP(3),
+    "bonusPaidBy" TEXT,
+    "bonusPayoutRef" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "Referral_pkey" PRIMARY KEY ("id")
   )`,
+  // Heal drifted tables that were created by the old (pre-lifecycle-columns)
+  // CREATE — CREATE TABLE IF NOT EXISTS is a no-op on them.
+  `ALTER TABLE "Referral" ADD COLUMN IF NOT EXISTS "acknowledgedAt" TIMESTAMP(3)`,
+  `ALTER TABLE "Referral" ADD COLUMN IF NOT EXISTS "bonusApprovedBy" TEXT`,
+  `ALTER TABLE "Referral" ADD COLUMN IF NOT EXISTS "bonusApprovedAt" TIMESTAMP(3)`,
+  `ALTER TABLE "Referral" ADD COLUMN IF NOT EXISTS "bonusPaidBy" TEXT`,
+  `ALTER TABLE "Referral" ADD COLUMN IF NOT EXISTS "bonusPayoutRef" TEXT`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "Referral_trackToken_key" ON "Referral"("trackToken")`,
   `CREATE INDEX IF NOT EXISTS "Referral_jobPostingId_idx" ON "Referral"("jobPostingId")`,
   `CREATE INDEX IF NOT EXISTS "Referral_referrerEmployeeId_idx" ON "Referral"("referrerEmployeeId")`,
@@ -1435,7 +1452,68 @@ const FK_STATEMENTS: string[] = [
   `ALTER TABLE "CalendarEvent" ADD CONSTRAINT "CalendarEvent_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "Employee"("id") ON DELETE SET NULL ON UPDATE CASCADE`,
 ];
 
-export async function ensureSchemaSynced(): Promise<void> {
+/**
+ * Targeted heal statements for the Referral table (see REFERRAL_HEAL_STATEMENTS
+ * below and the referral API routes). Exported separately so withSchemaSync can
+ * self-heal drifted/missing Referral tables at runtime, on whichever database
+ * client the failing route is using (platform OR dedicated tenant DB).
+ */
+export const REFERRAL_HEAL_STATEMENTS: string[] = [
+  `CREATE TABLE IF NOT EXISTS "Referral" (
+    "id" TEXT NOT NULL,
+    "jobPostingId" TEXT NOT NULL,
+    "referrerEmployeeId" TEXT NOT NULL,
+    "candidateName" TEXT NOT NULL,
+    "candidateEmail" TEXT NOT NULL,
+    "candidatePhone" TEXT,
+    "candidateResume" TEXT,
+    "notes" TEXT,
+    "bonusAmount" DOUBLE PRECISION,
+    "bonusCurrency" TEXT NOT NULL DEFAULT 'INR',
+    "trackToken" TEXT NOT NULL,
+    "clickCount" INTEGER NOT NULL DEFAULT 0,
+    "status" TEXT NOT NULL DEFAULT 'pending',
+    "hiredAt" TIMESTAMP(3),
+    "bonusPaidAt" TIMESTAMP(3),
+    "acknowledgedAt" TIMESTAMP(3),
+    "bonusApprovedBy" TEXT,
+    "bonusApprovedAt" TIMESTAMP(3),
+    "bonusPaidBy" TEXT,
+    "bonusPayoutRef" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "Referral_pkey" PRIMARY KEY ("id")
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "Referral_trackToken_key" ON "Referral"("trackToken")`,
+  `CREATE INDEX IF NOT EXISTS "Referral_jobPostingId_idx" ON "Referral"("jobPostingId")`,
+  `CREATE INDEX IF NOT EXISTS "Referral_referrerEmployeeId_idx" ON "Referral"("referrerEmployeeId")`,
+  `CREATE INDEX IF NOT EXISTS "Referral_status_idx" ON "Referral"("status")`,
+  `ALTER TABLE "Referral" ADD COLUMN IF NOT EXISTS "acknowledgedAt" TIMESTAMP(3)`,
+  `ALTER TABLE "Referral" ADD COLUMN IF NOT EXISTS "bonusApprovedBy" TEXT`,
+  `ALTER TABLE "Referral" ADD COLUMN IF NOT EXISTS "bonusApprovedAt" TIMESTAMP(3)`,
+  `ALTER TABLE "Referral" ADD COLUMN IF NOT EXISTS "bonusPaidBy" TEXT`,
+  `ALTER TABLE "Referral" ADD COLUMN IF NOT EXISTS "bonusPayoutRef" TEXT`,
+];
+
+export async function ensureSchemaSynced(opts?: { statements?: string[] }): Promise<void> {
+  // Targeted mode: apply ONLY the explicitly passed statements (e.g. the
+  // Referral heal set). This stays fast (a handful of idempotent DDL queries)
+  // and is allowed even though the full sync below is disabled at runtime.
+  if (opts?.statements?.length) {
+    const connectionString =
+      process.env.POSTGRES_PRISMA_URL ||
+      process.env.POSTGRES_URL ||
+      process.env.DATABASE_URL;
+    if (!connectionString || connectionString.startsWith('file:')) return;
+    try {
+      const sql = neon(connectionString);
+      for (const stmt of opts.statements) {
+        await sql.query(stmt, []).catch(() => null);
+      }
+    } catch { /* non-fatal */ }
+    return;
+  }
+
   // Schema is applied at migrate/build time. Running hundreds of ALTER/CREATE
   // statements on the first Preview request (tester) made pages wait 30s+.
   // Production stays fast because instances stay warm; tester must skip this.
@@ -1525,14 +1603,35 @@ export async function ensureSchemaSynced(): Promise<void> {
  *     prisma.tenant.upsert({ where: {...}, update: {...}, create: {...} })
  *   );
  */
-export async function withSchemaSync<T>(fn: () => Promise<T>): Promise<T> {
+type RawDbClient = { $executeRawUnsafe: (query: string) => Promise<unknown> };
+
+export async function withSchemaSync<T>(
+  fn: () => Promise<T>,
+  opts?: { db?: RawDbClient; healStatements?: string[] }
+): Promise<T> {
   try {
     return await fn();
   } catch (err: unknown) {
     const msg = err && err.message ? err.message : String(err);
-    // Detect Prisma's "column does not exist" error and retry once after sync
-    if (/column .* does not exist|does not exist in the current database/i.test(msg)) {
-      console.warn('[withSchemaSync] Detected missing column — running schema sync and retrying...');
+    // Detect Prisma's "column does not exist" (P2022) and the raw Postgres
+    // "relation does not exist" (42P01) schema-drift errors and retry once.
+    if (/column .* does not exist|does not exist in the current database|relation .* does not exist/i.test(msg)) {
+      console.warn('[withSchemaSync] Detected schema drift — running heal and retrying...');
+      if (opts?.db && opts?.healStatements?.length) {
+        // Targeted heal on the SAME database client the failing query used,
+        // so dedicated tenant DBs are healed too, not just the platform DB.
+        for (const stmt of opts.healStatements) {
+          try {
+            await opts.db.$executeRawUnsafe(stmt);
+          } catch (healErr: unknown) {
+            const healMsg = healErr && (healErr as Error).message ? (healErr as Error).message : String(healErr);
+            if (!/already exists|duplicate/i.test(healMsg)) {
+              console.warn(`[withSchemaSync] Heal statement failed (non-fatal): ${healMsg.substring(0, 140)}`);
+            }
+          }
+        }
+        return await fn(); // retry once after heal
+      }
       await ensureSchemaSynced();
       return await fn(); // retry once
     }

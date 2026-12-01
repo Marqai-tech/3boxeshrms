@@ -1,7 +1,11 @@
 import { NextResponse } from 'next/server';
 import { getDb, getPlatformDb } from '@/lib/tenant-db';
 import { verifyToken, getTokenFromHeaders } from '@/lib/auth';
-import { ensureSchemaSynced, withSchemaSync } from '@/lib/schema-sync';
+import { ensureSchemaSynced, withSchemaSync, REFERRAL_HEAL_STATEMENTS } from '@/lib/schema-sync';
+
+// Heals a drifted/missing Referral table on whichever DB this route uses
+// (platform or dedicated tenant DB) before retrying the failed query.
+const referralSyncOpts = (client: unknown) => ({ db: client as { $executeRawUnsafe: (q: string) => Promise<unknown> }, healStatements: REFERRAL_HEAL_STATEMENTS });
 
 function corsHeaders() {
   return {
@@ -72,7 +76,7 @@ export async function GET(request: Request) {
           },
           orderBy: { createdAt: 'desc' },
           take: 400,
-        })
+        }), referralSyncOpts(db)
       );
 
       // Best-effort stage sync: mirror the linked JobApplication status into
@@ -259,7 +263,7 @@ export async function GET(request: Request) {
         },
         orderBy: { createdAt: 'desc' },
         take: 200,
-      })
+      }), referralSyncOpts(db)
     );
 
     // Total bonus earned across this employee's paid-out referrals.
@@ -421,7 +425,7 @@ export async function POST(request: Request) {
             select: { id: true, firstName: true, lastName: true, employeeId: true },
           },
         },
-      })
+      }), referralSyncOpts(db)
     );
 
     // Best-effort audit log — non-blocking.
