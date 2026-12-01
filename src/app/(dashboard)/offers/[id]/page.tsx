@@ -66,6 +66,61 @@ const STATUS_PILL: Record<string, { cls: string; icon: string; label: string }> 
   withdrawn: { cls: 'bg-slate-100 text-slate-500 border border-slate-200', icon: '↩', label: 'Withdrawn' },
 };
 
+/* ─── Approval chain (levels the offer routes through before it can be sent) ─── */
+interface ApprovalRow {
+  id: string;
+  offerId: string;
+  level: number;
+  approverRole?: string | null;
+  approverUserId?: string | null;
+  status: string; // pending | approved | rejected | sent_back
+  signedAt?: string | null;
+  comments?: string | null;
+}
+
+// Roles allowed to sign ANY pending level (server enforces the same rule).
+const SIGN_ANY_ROLES = ['super_admin', 'tenant_admin', 'admin', 'hr_admin', 'company_hr_admin'];
+
+function myJwtClaims(): { role?: string; userId?: string } {
+  try {
+    const token = typeof window !== 'undefined' ? (localStorage.getItem('tb_token') || '') : '';
+    const payload = token.split('.')[1] || '';
+    const b64 = payload.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(payload.length / 4) * 4, '=');
+    return JSON.parse(atob(b64));
+  } catch { return {}; }
+}
+
+function roleLabel(role?: string | null): string {
+  if (!role) return '—';
+  const map: Record<string, string> = {
+    hr_admin: 'HR Admin', company_hr_admin: 'HR Admin', finance: 'Finance', finance_admin: 'Finance Admin',
+    ceo: 'CEO', tenant_admin: 'Tenant Admin', admin: 'Admin', super_admin: 'Super Admin',
+    recruiter: 'Recruiter', manager: 'Hiring Manager',
+  };
+  return map[role] || role.replace(/_/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase());
+}
+
+function approvalPillCls(status: string): string {
+  switch (status) {
+    case 'approved': return 'bg-green-50 text-green-700 border border-green-200';
+    case 'rejected': return 'bg-red-50 text-red-700 border border-red-200';
+    case 'sent_back': return 'bg-blue-50 text-blue-700 border border-blue-200';
+    default: return 'bg-amber-50 text-amber-700 border border-amber-200';
+  }
+}
+
+function canSignRow(row: ApprovalRow): boolean {
+  if (row.status !== 'pending') return false;
+  const me = myJwtClaims();
+  const role = (me.role || '').toLowerCase();
+  if (!role && !me.userId) return false;
+  if (SIGN_ANY_ROLES.includes(role)) return true;
+  if (row.approverUserId && me.userId && row.approverUserId === me.userId) return true;
+  if (row.approverRole && role && row.approverRole === role) return true;
+  if (role === 'finance_admin' && row.approverRole === 'finance') return true;
+  return false;
+}
+
 function initials(name: string) {
   return (name || '?').split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
 }
@@ -216,6 +271,57 @@ export default function OfferDetailPage() {
 
   useEffect(() => { queueMicrotask(() => fetchOffer()); }, [fetchOffer]);
 
+  /* ── Approval chain: levels + who can sign what ── */
+  const [approvals, setApprovals] = useState<ApprovalRow[]>([]);
+  const [apprBusy, setApprBusy] = useState<string | null>(null);
+  const [apprComments, setApprComments] = useState<Record<string, string>>({});
+  const me = myJwtClaims();
+
+  const fetchApprovals = useCallback(async () => {
+    if (!id) return;
+    try {
+      const res = await fetch(`/api/offers/approvals?offerId=${encodeURIComponent(id)}&status=all`, { headers: getAuthHeaders() });
+      if (!res.ok) return;
+      const data = await res.json();
+      const rows: ApprovalRow[] = Array.isArray(data) ? data : (data.approvals || data.rows || []);
+      setApprovals(rows.filter((r) => r && r.offerId === id).sort((a, b) => (a.level || 0) - (b.level || 0)));
+    } catch { /* chain panel is best-effort */ }
+  }, [id]);
+
+  useEffect(() => { queueMicrotask(() => fetchApprovals()); }, [fetchApprovals]);
+
+  const signApproval = async (row: ApprovalRow, action: 'approve' | 'reject' | 'send_back') => {
+    const comments = (apprComments[row.id] || '').trim();
+    if (action !== 'approve' && !comments) {
+      toast.error(action === 'reject' ? 'Add a reason before rejecting' : 'Add a note before sending back');
+      return;
+    }
+    if (action === 'approve' && !confirm(`Approve at level ${row.level} (${roleLabel(row.approverRole)})?`)) return;
+    if (action === 'reject' && !confirm('Reject this offer? It cannot proceed to the candidate.')) return;
+    setApprBusy(row.id);
+    try {
+      const res = await fetch('/api/offers/approvals', {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ approvalId: row.id, action, comments }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Action failed (HTTP ${res.status})`);
+      toast.success(
+        action === 'approve'
+          ? `Level ${row.level} approved${data.offerStatus === 'approved' ? ' — offer is fully approved!' : ''}`
+          : action === 'reject' ? 'Offer rejected' : 'Sent back to HR for changes'
+      );
+      fetchOffer();
+      fetchApprovals();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Action failed');
+    } finally {
+      setApprBusy(null);
+    }
+  };
+
+
   const patch = async (body: Record<string, unknown>, okMsg: string) => {
     if (!id) return;
     setBusy(true);
@@ -355,6 +461,70 @@ export default function OfferDetailPage() {
             </div>
           </div>
 
+          {approvals.length > 0 && (
+            <div className="bg-white border border-slate-200 rounded-xl p-4">
+              <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                <h2 className="text-[15px] font-extrabold text-slate-900">Approval chain</h2>
+                <span className="text-[10.5px] font-bold text-slate-500">
+                  {approvals.filter(a => a.status === 'approved').length} of {approvals.length} levels signed
+                </span>
+              </div>
+              <div className="mt-2 divide-y divide-slate-100">
+                {approvals.map((a) => {
+                  const signable = canSignRow(a);
+                  const done = a.status === 'approved';
+                  return (
+                    <div key={a.id} className="py-3">
+                      <div className="flex items-start gap-3">
+                        <span className={`w-7 h-7 rounded-full grid place-items-center text-[11px] font-extrabold flex-shrink-0 ${
+                          a.status === 'approved' ? 'bg-green-600 text-white'
+                          : a.status === 'rejected' ? 'bg-red-500 text-white'
+                          : a.status === 'sent_back' ? 'bg-blue-500 text-white'
+                          : 'bg-amber-50 text-amber-700 border border-amber-300'
+                        }`}>{a.level}</span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-[12.5px] font-extrabold text-slate-900">Level {a.level} · {roleLabel(a.approverRole)}</p>
+                            <span className={`inline-flex h-[20px] items-center rounded-full px-2 text-[10px] font-bold capitalize ${approvalPillCls(a.status)}`}>{a.status.replace('_', ' ')}</span>
+                            {signable && <span className="inline-flex h-[20px] items-center rounded-full bg-teal-50 border border-teal-200 px-2 text-[10px] font-bold text-teal-700">You can sign this</span>}
+                          </div>
+                          <p className="text-[10.5px] text-slate-400 mt-0.5">
+                            {done ? `Signed${a.signedAt ? ` on ${fmtDate(a.signedAt)}` : ''}` : a.status === 'pending' ? 'Waiting for signature' : a.status.replace('_', ' ')}
+                          </p>
+                          {a.comments && <p className="text-[11px] text-slate-600 mt-1 italic">“{a.comments}”</p>}
+                        </div>
+                      </div>
+                      {signable && offer.status === 'pending_approval' && (
+                        <div className="mt-2.5 ml-10 rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+                          <input
+                            value={apprComments[a.id] || ''}
+                            onChange={(e) => setApprComments({ ...apprComments, [a.id]: e.target.value })}
+                            placeholder="Comments (required to reject / send back)"
+                            className="w-full h-8 px-2.5 rounded-md border border-slate-200 bg-white text-[11.5px] font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-green-500/20 mb-2"
+                          />
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button onClick={() => signApproval(a, 'approve')} disabled={apprBusy === a.id} className="h-8 px-3 rounded-lg bg-green-600 text-white text-[11.5px] font-bold hover:bg-green-700 disabled:opacity-50 inline-flex items-center gap-1.5">
+                              <FiCheck className="w-3.5 h-3.5" /> Approve
+                            </button>
+                            <button onClick={() => signApproval(a, 'send_back')} disabled={apprBusy === a.id} className="h-8 px-3 rounded-lg border border-amber-300 bg-white text-amber-700 text-[11.5px] font-bold hover:bg-amber-50 disabled:opacity-50 inline-flex items-center gap-1.5">
+                              <FiClock className="w-3.5 h-3.5" /> Send back
+                            </button>
+                            <button onClick={() => signApproval(a, 'reject')} disabled={apprBusy === a.id} className="h-8 px-3 rounded-lg border border-red-200 bg-white text-red-600 text-[11.5px] font-bold hover:bg-red-50 disabled:opacity-50 inline-flex items-center gap-1.5">
+                              <FiXCircle className="w-3.5 h-3.5" /> Reject
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              <p className="text-[10px] text-slate-400 mt-2 leading-relaxed">
+                Tenant Admin, Admin &amp; HR can sign any level. Finance Admin signs Finance levels; a level assigned to your account shows “You can sign this”.
+              </p>
+            </div>
+          )}
+
           <div className="bg-white border border-slate-200 rounded-xl p-4">
             <h2 className="text-[15px] font-extrabold text-slate-900 pb-3 border-b border-slate-100">Salary breakdown</h2>
             {hasBreakdown ? (
@@ -410,7 +580,7 @@ export default function OfferDetailPage() {
                 <>
                   <div className="flex items-start gap-2 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2.5">
                     <FiInfo className="w-3.5 h-3.5 text-amber-600 mt-0.5 flex-shrink-0" />
-                    <p className="text-[11px] font-semibold text-amber-800">Routed to the approvers configured in Offer Rules. You will see it move once they act.</p>
+                    <p className="text-[11px] font-semibold text-amber-800">Routed to the approvers configured in Offer Rules — use the Approval chain card above to Approve / Reject / Send back. Tenant Admin, Admin &amp; HR can sign any level.</p>
                   </div>
                   <button onClick={() => patch({ status: 'withdrawn' }, 'Offer withdrawn')} disabled={busy} className="h-9 px-3 rounded-lg border border-red-200 bg-white text-xs font-bold text-red-600 hover:bg-red-50 disabled:opacity-50 inline-flex items-center justify-center gap-1.5"><FiXCircle className="w-3.5 h-3.5" /> Withdraw offer</button>
                 </>
