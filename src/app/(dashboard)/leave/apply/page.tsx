@@ -758,16 +758,22 @@ function ApplyLeaveContent() {
       const monthlyCapDays = Number(selectedRule.monthlyMaxDays || 0);
 
       // Determine the effective monthly limit
+      // BUG FIX: When monthlyLimit (hasMonthlyCap) is false, do NOT apply
+      // ANY monthly credit limit — not from creditDays, not from monthlyMaxDays.
+      // The admin explicitly disabled the monthly limit. Previously,
+      // creditDays-based limit was applied even when monthlyLimit=false.
       let monthlyLimit = 0;
       let limitSource = '';
-      if (freq === 'monthly' && creditDays > 0) {
-        monthlyLimit = creditDays;
-        limitSource = `monthly credit of ${fmtNum(creditDays)} day(s)`;
-      }
-      if (hasMonthlyCap && monthlyCapDays > 0) {
-        if (monthlyLimit === 0 || monthlyCapDays < monthlyLimit) {
-          monthlyLimit = monthlyCapDays;
-          limitSource = `monthly cap of ${fmtNum(monthlyCapDays)} day(s)`;
+      if (hasMonthlyCap) {
+        if (freq === 'monthly' && creditDays > 0) {
+          monthlyLimit = creditDays;
+          limitSource = `monthly credit of ${fmtNum(creditDays)} day(s)`;
+        }
+        if (monthlyCapDays > 0) {
+          if (monthlyLimit === 0 || monthlyCapDays < monthlyLimit) {
+            monthlyLimit = monthlyCapDays;
+            limitSource = `monthly cap of ${fmtNum(monthlyCapDays)} day(s)`;
+          }
         }
       }
 
