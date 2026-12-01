@@ -391,20 +391,26 @@ export async function POST(req: NextRequest) {
     const invalidCount = employeeIds.filter(id => !validIds.has(id)).length;
 
     // ─── 3. Update Employee.leavePolicyId for each selected employee ───
-    // BUG FIX: This is the critical step — updates the Employee table's
-    // leavePolicyId column so /leave/apply can read the assigned policy.
-    // Also updates the runtime leavePolicyIds JSON array column.
+    // BUG FIX: This updates the Employee table's leavePolicyId column so
+    // /leave/apply can read the assigned policy. Also updates the runtime
+    // leavePolicyIds JSON array column.
+    // IMPORTANT: Old leave requests (LeaveRequest) and balances (LeaveBalance)
+    // are NOT deleted — they are permanent records. The leave types shown to
+    // the employee are determined by the NEW policy's leaveTypeIds field.
+    // Previously taken leave days are retained and counted in the 'taken'
+    // calculation (computed dynamically from LeaveRequest rows).
     const leavePolicyIdsJson = JSON.stringify(policyIds);
     let applied = 0;
     for (const empId of employeeIds) {
       if (!validIds.has(empId)) continue;
       try {
-        // Update the schema-defined leavePolicyId column (singular, for backward compat)
+        // Update the schema-defined leavePolicyId column (singular)
         await db.employee.update({
           where: { id: empId },
           data: { leavePolicyId: policyIds[0] },
         });
         // Also update the runtime leavePolicyIds column (plural, JSON array)
+        // REPLACE the array — don't append. Old policy IDs are removed.
         await db.$executeRawUnsafe(
           `UPDATE "Employee" SET "leavePolicyIds" = $1, "updatedAt" = NOW() WHERE "id" = $2`,
           leavePolicyIdsJson, empId,

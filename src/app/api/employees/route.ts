@@ -469,22 +469,24 @@ export async function GET(request: Request) {
 
       // ─── Self / team / admin scope enforcement ───
       if (isAuthed) {
-        if (scope === 'self' && userId) {
-          // BUG FIX: When own=1 is passed, ALWAYS pin to the logged-in
-          // employee's own record only (don't include department colleagues).
-          // Previously own=1 was ignored, so limit=1 + department OR +
-          // orderBy createdAt desc could return a colleague instead of self.
-          const ownParam = searchParams.get('own');
+        // BUG FIX: When own=1 is passed, ALWAYS pin to the logged-in user's
+        // own employee record — regardless of role/scope. Tenant admins,
+        // HR admins, etc. are also employees and need to see their own record
+        // on /leave/apply and other self-service pages. Previously own=1 was
+        // only handled inside the scope==='self' block, so admins never got
+        // their own employee record → leavePolicyId was never read → all leave
+        // types showed instead of just the assigned policy's types.
+        const ownParam = searchParams.get('own');
+        if (ownParam === '1' && userId) {
+          where.userId = userId;
+        } else if (scope === 'self' && userId) {
+          // Employee directory scope: self + department colleagues
+          // (own=1 is already handled above for ALL roles)
           const ownEmp = await db.employee.findFirst({
             where: { userId, status: 'active' },
             select: { id: true, departmentId: true },
           }).catch(() => null);
-          if (ownParam === '1') {
-            // Pin to self only — used by /leave/apply to fetch the employee's
-            // own record (with leavePolicyId) for policy resolution
-            where.userId = userId;
-          } else if (ownEmp?.departmentId) {
-            // Task 113 — Employee directory scope: self + department colleagues
+          if (ownEmp?.departmentId) {
             where.OR = [
               { userId },
               { departmentId: ownEmp.departmentId, status: 'active' },
