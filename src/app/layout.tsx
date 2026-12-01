@@ -206,16 +206,36 @@ export default async function RootLayout({
         <script
           dangerouslySetInnerHTML={{
             __html: `
-              if ('serviceWorker' in navigator) {
-                window.addEventListener('load', function() {
-                  navigator.serviceWorker.register('/sw.js').then(function(registration) {
-                    console.log('3Boxes SW registered:', registration.scope);
-                    // Check for updates on load
-                    registration.update();
-                  }).catch(function(error) {
-                    console.log('3Boxes SW registration failed:', error);
+              // ─── DEF-11: defensive service-worker registration ───
+              // Previously this block was an unwrapped promise chain. On slow
+              // networks, during SSR hydration, or when /sw.js returned a
+              // non-JavaScript MIME type (e.g. a 404 HTML page), the chain
+              // would reject and Chrome would surface a persistent
+              // "Node can't be found in the current page" warning when the
+              // SW controller tried to message a client whose DOM hadn't
+              // finished mounting. Wrap the registration in try/catch and
+              // guard every access to navigator/window so a failure here
+              // never bubbles up to the page.
+              try {
+                if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+                  window.addEventListener('load', function() {
+                    try {
+                      navigator.serviceWorker.register('/sw.js').then(function(registration) {
+                        try { console.log('3Boxes SW registered:', registration.scope); } catch (e) {}
+                        // Check for updates on load — guarded so a thrown
+                        // exception (e.g. SW in dev mode) doesn't reject.
+                        try { registration.update(); } catch (e) {}
+                      }).catch(function(error) {
+                        // SW registration failed — non-fatal. Log quietly.
+                        try { console.log('3Boxes SW registration failed:', error); } catch (e) {}
+                      });
+                    } catch (e) {
+                      try { console.log('3Boxes SW registration threw:', e); } catch (_) {}
+                    }
                   });
-                });
+                }
+              } catch (e) {
+                try { console.log('3Boxes SW init error:', e); } catch (_) {}
               }
             `,
           }}

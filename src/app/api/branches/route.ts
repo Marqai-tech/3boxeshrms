@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getCompanyFilter, getAuthInfo } from '@/lib/companyScope';
+import { getCompanyFilter, getAuthInfo, resolveCompanyScope } from '@/lib/companyScope';
 import { getDb, getPlatformDb, getDbForTenant } from '@/lib/tenant-db';
 import { verifyToken, getTokenFromHeaders } from '@/lib/auth';
 import { validateEmail, validatePhone } from '@/lib/validators';
@@ -75,7 +75,49 @@ export async function GET(req: NextRequest) {
 
     // getCompanyFilter() already reads ?companyId= from the URL for admins
     // (via resolveCompanyScope), so no manual queryCompanyId handling needed.
-    const where: Record<string, unknown> = { status: 'active', ...companyFilter };
+    // DEF-01 (Critical): ALWAYS apply a companyId filter so branches from
+    // OTHER companies (e.g. "Apex directed Services ltd" in a TechCorp Global
+    // session) never leak into the response. When the admin has no company
+    // selected (scope.companyId is null → companyFilter is {} for admins),
+    // resolve a companyId via:
+    //   1. The user's own Employee record (admin may still have one)
+    //   2. The first active company in the tenant (final fallback)
+    // Same pattern used by the policies API (DEF-01 mirror fix).
+    let resolvedCompanyId: string | undefined;
+    if (companyFilter && typeof (companyFilter as Record<string, unknown>).companyId === 'string') {
+      resolvedCompanyId = (companyFilter as Record<string, unknown>).companyId as string;
+    }
+    if (!resolvedCompanyId) {
+      // Admin with no company in the switcher — try the user's Employee row.
+      try {
+        const scope = await resolveCompanyScope(req);
+        if (scope?.userId) {
+          const ownEmp = await db.employee.findFirst({
+            where: { userId: scope.userId, status: 'active' },
+            select: { companyId: true },
+          }).catch(() => null);
+          if (ownEmp?.companyId) {
+            resolvedCompanyId = ownEmp.companyId;
+          }
+        }
+      } catch { /* non-fatal — fall through to next fallback */ }
+    }
+    if (!resolvedCompanyId) {
+      // Final fallback: first active company in the tenant DB.
+      try {
+        const fc = await db.company.findFirst({
+          where: { status: 'active' },
+          select: { id: true },
+          orderBy: { createdAt: 'asc' },
+        }).catch(() => null);
+        if (fc?.id) resolvedCompanyId = fc.id;
+      } catch { /* non-fatal */ }
+    }
+
+    const where: Record<string, unknown> = { status: 'active' };
+    if (resolvedCompanyId) {
+      where.companyId = resolvedCompanyId;
+    }
     if (search) {
       where.OR = [
         { name: { contains: search, mode: 'insensitive' } },

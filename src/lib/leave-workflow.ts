@@ -304,9 +304,15 @@ export async function resolveApproverForTier(
     // ─── Fallback: role-based resolution ───
     // Used when approverId is null (e.g. older configs, or 'reporting_manager'
     // which is inherently relative to the requesting employee).
+    // DEF-04 (High): The switch collects its result into `resolved` instead
+    // of returning directly. When `resolved` is still null after the switch
+    // (all primary resolution paths failed), we apply last-resort fallbacks
+    // below to guarantee there's always an approver — previously a null
+    // result caused the request to broadcast to all admins and stall.
+    let resolved: string | null = null;
     switch (tier.approverType) {
       case 'reporting_manager': {
-        if (!emp.reportingManagerId) return null;
+        if (!emp.reportingManagerId) { resolved = null; break; }
         const mgr = await db.employee.findUnique({
           where: { id: emp.reportingManagerId },
           select: { userId: true },
@@ -314,13 +320,13 @@ export async function resolveApproverForTier(
         if (mgr?.userId) {
           // BUG FIX (Proxy): Check for proxy delegation on the reporting manager
           const proxyUserId = await resolveProxyForApprover(db, mgr.userId, tenantId);
-          return proxyUserId || mgr.userId;
+          resolved = proxyUserId || mgr.userId;
         }
-        return null;
+        break;
       }
       case 'department_head': {
         const headId = emp.department?.headId;
-        if (!headId) return null;
+        if (!headId) { resolved = null; break; }
         const head = await db.employee.findUnique({
           where: { id: headId },
           select: { userId: true },
@@ -328,9 +334,9 @@ export async function resolveApproverForTier(
         if (head?.userId) {
           // BUG FIX (Proxy): Check for proxy delegation on the department head
           const proxyUserId = await resolveProxyForApprover(db, head.userId, tenantId);
-          return proxyUserId || head.userId;
+          resolved = proxyUserId || head.userId;
         }
-        return null;
+        break;
       }
       case 'hr_admin': {
         // Find any active admin user in the tenant
@@ -341,9 +347,9 @@ export async function resolveApproverForTier(
         if (admin?.id) {
           // BUG FIX (Proxy): Check for proxy delegation on the admin
           const proxyUserId = await resolveProxyForApprover(db, admin.id, tenantId);
-          return proxyUserId || admin.id;
+          resolved = proxyUserId || admin.id;
         }
-        return null;
+        break;
       }
       case 'tenant_admin': case 'ceo': {
         const admin = await db.user.findFirst({
@@ -353,9 +359,9 @@ export async function resolveApproverForTier(
         if (admin?.id) {
           // BUG FIX (Proxy): Check for proxy delegation on the tenant admin
           const proxyUserId = await resolveProxyForApprover(db, admin.id, tenantId);
-          return proxyUserId || admin.id;
+          resolved = proxyUserId || admin.id;
         }
-        return null;
+        break;
       }
       case 'admin': {
         // 'admin' role (separate from 'hr_admin' label) — same lookup
@@ -363,7 +369,8 @@ export async function resolveApproverForTier(
           where: { tenantId, role: 'admin', status: 'active' },
           select: { id: true },
         });
-        return admin?.id || null;
+        resolved = admin?.id || null;
+        break;
       }
       case 'manager': case 'employee': {
         // Generic role fallback — find any active user with this role.
@@ -373,18 +380,21 @@ export async function resolveApproverForTier(
           where: { tenantId, role: tier.approverType, status: 'active' },
           select: { id: true },
         });
-        return user?.id || null;
+        resolved = user?.id || null;
+        break;
       }
       case 'specific_user': {
-        return tier.approverId || null;
+        resolved = tier.approverId || null;
+        break;
       }
       case 'specific_employee': {
-        if (!tier.approverId) return null;
+        if (!tier.approverId) { resolved = null; break; }
         const target = await db.employee.findUnique({
           where: { id: tier.approverId },
           select: { userId: true },
         });
-        return target?.userId || null;
+        resolved = target?.userId || null;
+        break;
       }
       default: {
         // Unknown role label — last-ditch attempt: find any active user
@@ -395,12 +405,68 @@ export async function resolveApproverForTier(
             where: { tenantId, role: tier.approverType, status: 'active' },
             select: { id: true },
           });
-          return user?.id || null;
+          resolved = user?.id || null;
         } catch {
-          return null;
+          resolved = null;
         }
+        break;
       }
     }
+
+    if (resolved) return resolved;
+
+    // ─── DEF-04 (High): Last-resort fallbacks when ALL resolution paths fail ───
+    // approverId was null/invalid AND the role-based switch above couldn't
+    // resolve a user. Previously this function returned null and the caller
+    // broadcast the request to all admins in the tenant — the request then
+    // sat with no concrete approver and the leave stalled. Now we fall back,
+    // in order, to:
+    //   1. The employee's reporting manager (sensible default approver)
+    //   2. The first active admin in the tenant (final safety net)
+    // This guarantees there's always a concrete approver assigned so the
+    // workflow can actually progress.
+
+    // 1. Reporting manager fallback
+    if (emp.reportingManagerId) {
+      try {
+        const mgr = await db.employee.findUnique({
+          where: { id: emp.reportingManagerId },
+          select: { userId: true, status: true },
+        });
+        if (mgr?.userId) {
+          const proxyUserId = await resolveProxyForApprover(db, mgr.userId, tenantId);
+          const finalId = proxyUserId || mgr.userId;
+          if (finalId) {
+            console.warn(
+              `[LeaveWorkflow] DEF-04 fallback: tier ${tier.tier} (${tier.approverType}) ` +
+              `resolved to reporting manager ${finalId} for employee ${employeeId}`,
+            );
+            return finalId;
+          }
+        }
+      } catch { /* non-fatal — try next fallback */ }
+    }
+
+    // 2. First active admin in the tenant fallback
+    try {
+      const admin = await db.user.findFirst({
+        where: {
+          tenantId,
+          role: { in: ['admin', 'tenant_admin', 'super_admin', 'ceo', 'hr_admin'] },
+          status: 'active',
+        },
+        select: { id: true },
+      });
+      if (admin?.id) {
+        console.warn(
+          `[LeaveWorkflow] DEF-04 fallback: tier ${tier.tier} (${tier.approverType}) ` +
+          `resolved to first active admin ${admin.id} for employee ${employeeId}`,
+        );
+        return admin.id;
+      }
+    } catch { /* non-fatal */ }
+
+    return null;
   } catch (err) {
     console.error('[LeaveWorkflow] resolveApproverForTier failed:', err);
     return null;

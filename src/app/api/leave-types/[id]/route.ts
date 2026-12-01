@@ -49,9 +49,41 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
     const { id } = await params;
     const body = await req.json();
+
+    // ─── DEF-06: Reject unknown fields instead of silently ignoring them ───
+    // Previously the PATCH handler destructured only the fields it knew about
+    // and ignored everything else in the body — so a typo like
+    // "entitledDays per year" silently returned 200 OK with nothing updated.
+    // Now we explicitly validate the payload against a whitelist of known
+    // leave-type fields and return 400 listing any unknown fields, so the
+    // caller gets immediate feedback that their update didn't apply.
+    const KNOWN_LEAVE_TYPE_FIELDS = new Set<string>([
+      'name', 'code', 'description', 'defaultDays', 'isPaid', 'carryForward',
+      'maxCarryForward', 'companyId', 'employmentType', 'employeeStatus',
+      'probationRestricted', 'sandwichRuleEnabled', 'status', 'calendarColor',
+      'displayOrder', 'halfDayAllowed', 'documentRequirement', 'smallestUnit',
+      'category',
+    ]);
+    if (body && typeof body === 'object' && !Array.isArray(body)) {
+      const unknownFields = Object.keys(body as Record<string, unknown>).filter(
+        (k) => !KNOWN_LEAVE_TYPE_FIELDS.has(k)
+      );
+      if (unknownFields.length > 0) {
+        return NextResponse.json(
+          {
+            error: `Unknown field(s) in PATCH body: ${unknownFields.join(', ')}. ` +
+                   `Allowed fields: ${Array.from(KNOWN_LEAVE_TYPE_FIELDS).join(', ')}.`,
+            unknownFields,
+          },
+          { status: 400, headers: corsHeaders() }
+        );
+      }
+    }
+
     const { name, code, description, defaultDays, isPaid, carryForward, maxCarryForward,
             employmentType, employeeStatus, probationRestricted, sandwichRuleEnabled, status,
-            category, smallestUnit, calendarColor, displayOrder } = body;
+            category, smallestUnit, calendarColor, displayOrder,
+            halfDayAllowed, documentRequirement, companyId } = body;
 
     const data: Record<string, unknown> = {};
     if (name !== undefined) {
@@ -117,6 +149,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (displayOrder !== undefined) {
       data.displayOrder = Number.isFinite(Number(displayOrder))
         ? Math.max(0, Math.trunc(Number(displayOrder))) : 0;
+    }
+    // ─── halfDayAllowed / documentRequirement (whitelisted per DEF-06) ───
+    if (halfDayAllowed !== undefined) data.halfDayAllowed = !!halfDayAllowed;
+    if (documentRequirement !== undefined) {
+      data.documentRequirement = ['never', 'always', 'conditional'].includes(String(documentRequirement))
+        ? String(documentRequirement) : 'never';
     }
 
     // Ensure new columns exist

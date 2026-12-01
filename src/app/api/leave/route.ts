@@ -280,6 +280,44 @@ export async function GET(request: Request) {
     // For tenant-level admins, the tenant DB isolation already guarantees only
     // the current tenant's data is visible — so we simply don't add any company
     // filter and let the query return all leaves in the tenant.
+    //
+    // DEF-02 (High): However, when status=pending is requested AND the user is
+    // an admin (scope='all'), the pending-approval list was returning empty
+    // while the reports UI showed 12 pending approvals. The reports page
+    // resolves a single companyId from the admin's Employee record / first
+    // active company and filters by it — the API must do the same so the two
+    // views stay consistent. Only applied for status=pending (approval list)
+    // to preserve the existing "all tenant leaves" behaviour for other filters.
+    if (
+      status === 'pending' &&
+      effectiveScope === 'all' &&
+      !scope.companyId &&
+      !where.employee
+    ) {
+      let pendingCompanyId: string | null = null;
+      // 1. Try the admin's own Employee record
+      try {
+        const ownEmp = await db.employee.findFirst({
+          where: { userId: scope.userId, status: 'active' },
+          select: { companyId: true },
+        }).catch(() => null);
+        if (ownEmp?.companyId) pendingCompanyId = ownEmp.companyId;
+      } catch { /* non-fatal */ }
+      // 2. Fallback: first active company in the tenant
+      if (!pendingCompanyId) {
+        try {
+          const fc = await db.company.findFirst({
+            where: { status: 'active' },
+            select: { id: true },
+            orderBy: { createdAt: 'asc' },
+          }).catch(() => null);
+          if (fc?.id) pendingCompanyId = fc.id;
+        } catch { /* non-fatal */ }
+      }
+      if (pendingCompanyId) {
+        where.employee = { companyId: pendingCompanyId };
+      }
+    }
 
     // Apply additional filters on top of company scope
     if (status) where.status = status;

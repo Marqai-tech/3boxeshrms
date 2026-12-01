@@ -710,9 +710,60 @@ function ApplyLeaveContent() {
       push('Half-day allowed', 'ok', 'Full-day request.');
     }
 
-    const needDoc = (selectedType.code || '').toLowerCase().includes('sl') || (selectedType.name || '').toLowerCase().includes('sick');
-    push('Document attached when required', !needDoc || calc.days <= 3 || !!form.fileName ? 'ok' : 'warn',
-      needDoc && calc.days > 3 ? (form.fileName ? 'Document attached.' : 'Medical certificate recommended for > 3 days.') : 'No document needed for this duration.');
+    // ─── DEF-09: Contradictory attachment flags ───
+    // Precedence for "is a document required for this request?":
+    //   1. LeavePolicyRule.docRequired  (PRIMARY — set per-rule on Step 3 of
+    //      the Leave Setup wizard). When true, the rule may also specify
+    //      docAfterDays, meaning the document is only required once the
+    //      request length exceeds that many days.
+    //   2. formSettings.mandatoryAttachment  (FALLBACK — tenant-wide setting
+    //      from /api/leave/form-settings). Used only when the selected rule
+    //      doesn't carry a docRequired flag at all (e.g. legacy rules created
+    //      before the column existed).
+    //   3. Sick-leave heuristic            (LAST RESORT). If neither the rule
+    //      nor form settings express an opinion, keep the original behaviour
+    //      so existing installs don't lose the soft nudge for sick leave > 3d.
+    // This fixes the contradiction where form-settings said
+    // mandatoryAttachment:false while the rule said docRequired:true and the
+    // UI silently took the looser of the two.
+    const fs = formSettings || {};
+    let needDoc = false;
+    let docReason: string | null = null;
+    if (selectedRule && selectedRule.docRequired !== undefined && selectedRule.docRequired !== null) {
+      // Rule carries the flag — use it as the source of truth.
+      const ruleDocRequired = selectedRule.docRequired === true;
+      const ruleDocAfterDays = Number(selectedRule.docAfterDays || 0);
+      if (ruleDocRequired) {
+        if (ruleDocAfterDays > 0) {
+          needDoc = calc.days > ruleDocAfterDays;
+          docReason = needDoc
+            ? `Rule requires a document for leave > ${ruleDocAfterDays} day(s).`
+            : `Rule: document required only after ${ruleDocAfterDays} day(s).`;
+        } else {
+          needDoc = true;
+          docReason = 'Rule requires a document for this leave type.';
+        }
+      } else {
+        needDoc = false;
+        docReason = 'Rule: no document required.';
+      }
+    } else if (fs.mandatoryAttachment !== undefined && fs.mandatoryAttachment !== null) {
+      // No rule-level flag — fall back to tenant-wide form settings.
+      needDoc = fs.mandatoryAttachment === true;
+      docReason = needDoc ? 'Form settings: attachment mandatory.' : 'Form settings: attachment optional.';
+    } else {
+      // Last-resort heuristic — keep historical behaviour for installs that
+      // have neither rule-level nor form-settings-level configuration.
+      needDoc = (selectedType.code || '').toLowerCase().includes('sl')
+             || (selectedType.name || '').toLowerCase().includes('sick');
+      docReason = needDoc ? 'Sick-leave heuristic: document recommended for > 3 days.' : 'No document required for this duration.';
+    }
+
+    push('Document attached when required',
+      !needDoc || !!form.fileName ? 'ok' : 'warn',
+      needDoc
+        ? (form.fileName ? 'Document attached.' : (docReason || 'Document required for this request.'))
+        : (docReason || 'No document needed for this duration.'));
 
     const backDays = Math.floor((Date.now() - new Date(form.startDate).getTime()) / 86_400_000);
     push('Back-date limit', backDays <= 31 ? (backDays > 0 ? 'warn' : 'ok') : 'err',

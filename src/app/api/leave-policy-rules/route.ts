@@ -130,6 +130,18 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Rule name is required' }, { status: 400, headers: corsHeaders() });
     }
 
+    // DEF-03 (High): Reject orphan leave rules — a rule must be linked to a
+    // leave policy before it can be created. Previously the POST handler
+    // accepted rule creation with policyId=null, which left dangling rules
+    // that the policy resolver could never match (the apply-leave page then
+    // fell back to default days / blocked the leave entirely).
+    if (!policyId || (typeof policyId === 'string' && policyId.trim() === '')) {
+      return NextResponse.json(
+        { error: 'Policy ID is required — link this rule to a leave policy first' },
+        { status: 400, headers: corsHeaders() },
+      );
+    }
+
     // Resolve companyId — do NOT blindly trust the frontend value.
     // 1. From body (frontend switcher) → validate ownership
     // 2. From getCompanyFilter (session scope)
@@ -187,6 +199,34 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    // ─── DEF-05: Default null date fields to current date ───
+    // accrualStartDate is a String (ISO date) and effectiveFromDate is a
+    // DateTime — both nullable in schema.prisma. Previously the POST handler
+    // omitted them from the Prisma create call, leaving them NULL in the
+    // database whenever the caller didn't explicitly send a value. Downstream
+    // reports and accrual calculations then broke on those rules.
+    // Set sensible defaults: today's date (ISO YYYY-MM-DD for the string,
+    // Date object for the DateTime column). Wrapped in try/catch because
+    // some runtime-altered DBs may not have these columns materialised yet.
+    const todayISO = new Date().toISOString().slice(0, 10); // YYYY-MM-DD
+    const todayDate = new Date();
+    let resolvedAccrualStartDate: string;
+    let resolvedEffectiveFromDate: Date;
+    try {
+      resolvedAccrualStartDate =
+        body.accrualStartDate && String(body.accrualStartDate).trim() !== ''
+          ? String(body.accrualStartDate)
+          : todayISO;
+      resolvedEffectiveFromDate =
+        body.effectiveFromDate ? new Date(body.effectiveFromDate) : todayDate;
+      if (isNaN(resolvedEffectiveFromDate.getTime())) {
+        resolvedEffectiveFromDate = todayDate;
+      }
+    } catch {
+      resolvedAccrualStartDate = todayISO;
+      resolvedEffectiveFromDate = todayDate;
+    }
+
     // Step 1: Create with Prisma — only fields that exist in the generated schema
     const rule = await db.leavePolicyRule.create({
       data: {
@@ -209,6 +249,9 @@ export async function POST(req: NextRequest) {
         maxCarryForwardDays: maxCarryForwardDays ?? 5,
         priority: priority ?? 0,
         status: status || 'active',
+        // DEF-05: never persist NULL for these date fields
+        accrualStartDate: resolvedAccrualStartDate,
+        effectiveFromDate: resolvedEffectiveFromDate,
       },
       include: {
         branch: { select: { id: true, name: true } },

@@ -41,29 +41,58 @@ export async function GET(req: NextRequest) {
       orderBy: { startDate: 'desc' },
     }).catch(() => []);
 
+    // Helper: number of leave days for a single request (1 day min, half-day aware)
+    const daysOf = (l: any): number => {
+      if (!l) return 0;
+      if (l.halfDay) return 0.5;
+      const s = new Date(l.startDate);
+      const e = new Date(l.endDate);
+      if (isNaN(s.getTime()) || isNaN(e.getTime())) return 0;
+      const diff = Math.ceil((e.getTime() - s.getTime()) / 86400000) + 1;
+      return diff > 0 ? diff : 0;
+    };
+
     // Compute KPIs
     const approved = leaveRequests.filter(l => l.status === 'approved');
     const pending = leaveRequests.filter(l => l.status === 'pending');
     const rejected = leaveRequests.filter(l => l.status === 'rejected');
-    const totalDaysTaken = approved.reduce((sum: number, l: any) => sum + (l.halfDay ? 0.5 : Math.ceil((new Date(l.endDate).getTime() - new Date(l.startDate).getTime()) / 86400000) + 1), 0);
-    const lopDays = approved.filter((l: any) => l.leaveType?.isPaid === false).reduce((sum: number, l: any) => sum + (l.halfDay ? 0.5 : Math.ceil((new Date(l.endDate).getTime() - new Date(l.startDate).getTime()) / 86400000) + 1), 0);
+    const totalDaysTaken = approved.reduce((sum: number, l: any) => sum + daysOf(l), 0);
+    const lopDays = approved.filter((l: any) => l.leaveType?.isPaid === false).reduce((sum: number, l: any) => sum + daysOf(l), 0);
 
     // Type distribution
     const typeDist: Record<string, { days: number; count: number }> = {};
     for (const l of approved) {
       const name = l.leaveType?.name || 'Unknown';
-      const days = l.halfDay ? 0.5 : Math.ceil((new Date(l.endDate).getTime() - new Date(l.startDate).getTime()) / 86400000) + 1;
+      const days = daysOf(l);
       if (!typeDist[name]) typeDist[name] = { days: 0, count: 0 };
       typeDist[name].days += days;
       typeDist[name].count += 1;
     }
 
-    // Monthly trend
+    // ─── DEF-07: Monthly Leave Trend — always 12 buckets, grouped by month ───
+    // Previously the API only added keys for months that had approved leaves,
+    // and used `toLocaleDateString` which is locale-dependent and returns the
+    // string "Invalid Date" when startDate is null. As a result the response
+    // either had sparse keys (e.g. only "Oct") or a single bogus
+    // "Invalid Date" key — neither of which matched the chart's Jan–Dec
+    // axis, so all 12 bars rendered at 0 / light grey ("empty chart").
+    //
+    // Fix: pre-initialise all 12 months (Jan–Dec) to 0, group every leave
+    // request (approved + pending — pending still represents demand on the
+    // calendar) by the numeric month index of its startDate, and skip
+    // requests whose startDate is null/invalid instead of polluting the map.
+    const MONTH_SHORT = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
     const monthlyTrend: Record<string, number> = {};
-    for (const l of approved) {
+    for (const m of MONTH_SHORT) monthlyTrend[m] = 0;
+    for (const l of leaveRequests) {
+      // Only count approved + pending leaves towards the trend — rejected
+      // ones didn't actually take anyone off the calendar.
+      if (l.status !== 'approved' && l.status !== 'pending') continue;
       const d = new Date(l.startDate);
-      const key = d.toLocaleDateString('en', { month: 'short' });
-      monthlyTrend[key] = (monthlyTrend[key] || 0) + (l.halfDay ? 0.5 : Math.ceil((new Date(l.endDate).getTime() - new Date(l.startDate).getTime()) / 86400000) + 1);
+      if (isNaN(d.getTime())) continue;            // skip null/invalid startDate
+      const mIdx = d.getMonth();                   // 0-11
+      if (mIdx < 0 || mIdx > 11) continue;
+      monthlyTrend[MONTH_SHORT[mIdx]] = (monthlyTrend[MONTH_SHORT[mIdx]] || 0) + daysOf(l);
     }
 
     // Top takers
