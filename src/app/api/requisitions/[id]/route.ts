@@ -636,6 +636,22 @@ export async function PATCH(
           let notifMsg = '';
           if (action === 'hr_approve') { notifTitle = 'Requisition Approved by HR'; notifMsg = `Your requisition ${existing.requisitionId} was approved by HR. Pending Finance approval.`; }
           else if (action === 'finance_approve') { notifTitle = 'Requisition Fully Approved'; notifMsg = `Your requisition ${existing.requisitionId} has been fully approved. You can now create a job posting.`; }
+          else if (action === 'approve') {
+            // Generic tier approval — previously this action was SILENT (no
+            // notification at all), so requesters were never told their
+            // requisition had been approved. Message reflects how far the
+            // approval chain advanced.
+            const newStatus = String(updateData.approvalStatus || '');
+            if (newStatus === 'budget_approved') {
+              notifTitle = 'Requisition Fully Approved';
+              notifMsg = `Your requisition ${existing.requisitionId} has been fully approved. You can now create a job posting.`;
+            } else {
+              const doneTier = STATUS_TO_TIER_INDEX[newStatus] ?? 0;
+              const nextTier = effectiveTiers[doneTier];
+              notifTitle = 'Requisition Approved';
+              notifMsg = `Your requisition ${existing.requisitionId} was approved by ${empName}${nextTier ? `. Pending: ${nextTier.label || nextTier.approverType}.` : '.'}`;
+            }
+          }
           else if (action === 'hr_reject' || action === 'finance_reject') { notifTitle = 'Requisition Rejected'; notifMsg = `Your requisition ${existing.requisitionId} was rejected. Reason: ${comments || 'N/A'}`; }
           else if (action === 'return') { notifTitle = 'Requisition Returned for Correction'; notifMsg = `Your requisition ${existing.requisitionId} was returned. Please review and resubmit. Comments: ${comments || 'N/A'}`; }
           else if (action === 'submit') { notifTitle = 'Requisition Submitted'; notifMsg = `Your requisition ${existing.requisitionId} has been submitted for HR approval.`; }
@@ -645,7 +661,7 @@ export async function PATCH(
             // recruitment.requisition.approved event template is used (with proper email +
             // delivery log). For other actions, keep the existing raw createNotification
             // which already sends in-app + email.
-            if (action === 'finance_approve' && decoded.tenantId) {
+            if ((action === 'finance_approve' || String(updateData.approvalStatus || '') === 'budget_approved') && decoded.tenantId) {
               try {
                 const { dispatchNotification } = await import('@/lib/notification-center');
                 await dispatchNotification({
