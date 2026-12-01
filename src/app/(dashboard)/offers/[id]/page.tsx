@@ -372,10 +372,52 @@ export default function OfferDetailPage() {
     router.push(`/offers/${offer.id}/preview`);
   };
 
+  const openPdfDataUrl = (dataUrl: string) => {
+    // Browsers block top-level navigation to data: URLs, so convert to a
+    // blob URL first (mime from the data URL prefix — the letter may be a
+    // real application/pdf from the branded builder or HTML from legacy flows).
+    try {
+      const base64 = dataUrl.split(',')[1] || '';
+      const mime = dataUrl.match(/^data:([^;]+);/)?.[1] || 'application/pdf';
+      const byteString = atob(base64);
+      const ab = new ArrayBuffer(byteString.length);
+      const ia = new Uint8Array(ab);
+      for (let i = 0; i < byteString.length; i++) ia[i] = byteString.charCodeAt(i);
+      const blob = new Blob([ab], { type: mime });
+      const url = URL.createObjectURL(blob);
+      window.open(url, '_blank');
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch {
+      window.open(dataUrl, '_blank');
+    }
+  };
+
+  const generatePdf = async () => {
+    if (!id) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/offers/${id}/generate-branded-pdf`, { method: 'POST', headers: getAuthHeaders() });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Generation failed (HTTP ${res.status})`);
+      if (data.pdfUrl) openPdfDataUrl(data.pdfUrl);
+      toast.success(`Branded PDF generated${data.pageCount ? ` — ${data.pageCount} page${data.pageCount > 1 ? 's' : ''}` : ''}`);
+      fetchOffer();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Generation failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const downloadPdf = () => {
     if (!offer) return;
+    // Uploaded letter (HR softcopy) — open it directly
     if (offer.offerLetterUrl) { window.open(offer.offerLetterUrl, '_blank'); return; }
-    window.open(`/api/offers/${offer.id}/generate-pdf`, '_blank');
+    // Previously-generated branded PDF — open it (data URL → blob)
+    if (offer.generatedPdfUrl && offer.generatedPdfUrl.startsWith('data:')) { openPdfDataUrl(offer.generatedPdfUrl); return; }
+    // Nothing generated yet — generate now (was broken before: it did a GET
+    // against a POST-only route, producing a 405 and never creating a PDF)
+    generatePdf();
   };
 
   if (loading) {
@@ -406,6 +448,7 @@ export default function OfferDetailPage() {
   }
 
   const pill = STATUS_PILL[offer.status] ?? STATUS_PILL.draft;
+  const hasLetter = Boolean(offer.generatedPdfUrl || offer.offerLetterUrl);
   const steps = buildSteps(offer);
   const next = nextStepInfo(offer);
   const ctcTotal = (offer.offeredCTC && offer.offeredCTC > 0) ? offer.offeredCTC : offer.offeredSalary;
@@ -588,8 +631,17 @@ export default function OfferDetailPage() {
               {/* approved */}
               {offer.status === 'approved' && (
                 <>
+                  {!hasLetter && (
+                    <div className="flex items-start gap-2 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2.5">
+                      <FiInfo className="w-3.5 h-3.5 text-amber-600 mt-0.5 flex-shrink-0" />
+                      <p className="text-[11px] font-semibold text-amber-800">The branded offer letter hasn&apos;t been generated yet. Generate it below — sending will also do this automatically.</p>
+                    </div>
+                  )}
+                  {!hasLetter && (
+                    <button onClick={generatePdf} disabled={busy} className="h-9 px-3 rounded-lg bg-green-600 text-white text-xs font-bold hover:bg-green-700 disabled:opacity-50 inline-flex items-center justify-center gap-1.5"><FiDownload className="w-3.5 h-3.5" /> Generate branded PDF</button>
+                  )}
                   <button onClick={sendOffer} disabled={busy} className="h-9 px-3 rounded-lg bg-green-600 text-white text-xs font-bold hover:bg-green-700 disabled:opacity-50 inline-flex items-center justify-center gap-1.5"><FiSend className="w-3.5 h-3.5" /> Send offer to candidate</button>
-                  <button onClick={downloadPdf} className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 inline-flex items-center justify-center gap-1.5"><FiDownload className="w-3.5 h-3.5" /> Download PDF</button>
+                  <button onClick={downloadPdf} disabled={busy} className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 inline-flex items-center justify-center gap-1.5"><FiDownload className="w-3.5 h-3.5" /> {hasLetter ? 'Download PDF' : 'Preview letter PDF'}</button>
                 </>
               )}
               {/* sent */}

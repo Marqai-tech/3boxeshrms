@@ -96,6 +96,7 @@ export async function POST(request: Request) {
       offeredCTC, salaryBreakdown, joiningDate, probationPeriod,
       reportingTo, jobApplicationId, // Task 167: link to JobApplication
       offerLetterUrl, // HR-uploaded softcopy of the offer letter (PDF data URL or external URL)
+      templateId, // 2026-11 gap fix: the Create Offer wizard's Step-2 template selection — was silently dropped, so the branded PDF never used the chosen template
     } = body;
 
     if (!candidateId || !candidateName || !candidateEmail || !position || !offeredSalary || !joiningDate) {
@@ -206,6 +207,7 @@ export async function POST(request: Request) {
           return n;
         })(),
         reportingTo,
+        templateId: templateId || null, // 2026-11 gap fix: persist the wizard's chosen letter template
         status: 'draft',
       },
     }).catch(async (err) => {
@@ -233,6 +235,21 @@ export async function POST(request: Request) {
           jobApplicationId, (offer as any).id,
         );
       } catch { /* non-fatal */ }
+    }
+
+    // 2026-11 gap fix: persist the template chosen in the Create Offer wizard.
+    // Written via RAW SQL as well so the raw-SQL fallback path (and any
+    // missing-schema edge) still stores it — mirrors the jobApplicationId
+    // handling above.
+    if (templateId && (offer as any).id) {
+      try {
+        await db.$executeRawUnsafe(
+          `UPDATE "Offer" SET "templateId" = $1 WHERE "id" = $2`,
+          String(templateId), (offer as any).id,
+        );
+      } catch (e) {
+        console.warn('[Offers POST] failed to persist templateId:', e instanceof Error ? e.message : e);
+      }
     }
 
     // C-21: if an offer-letter softcopy was uploaded, persist it on the row.

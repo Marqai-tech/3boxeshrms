@@ -250,6 +250,13 @@ export async function PATCH(
         updateData.probationPeriod = m ? parseInt(m[1], 10) : 90;
       }
     }
+    // 2026-11 gap fix: the Create Offer wizard re-sends templateId on every
+    // draft save ("Continue Draft" flow) — previously silently dropped, so
+    // the branded PDF never used the chosen template. Only changeable while
+    // the offer is not locked (sent/accepted/rejected).
+    if (body.templateId !== undefined && !lockedStatuses.includes(existing.status)) {
+      updateData.templateId = body.templateId || null;
+    }
 
     // C-21: HR-uploaded offer-letter softcopy (PDF). Persist via RAW SQL so the
     // column doesn't need to exist in the Prisma schema — we ADD COLUMN IF NOT
