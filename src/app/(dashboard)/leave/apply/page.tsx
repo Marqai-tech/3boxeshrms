@@ -690,7 +690,10 @@ function ApplyLeaveContent() {
         `Applied ${leadDays} day(s) ahead — no advance notice needed.`);
     }
 
+    // BUG FIX (Bug 2): Check minimum days per request from the rule
+    const minReq = selectedRule?.minDaysPerRequest || 0;
     if (calc.days === 0) push('Within minimum & maximum days', 'err', 'No leave day in selected dates.', 'LV-E17');
+    else if (minReq > 0 && calc.days < minReq) push('Within minimum & maximum days', 'err', `Minimum ${minReq} day(s) per request required. You selected ${fmtNum(calc.days)} day(s).`, 'LV-E17');
     else push('Within minimum & maximum days', 'ok', `${fmtNum(calc.days)} day(s) selected.`);
 
     // BUG_266 fix: the half-day check must reflect the ACTUAL per-date

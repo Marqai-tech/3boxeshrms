@@ -809,6 +809,34 @@ export async function POST(request: Request) {
     // spec format: "Insufficient leave balance. Available balance: X days.
     // Requested leave: Y days."
     const requestedDays = leaveDaysConsumed(walk, halfDay);
+
+    // BUG FIX (Bug 2): Server-side minimum days per request validation.
+    // If the rule has minDaysPerRequest > 0 and requestedDays < minDaysPerRequest,
+    // reject the request. Previously this was only a client-side check (which
+    // could be bypassed) and wasn't even enforced there properly.
+    try {
+      const minDayRows = await db.$queryRawUnsafe(
+        `SELECT r."minDaysPerRequest" FROM "LeavePolicyRule" r
+         WHERE r.status = 'active' AND (
+           r."leaveTypeId" = $1
+           OR r.id IN (SELECT m."policyRuleId" FROM "LeaveTypePolicyMapping" m WHERE m."leaveTypeId" = $1 AND m.status = 'active')
+         )
+         ORDER BY r."updatedAt" DESC LIMIT 1`,
+        leaveTypeId,
+      ) as any[];
+      if (minDayRows.length > 0) {
+        const minDays = Number(minDayRows[0].minDaysPerRequest || 0);
+        if (minDays > 0 && requestedDays < minDays) {
+          return NextResponse.json({
+            error: `Minimum ${minDays} day(s) required per request for "${leaveType.name}". You requested ${requestedDays} day(s).`,
+            code: 'BELOW_MIN_DAYS',
+            minDays,
+            requestedDays,
+          }, { status: 400, headers: corsHeaders() });
+        }
+      }
+    } catch { /* non-fatal — rule columns might not exist */ }
+
     let availableDays: number | null = null;
     let balanceIsTracked = false;
     try {
@@ -906,9 +934,16 @@ export async function POST(request: Request) {
           const hasMonthlyCap = r.monthlyLimit === true;
           const monthlyCapDays = Number(r.monthlyMaxDays || 0);
 
+          // BUG FIX (Bug 1): When monthlyLimit (hasMonthlyCap) is false, do NOT
+          // apply ANY monthly credit limit — not from creditDays, not from
+          // monthlyMaxDays. The admin explicitly disabled the monthly limit.
+          // Previously, creditDays-based limit was applied even when
+          // monthlyLimit=false, causing "exceed the monthly credit" errors.
           let monthlyLimit = 0;
-          if (freq === 'monthly' && creditDays > 0) monthlyLimit = creditDays;
-          if (hasMonthlyCap && monthlyCapDays > 0 && (monthlyLimit === 0 || monthlyCapDays < monthlyLimit)) monthlyLimit = monthlyCapDays;
+          if (hasMonthlyCap) {
+            if (freq === 'monthly' && creditDays > 0) monthlyLimit = creditDays;
+            if (monthlyCapDays > 0 && (monthlyLimit === 0 || monthlyCapDays < monthlyLimit)) monthlyLimit = monthlyCapDays;
+          }
 
           if (monthlyLimit > 0) {
             // BUG_259 fix: the monthly credit window must be based on the
