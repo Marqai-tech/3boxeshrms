@@ -371,6 +371,31 @@ export async function generateBrandedPdfForOffer(
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>');
 
+  // 2026-12 offer-mgmt fix: if the wizard collected a pay breakdown
+  // (fixed / variable / joining bonus) and the template body doesn't render
+  // it via placeholders, append a compact breakdown block so the candidate
+  // always sees the full compensation picture (HR's "auto-fill into the
+  // template" requirement — works for pre-created AND blank templates).
+  let fixedPay = 0, variablePay = 0, joiningBonus = 0;
+  try {
+    const bd = JSON.parse((offer as any).salaryBreakdown || '{}');
+    fixedPay = Number(bd.fixedPay || 0);
+    variablePay = Number(bd.variablePay || 0);
+    joiningBonus = Number(bd.joiningBonus || bd.bonus || 0);
+  } catch { /* free-text breakdown — skip */ }
+  const hasBreakdown = fixedPay > 0 || variablePay > 0 || joiningBonus > 0;
+  const templateShowsBreakdown = /fixedPay|variablePay|joiningBonus|fixedPlusVariable|monthlySalary/i.test(template?.body || '');
+  if (hasBreakdown && !templateShowsBreakdown) {
+    const cur = offer.offeredCurrency || 'INR';
+    const parts: string[] = [];
+    if (fixedPay > 0) parts.push(`Fixed Pay (per year): ${formatMoney(fixedPay, cur)}`);
+    if (variablePay > 0) parts.push(`Variable Pay (per year): ${formatMoney(variablePay, cur)}`);
+    if (joiningBonus > 0) parts.push(`Joining Bonus: ${formatMoney(joiningBonus, cur)}`);
+    if (parts.length > 0) {
+      bodyText += `\n\nCompensation Breakdown:\n• ${parts.join('\n• ')}`;
+    }
+  }
+
   // Render body with automatic page breaks
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(10);
