@@ -1,0 +1,643 @@
+     1→'use client';
+     2→
+     3→/**
+     4→ * OFFER DETAIL — one screen per offer with everything in one place.
+     5→ *
+     6→ * Ported from the approved redesign (sandbox prototype, 2026-11):
+     7→ *   - Offer summary (candidate, position, joining, reporting)
+     8→ *   - Salary breakdown (fixed / variable / joining bonus / total CTC)
+     9→ *   - Progress stepper (Draft → Approval → Sent → Response)
+    10→ *   - Next step card — the single status-appropriate action, reusing the
+    11→ *     EXACT endpoints the All Offers screen uses (PATCH status, POST send,
+    12→ *     candidate accept link, Convert, preboarding initiation).
+    13→ *   - History timeline (reuses OfferHistory → /api/offers/[id]/history)
+    14→ *
+    15→ * Read-mostly: mutating actions here are the same ones available on All
+    16→ * Offers, so nothing bypasses the server-enforced lifecycle.
+    17→ * The letter itself stays at /offers/[id]/preview.
+    18→ */
+    19→import { useCallback, useEffect, useState, type ReactNode } from 'react';
+    20→import Link from 'next/link';
+    21→import { useParams, useRouter } from 'next/navigation';
+    22→import {
+    23→  FiFileText, FiLink, FiSend, FiXCircle, FiExternalLink, FiCheck, FiClock,
+    24→  FiEdit2, FiDownload, FiInfo,
+    25→} from 'react-icons/fi';
+    26→import toast from 'react-hot-toast';
+    27→import { BackButton } from '@/components/hrms/BackButton';
+    28→import { OfferHistory } from '@/components/hrms/offer-history';
+    29→import ConvertCandidateButton from '@/components/hrms/ConvertCandidateButton';
+    30→
+    31→function getAuthHeaders() {
+    32→  const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
+    33→  return { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+    34→}
+    35→
+    36→interface Offer {
+    37→  id: string;
+    38→  candidateName: string;
+    39→  candidateEmail: string;
+    40→  position: string;
+    41→  department: string | null;
+    42→  offeredSalary: number;
+    43→  offeredCurrency: string;
+    44→  offeredCTC?: number | null;
+    45→  salaryBreakdown?: string | null;
+    46→  joiningDate: string;
+    47→  probationPeriod: number;
+    48→  reportingTo?: string | null;
+    49→  status: string;
+    50→  createdAt: string;
+    51→  approvedAt?: string | null;
+    52→  sentAt?: string | null;
+    53→  respondedAt?: string | null;
+    54→  responseNotes?: string | null;
+    55→  accessToken?: string | null;
+    56→  offerLetterUrl?: string | null;
+    57→}
+    58→
+    59→const STATUS_PILL: Record<string, { cls: string; icon: string; label: string }> = {
+    60→  draft: { cls: 'bg-slate-100 text-slate-600 border border-slate-200', icon: '✎', label: 'Draft' },
+    61→  pending_approval: { cls: 'bg-amber-50 text-amber-700 border border-amber-200', icon: '⏳', label: 'Pending Approval' },
+    62→  approved: { cls: 'bg-blue-50 text-blue-700 border border-blue-200', icon: '✔', label: 'Approved' },
+    63→  sent: { cls: 'bg-violet-50 text-violet-700 border border-violet-200', icon: '📨', label: 'Sent' },
+    64→  accepted: { cls: 'bg-green-50 text-green-700 border border-green-200', icon: '✓', label: 'Accepted' },
+    65→  rejected: { cls: 'bg-red-50 text-red-700 border border-red-200', icon: '✕', label: 'Declined' },
+    66→  withdrawn: { cls: 'bg-slate-100 text-slate-500 border border-slate-200', icon: '↩', label: 'Withdrawn' },
+    67→};
+    68→
+    69→/* ─── Approval chain (levels the offer routes through before it can be sent) ─── */
+    70→interface ApprovalRow {
+    71→  id: string;
+    72→  offerId: string;
+    73→  level: number;
+    74→  approverRole?: string | null;
+    75→  approverUserId?: string | null;
+    76→  status: string; // pending | approved | rejected | sent_back
+    77→  signedAt?: string | null;
+    78→  comments?: string | null;
+    79→}
+    80→
+    81→// Roles allowed to sign ANY pending level (server enforces the same rule).
+    82→const SIGN_ANY_ROLES = ['super_admin', 'tenant_admin', 'admin', 'hr_admin', 'company_hr_admin'];
+    83→
+    84→function myJwtClaims(): { role?: string; userId?: string } {
+    85→  try {
+    86→    const token = typeof window !== 'undefined' ? (localStorage.getItem('tb_token') || '') : '';
+    87→    const payload = token.split('.')[1] || '';
+    88→    const b64 = payload.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(payload.length / 4) * 4, '=');
+    89→    return JSON.parse(atob(b64));
+    90→  } catch { return {}; }
+    91→}
+    92→
+    93→function roleLabel(role?: string | null): string {
+    94→  if (!role) return '—';
+    95→  const map: Record<string, string> = {
+    96→    hr_admin: 'HR Admin', company_hr_admin: 'HR Admin', finance: 'Finance', finance_admin: 'Finance Admin',
+    97→    ceo: 'CEO', tenant_admin: 'Tenant Admin', admin: 'Admin', super_admin: 'Super Admin',
+    98→    recruiter: 'Recruiter', manager: 'Hiring Manager',
+    99→  };
+   100→  return map[role] || role.replace(/_/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase());
+   101→}
+   102→
+   103→function approvalPillCls(status: string): string {
+   104→  switch (status) {
+   105→    case 'approved': return 'bg-green-50 text-green-700 border border-green-200';
+   106→    case 'rejected': return 'bg-red-50 text-red-700 border border-red-200';
+   107→    case 'sent_back': return 'bg-blue-50 text-blue-700 border border-blue-200';
+   108→    default: return 'bg-amber-50 text-amber-700 border border-amber-200';
+   109→  }
+   110→}
+   111→
+   112→function canSignRow(row: ApprovalRow): boolean {
+   113→  if (row.status !== 'pending') return false;
+   114→  const me = myJwtClaims();
+   115→  const role = (me.role || '').toLowerCase();
+   116→  if (!role && !me.userId) return false;
+   117→  if (SIGN_ANY_ROLES.includes(role)) return true;
+   118→  if (row.approverUserId && me.userId && row.approverUserId === me.userId) return true;
+   119→  if (row.approverRole && role && row.approverRole === role) return true;
+   120→  if (role === 'finance_admin' && row.approverRole === 'finance') return true;
+   121→  return false;
+   122→}
+   123→
+   124→function initials(name: string) {
+   125→  return (name || '?').split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
+   126→}
+   127→
+   128→function money(o: Offer, v?: number | null) {
+   129→  if (!v || v <= 0) return '—';
+   130→  return `${o.offeredCurrency} ${v.toLocaleString('en-IN')}`;
+   131→}
+   132→
+   133→function monthly(o: Offer, v?: number | null) {
+   134→  if (!v || v <= 0) return null;
+   135→  return `${o.offeredCurrency} ${Math.round(v / 12).toLocaleString('en-IN')} /mo`;
+   136→}
+   137→
+   138→function fmtDate(d?: string | null) {
+   139→  if (!d) return '—';
+   140→  return new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+   141→}
+   142→
+   143→type StepState = 'done' | 'active' | 'upcoming' | 'declined' | 'withdrawn';
+   144→
+   145→interface Step { key: string; label: string; state: StepState; note?: string }
+   146→
+   147→function buildSteps(o: Offer | null): Step[] {
+   148→  if (!o) return [];
+   149→  const at = (d?: string | null) => (d ? fmtDate(d) : undefined);
+   150→  switch (o.status) {
+   151→    case 'draft':
+   152→      return [
+   153→        { key: 'draft', label: 'Draft', state: 'active', note: 'In progress' },
+   154→        { key: 'approval', label: 'Approval', state: 'upcoming' },
+   155→        { key: 'sent', label: 'Sent', state: 'upcoming' },
+   156→        { key: 'response', label: 'Response', state: 'upcoming' },
+   157→      ];
+   158→    case 'pending_approval':
+   159→      return [
+   160→        { key: 'draft', label: 'Draft', state: 'done', note: at(o.createdAt) },
+   161→        { key: 'approval', label: 'Approval', state: 'active', note: 'Awaiting approver' },
+   162→        { key: 'sent', label: 'Sent', state: 'upcoming' },
+   163→        { key: 'response', label: 'Response', state: 'upcoming' },
+   164→      ];
+   165→    case 'approved':
+   166→      return [
+   167→        { key: 'draft', label: 'Draft', state: 'done', note: at(o.createdAt) },
+   168→        { key: 'approval', label: 'Approval', state: 'done', note: at(o.approvedAt) },
+   169→        { key: 'sent', label: 'Sent', state: 'upcoming' },
+   170→        { key: 'response', label: 'Response', state: 'upcoming' },
+   171→      ];
+   172→    case 'sent':
+   173→      return [
+   174→        { key: 'draft', label: 'Draft', state: 'done', note: at(o.createdAt) },
+   175→        { key: 'approval', label: 'Approval', state: 'done', note: at(o.approvedAt) },
+   176→        { key: 'sent', label: 'Sent', state: 'done', note: at(o.sentAt) },
+   177→        { key: 'response', label: 'Response', state: 'active', note: 'Waiting for candidate' },
+   178→      ];
+   179→    case 'accepted':
+   180→      return [
+   181→        { key: 'draft', label: 'Draft', state: 'done', note: at(o.createdAt) },
+   182→        { key: 'approval', label: 'Approval', state: 'done', note: at(o.approvedAt) },
+   183→        { key: 'sent', label: 'Sent', state: 'done', note: at(o.sentAt) },
+   184→        { key: 'response', label: 'Response', state: 'done', note: `Accepted · ${at(o.respondedAt)}` },
+   185→      ];
+   186→    case 'rejected':
+   187→      return [
+   188→        { key: 'draft', label: 'Draft', state: 'done', note: at(o.createdAt) },
+   189→        { key: 'approval', label: 'Approval', state: 'done', note: at(o.approvedAt) },
+   190→        { key: 'sent', label: 'Sent', state: 'done', note: at(o.sentAt) },
+   191→        { key: 'response', label: 'Response', state: 'declined', note: `Declined · ${at(o.respondedAt)}` },
+   192→      ];
+   193→    case 'withdrawn':
+   194→      return [
+   195→        { key: 'draft', label: 'Draft', state: 'done', note: at(o.createdAt) },
+   196→        { key: 'approval', label: 'Approval', state: 'done', note: at(o.approvedAt) },
+   197→        { key: 'sent', label: 'Sent', state: 'done', note: at(o.sentAt) },
+   198→        { key: 'response', label: 'Response', state: 'withdrawn', note: 'Withdrawn' },
+   199→      ];
+   200→    default:
+   201→      return [];
+   202→  }
+   203→}
+   204→
+   205→const STEP_CIRCLE: Record<StepState, string> = {
+   206→  done: 'bg-green-600 text-white border-green-600',
+   207→  active: 'bg-white text-green-700 border-2 border-green-600 ring-4 ring-green-600/10',
+   208→  upcoming: 'bg-white text-slate-400 border-slate-300',
+   209→  declined: 'bg-red-500 text-white border-red-500',
+   210→  withdrawn: 'bg-slate-300 text-white border-slate-300',
+   211→};
+   212→
+   213→function nextStepInfo(o: Offer): { title: string; body: string } {
+   214→  switch (o.status) {
+   215→    case 'draft': return { title: 'Finish the draft', body: 'Open the 5-step wizard to complete and submit this offer for approval.' };
+   216→    case 'pending_approval': return { title: 'Waiting on approval', body: 'The offer is with the approvers. Once approved, you can send it to the candidate.' };
+   217→    case 'approved': return { title: 'Ready to send', body: 'Fully approved but not sent yet. Sending emails the candidate a secure accept/decline link.' };
+   218→    case 'sent': return { title: 'Waiting for the candidate', body: 'The candidate link stays valid — copy it again any time to nudge them.' };
+   219→    case 'accepted': return { title: 'Candidate accepted', body: 'Convert the offer into an employee record or start onboarding initiation.' };
+   220→    case 'rejected': return { title: 'Candidate declined', body: o.responseNotes ? `Candidate note: ${o.responseNotes}` : 'The candidate declined this offer. Check the history for details.' };
+   221→    case 'withdrawn': return { title: 'Offer withdrawn', body: 'This offer was withdrawn before the candidate responded. Nothing more to action.' };
+   222→    default: return { title: '—', body: '' };
+   223→  }
+   224→}
+   225→
+   226→function InfoRow({ label, value }: { label: string; value: ReactNode }) {
+   227→  return (
+   228→    <div className="flex items-start justify-between gap-4 border-b border-slate-100 py-2.5 last:border-b-0">
+   229→      <span className="text-[9.5px] font-extrabold tracking-wider text-slate-400 pt-0.5">{label}</span>
+   230→      <span className="text-[12px] font-bold text-slate-800 text-right">{value}</span>
+   231→    </div>
+   232→  );
+   233→}
+   234→
+   235→function BreakRow({ label, value, sub, strong }: { label: string; value: string; sub?: string | null; strong?: boolean }) {
+   236→  return (
+   237→    <div className="flex items-start justify-between gap-4 border-b border-slate-100 py-2.5 last:border-b-0">
+   238→      <div>
+   239→        <p className={`text-[9.5px] font-extrabold tracking-wider ${strong ? 'text-slate-700' : 'text-slate-400'}`}>{label}</p>
+   240→        {sub && <p className="text-[9.5px] text-slate-400 font-semibold mt-0.5">{sub}</p>}
+   241→      </div>
+   242→      <p className={`text-right font-extrabold ${strong ? 'text-[13px] text-slate-900' : 'text-[12px] text-slate-800'}`}>{value}</p>
+   243→    </div>
+   244→  );
+   245→}
+   246→
+   247→export default function OfferDetailPage() {
+   248→  const params = useParams<{ id: string }>();
+   249→  const router = useRouter();
+   250→  const id = params?.id;
+   251→  const [offer, setOffer] = useState<Offer | null>(null);
+   252→  const [loading, setLoading] = useState(true);
+   253→  const [loadErr, setLoadErr] = useState<string | null>(null);
+   254→  const [busy, setBusy] = useState(false);
+   255→
+   256→  const fetchOffer = useCallback(async () => {
+   257→    if (!id) return;
+   258→    setLoading(true);
+   259→    try {
+   260→      const res = await fetch(`/api/offers/${id}`, { headers: getAuthHeaders() });
+   261→      if (!res.ok) throw new Error(res.status === 404 ? 'Offer not found' : 'Failed to load the offer');
+   262→      const data = await res.json();
+   263→      setOffer((data.offer ?? data) as Offer);
+   264→      setLoadErr(null);
+   265→    } catch (e) {
+   266→      setLoadErr(e instanceof Error ? e.message : 'Failed to load the offer');
+   267→    } finally {
+   268→      setLoading(false);
+   269→    }
+   270→  }, [id]);
+   271→
+   272→  useEffect(() => { queueMicrotask(() => fetchOffer()); }, [fetchOffer]);
+   273→
+   274→  /* ── Approval chain: levels + who can sign what ── */
+   275→  const [approvals, setApprovals] = useState<ApprovalRow[]>([]);
+   276→  const [apprBusy, setApprBusy] = useState<string | null>(null);
+   277→  const [apprComments, setApprComments] = useState<Record<string, string>>({});
+   278→  const me = myJwtClaims();
+   279→
+   280→  const fetchApprovals = useCallback(async () => {
+   281→    if (!id) return;
+   282→    try {
+   283→      const res = await fetch(`/api/offers/approvals?offerId=${encodeURIComponent(id)}&status=all`, { headers: getAuthHeaders() });
+   284→      if (!res.ok) return;
+   285→      const data = await res.json();
+   286→      const rows: ApprovalRow[] = Array.isArray(data) ? data : (data.approvals || data.rows || []);
+   287→      setApprovals(rows.filter((r) => r && r.offerId === id).sort((a, b) => (a.level || 0) - (b.level || 0)));
+   288→    } catch { /* chain panel is best-effort */ }
+   289→  }, [id]);
+   290→
+   291→  useEffect(() => { queueMicrotask(() => fetchApprovals()); }, [fetchApprovals]);
+   292→
+   293→  const signApproval = async (row: ApprovalRow, action: 'approve' | 'reject' | 'send_back') => {
+   294→    const comments = (apprComments[row.id] || '').trim();
+   295→    if (action !== 'approve' && !comments) {
+   296→      toast.error(action === 'reject' ? 'Add a reason before rejecting' : 'Add a note before sending back');
+   297→      return;
+   298→    }
+   299→    if (action === 'approve' && !confirm(`Approve at level ${row.level} (${roleLabel(row.approverRole)})?`)) return;
+   300→    if (action === 'reject' && !confirm('Reject this offer? It cannot proceed to the candidate.')) return;
+   301→    setApprBusy(row.id);
+   302→    try {
+   303→      const res = await fetch('/api/offers/approvals', {
+   304→        method: 'POST',
+   305→        headers: getAuthHeaders(),
+   306→        body: JSON.stringify({ approvalId: row.id, action, comments }),
+   307→      });
+   308→      const data = await res.json().catch(() => ({}));
+   309→      if (!res.ok) throw new Error(data.error || `Action failed (HTTP ${res.status})`);
+   310→      toast.success(
+   311→        action === 'approve'
+   312→          ? `Level ${row.level} approved${data.offerStatus === 'approved' ? ' — offer is fully approved!' : ''}`
+   313→          : action === 'reject' ? 'Offer rejected' : 'Sent back to HR for changes'
+   314→      );
+   315→      fetchOffer();
+   316→      fetchApprovals();
+   317→    } catch (e) {
+   318→      toast.error(e instanceof Error ? e.message : 'Action failed');
+   319→    } finally {
+   320→      setApprBusy(null);
+   321→    }
+   322→  };
+   323→
+   324→
+   325→  const patch = async (body: Record<string, unknown>, okMsg: string) => {
+   326→    if (!id) return;
+   327→    setBusy(true);
+   328→    try {
+   329→      const res = await fetch(`/api/offers/${id}`, { method: 'PATCH', headers: getAuthHeaders(), body: JSON.stringify(body) });
+   330→      if (!res.ok) {
+   331→        const d = await res.json().catch(() => ({}));
+   332→        throw new Error(d.error || `Action failed (HTTP ${res.status})`);
+   333→      }
+   334→      toast.success(okMsg);
+   335→      fetchOffer();
+   336→    } catch (e) {
+   337→      toast.error(e instanceof Error ? e.message : 'Action failed');
+   338→    } finally {
+   339→      setBusy(false);
+   340→    }
+   341→  };
+   342→
+   343→  const sendOffer = async () => {
+   344→    if (!id) return;
+   345→    setBusy(true);
+   346→    try {
+   347→      const res = await fetch(`/api/offers/${id}/send`, { method: 'POST', headers: getAuthHeaders() });
+   348→      if (!res.ok) {
+   349→        const d = await res.json().catch(() => ({}));
+   350→        throw new Error(d.error || 'Send failed');
+   351→      }
+   352→      toast.success('Offer letter sent to the candidate');
+   353→      fetchOffer();
+   354→    } catch (e) {
+   355→      toast.error(e instanceof Error ? e.message : 'Send failed');
+   356→    } finally {
+   357→      setBusy(false);
+   358→    }
+   359→  };
+   360→
+   361→  const copyLink = () => {
+   362→    if (!offer?.accessToken) return;
+   363→    navigator.clipboard
+   364→      .writeText(`${window.location.origin}/offer/${offer.accessToken}`)
+   365→      .then(() => toast.success('Candidate link copied'))
+   366→      .catch(() => toast.error('Copy failed'));
+   367→  };
+   368→
+   369→  const viewLetter = () => {
+   370→    if (!offer) return;
+   371→    if (offer.offerLetterUrl) { window.open(offer.offerLetterUrl, '_blank'); return; }
+   372→    router.push(`/offers/${offer.id}/preview`);
+   373→  };
+   374→
+   375→  const downloadPdf = () => {
+   376→    if (!offer) return;
+   377→    if (offer.offerLetterUrl) { window.open(offer.offerLetterUrl, '_blank'); return; }
+   378→    window.open(`/api/offers/${offer.id}/generate-pdf`, '_blank');
+   379→  };
+   380→
+   381→  if (loading) {
+   382→    return (
+   383→      <div className="flex flex-col gap-3 min-h-0">
+   384→        <div className="shrink-0"><BackButton fallbackHref="/offers" /></div>
+   385→        <div className="animate-pulse space-y-3">
+   386→          <div className="h-10 w-72 rounded-lg bg-slate-200" />
+   387→          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+   388→            <div className="h-96 rounded-xl bg-slate-200 lg:col-span-2" />
+   389→            <div className="h-96 rounded-xl bg-slate-200" />
+   390→          </div>
+   391→        </div>
+   392→      </div>
+   393→    );
+   394→  }
+   395→
+   396→  if (loadErr || !offer) {
+   397→    return (
+   398→      <div className="flex flex-col gap-3 min-h-0">
+   399→        <div className="shrink-0"><BackButton fallbackHref="/offers" /></div>
+   400→        <div className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col items-start gap-3">
+   401→          <p className="text-sm font-extrabold text-slate-900">{loadErr || 'Offer not found'}</p>
+   402→          <Link href="/offers" className="h-8 px-3 rounded-lg bg-green-600 text-white text-xs font-bold hover:bg-green-700 inline-flex items-center">Back to All Offers</Link>
+   403→        </div>
+   404→      </div>
+   405→    );
+   406→  }
+   407→
+   408→  const pill = STATUS_PILL[offer.status] ?? STATUS_PILL.draft;
+   409→  const steps = buildSteps(offer);
+   410→  const next = nextStepInfo(offer);
+   411→  const ctcTotal = (offer.offeredCTC && offer.offeredCTC > 0) ? offer.offeredCTC : offer.offeredSalary;
+   412→  let breakdown: { fixedPay?: number; variablePay?: number; joiningBonus?: number } = {};
+   413→  try { breakdown = offer.salaryBreakdown ? JSON.parse(offer.salaryBreakdown) : {}; } catch { /* free-text — ignore */ }
+   414→  const fixed = breakdown.fixedPay || 0;
+   415→  const variable = breakdown.variablePay || 0;
+   416→  const bonus = breakdown.joiningBonus || 0;
+   417→  const hasBreakdown = fixed > 0 || variable > 0 || bonus > 0;
+   418→
+   419→  return (
+   420→    <div className="flex flex-col gap-3 min-h-0">
+   421→      <div className="shrink-0"><BackButton fallbackHref="/offers" /></div>
+   422→
+   423→      {/* Header */}
+   424→      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+   425→        <div className="min-w-0">
+   426→          <h1 className="text-xl font-extrabold text-slate-900 tracking-tight truncate">Offer — {offer.candidateName}</h1>
+   427→          <p className="text-xs text-slate-500 mt-1 truncate">{offer.position}{offer.department ? ` · ${offer.department}` : ''} · Offer #{offer.id}</p>
+   428→        </div>
+   429→        <div className="flex items-center gap-2">
+   430→          <span className={`inline-flex items-center gap-1.5 h-[24px] px-2.5 rounded-full text-[10.5px] font-bold whitespace-nowrap ${pill.cls}`}>
+   431→            <span aria-hidden>{pill.icon}</span>{pill.label}
+   432→          </span>
+   433→          <button onClick={viewLetter} className="h-8 px-3 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5">
+   434→            <FiFileText className="w-3.5 h-3.5" /> Letter preview
+   435→          </button>
+   436→        </div>
+   437→      </div>
+   438→
+   439→      {/* Body */}
+   440→      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+   441→        {/* Left column — summary + salary */}
+   442→        <div className="flex flex-col gap-3 lg:col-span-2 min-w-0">
+   443→          <div className="bg-white border border-slate-200 rounded-xl p-4">
+   444→            <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-3">
+   445→              <h2 className="text-[15px] font-extrabold text-slate-900">Offer summary</h2>
+   446→            </div>
+   447→            <div className="flex items-center gap-3 bg-slate-50 rounded-lg px-3 py-3 mt-3">
+   448→              <div className="w-[38px] h-[38px] rounded-full bg-green-50 text-green-700 grid place-items-center text-[12px] font-extrabold flex-shrink-0">{initials(offer.candidateName)}</div>
+   449→              <div className="min-w-0">
+   450→                <p className="text-[13.5px] font-extrabold text-slate-900 truncate">{offer.candidateName}</p>
+   451→                <p className="text-[11px] text-slate-500 truncate">{offer.candidateEmail || '—'}</p>
+   452→              </div>
+   453→            </div>
+   454→            <div className="mt-2">
+   455→              <InfoRow label="POSITION" value={offer.position} />
+   456→              <InfoRow label="DEPARTMENT" value={offer.department || '—'} />
+   457→              <InfoRow label="JOINING DATE" value={fmtDate(offer.joiningDate)} />
+   458→              <InfoRow label="PROBATION" value={`${offer.probationPeriod ?? 90} days`} />
+   459→              <InfoRow label="REPORTING TO" value={offer.reportingTo || '—'} />
+   460→              <InfoRow label="CREATED" value={fmtDate(offer.createdAt)} />
+   461→            </div>
+   462→          </div>
+   463→
+   464→          {approvals.length > 0 && (
+   465→            <div className="bg-white border border-slate-200 rounded-xl p-4">
+   466→              <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-3">
+   467→                <h2 className="text-[15px] font-extrabold text-slate-900">Approval chain</h2>
+   468→                <span className="text-[10.5px] font-bold text-slate-500">
+   469→                  {approvals.filter(a => a.status === 'approved').length} of {approvals.length} levels signed
+   470→                </span>
+   471→              </div>
+   472→              <div className="mt-2 divide-y divide-slate-100">
+   473→                {approvals.map((a) => {
+   474→                  const signable = canSignRow(a);
+   475→                  const done = a.status === 'approved';
+   476→                  return (
+   477→                    <div key={a.id} className="py-3">
+   478→                      <div className="flex items-start gap-3">
+   479→                        <span className={`w-7 h-7 rounded-full grid place-items-center text-[11px] font-extrabold flex-shrink-0 ${
+   480→                          a.status === 'approved' ? 'bg-green-600 text-white'
+   481→                          : a.status === 'rejected' ? 'bg-red-500 text-white'
+   482→                          : a.status === 'sent_back' ? 'bg-blue-500 text-white'
+   483→                          : 'bg-amber-50 text-amber-700 border border-amber-300'
+   484→                        }`}>{a.level}</span>
+   485→                        <div className="min-w-0 flex-1">
+   486→                          <div className="flex flex-wrap items-center gap-2">
+   487→                            <p className="text-[12.5px] font-extrabold text-slate-900">Level {a.level} · {roleLabel(a.approverRole)}</p>
+   488→                            <span className={`inline-flex h-[20px] items-center rounded-full px-2 text-[10px] font-bold capitalize ${approvalPillCls(a.status)}`}>{a.status.replace('_', ' ')}</span>
+   489→                            {signable && <span className="inline-flex h-[20px] items-center rounded-full bg-teal-50 border border-teal-200 px-2 text-[10px] font-bold text-teal-700">You can sign this</span>}
+   490→                          </div>
+   491→                          <p className="text-[10.5px] text-slate-400 mt-0.5">
+   492→                            {done ? `Signed${a.signedAt ? ` on ${fmtDate(a.signedAt)}` : ''}` : a.status === 'pending' ? 'Waiting for signature' : a.status.replace('_', ' ')}
+   493→                          </p>
+   494→                          {a.comments && <p className="text-[11px] text-slate-600 mt-1 italic">“{a.comments}”</p>}
+   495→                        </div>
+   496→                      </div>
+   497→                      {signable && offer.status === 'pending_approval' && (
+   498→                        <div className="mt-2.5 ml-10 rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+   499→                          <input
+   500→                            value={apprComments[a.id] || ''}
+   501→                            onChange={(e) => setApprComments({ ...apprComments, [a.id]: e.target.value })}
+   502→                            placeholder="Comments (required to reject / send back)"
+   503→                            className="w-full h-8 px-2.5 rounded-md border border-slate-200 bg-white text-[11.5px] font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-green-500/20 mb-2"
+   504→                          />
+   505→                          <div className="flex flex-wrap items-center gap-1.5">
+   506→                            <button onClick={() => signApproval(a, 'approve')} disabled={apprBusy === a.id} className="h-8 px-3 rounded-lg bg-green-600 text-white text-[11.5px] font-bold hover:bg-green-700 disabled:opacity-50 inline-flex items-center gap-1.5">
+   507→                              <FiCheck className="w-3.5 h-3.5" /> Approve
+   508→                            </button>
+   509→                            <button onClick={() => signApproval(a, 'send_back')} disabled={apprBusy === a.id} className="h-8 px-3 rounded-lg border border-amber-300 bg-white text-amber-700 text-[11.5px] font-bold hover:bg-amber-50 disabled:opacity-50 inline-flex items-center gap-1.5">
+   510→                              <FiClock className="w-3.5 h-3.5" /> Send back
+   511→                            </button>
+   512→                            <button onClick={() => signApproval(a, 'reject')} disabled={apprBusy === a.id} className="h-8 px-3 rounded-lg border border-red-200 bg-white text-red-600 text-[11.5px] font-bold hover:bg-red-50 disabled:opacity-50 inline-flex items-center gap-1.5">
+   513→                              <FiXCircle className="w-3.5 h-3.5" /> Reject
+   514→                            </button>
+   515→                          </div>
+   516→                        </div>
+   517→                      )}
+   518→                    </div>
+   519→                  );
+   520→                })}
+   521→              </div>
+   522→              <p className="text-[10px] text-slate-400 mt-2 leading-relaxed">
+   523→                Tenant Admin, Admin &amp; HR can sign any level. Finance Admin signs Finance levels; a level assigned to your account shows “You can sign this”.
+   524→              </p>
+   525→            </div>
+   526→          )}
+   527→
+   528→          <div className="bg-white border border-slate-200 rounded-xl p-4">
+   529→            <h2 className="text-[15px] font-extrabold text-slate-900 pb-3 border-b border-slate-100">Salary breakdown</h2>
+   530→            {hasBreakdown ? (
+   531→              <div className="mt-1">
+   532→                <BreakRow label="FIXED PAY" value={money(offer, fixed)} sub={monthly(offer, fixed)} />
+   533→                {variable > 0 && <BreakRow label="VARIABLE PAY" value={money(offer, variable)} sub={monthly(offer, variable)} />}
+   534→                {bonus > 0 && <BreakRow label="JOINING BONUS" value={money(offer, bonus)} />}
+   535→                <BreakRow label="TOTAL CTC" value={money(offer, ctcTotal)} sub={monthly(offer, ctcTotal)} strong />
+   536→              </div>
+   537→            ) : (
+   538→              <div className="mt-1">
+   539→                <BreakRow label="TOTAL CTC" value={money(offer, ctcTotal)} sub={monthly(offer, ctcTotal)} strong />
+   540→                <p className="text-[10.5px] text-slate-400 mt-2">No component breakdown captured for this offer.</p>
+   541→              </div>
+   542→            )}
+   543→          </div>
+   544→        </div>
+   545→
+   546→        {/* Right column — progress + next step + history */}
+   547→        <div className="flex flex-col gap-3 min-w-0">
+   548→          <div className="bg-white border border-slate-200 rounded-xl p-4">
+   549→            <h2 className="text-[15px] font-extrabold text-slate-900 pb-3 border-b border-slate-100">Progress</h2>
+   550→            <div className="mt-4 flex items-start">
+   551→              {steps.map((s, i) => (
+   552→                <div key={s.key} className="flex flex-1 items-start last:flex-none">
+   553→                  <div className="flex flex-col items-center gap-1.5 min-w-[52px]">
+   554→                    <span className={`w-7 h-7 rounded-full border grid place-items-center text-[11px] font-extrabold ${STEP_CIRCLE[s.state]}`}>
+   555→                      {s.state === 'declined' ? '✕' : s.state === 'withdrawn' ? '↩' : s.state === 'done' ? '✓' : i + 1}
+   556→                    </span>
+   557→                    <span className={`text-[10px] font-bold text-center leading-tight ${s.state === 'upcoming' ? 'text-slate-400' : 'text-slate-700'}`}>{s.label}</span>
+   558→                    {s.note && <span className="text-[8.5px] text-slate-400 text-center leading-tight max-w-[72px]">{s.note}</span>}
+   559→                  </div>
+   560→                  {i < steps.length - 1 && <div className={`flex-1 h-[2px] rounded mt-[14px] min-w-[16px] ${s.state === 'done' ? 'bg-green-600' : 'bg-slate-200'}`} />}
+   561→                </div>
+   562→              ))}
+   563→            </div>
+   564→          </div>
+   565→
+   566→          <div className="bg-white border border-slate-200 rounded-xl p-4">
+   567→            <h2 className="text-[15px] font-extrabold text-slate-900 pb-3 border-b border-slate-100">Next step</h2>
+   568→            <p className="text-[12.5px] font-bold text-slate-800 mt-3">{next.title}</p>
+   569→            <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">{next.body}</p>
+   570→            <div className="mt-3 flex flex-col gap-2">
+   571→              {/* draft */}
+   572→              {offer.status === 'draft' && (
+   573→                <>
+   574→                  <Link href={`/offers/create?edit=${offer.id}`} className="h-9 px-3 rounded-lg bg-green-600 text-white text-xs font-bold hover:bg-green-700 inline-flex items-center justify-center gap-1.5"><FiEdit2 className="w-3.5 h-3.5" /> Continue in wizard</Link>
+   575→                  <button onClick={viewLetter} className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 inline-flex items-center justify-center gap-1.5"><FiFileText className="w-3.5 h-3.5" /> Preview letter</button>
+   576→                </>
+   577→              )}
+   578→              {/* pending_approval */}
+   579→              {offer.status === 'pending_approval' && (
+   580→                <>
+   581→                  <div className="flex items-start gap-2 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2.5">
+   582→                    <FiInfo className="w-3.5 h-3.5 text-amber-600 mt-0.5 flex-shrink-0" />
+   583→                    <p className="text-[11px] font-semibold text-amber-800">Routed to the approvers configured in Offer Rules — use the Approval chain card above to Approve / Reject / Send back. Tenant Admin, Admin &amp; HR can sign any level.</p>
+   584→                  </div>
+   585→                  <button onClick={() => patch({ status: 'withdrawn' }, 'Offer withdrawn')} disabled={busy} className="h-9 px-3 rounded-lg border border-red-200 bg-white text-xs font-bold text-red-600 hover:bg-red-50 disabled:opacity-50 inline-flex items-center justify-center gap-1.5"><FiXCircle className="w-3.5 h-3.5" /> Withdraw offer</button>
+   586→                </>
+   587→              )}
+   588→              {/* approved */}
+   589→              {offer.status === 'approved' && (
+   590→                <>
+   591→                  <button onClick={sendOffer} disabled={busy} className="h-9 px-3 rounded-lg bg-green-600 text-white text-xs font-bold hover:bg-green-700 disabled:opacity-50 inline-flex items-center justify-center gap-1.5"><FiSend className="w-3.5 h-3.5" /> Send offer to candidate</button>
+   592→                  <button onClick={downloadPdf} className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 inline-flex items-center justify-center gap-1.5"><FiDownload className="w-3.5 h-3.5" /> Download PDF</button>
+   593→                </>
+   594→              )}
+   595→              {/* sent */}
+   596→              {offer.status === 'sent' && (
+   597→                <>
+   598→                  {offer.accessToken && (
+   599→                    <button onClick={copyLink} className="h-9 px-3 rounded-lg bg-green-600 text-white text-xs font-bold hover:bg-green-700 inline-flex items-center justify-center gap-1.5"><FiLink className="w-3.5 h-3.5" /> Copy candidate link</button>
+   600→                  )}
+   601→                  <button onClick={viewLetter} className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 inline-flex items-center justify-center gap-1.5"><FiFileText className="w-3.5 h-3.5" /> View letter</button>
+   602→                  <button onClick={() => patch({ status: 'withdrawn' }, 'Offer withdrawn')} disabled={busy} className="h-9 px-3 rounded-lg border border-red-200 bg-white text-xs font-bold text-red-600 hover:bg-red-50 disabled:opacity-50 inline-flex items-center justify-center gap-1.5"><FiXCircle className="w-3.5 h-3.5" /> Withdraw offer</button>
+   603→                </>
+   604→              )}
+   605→              {/* accepted */}
+   606→              {offer.status === 'accepted' && (
+   607→                <>
+   608→                  <ConvertCandidateButton offerId={offer.id} defaultJoiningDate={offer.joiningDate} defaultProbationDays={offer.probationPeriod} className="h-9 px-3 rounded-lg bg-teal-600 text-white text-xs font-bold hover:bg-teal-700 inline-flex items-center justify-center gap-1.5" label="Convert to employee" />
+   609→                  <button onClick={() => { window.location.href = `/preboarding/initiation?offerId=${offer.id}`; }} className="h-9 px-3 rounded-lg border border-teal-200 bg-white text-xs font-bold text-teal-700 hover:bg-teal-50 inline-flex items-center justify-center gap-1.5"><FiExternalLink className="w-3.5 h-3.5" /> Start onboarding initiation</button>
+   610→                </>
+   611→              )}
+   612→              {/* rejected / withdrawn */}
+   613→              {(offer.status === 'rejected' || offer.status === 'withdrawn') && (
+   614→                <button onClick={viewLetter} className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 inline-flex items-center justify-center gap-1.5"><FiFileText className="w-3.5 h-3.5" /> View letter</button>
+   615→              )}
+   616→            </div>
+   617→          </div>
+   618→
+   619→          {offer.status !== 'draft' && (
+   620→            <div className="bg-white border border-slate-200 rounded-xl p-4">
+   621→              <div className="flex items-center gap-2 pb-3 border-b border-slate-100">
+   622→                <FiClock className="w-4 h-4 text-slate-400" />
+   623→                <h2 className="text-[15px] font-extrabold text-slate-900">History</h2>
+   624→              </div>
+   625→              <div className="mt-2 max-h-[420px] overflow-y-auto">
+   626→                <OfferHistory offerId={offer.id} />
+   627→              </div>
+   628→            </div>
+   629→          )}
+   630→        </div>
+   631→      </div>
+   632→
+   633→      {/* accepted footer note */}
+   634→      {offer.status === 'accepted' && (
+   635→        <div className="flex items-center gap-2 rounded-lg bg-green-50 border border-green-200 px-3 py-2.5">
+   636→          <FiCheck className="w-3.5 h-3.5 text-green-600 flex-shrink-0" />
+   637→          <p className="text-[11px] font-semibold text-green-800">Accepted{offer.respondedAt ? ` on ${fmtDate(offer.respondedAt)}` : ''} — next stop: onboarding. Convert before the joining date to keep payroll setup on track.</p>
+   638→        </div>
+   639→      )}
+   640→    </div>
+   641→  );
+   642→}
+   643→
