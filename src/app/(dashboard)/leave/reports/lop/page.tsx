@@ -91,38 +91,32 @@ export default function LOPReport() {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
-  /* ---------- dummy rows matching screenshot ---------- */
-  const DUMMY_ROWS = [
-    { employeeId: 'e1', employeeName: 'Imran Mehta', department: 'SEO Engineering', days: 1, reason: 'Balance exhausted', monthlySalary: 15000, deduction: -1153, status: 'denied' },
-    { employeeId: 'e2', employeeName: 'Ravi Bhatt', department: 'Brand Experience', days: 2, reason: 'Unregulated absence', monthlySalary: 35000, deduction: -5300, status: 'confirmed' },
-    { employeeId: 'e3', employeeName: 'Varun Mehta', department: 'SEO Manager', days: 2, reason: 'Unregulated absence', monthlySalary: 34000, deduction: 10533, status: 'confirmed' },
-    { employeeId: 'e4', employeeName: 'Gaurav Verma', department: 'Customer Success Support', days: 4, reason: 'Balance exhausted', monthlySalary: 15000, deduction: 23333, status: 'denied' },
-    { employeeId: 'e5', employeeName: 'Robin Babu', department: 'Growth Marketing', days: 3, reason: 'Unregulated absence', monthlySalary: 70000, deduction: 1333, status: 'confirmed' },
-    { employeeId: 'e6', employeeName: 'Divya Rao', department: 'Customer Success Support', days: 5, reason: 'Unregulated absence', monthlySalary: 56500, deduction: 1087, status: 'confirmed' },
-    { employeeId: 'e7', employeeName: 'Suresh Prasad', department: 'SEO Engineering', days: 3, reason: 'Balance exhausted', monthlySalary: 24500, deduction: 20667, status: 'delayed' },
-    { employeeId: 'e8', employeeName: 'Shivam Prasad', department: 'SEO Engineering', days: 5, reason: 'Unregulated absence', monthlySalary: 56500, deduction: 1087, status: 'confirmed' },
-    { employeeId: 'e9', employeeName: 'Lavanya Prasad', department: 'SEO Engineering', days: 5, reason: '—', monthlySalary: 0, deduction: 0, status: 'pending' },
-  ];
-
-  const DUMMY_SUMMARY = {
-    employeeCount: 12,
-    totalDays: 35,
-    totalDeduction: 154266,
-    unplannedAbsences: 11,
-    periodRun: '25 Nov',
-    periodRunFull: '25 November 2025',
-    syncedToPayroll: false,
-  };
-
-  const rows = (data.rows || []).length > 0 ? data.rows : DUMMY_ROWS;
+  /* ---------- BUG FIX (2026-12-01): removed ALL hardcoded dummy data. ----------
+   * Previously the page had DUMMY_ROWS (9 fake employees with fake LOP days,
+   * fake deductions, fake salaries) and DUMMY_SUMMARY (12 employees, 35 days,
+   * ₹154266 deduction). When the API returned empty data, the page showed
+   * these fake rows instead of "No LOP records found". Now the page uses
+   * ONLY real API data — actual approved unpaid leave requests from the
+   * LeaveRequest table. */
+  const rows = data.rows || [];
   const apiSummary = data.summary || {};
-  const hasRealSummary = (apiSummary.totalDays || 0) > 0 || (apiSummary.employeeCount || 0) > 0;
-  const summary = hasRealSummary ? { ...apiSummary, syncedToPayroll: apiSummary.syncedToPayroll ?? false, periodRun: apiSummary.periodRun || '25 Nov', periodRunFull: apiSummary.periodRunFull || '25 November 2025' } : DUMMY_SUMMARY;
+  const summary = {
+    employeeCount: apiSummary.employeeCount || 0,
+    totalDays: apiSummary.totalDays || 0,
+    totalDeduction: apiSummary.totalDeduction || 0,
+    requestCount: apiSummary.requestCount || 0,
+    syncedToPayroll: false,
+    periodRun: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }),
+    periodRunFull: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' }),
+  };
   const filtered = rows.filter((r: any) => (r.employeeName || '').toLowerCase().includes(q.toLowerCase()));
 
   const handleExport = () => {
-    const csv = ['Employee,Department,LOP Days,Reason,Monthly Salary,Deduction,Status'];
-    filtered.forEach((r: any) => csv.push(`${r.employeeName},${r.department},${r.days},${r.reason},${r.monthlySalary || 0},${r.deduction || 0},${statusLabel(r.status)}`));
+    const csv = ['Employee,Department,Leave Type,LOP Days,Period,Monthly Salary,Deduction'];
+    filtered.forEach((r: any) => {
+      const period = r.startDate && r.endDate ? `${r.startDate} to ${r.endDate}` : '—';
+      csv.push(`${r.employeeName},${r.department || '—'},${r.leaveType || 'LOP'},${r.days},${period},${r.monthlySalary || 0},${r.deduction || 0}`);
+    });
     const blob = new Blob([csv.join('\n')], { type: 'text/csv' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -239,7 +233,7 @@ export default function LOPReport() {
           <KpiCard label="Employees with LOP" value={fmtNum(summary.employeeCount)} sub="employees" iconClass="bg-amber-400" icon={<FiUsers className="w-3.5 h-3.5 text-white" />} />
           <KpiCard label="Total LOP days" value={fmtNum(summary.totalDays)} sub="total leave — absences" iconClass="bg-orange-500" icon={<FiClock className="w-3.5 h-3.5 text-white" />} />
           <KpiCard label="Payroll impact" value={`₹${fmtINR(summary.totalDeduction)}`} sub="salary deductions (YTD)" iconClass="bg-rose-500" icon={<FiTrendingDown className="w-3.5 h-3.5 text-white" />} trendDown />
-          <KpiCard label="Unplanned absences" value={fmtNum(summary.unplannedAbsences ?? 11)} sub="marked as LOP, not fixed" iconClass="bg-rose-400" icon={<FiAlertCircle className="w-3.5 h-3.5 text-white" />} />
+          <KpiCard label="LOP requests" value={fmtNum(summary.requestCount)} sub="approved unpaid leaves" iconClass="bg-rose-400" icon={<FiAlertCircle className="w-3.5 h-3.5 text-white" />} />
           <KpiCard label="Period run" value={summary.periodRun || '25 Nov'} sub={summary.periodRunFull || '25 November 2025'} iconClass="bg-blue-500" icon={<FiCalendar className="w-3.5 h-3.5 text-white" />} />
           <KpiCard label="Synced to payroll" value={summary.syncedToPayroll ? 'Yes' : 'No'} sub={summary.syncedToPayroll ? 'synced (YTD)' : 'not synced (YTD)'} iconClass="bg-slate-400" icon={<FiRefreshCcw className="w-3.5 h-3.5 text-white" />} />
         </div>
@@ -283,24 +277,24 @@ export default function LOPReport() {
                 <tr className="bg-slate-50/60">
                   <th className="text-left text-[10.5px] font-bold uppercase tracking-wider text-slate-400 px-4 py-3 border-b border-slate-100">Employee</th>
                   <th className="text-center text-[10.5px] font-bold uppercase tracking-wider text-slate-400 px-3 py-3 border-b border-slate-100">LOP days</th>
-                  <th className="text-left text-[10.5px] font-bold uppercase tracking-wider text-slate-400 px-3 py-3 border-b border-slate-100">Reason</th>
+                  <th className="text-left text-[10.5px] font-bold uppercase tracking-wider text-slate-400 px-3 py-3 border-b border-slate-100">Leave Type</th>
+                  <th className="text-left text-[10.5px] font-bold uppercase tracking-wider text-slate-400 px-3 py-3 border-b border-slate-100">Period</th>
                   <th className="text-right text-[10.5px] font-bold uppercase tracking-wider text-slate-400 px-3 py-3 border-b border-slate-100">Monthly salary</th>
                   <th className="text-right text-[10.5px] font-bold uppercase tracking-wider text-slate-400 px-3 py-3 border-b border-slate-100">Deduction</th>
-                  <th className="text-center text-[10.5px] font-bold uppercase tracking-wider text-slate-400 px-4 py-3 border-b border-slate-100">Status</th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
                   <tr><td colSpan={6} className="text-center py-10 text-slate-400">Loading…</td></tr>
                 ) : filtered.length === 0 ? (
-                  <tr><td colSpan={6} className="text-center py-10 text-slate-500">No LOP records found.</td></tr>
+                  <tr><td colSpan={6} className="text-center py-10 text-slate-500">No LOP records found. LOP days appear here when employees take unpaid leave (LeaveType with isPaid=false) and it gets approved.</td></tr>
                 ) : (
                   filtered.map((r: any, i: number) => {
                     const ded = Number(r.deduction || 0);
-                    const dedNeg = ded < 0;
-                    const badge = STATUS_BADGE[(r.status || '').toLowerCase()] || 'bg-slate-100 text-slate-600';
-                    const isPill = !['denied', 'rejected', 'disputed'].includes((r.status || '').toLowerCase());
                     const salary = Number(r.monthlySalary || 0);
+                    const periodStr = r.startDate && r.endDate
+                      ? `${new Date(r.startDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })} – ${new Date(r.endDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })}`
+                      : '—';
                     return (
                       <tr key={i} className={`border-b border-slate-50 hover:bg-slate-50/60 ${i % 2 === 1 ? 'bg-slate-50/30' : ''}`}>
                         <td className="px-4 py-3">
@@ -315,15 +309,11 @@ export default function LOPReport() {
                           </div>
                         </td>
                         <td className="px-3 py-3 text-center text-sm font-bold text-slate-900">{fmtNum(r.days)}</td>
-                        <td className="px-3 py-3 text-sm text-slate-600">{r.reason || '—'}</td>
+                        <td className="px-3 py-3 text-sm text-slate-600">{r.leaveType || 'LOP'}</td>
+                        <td className="px-3 py-3 text-sm text-slate-500">{periodStr}</td>
                         <td className="px-3 py-3 text-right text-sm font-semibold text-slate-700">{salary > 0 ? `₹${fmtINR(salary)}` : '—'}</td>
-                        <td className={`px-3 py-3 text-right text-sm font-bold ${dedNeg ? 'text-rose-600' : 'text-slate-900'}`}>
-                          {ded !== 0 ? `${dedNeg ? '−' : '+'}₹${fmtINR(Math.abs(ded))}` : '—'}
-                        </td>
-                        <td className="px-4 py-3 text-center">
-                          <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold ${badge} ${isPill ? '' : 'bg-transparent'}`}>
-                            {statusLabel(r.status)}
-                          </span>
+                        <td className="px-3 py-3 text-right text-sm font-bold text-rose-600">
+                          {ded !== 0 ? `−₹${fmtINR(Math.abs(ded))}` : '—'}
                         </td>
                       </tr>
                     );

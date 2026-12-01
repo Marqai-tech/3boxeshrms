@@ -75,59 +75,80 @@ export default function LeaveBalanceReport() {
   useEffect(() => { fetchData(); }, [fetchData]);
 
   /* ---------- real data from API (no dummy fallback) ---------- */
+  // BUG FIX (2026-12-01): removed ALL hardcoded CL/SL/EL/LOP column logic.
+  // The report now builds columns dynamically from the leave types returned
+  // by the API (data.leaveTypes), which are the ACTUAL leave types created
+  // under Leave Setup → Leave Types and mapped to employees via policies.
+  // Unconfigured leave types (e.g. EL) no longer appear as columns.
   const rows = data.rows || [];
+  const reportLeaveTypes: any[] = data.leaveTypes || [];
 
-  /* ---------- aggregate per-employee ---------- */
+  /* ---------- aggregate per-employee across leave types ---------- */
   const byEmp = useMemo(() => {
     const map: Record<string, any> = {};
     for (const r of rows) {
       if (!map[r.employeeId]) {
         map[r.employeeId] = {
           id: r.employeeId, name: r.employeeName, dept: r.department, branch: r.branch,
-          CL: 0, SL: 0, EL: 0, LOP: 0, takenYTD: 0,
+          leaveTypes: [],          // array of per-leave-type balance rows
+          totalEntitled: 0, totalTaken: 0, totalPending: 0, totalAvailable: 0, totalExcess: 0,
         };
       }
-      const code = (r.leaveTypeCode || '').toUpperCase();
-      if (['CL', 'SL', 'EL', 'LOP'].includes(code)) {
-        map[r.employeeId][code] = (map[r.employeeId][code] || 0) + (r.remaining ?? 0);
-      }
-      if (code === 'LOP') {
-        map[r.employeeId].takenYTD += Math.abs(r.taken ?? 0);
-      } else {
-        map[r.employeeId].takenYTD += (r.taken ?? 0);
+      if (r.leaveTypeId) {
+        map[r.employeeId].leaveTypes.push({
+          leaveTypeId: r.leaveTypeId,
+          leaveTypeName: r.leaveTypeName,
+          leaveTypeCode: r.leaveTypeCode,
+          isPaid: r.isPaid,
+          entitled: r.entitled || 0,
+          taken: r.taken || 0,
+          pending: r.pending || 0,
+          remaining: r.remaining || 0,
+          excess: r.excess || 0,
+          lopApplicable: r.lopApplicable || 0,
+        });
+        map[r.employeeId].totalEntitled += (r.entitled || 0);
+        map[r.employeeId].totalTaken += (r.taken || 0);
+        map[r.employeeId].totalPending += (r.pending || 0);
+        map[r.employeeId].totalAvailable += Math.max(0, r.remaining || 0);
+        map[r.employeeId].totalExcess += (r.excess || 0);
       }
     }
-    return Object.values(map).map((e: any) => ({
-      ...e,
-      totalAvailable: Math.max(0, (e.CL || 0) + (e.SL || 0) + (e.EL || 0)),
-    }));
+    return Object.values(map);
   }, [rows]);
 
   const filtered = byEmp.filter((e: any) =>
     e.name.toLowerCase().includes(q.toLowerCase()) &&
-    (!typeFilter || (e[typeFilter] !== undefined))
+    (!typeFilter || e.leaveTypes.some((lt: any) => lt.leaveTypeId === typeFilter))
   );
 
-  /* ---------- KPI summary ---------- */
-  // Bug 23 fix: remove ALL hardcoded fallback values. If the API returns
-  // no summary data, show 0 / "—" instead of fake numbers.
+  /* ---------- KPI summary (dynamic — no hardcoded leave type names) ---------- */
   const apiSummary = data.summary || {};
   const summary = {
-    totalELBalance: apiSummary.totalELBalance || 0,
-    encashmentValue: apiSummary.encashmentValue || 0,
-    avgCLBalance: apiSummary.avgCLBalance ?? null,
-    clQuota: apiSummary.clQuota ?? 0,
-    avgSLBalance: apiSummary.avgSLBalance ?? null,
-    slQuota: apiSummary.slQuota ?? 0,
-    compoffBalance: apiSummary.compoffBalance || 0,
-    compoffExpiring: apiSummary.compoffExpiring || 0,
+    totalEntitled: apiSummary.totalEntitled || 0,
+    totalTaken: apiSummary.totalTaken || 0,
+    totalPending: apiSummary.totalPending || 0,
+    totalRemaining: apiSummary.totalRemaining || 0,
+    totalExcess: apiSummary.totalExcess || 0,
     zeroBalanceCount: apiSummary.zeroBalanceCount || 0,
     negativeBalanceCount: apiSummary.negativeBalanceCount || 0,
+    leaveTypeCount: apiSummary.leaveTypeCount || 0,
+    totalEmployees: apiSummary.totalEmployees || 0,
   };
 
   const handleExport = () => {
-    const csv = ['Employee,Department,CL,SL,EL,LOP,Taken YTD,Total Available'];
-    filtered.forEach((e: any) => csv.push(`${e.name},${e.dept},${e.CL},${e.SL},${e.EL},${e.LOP},${e.takenYTD},${e.totalAvailable}`));
+    // Dynamic CSV: one row per (employee, leave type) + a totals row per employee
+    const header = ['Employee', 'Department', 'Leave Type', 'Code', 'Entitled', 'Used', 'Pending', 'Available', 'Excess', 'LOP'];
+    const csv = [header.join(',')];
+    filtered.forEach((e: any) => {
+      if (e.leaveTypes.length === 0) {
+        csv.push([e.name, e.dept, '—', '—', 0, 0, 0, 0, 0, 0].join(','));
+      } else {
+        e.leaveTypes.forEach((lt: any) => {
+          csv.push([e.name, e.dept, lt.leaveTypeName, lt.leaveTypeCode, lt.entitled, lt.taken, lt.pending, lt.remaining, lt.excess, lt.lopApplicable].join(','));
+        });
+      }
+    });
     const blob = new Blob([csv.join('\n')], { type: 'text/csv' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -219,15 +240,14 @@ export default function LeaveBalanceReport() {
                 {branches.map((b: any) => <option key={b.id} value={b.id}>{b.name}</option>)}
               </select>
             </div>
-            {/* Leave type */}
+            {/* Leave type — built dynamically from the API's returned leave types */}
             <div className="flex-1 min-w-[160px] px-3 py-2">
               <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Leave type</label>
               <select value={typeFilter} onChange={e => setTypeFilter(e.target.value)} className="w-full bg-transparent text-sm font-semibold text-slate-700 outline-none cursor-pointer">
                 <option value="">All types</option>
-                <option value="EL">Earned Leave</option>
-                <option value="CL">Casual Leave</option>
-                <option value="SL">Sick Leave</option>
-                <option value="LOP">Loss of Pay</option>
+                {reportLeaveTypes.map((lt: any) => (
+                  <option key={lt.id} value={lt.id}>{lt.name} ({lt.code})</option>
+                ))}
               </select>
             </div>
             {/* Reset */}
@@ -239,14 +259,14 @@ export default function LeaveBalanceReport() {
           </div>
         </div>
 
-        {/* ---------- KPI cards ---------- */}
+        {/* ---------- KPI cards (dynamic — no hardcoded leave type names) ---------- */}
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 mb-5">
-          <KpiCard label="Total EL liability" value={summary.totalELBalance > 0 ? summary.totalELBalance.toLocaleString() : '—'} unit="d" sub={summary.encashmentValue > 0 ? `Encashment value ₹${fmtINR(summary.encashmentValue / 1000)}K` : 'No data'} iconClass="bg-emerald-500" icon={<FiClock className="w-3.5 h-3.5 text-white" />} />
-          <KpiCard label="Avg. CL balance" value={summary.avgCLBalance !== null ? String(summary.avgCLBalance) : '—'} unit="d" sub={summary.clQuota > 0 ? `of ${summary.clQuota} alloted` : 'No data'} iconClass="bg-emerald-500" icon={<FiClock className="w-3.5 h-3.5 text-white" />} />
-          <KpiCard label="Avg. SL balance" value={summary.avgSLBalance !== null ? String(summary.avgSLBalance) : '—'} unit="d" sub={summary.slQuota > 0 ? `of ${summary.slQuota} alloted` : 'No data'} iconClass="bg-orange-500" icon={<FiClock className="w-3.5 h-3.5 text-white" />} />
-          <KpiCard label="Comp-off balance" value={summary.compoffBalance > 0 ? String(summary.compoffBalance) : '—'} unit="d" sub={summary.compoffExpiring > 0 ? `${summary.compoffExpiring} expiring ≤ 30 days` : 'No data'} iconClass="bg-lime-500" icon={<FiClock className="w-3.5 h-3.5 text-white" />} />
-          <KpiCard label="Zero balance" value={String(summary.zeroBalanceCount)} sub="employees with 0" iconClass="bg-amber-400" icon={<FiAlertTriangle className="w-3.5 h-3.5 text-white" />} />
-          <KpiCard label="Negative balance" value={String(summary.negativeBalanceCount)} sub="advance leave granted" iconClass="bg-rose-500" icon={<FiTrendingDown className="w-3.5 h-3.5 text-white" />} />
+          <KpiCard label="Total entitled" value={String(summary.totalEntitled)} unit="d" sub={`${summary.totalEmployees} employees`} iconClass="bg-emerald-500" icon={<FiClock className="w-3.5 h-3.5 text-white" />} />
+          <KpiCard label="Total used" value={String(summary.totalTaken)} unit="d" sub="approved leave days" iconClass="bg-blue-500" icon={<FiClock className="w-3.5 h-3.5 text-white" />} />
+          <KpiCard label="Total pending" value={String(summary.totalPending)} unit="d" sub="awaiting approval" iconClass="bg-amber-500" icon={<FiClock className="w-3.5 h-3.5 text-white" />} />
+          <KpiCard label="Total available" value={String(summary.totalRemaining)} unit="d" sub={`across ${summary.leaveTypeCount} type(s)`} iconClass="bg-teal-500" icon={<FiClock className="w-3.5 h-3.5 text-white" />} />
+          <KpiCard label="Zero balance" value={String(summary.zeroBalanceCount)} sub="rows with 0 remaining" iconClass="bg-amber-400" icon={<FiAlertTriangle className="w-3.5 h-3.5 text-white" />} />
+          <KpiCard label="Excess / LOP" value={String(summary.totalExcess)} unit="d" sub="beyond entitlement" iconClass="bg-rose-500" icon={<FiTrendingDown className="w-3.5 h-3.5 text-white" />} />
         </div>
 
         {/* ---------- table ---------- */}
@@ -270,60 +290,92 @@ export default function LeaveBalanceReport() {
             </div>
           </div>
 
-          {/* table body */}
+          {/* table body — dynamic columns: Employee, Leave Type, Entitled, Used, Pending, Available, Excess, LOP
+              BUG FIX (2026-12-01): no more hardcoded CL/SL/EL/LOP columns.
+              Each row is one (employee, leave type) pair, built from the actual
+              leave types configured in Leave Setup and resolved via policies. */}
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead>
                 <tr className="bg-slate-50/60">
                   <th className="text-left text-[10.5px] font-bold uppercase tracking-wider text-slate-400 px-4 py-3 border-b border-slate-100">Employee</th>
-                  <th className="text-center text-[10.5px] font-bold uppercase tracking-wider text-slate-400 px-3 py-3 border-b border-slate-100">CL balance</th>
-                  <th className="text-center text-[10.5px] font-bold uppercase tracking-wider text-slate-400 px-3 py-3 border-b border-slate-100">SL balance</th>
-                  <th className="text-center text-[10.5px] font-bold uppercase tracking-wider text-slate-400 px-3 py-3 border-b border-slate-100">EL balance</th>
-                  <th className="text-center text-[10.5px] font-bold uppercase tracking-wider text-slate-400 px-3 py-3 border-b border-slate-100">LOP balance</th>
-                  <th className="text-center text-[10.5px] font-bold uppercase tracking-wider text-slate-400 px-3 py-3 border-b border-slate-100">Taken (YTD)</th>
-                  <th className="text-center text-[10.5px] font-bold uppercase tracking-wider text-slate-400 px-3 py-3 border-b border-slate-100">LOP</th>
-                  <th className="text-right text-[10.5px] font-bold uppercase tracking-wider text-slate-400 px-4 py-3 border-b border-slate-100">Total available</th>
+                  <th className="text-left text-[10.5px] font-bold uppercase tracking-wider text-slate-400 px-3 py-3 border-b border-slate-100">Leave Type</th>
+                  <th className="text-right text-[10.5px] font-bold uppercase tracking-wider text-slate-400 px-3 py-3 border-b border-slate-100">Entitled</th>
+                  <th className="text-right text-[10.5px] font-bold uppercase tracking-wider text-slate-400 px-3 py-3 border-b border-slate-100">Used</th>
+                  <th className="text-right text-[10.5px] font-bold uppercase tracking-wider text-slate-400 px-3 py-3 border-b border-slate-100">Pending</th>
+                  <th className="text-right text-[10.5px] font-bold uppercase tracking-wider text-slate-400 px-3 py-3 border-b border-slate-100">Available</th>
+                  <th className="text-right text-[10.5px] font-bold uppercase tracking-wider text-slate-400 px-3 py-3 border-b border-slate-100">Excess</th>
+                  <th className="text-right text-[10.5px] font-bold uppercase tracking-wider text-slate-400 px-4 py-3 border-b border-slate-100">LOP</th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
                   <tr><td colSpan={8} className="text-center py-10 text-slate-400">Loading…</td></tr>
                 ) : filtered.length === 0 ? (
-                  <tr><td colSpan={8} className="text-center py-10 text-slate-500">No balance data found.</td></tr>
+                  <tr><td colSpan={8} className="text-center py-10 text-slate-500">No balance data found. Create leave types under Leave Setup and map policies to employees.</td></tr>
                 ) : (
-                  filtered.map((e: any, i: number) => {
-                    const lopVal = Math.abs(e.LOP || 0);
-                    const isLop = lopVal > 0;
-                    return (
-                      <tr key={e.id || i} className={`border-b border-slate-50 hover:bg-slate-50/60 ${i % 2 === 1 ? 'bg-slate-50/30' : ''}`}>
-                        <td className="px-4 py-3">
-                          <div className="flex items-center gap-2.5">
-                            <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold ${avatarColor(e.name)}`}>
-                              {initials(e.name)}
+                  filtered.flatMap((e: any, empIdx: number) => {
+                    if (e.leaveTypes.length === 0) {
+                      // Employee with no mapped leave types — show a single row
+                      return [
+                        <tr key={`${e.id}-none`} className={`border-b border-slate-50 hover:bg-slate-50/60 ${empIdx % 2 === 1 ? 'bg-slate-50/30' : ''}`}>
+                          <td className="px-4 py-3" rowSpan={1}>
+                            <div className="flex items-center gap-2.5">
+                              <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold ${avatarColor(e.name)}`}>
+                                {initials(e.name)}
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-sm font-semibold text-slate-800 truncate">{e.name}</p>
+                                <p className="text-xs text-slate-400 truncate">{e.dept}</p>
+                              </div>
                             </div>
-                            <div className="min-w-0">
-                              <p className="text-sm font-semibold text-slate-800 truncate">{e.name}</p>
-                              <p className="text-xs text-slate-400 truncate">{e.dept}</p>
+                          </td>
+                          <td className="px-3 py-3 text-sm text-slate-400">No leave types mapped</td>
+                          <td className="px-3 py-3 text-right text-sm text-slate-300">—</td>
+                          <td className="px-3 py-3 text-right text-sm text-slate-300">—</td>
+                          <td className="px-3 py-3 text-right text-sm text-slate-300">—</td>
+                          <td className="px-3 py-3 text-right text-sm text-slate-300">—</td>
+                          <td className="px-3 py-3 text-right text-sm text-slate-300">—</td>
+                          <td className="px-4 py-3 text-right text-sm text-slate-300">—</td>
+                        </tr>,
+                      ];
+                    }
+                    // One row per leave type; employee name spans all their rows
+                    return e.leaveTypes.map((lt: any, ltIdx: number) => (
+                      <tr key={`${e.id}-${lt.leaveTypeId}`} className={`border-b border-slate-50 hover:bg-slate-50/60 ${empIdx % 2 === 1 ? 'bg-slate-50/30' : ''}`}>
+                        {ltIdx === 0 && (
+                          <td className="px-4 py-3" rowSpan={e.leaveTypes.length}>
+                            <div className="flex items-center gap-2.5">
+                              <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold ${avatarColor(e.name)}`}>
+                                {initials(e.name)}
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-sm font-semibold text-slate-800 truncate">{e.name}</p>
+                                <p className="text-xs text-slate-400 truncate">{e.dept}</p>
+                              </div>
                             </div>
-                          </div>
+                          </td>
+                        )}
+                        <td className="px-3 py-3">
+                          <p className="text-sm font-medium text-slate-700">{lt.leaveTypeName}</p>
+                          <p className="text-[10px] text-slate-400">{lt.leaveTypeCode}{lt.isPaid === false ? ' · Unpaid' : ' · Paid'}</p>
                         </td>
-                        <td className="px-3 py-3 text-center text-sm font-semibold text-slate-700">{e.CL || 0}</td>
-                        <td className="px-3 py-3 text-center text-sm font-semibold text-slate-700">{e.SL || 0}</td>
-                        <td className="px-3 py-3 text-center text-sm font-semibold text-slate-700">{e.EL || 0}</td>
-                        <td className="px-3 py-3 text-center">
-                          {isLop ? (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-rose-50 text-rose-600">{lopVal}</span>
-                          ) : <span className="text-sm font-semibold text-slate-400">0</span>}
+                        <td className="px-3 py-3 text-right text-sm font-semibold text-slate-700">{lt.entitled}</td>
+                        <td className="px-3 py-3 text-right text-sm font-semibold text-slate-700">{lt.taken}</td>
+                        <td className="px-3 py-3 text-right text-sm">
+                          {lt.pending > 0 ? <span className="text-amber-600 font-medium">{lt.pending}</span> : <span className="text-slate-300">0</span>}
                         </td>
-                        <td className="px-3 py-3 text-center text-sm font-semibold text-slate-700">{e.takenYTD || 0}</td>
-                        <td className="px-3 py-3 text-center">
-                          {isLop ? (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-rose-50 text-rose-600">{lopVal}</span>
-                          ) : <span className="text-sm font-semibold text-slate-400">0</span>}
+                        <td className="px-3 py-3 text-right text-sm">
+                          <span className={`font-bold ${lt.remaining > 0 ? 'text-teal-600' : 'text-red-500'}`}>{lt.remaining}</span>
                         </td>
-                        <td className="px-4 py-3 text-right text-sm font-bold text-slate-900">{e.totalAvailable}</td>
+                        <td className="px-3 py-3 text-right text-sm">
+                          {lt.excess > 0 ? <span className="text-red-600 font-bold">{lt.excess}</span> : <span className="text-slate-300">0</span>}
+                        </td>
+                        <td className="px-4 py-3 text-right text-sm">
+                          {lt.isPaid === false ? <span className="text-slate-400">—</span> : (lt.lopApplicable > 0 ? <span className="text-red-600 font-bold">{lt.lopApplicable}</span> : <span className="text-slate-300">0</span>)}
+                        </td>
                       </tr>
-                    );
+                    ));
                   })
                 )}
               </tbody>
