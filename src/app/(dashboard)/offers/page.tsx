@@ -39,7 +39,7 @@ interface Offer {
   id: string; candidateName: string; candidateEmail: string; position: string; department: string | null;
   offeredSalary: number; offeredCurrency: string; offeredCTC?: number | null; joiningDate: string;
   probationPeriod: number; status: string; createdAt: string; sentAt?: string | null; updatedAt?: string;
-  accessToken?: string | null; offerLetterUrl?: string | null;
+  accessToken?: string | null; offerLetterUrl?: string | null; generatedPdfUrl?: string | null;
 }
 
 const STATUS_ORDER = ['draft', 'pending_approval', 'approved', 'sent', 'accepted', 'rejected', 'withdrawn'];
@@ -280,6 +280,44 @@ export default function OffersPage() {
     }
   };
 
+  // 2026-11 workflow-gap fix: generate the branded offer letter from the
+  // All Offers row. Previously approved rows only had View + Send Offer, so
+  // the send endpoint's "Generate the branded PDF first" error was a dead
+  // end from this screen.
+  const generatePdf = async (id: string) => {
+    setBusyId(id);
+    try {
+      const res = await fetch(`/api/offers/${id}/generate-branded-pdf`, { method: 'POST', headers: getAuthHeaders() });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Generation failed (HTTP ${res.status})`);
+      if (data.pdfUrl) openPdfDataUrl(data.pdfUrl);
+      toast.success(`Branded PDF generated${data.pageCount ? ` — ${data.pageCount} page${data.pageCount > 1 ? 's' : ''}` : ''}`);
+      fetchOffers();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Generation failed');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const openPdfDataUrl = (dataUrl: string) => {
+    // Browsers block top-level navigation to data: URLs — convert to blob.
+    try {
+      const base64 = dataUrl.split(',')[1] || '';
+      const mime = dataUrl.match(/^data:([^;]+);/)?.[1] || 'application/pdf';
+      const byteString = atob(base64);
+      const ab = new ArrayBuffer(byteString.length);
+      const ia = new Uint8Array(ab);
+      for (let i = 0; i < byteString.length; i++) ia[i] = byteString.charCodeAt(i);
+      const blob = new Blob([ab], { type: mime });
+      const url = URL.createObjectURL(blob);
+      window.open(url, '_blank');
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch {
+      window.open(dataUrl, '_blank');
+    }
+  };
+
   const handleDelete = async (id: string) => {
     setDeleting(true);
     try {
@@ -513,6 +551,7 @@ export default function OffersPage() {
                               {o.status === 'approved' && (
                                 <>
                                   <Link href={`/offers/${o.id}`} className="h-[26px] px-2.5 rounded-md border border-slate-200 text-slate-600 text-[10.5px] font-bold hover:bg-slate-50 inline-flex items-center gap-1"><FiEye className="w-3 h-3" /> View</Link>
+                                  <button onClick={() => generatePdf(o.id)} disabled={busyId === o.id} className="h-[26px] px-2.5 rounded-md border border-slate-200 text-slate-600 text-[10.5px] font-bold hover:bg-slate-50 disabled:opacity-50 inline-flex items-center gap-1" title="Generate the branded offer letter PDF — Send also does this automatically if it's missing"><FiDownload className="w-3 h-3" /> Generate PDF</button>
                                   <button onClick={() => sendOffer(o.id)} disabled={busyId === o.id} className="h-[26px] px-2.5 rounded-md bg-green-600 text-white text-[10.5px] font-bold hover:bg-green-700 disabled:opacity-50 inline-flex items-center gap-1" title="Send the offer letter to the candidate with the secure accept/decline link"><FiSend className="w-3 h-3" /> Send Offer</button>
                                 </>
                               )}
