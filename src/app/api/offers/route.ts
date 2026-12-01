@@ -266,6 +266,21 @@ export async function POST(request: Request) {
       }
     }
 
+    // 2026-12 offer-mgmt fix: generate the branded PDF right away so the
+    // freshly created offer ALWAYS carries its letter (the user reported
+    // "the wizard selects a PDF automatically but Send says not attached").
+    // Best-effort: a generation failure never fails the creation — Send
+    // re-runs it via its own self-healing path.
+    if ((offer as any).id) {
+      try {
+        const { generateBrandedPdfForOffer } = await import('@/lib/offer-branded-pdf');
+        const fresh = { ...body, id: (offer as any).id, status: 'draft' };
+        await generateBrandedPdfForOffer(db, String(decoded.tenantId || ''), fresh as any);
+      } catch (genErr) {
+        console.warn('[Offers POST] auto PDF generation failed (non-fatal):', genErr instanceof Error ? genErr.message : genErr);
+      }
+    }
+
     await db.auditLog.create({
       data: {
         userId: decoded.userId as string,

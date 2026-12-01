@@ -271,7 +271,17 @@ export default function OffersPage() {
       if (!res.ok) {
         throw new Error(d0.emailError ? `Email not delivered — ${d0.emailError}` : (d0.error || 'Send failed'));
       }
-      toast.success('Offer letter sent to the candidate');
+      // 2026-12 offer-mgmt fix: a soft email failure no longer fails the send —
+      // the offer is live in the candidate portal either way. Surface the
+      // warning (with the portal link) instead of a dead end.
+      if (d0.warning) {
+        toast(d0.warning, { icon: '⚠️', duration: 8000 });
+      } else {
+        toast.success('Offer letter sent to the candidate');
+      }
+      if (d0.candidatePortalLink) {
+        try { await navigator.clipboard.writeText(d0.candidatePortalLink); toast.success('Candidate portal link copied to clipboard', { duration: 4000 }); } catch { /* clipboard unavailable */ }
+      }
       fetchOffers();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Send failed');

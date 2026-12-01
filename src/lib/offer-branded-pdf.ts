@@ -32,6 +32,7 @@ interface BrandedOfferRow {
   offeredSalary: number | null;
   offeredCurrency: string | null;
   offeredCTC?: number | null;
+  salaryBreakdown?: string | null;
   joiningDate: string | Date | null;
   probationPeriod?: number | null;
   reportingTo?: string | null;
@@ -120,12 +121,35 @@ function formatMoney(amount: number | null | undefined, currency: string): strin
   return `${currency} ${amount.toLocaleString('en-IN')}`;
 }
 
-// Strip {{placeholders}} out of a template body and replace with offer values
+// Strip {{placeholders}} out of a template body and replace with offer values.
+// ISSUE (offer mgmt): the Create-Offer wizard collects CTC + fixed pay +
+// variable pay + joining bonus, but the renderer only knew {{salary}}/{{ctc}}
+// — so any template using the breakdown placeholders showed raw {{fixedPay}}.
+// Every wizard field is now substituted, and any UNKNOWN leftover placeholder
+// is stripped so the letter never shows raw braces.
 function renderTemplate(
   body: string,
   offer: BrandedOfferRow,
   branding: BrandingRow,
 ): string {
+  // Wizard breakdown (Step 3) is stored as JSON on the offer row.
+  let fixedPay = 0, variablePay = 0, joiningBonus = 0;
+  try {
+    const bd = JSON.parse((offer as any).salaryBreakdown || '{}');
+    fixedPay = Number(bd.fixedPay || 0);
+    variablePay = Number(bd.variablePay || 0);
+    joiningBonus = Number(bd.joiningBonus || bd.bonus || 0);
+  } catch { /* free-text breakdown — defaults apply */ }
+
+  const currency = offer.offeredCurrency || 'INR';
+  const ctcValue = offer.offeredCTC != null
+    ? Number(offer.offeredCTC)
+    : (Number(offer.offeredSalary || 0) * 12);
+  const monthlySalary = Number(offer.offeredSalary || 0);
+  const fixedPlusVariable = fixedPay + variablePay;
+
+  const money = (n: number) => formatMoney(n > 0 ? n : null, currency);
+
   const replacements: Record<string, string> = {
     candidateName: offer.candidateName || '',
     candidateEmail: offer.candidateEmail || '',
@@ -133,11 +157,17 @@ function renderTemplate(
     department: offer.department || '—',
     location: '—',
     employmentType: 'Full-time',
-    salary: formatMoney(offer.offeredSalary, offer.offeredCurrency || 'INR'),
-    ctc: offer.offeredCTC != null
-      ? formatMoney(offer.offeredCTC, offer.offeredCurrency || 'INR')
-      : formatMoney((offer.offeredSalary || 0) * 12, offer.offeredCurrency || 'INR'),
-    currency: offer.offeredCurrency || 'INR',
+    salary: money(monthlySalary),
+    monthly: money(monthlySalary),
+    monthlySalary: money(monthlySalary),
+    ctc: money(ctcValue),
+    ctcPerAnnum: money(ctcValue),
+    annualCTC: money(ctcValue),
+    fixedPay: money(fixedPay),
+    variablePay: money(variablePay),
+    joiningBonus: money(joiningBonus),
+    fixedPlusVariable: money(fixedPlusVariable),
+    currency,
     joiningDate: formatDate(offer.joiningDate),
     probationDays: String(offer.probationPeriod || 90),
     reportingTo: offer.reportingTo || '—',
@@ -152,8 +182,10 @@ function renderTemplate(
   };
   let out = body;
   for (const [key, val] of Object.entries(replacements)) {
-    out = out.replace(new RegExp(`\\{\\{${key}\\}\\}`, 'g'), val);
+    out = out.replace(new RegExp(`\\{\\{\\s*${key}\\s*\\}\\}`, 'g'), val);
   }
+  // Any remaining {{unknown}} placeholders → stripped (never show raw braces)
+  out = out.replace(/\{\{\s*[A-Za-z0-9_]+\s*\}\}/g, '');
   return out;
 }
 

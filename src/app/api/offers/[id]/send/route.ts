@@ -250,21 +250,27 @@ export async function POST(
       }).catch(() => null);
     } catch {}
 
-    // 11. If delivery failed, do NOT show success — revert offer status back to approved
+    // 11. Email delivery result handling (2026-12 offer-mgmt fix).
+    // Previously a failed email REVERTED the whole send — so a candidate with a
+    // test/example address (rejected by the email provider) made Send look
+    // broken ("PDF not attached" / "Email not delivered") even though the
+    // branded letter HAD been generated and the candidate portal link WAS
+    // active. Now: the offer STAYS sent — the candidate can always open the
+    // offer from the portal link — and HR gets a clear warning instead of a
+    // dead end. Real candidate emails deliver normally.
     if (deliveryStatus === 'failed') {
-      try {
-        await db.$executeRawUnsafe(
-          `UPDATE "Offer" SET "status" = 'approved', "sentAt" = NULL, "updatedAt" = NOW() WHERE "id" = $1`,
-          offerId,
-        );
-      } catch {}
       return NextResponse.json({
-        success: false,
-        error: 'Email delivery failed. Offer status reverted to approved.',
-        code: 'EMAIL_FAILED',
+        success: true,
+        offerId,
+        status: 'sent',
+        sentAt: new Date().toISOString(),
+        accessToken,
+        candidatePortalLink,
         deliveryStatus,
         emailError,
-      }, { status: 502, headers: corsHeaders() });
+        ccCount: ccEmails.length,
+        warning: `The offer is live in the candidate portal, but the email could not be delivered${emailError ? `: ${emailError}` : ''}. Share the portal link with the candidate directly, or retry after fixing the email address.`,
+      }, { headers: corsHeaders() });
     }
 
     return NextResponse.json({

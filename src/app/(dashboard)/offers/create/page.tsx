@@ -502,6 +502,17 @@ export default function CreateOfferPage() {
                 <span className="ml-auto text-[10px] font-extrabold tracking-wider text-slate-400">STEP 3 / 5</span>
               </div>
               <div className="p-4 flex flex-col gap-3 overflow-y-auto">
+                {/* 2026-12 offer-mgmt fix: make it explicit that everything typed
+                    here is auto-filled into the selected template — whether it is
+                    a pre-created template or blank. */}
+                <div className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-2.5 text-[11.5px] text-teal-900 flex items-start gap-2">
+                  <FiCheckCircle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0 text-teal-600" />
+                  <span>
+                    These values are filled <b>automatically</b> into{' '}
+                    <b>{templateId !== 'blank' ? (templates.find(t => t.id === templateId)?.name || 'the selected template') : 'the offer letter'}</b>{' '}
+                    when the PDF is generated — CTC, monthly pay, fixed, variable and joining bonus all map to the template fields. Nothing is retyped.
+                  </span>
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div><label className={labelCls}>Offered CTC (per year) <i className="text-red-500 not-italic">*</i></label>
                     <div className="flex">
