@@ -949,22 +949,95 @@ export async function POST(request: Request) {
       }
     } catch { /* non-fatal — rule columns might not exist */ }
 
+    // ─── BUG FIX (2026-12-01): availableDays must reflect BOTH approved AND
+    // pending leave requests, not just the stale LeaveBalance.remaining column.
+    //
+    // Previously this block read `availableDays = balanceRow.remaining`.
+    // LeaveBalance.remaining is only updated when a leave is APPROVED (via
+    // deductLeaveBalance). Pending requests do NOT reduce it. So an employee
+    // or HR could stack multiple pending requests that together exceed the
+    // entitlement — e.g. CL entitlement 12 days, HR applies 8 days (pending →
+    // remaining still 12), then applies another 8 days (8 ≤ 12 → allowed,
+    // but total committed = 16, exceeding the 12-day entitlement by 4).
+    //
+    // The GET /api/leave/balance route already recomputes
+    //   remaining = total - liveTaken(approved) - livePending
+    // from LeaveRequest rows (lines ~498-532 of that file). The POST
+    // validation MUST use the same formula, otherwise the dropdown's
+    // "Remaining" and the apply gate disagree, and HR can bypass the
+    // entitlement validation by applying multiple pending requests.
+    //
+    // This fix applies to ALL callers — employee self-service AND HR apply-
+    // on-behalf — so neither can bypass the entitlement validation.
     let availableDays: number | null = null;
     let balanceIsTracked = false;
+    let balanceTotal: number = 0;
+    let liveTakenDays: number = 0;
+    let livePendingDays: number = 0;
     try {
       const balanceRow = await db.leaveBalance.findFirst({
         where: { employeeId, leaveTypeId, year: parsedStart.getUTCFullYear() },
-        select: { remaining: true, total: true },
+        select: { remaining: true, total: true, used: true },
       });
       if (balanceRow) {
         balanceIsTracked = true;
-        availableDays = balanceRow.remaining;
+        balanceTotal = Number(balanceRow.total || 0);
       } else if ((leaveType.defaultDays ?? 0) > 0) {
         // No balance row yet, but the type declares an annual quota —
         // mirror GET /api/leave/balance which synthesizes a balance from
         // defaultDays so the validation matches what the UI displays.
         balanceIsTracked = true;
-        availableDays = leaveType.defaultDays;
+        balanceTotal = Number(leaveType.defaultDays || 0);
+      }
+
+      // Recompute taken (approved) + pending from LeaveRequest rows for the
+      // current year — same logic as GET /api/leave/balance. This is the
+      // source of truth; the LeaveBalance.used/remaining columns may be stale
+      // if deductLeaveBalance silently failed or if pending requests haven't
+      // been approved yet.
+      if (balanceIsTracked) {
+        try {
+          const yearStart = new Date(parsedStart.getUTCFullYear(), 0, 1);
+          const yearEnd = new Date(parsedStart.getUTCFullYear(), 11, 31, 23, 59, 59);
+          const liveRequests = await db.leaveRequest.findMany({
+            where: {
+              employeeId,
+              leaveTypeId,
+              status: { in: ['approved', 'pending'] },
+              OR: [
+                { startDate: { gte: yearStart, lte: yearEnd } },
+                { endDate: { gte: yearStart, lte: yearEnd } },
+              ],
+            },
+            select: {
+              startDate: true, endDate: true,
+              halfDay: true, status: true, chargeableDays: true,
+            },
+          });
+          for (const req of liveRequests) {
+            let days = req.chargeableDays;
+            if (days == null || isNaN(Number(days))) {
+              const s = new Date(req.startDate);
+              const e = new Date(req.endDate);
+              if (!isNaN(s.getTime()) && !isNaN(e.getTime())) {
+                days = req.halfDay ? 0.5 : Math.ceil((e.getTime() - s.getTime()) / (1000 * 60 * 60 * 24)) + 1;
+              } else {
+                days = req.halfDay ? 0.5 : 1;
+              }
+            }
+            const d = Number(days) || 0;
+            if (req.status === 'approved') liveTakenDays += d;
+            else if (req.status === 'pending') livePendingDays += d;
+          }
+        } catch (liveErr) {
+          console.warn('[leave] Live request recompute for validation failed (non-fatal):', liveErr);
+          // Fall back to the balance row's remaining if the live recompute fails
+          availableDays = balanceRow ? Number(balanceRow.remaining || 0) : balanceTotal;
+        }
+        // available = total - approved - pending  (never negative)
+        if (availableDays === null) {
+          availableDays = Math.max(0, balanceTotal - liveTakenDays - livePendingDays);
+        }
       }
     } catch (balErr) {
       console.warn('[leave] Balance check failed (non-fatal):', balErr);

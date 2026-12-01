@@ -413,7 +413,15 @@ export default function ApplyLeaveByHRPage() {
       return;
     }
 
-    // BUG_135: client-side insufficient-balance validation for HR apply.
+    // BUG_135 FIX: client-side insufficient-balance validation for HR apply.
+    // BUG FIX (2026-12-01): use selectedBalance.remaining which is already
+    // computed as (total - used - pending) by fetchLeaveData (line ~300).
+    // Previously this recomputed `total - used` which IGNORES pending
+    // requests — so HR could stack multiple pending requests beyond the
+    // entitlement (e.g. CL 12 days, apply 8 pending, then another 8 →
+    // total-used=12-0=12 ≥ 8 → allowed, but total committed = 16).
+    // The server-side POST handler now enforces the same pending-aware
+    // check; this client-side guard mirrors it for instant feedback.
     const selectedBalance = leaveBalances.find(b => b.leaveType.id === form.leaveTypeId);
     if (selectedBalance) {
       const holidaySet = new Set(holidays.map(h => new Date(h.date).toISOString().split('T')[0]));
@@ -424,13 +432,15 @@ export default function ApplyLeaveByHRPage() {
       let guard = 0;
       while (cursor <= end && guard < 4000) { guard++; const dow = cursor.getUTCDay(); const dateStr = cursor.toISOString().split('T')[0]; if (dow !== 0 && dow !== 6 && !holidaySet.has(dateStr)) workingDays++; cursor.setUTCDate(cursor.getUTCDate() + 1); }
       const requestedDays = form.halfDay ? 0.5 : workingDays;
-      const effectiveRemaining = Math.max(0, (selectedBalance.total || 0) - (selectedBalance.used || 0));
-      if (effectiveRemaining === 0 && selectedBalance.total > 0) {
+      // remaining = total - used(approved) - pending — already computed in fetchLeaveData
+      const effectiveRemaining = Math.max(0, Number(selectedBalance.remaining || 0));
+      const totalEntitled = Number(selectedBalance.total || 0);
+      if (effectiveRemaining === 0 && totalEntitled > 0) {
         toast.error(`No leave balance available for ${selectedEmployee.firstName} for "${selectedBalance.leaveType.name}". Please choose an unpaid leave type (LOP).`);
         return;
       }
-      if (requestedDays > effectiveRemaining && selectedBalance.total > 0) {
-        toast.error(`Insufficient leave balance for ${selectedEmployee.firstName}. Available: ${effectiveRemaining} day(s). Requested: ${requestedDays} day(s).`);
+      if (requestedDays > effectiveRemaining && totalEntitled > 0) {
+        toast.error(`Insufficient leave balance for ${selectedEmployee.firstName}. Available: ${effectiveRemaining} day(s) (after ${selectedBalance.used || 0} used + ${selectedBalance.pending || 0} pending). Requested: ${requestedDays} day(s).`);
         return;
       }
     }
@@ -792,31 +802,95 @@ export default function ApplyLeaveByHRPage() {
 
           {/* Sidebar: Balances & Recent Requests */}
           <div className="space-y-6">
-            {/* Leave Balances */}
-            {/* <div className="thb-card p-5">
+            {/* ─── Leave Balance Details (BUG FIX 2026-12-01) ───
+                Previously this entire section was COMMENTED OUT, so HR saw no
+                balance information for the selected employee. Now it shows a
+                full breakdown per leave type: Entitlement, Used (approved),
+                Pending, Remaining, Excess, and LOP applicable days.
+
+                Excess = max(0, used - total)  — days consumed beyond entitlement
+                LOP applicable = same as excess for PAID leave types (the days
+                beyond entitlement that will be treated as Loss of Pay).
+                Unpaid leave types (LOP itself) show "—" since they ARE the LOP
+                bucket and have no entitlement to exceed. */}
+            <div className="thb-card p-5">
               <h3 className="text-sm font-semibold text-slate-800 mb-3 flex items-center gap-2">
                 <FiFileText className="w-4 h-4 text-teal-500" />
-                Leave Balances
+                Leave Balance Details
               </h3>
-              {leaveBalances.length === 0 ? (
-                <p className="text-xs text-slate-400 py-4 text-center">No balances found</p>
+              {loadingLeaveData ? (
+                <div className="flex items-center justify-center py-6">
+                  <FiRefreshCw className="w-4 h-4 text-teal-500 animate-spin" />
+                  <span className="ml-2 text-xs text-slate-400">Loading balances...</span>
+                </div>
+              ) : leaveBalances.length === 0 ? (
+                <p className="text-xs text-slate-400 py-4 text-center">No leave balances found for this employee</p>
               ) : (
-                <div className="space-y-2.5">
-                  {leaveBalances.map(b => (
-                    <div key={b.id} className="flex items-center justify-between p-2.5 bg-slate-50 rounded-lg">
-                      <div>
-                        <p className="text-xs font-medium text-slate-700">{b.leaveType.name}</p>
-                        <p className="text-[10px] text-slate-400">Used {b.used} of {b.total}</p>
-                      </div>
-                      <span className={`text-sm font-bold ${b.remaining > 0 ? 'text-teal-600' : 'text-red-500'}`}>{b.remaining}</span>
-                    </div>
-                  ))}
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 text-slate-500">
+                        <th className="text-left font-medium py-2 pr-2">Leave Type</th>
+                        <th className="text-right font-medium py-2 px-1" title="Total annual entitlement">Entitled</th>
+                        <th className="text-right font-medium py-2 px-1" title="Approved leave days">Used</th>
+                        <th className="text-right font-medium py-2 px-1" title="Pending leave requests">Pending</th>
+                        <th className="text-right font-medium py-2 px-1" title="Remaining = Entitled - Used - Pending">Remaining</th>
+                        <th className="text-right font-medium py-2 px-1" title="Days consumed beyond entitlement">Excess</th>
+                        <th className="text-right font-medium py-2 pl-1" title="Loss of Pay applicable days">LOP</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {leaveBalances.map(b => {
+                        const total = Number(b.total || 0);
+                        const used = Number(b.used || 0);
+                        const pending = Number(b.pending || 0);
+                        const remaining = Math.max(0, total - used - pending);
+                        const excess = total > 0 ? Math.max(0, used - total) : 0;
+                        // Look up isPaid from the leaveTypes state to determine
+                        // whether this type is a paid (entitlement-based) type
+                        // or an unpaid (LOP) type.
+                        const ltInfo = leaveTypes.find(lt => lt.id === b.leaveType?.id);
+                        const isPaid = ltInfo ? ltInfo.isPaid : (total > 0); // fallback: if it has an entitlement, treat as paid
+                        const lopApplicable = (isPaid && total > 0) ? excess : 0;
+                        const isLOPType = !isPaid;
+                        return (
+                          <tr key={b.id} className="border-b border-slate-50 last:border-0">
+                            <td className="py-2 pr-2">
+                              <p className="font-medium text-slate-700">{b.leaveType?.name || '—'}</p>
+                              <p className="text-[10px] text-slate-400">{b.leaveType?.code}{isLOPType ? ' · Unpaid' : ' · Paid'}</p>
+                            </td>
+                            <td className="text-right py-2 px-1 text-slate-700 font-medium">{total}</td>
+                            <td className="text-right py-2 px-1 text-slate-700">{used}</td>
+                            <td className="text-right py-2 px-1">
+                              {pending > 0 ? <span className="text-amber-600 font-medium">{pending}</span> : <span className="text-slate-300">0</span>}
+                            </td>
+                            <td className="text-right py-2 px-1">
+                              <span className={`font-bold ${remaining > 0 ? 'text-teal-600' : 'text-red-500'}`}>{remaining}</span>
+                            </td>
+                            <td className="text-right py-2 px-1">
+                              {excess > 0 ? <span className="text-red-600 font-bold">{excess}</span> : <span className="text-slate-300">0</span>}
+                            </td>
+                            <td className="text-right py-2 pl-1">
+                              {isLOPType ? <span className="text-slate-400">—</span> : (lopApplicable > 0 ? <span className="text-red-600 font-bold">{lopApplicable}</span> : <span className="text-slate-300">0</span>)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
               )}
-            </div> */}
+              {/* Summary legend */}
+              <div className="mt-3 pt-3 border-t border-slate-100 text-[10px] text-slate-400 space-y-0.5">
+                <p><strong className="text-slate-500">Entitled</strong> = annual entitlement from policy</p>
+                <p><strong className="text-slate-500">Used</strong> = approved leave days · <strong className="text-slate-500">Pending</strong> = awaiting approval</p>
+                <p><strong className="text-slate-500">Remaining</strong> = Entitled − Used − Pending</p>
+                <p><strong className="text-slate-500">Excess</strong> = Used beyond entitlement → <strong className="text-slate-500">LOP applicable</strong> (paid types only)</p>
+              </div>
+            </div>
 
-            {/* Recent Requests */}
-            {/* <div className="thb-card p-5">
+            {/* Recent Requests — uncommented so HR sees the employee's recent leave history */}
+            <div className="thb-card p-5">
               <h3 className="text-sm font-semibold text-slate-800 mb-3 flex items-center gap-2">
                 <FiClock className="w-4 h-4 text-slate-500" />
                 Recent Requests
@@ -841,7 +915,7 @@ export default function ApplyLeaveByHRPage() {
                   ))}
                 </div>
               )}
-            </div> */}
+            </div>
             {/* Task 135 — Attendance & Regularizations */}
             {/* <div className="thb-card p-5">
               <h3 className="text-sm font-semibold text-slate-800 mb-3 flex items-center gap-2">
