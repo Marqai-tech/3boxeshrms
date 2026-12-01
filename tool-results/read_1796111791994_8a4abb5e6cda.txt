@@ -1,0 +1,1029 @@
+     1→'use client';
+     2→
+     3→import {
+     4→  FiUsers, FiBriefcase, FiUserPlus, FiClock, FiCalendar,
+     5→  FiDollarSign, FiTrendingUp, FiFolder, FiPackage,
+     6→  FiGlobe, FiHelpCircle, FiMessageCircle, FiBookOpen,
+     7→  FiSettings, FiShield, FiServer, FiWatch, FiTarget,
+     8→  FiShoppingBag, FiGrid, FiUser, FiFileText, FiEdit3,
+     9→  FiTruck, FiRefreshCw, FiMapPin, FiActivity, FiLock, FiList,
+    10→  FiLayers, FiCreditCard, FiPercent, FiDatabase,
+    11→  FiCheckSquare, FiPlayCircle, FiGift, FiCpu,
+    12→  FiMap, FiVideo, FiMail, FiStar, FiSearch,
+    13→  FiClipboard, FiHeart, FiBook, FiFile, FiUserCheck,
+    14→  FiSliders, FiUpload,
+    15→  FiMonitor, FiShoppingCart, FiBarChart2, FiAlertCircle,
+    16→  FiHome, FiChevronLeft, FiChevronRight, FiChevronDown,
+    17→  FiLogOut, FiBell, FiZap, FiHardDrive, FiGitBranch,
+    18→  FiMoreHorizontal, FiArrowRight, FiPieChart, FiAward, FiCheckCircle,
+    19→  FiPlus, FiDownload, FiPenTool, FiInbox, FiColumns,
+    20→} from 'react-icons/fi';
+    21→
+    22→export interface NavItem {
+    23→  label: string;
+    24→  href: string;
+    25→  icon: React.ReactNode;
+    26→  roles?: string[];
+    27→  moduleKey?: string;
+    28→  isNew?: boolean;
+    29→  badge?: string;
+    30→  isDivider?: boolean;  // if true, renders as a sub-section header, not a link
+    31→  // Expandable group: when set, the item renders as a collapsible parent and
+    32→  // clicking it toggles its sub-items open/closed (children are the links).
+    33→  children?: NavItem[];
+    34→}
+    35→
+    36→export interface DashboardTab {
+    37→  label: string;
+    38→  key: string;          // tab identifier, used in URL query param ?tab=key
+    39→  icon: React.ReactNode;
+    40→  isNew?: boolean;
+    41→}
+    42→
+    43→export interface NavSection {
+    44→  key: string;
+    45→  label: string;
+    46→  sectionIcon: React.ComponentType<{ className?: string }>;
+    47→  sectionColor: string;
+    48→  description: string;   // brief description for the Modules page
+    49→  items: NavItem[];
+    50→  dashboardTabs?: DashboardTab[];  // tabs shown inside the dashboard page
+    51→}
+    52→
+    53→export interface ModuleGroup {
+    54→  groupLabel: string;
+    55→  groupDescription: string;
+    56→  groupIcon: React.ComponentType<{ className?: string }>;
+    57→  sections: NavSection[];
+    58→}
+    59→
+    60→// ─── Color palette for module cards ───
+    61→const C: Record<string, string> = {
+    62→  tenant:       'from-orange-500 to-amber-600',
+    63→  company:      'from-emerald-500 to-green-600',
+    64→  employee:     'from-green-500 to-emerald-600',
+    65→  leave:        'from-teal-500 to-cyan-600',
+    66→  attendance:   'from-cyan-500 to-sky-600',
+    67→  payroll:      'from-green-500 to-emerald-600',
+    68→  recruitment:  'from-teal-500 to-teal-600',
+    69→  onboarding:   'from-emerald-500 to-teal-600',
+    70→  preboarding:  'from-lime-500 to-green-600',
+    71→  appraisal:    'from-amber-500 to-yellow-600',
+    72→  project:      'from-fuchsia-500 to-pink-600',
+    73→  travel:       'from-orange-500 to-red-600',
+    74→  assets:       'from-slate-500 to-gray-600',
+    75→  crm:          'from-pink-500 to-rose-600',
+    76→  external:     'from-teal-500 to-teal-600',
+    77→  marketplace:  'from-rose-500 to-pink-600',
+    78→  support:      'from-yellow-500 to-orange-600',
+    79→  collaboration:'from-teal-500 to-emerald-600',
+    80→  knowledge:    'from-green-500 to-cyan-600',
+    81→  governance:   'from-gray-500 to-slate-600',
+    82→  superadmin:   'from-red-500 to-rose-600',
+    83→  accounts:     'from-emerald-500 to-green-600',
+    84→  learning:     'from-violet-500 to-purple-600',
+    85→};
+    86→
+    87→// ══════════════════════════════════════════════════════════════
+    88→//  REORGANIZED MODULES — Dashboard sub-sections as tabs
+    89→//  Masters / Settings / Reports → dashboardTabs (inside Dashboard)
+    90→//  Functional items → sidebar items
+    91→// ══════════════════════════════════════════════════════════════
+    92→
+    93→export const navSections: NavSection[] = [
+    94→
+    95→  // ─── 0. SUPER ADMIN (platform-level, super_admin only) ───
+    96→  {
+    97→    key: 'super-admin',
+    98→    label: 'Super Admin',
+    99→    sectionIcon: FiShield,
+   100→    sectionColor: C.superadmin,
+   101→    description: 'Platform management & oversight',
+   102→    dashboardTabs: [
+   103→      { label: 'Overview', key: 'overview', icon: <FiGrid className="w-4 h-4" /> },
+   104→      { label: 'Audit Logs', key: 'audit-logs', icon: <FiLock className="w-4 h-4" />, isNew: true },
+   105→      { label: 'Feature Flags', key: 'feature-flags', icon: <FiZap className="w-4 h-4" />, isNew: true },
+   106→      { label: 'Module Mgmt', key: 'module-mgmt', icon: <FiGrid className="w-4 h-4" />, isNew: true },
+   107→      { label: 'Reports', key: 'reports', icon: <FiFileText className="w-4 h-4" />, isNew: true },
+   108→    ],
+   109→    items: [
+   110→      { label: 'Super Admin Dashboard', href: '/super-admin', icon: <FiGrid className="w-4 h-4" />, roles: ['super_admin'] },
+   111→      { label: 'Tenant Management', href: '/super-admin/tenant-management', icon: <FiServer className="w-4 h-4" />, roles: ['super_admin'], isNew: true },
+   112→      { label: 'Subscriptions', href: '/super-admin/subscriptions', icon: <FiCreditCard className="w-4 h-4" />, roles: ['super_admin'], isNew: true },
+   113→      { label: 'Packages', href: '/super-admin/packages', icon: <FiPackage className="w-4 h-4" />, roles: ['super_admin'], isNew: true },
+   114→      { label: 'Domain Management', href: '/super-admin/domain', icon: <FiGlobe className="w-4 h-4" />, roles: ['super_admin'], isNew: true },
+   115→      { label: 'Purchase Transactions', href: '/super-admin/purchase-transactions', icon: <FiDollarSign className="w-4 h-4" />, roles: ['super_admin'], isNew: true },
+   116→      { label: 'Tenant Usage Metrics', href: '/super-admin/tenant-usage', icon: <FiBarChart2 className="w-4 h-4" />, roles: ['super_admin'], isNew: true },
+   117→      { label: 'Tenant Support Tickets', href: '/super-admin/tenant-tickets', icon: <FiHelpCircle className="w-4 h-4" />, roles: ['super_admin'], isNew: true },
+   118→      { label: 'Storage Quotas', href: '/super-admin/storage-quotas', icon: <FiHardDrive className="w-4 h-4" />, roles: ['super_admin'], isNew: true },
+   119→      { label: 'SSO Providers', href: '/super-admin/sso-providers', icon: <FiLock className="w-4 h-4" />, roles: ['super_admin'], isNew: true },
+   120→      { label: 'Trial Requests', href: '/super-admin/trial-requests', icon: <FiBriefcase className="w-4 h-4" />, roles: ['super_admin'], isNew: true },
+   121→      { label: 'RBAC Management', href: '/super-admin/rbac', icon: <FiLock className="w-4 h-4" />, roles: ['super_admin'] },
+   122→      { label: 'Module Management', href: '/super-admin/tenant-modules', icon: <FiGrid className="w-4 h-4" />, roles: ['super_admin'], isNew: true },
+   123→      { label: 'Tenant Configuration', href: '/super-admin/tenant-configuration', icon: <FiSettings className="w-4 h-4" />, roles: ['super_admin'], isNew: true },
+   124→      { label: 'AI Settings', href: '/super-admin/ai-settings', icon: <FiCpu className="w-4 h-4" />, roles: ['super_admin'], isNew: true },
+   125→      { label: 'AI Admin Console', href: '/ai-admin', icon: <FiCpu className="w-4 h-4" />, roles: ['super_admin'], isNew: true },
+   126→    ],
+   127→  },
+   128→
+   129→  // ─── 1. TENANT MODULE ───
+   130→  {
+   131→    key: 'tenant',
+   132→    label: 'Tenant Management',
+   133→    sectionIcon: FiServer,
+   134→    sectionColor: C.tenant,
+   135→    description: 'Tenant & multi-company management',
+   136→    dashboardTabs: [
+   137→      { label: 'Overview', key: 'overview', icon: <FiGrid className="w-4 h-4" /> },
+   138→      { label: 'Reports', key: 'reports', icon: <FiFileText className="w-4 h-4" />, isNew: true },
+   139→      { label: 'Settings', key: 'settings', icon: <FiSettings className="w-4 h-4" />, isNew: true },
+   140→    ],
+   141→    items: [
+   142→      { label: 'Tenant Dashboard', href: '/tenant-admin', icon: <FiGrid className="w-4 h-4" />, roles: ['tenant_admin'], isNew: true },
+   143→      { label: 'Sub-Companies', href: '/tenant-admin/companies', icon: <FiBriefcase className="w-4 h-4" />, roles: ['tenant_admin'], isNew: true },
+   144→      { label: 'Group Companies', href: '/tenant-admin/group-companies', icon: <FiLayers className="w-4 h-4" />, roles: ['tenant_admin'], isNew: true },
+   145→      { label: 'Company RBAC', href: '/tenant-admin/rbac', icon: <FiLock className="w-4 h-4" />, roles: ['tenant_admin'], isNew: true },
+   146→      { label: 'Profile Configuration', href: '/tenant-admin/profile-config', icon: <FiSettings className="w-4 h-4" />, roles: ['tenant_admin'], isNew: true },
+   147→      { label: 'Storage Analytics', href: '/tenant-admin/storage-analytics', icon: <FiPackage className="w-4 h-4" />, roles: ['tenant_admin'], isNew: true },
+   148→      { label: 'Communication Governance', href: '/tenant-admin/comm-governance', icon: <FiMessageCircle className="w-4 h-4" />, roles: ['tenant_admin'], isNew: true },
+   149→      { label: 'Tenant Configuration', href: '/tenant-admin/tenant-configuration', icon: <FiSettings className="w-4 h-4" />, roles: ['tenant_admin'], isNew: true },
+   150→      { label: 'AI Admin Console', href: '/ai-admin', icon: <FiCpu className="w-4 h-4" />, roles: ['tenant_admin'], isNew: true },
+   151→    ],
+   152→  },
+   153→
+   154→  // ─── 2. COMPANY MODULE ───
+   155→  // Masters / Settings / Reports → separate sidebar sub-pages
+   156→  {
+   157→    key: 'company',
+   158→    label: 'Company',
+   159→    sectionIcon: FiBriefcase,
+   160→    sectionColor: C.company,
+   161→    description: 'Company structure & configuration',
+   162→    dashboardTabs: [
+   163→      { label: 'Overview', key: 'overview', icon: <FiGrid className="w-4 h-4" /> },
+   164→      { label: 'Masters', key: 'masters', icon: <FiDatabase className="w-4 h-4" /> },
+   165→      { label: 'Settings', key: 'settings', icon: <FiSettings className="w-4 h-4" />, isNew: true },
+   166→      { label: 'Reports', key: 'reports', icon: <FiFileText className="w-4 h-4" />, isNew: true },
+   167→    ],
+   168→    items: [
+   169→      { label: 'Company Dashboard', href: '/company', icon: <FiGrid className="w-4 h-4" />, moduleKey: 'company' },
+   170→
+   171→      // ── Company Masters ──
+   172→      { label: 'Masters', href: '#masters-divider', icon: <FiDatabase className="w-3.5 h-3.5" />, moduleKey: 'company', isDivider: true },
+   173→      { label: 'Companies', href: '/company/companies', icon: <FiHome className="w-4 h-4" />, moduleKey: 'company' },
+   174→      { label: 'Branches', href: '/company/branches', icon: <FiMapPin className="w-4 h-4" />, moduleKey: 'company' },
+   175→      { label: 'Departments', href: '/company/departments', icon: <FiBriefcase className="w-4 h-4" />, moduleKey: 'company' },
+   176→      { label: 'Designations', href: '/company/designations', icon: <FiAward className="w-4 h-4" />, moduleKey: 'company' },
+   177→      { label: 'Grades', href: '/company/grades', icon: <FiLayers className="w-4 h-4" />, moduleKey: 'company' },
+   178→
+   179→      // ── Company Reports ──
+   180→      { label: 'Reports', href: '#reports-divider', icon: <FiFileText className="w-3.5 h-3.5" />, moduleKey: 'company', isDivider: true },
+   181→      { label: 'Company Reports', href: '/company/reports', icon: <FiFileText className="w-4 h-4" />, moduleKey: 'company', isNew: true },
+   182→    ],
+   183→  },
+   184→
+   185→  // ─── 3. EMPLOYEE MODULE ───
+   186→  // Dashboard / Lifecycle / Transactions → sidebar sub-sections
+   187→  // Employee role: only My Profile + Resignation (self-service)
+   188→  // Manager role: + Team view + Org Chart + Probation review
+   189→  {
+   190→    key: 'employees',
+   191→    label: 'Employee',
+   192→    sectionIcon: FiUsers,
+   193→    sectionColor: C.employee,
+   194→    description: 'Employee lifecycle management',
+   195→    dashboardTabs: [
+   196→      { label: 'Overview', key: 'overview', icon: <FiGrid className="w-4 h-4" /> },
+   197→      { label: 'Analytics', key: 'analytics', icon: <FiBarChart2 className="w-4 h-4" />, isNew: true },
+   198→      { label: 'Reports', key: 'reports', icon: <FiFileText className="w-4 h-4" />, isNew: true },
+   199→      { label: 'Settings', key: 'settings', icon: <FiSettings className="w-4 h-4" />, isNew: true },
+   200→    ],
+   201→    items: [
+   202→      // Self-service: visible to all roles (employee, manager, admin, etc.)
+   203→      { label: 'Module Dashboard', href: '/employees/dashboard', icon: <FiGrid className="w-4 h-4" />, moduleKey: 'employees', roles: ['super_admin', 'tenant_admin', 'admin', 'manager', 'employee'], isNew: true },
+   204→      { label: 'My Profile', href: '/my-profile', icon: <FiUser className="w-4 h-4" />, moduleKey: 'dashboard', roles: ['employee', 'manager'] },
+   205→      { label: 'Update Requests', href: '/employees/update-requests', icon: <FiFileText className="w-4 h-4" />, moduleKey: 'dashboard', roles: ['super_admin', 'tenant_admin', 'admin', 'manager', 'employee'], isNew: true },
+   206→      { label: 'Edit Log', href: '/employees/edit-log', icon: <FiList className="w-4 h-4" />, moduleKey: 'dashboard', roles: ['super_admin', 'tenant_admin', 'admin', 'manager', 'employee'], isNew: true },
+   207→      { label: 'Apply Resignation', href: '/employees/resignation', icon: <FiFileText className="w-4 h-4" />, moduleKey: 'dashboard', roles: ['super_admin', 'tenant_admin', 'admin', 'manager', 'employee'], isNew: true },
+   208→      { label: 'Employee List', href: '/employees', icon: <FiUsers className="w-4 h-4" />, moduleKey: 'employees', roles: ['super_admin', 'tenant_admin', 'admin', 'manager'] },
+   209→      { label: 'Management List', href: '/employees/management', icon: <FiUserCheck className="w-4 h-4" />, moduleKey: 'employees', roles: ['super_admin', 'tenant_admin', 'admin', 'manager'], isNew: true },
+   210→
+   211→      // ── Lifecycle ──
+   212→      // Admin-only: full lifecycle actions
+   213→      { label: 'Lifecycle', href: '#lifecycle-divider', icon: <FiRefreshCw className="w-3.5 h-3.5" />, moduleKey: 'employees', roles: ['super_admin', 'tenant_admin', 'admin', 'manager'], isDivider: true },
+   214→      { label: 'Add Employee', href: '/employees/add', icon: <FiUserPlus className="w-4 h-4" />, moduleKey: 'employees', roles: ['super_admin', 'tenant_admin', 'admin'], isNew: true },
+   215→      { label: 'Probation', href: '/employees/probation', icon: <FiClock className="w-4 h-4" />, moduleKey: 'employees', roles: ['super_admin', 'tenant_admin', 'admin', 'manager'], isNew: true },
+   216→      { label: 'Transfer', href: '/employees/transfer', icon: <FiRefreshCw className="w-4 h-4" />, moduleKey: 'employees', roles: ['super_admin', 'tenant_admin', 'admin'], isNew: true },
+   217→      { label: 'Termination', href: '/employees/termination', icon: <FiAlertCircle className="w-4 h-4" />, moduleKey: 'employees', roles: ['super_admin', 'tenant_admin', 'admin'], isNew: true },
+   218→      { label: 'Rejoin Employee', href: '/employees/rejoin', icon: <FiUserCheck className="w-4 h-4" />, moduleKey: 'employees', roles: ['super_admin', 'tenant_admin', 'admin'], isNew: true },
+   219→
+   220→      // ── Structure ──
+   221→      { label: 'Structure', href: '#structure-divider', icon: <FiLayers className="w-3.5 h-3.5" />, moduleKey: 'employees', roles: ['super_admin', 'tenant_admin', 'admin', 'manager'], isDivider: true },
+   222→      { label: 'Org Chart', href: '/org-chart', icon: <FiLayers className="w-4 h-4" />, moduleKey: 'employees', roles: ['super_admin', 'tenant_admin', 'admin', 'manager'], isNew: true },
+   223→
+   224→      // ── Settings ──
+   225→      { label: 'Settings', href: '#settings-divider', icon: <FiSettings className="w-3.5 h-3.5" />, moduleKey: 'employees', roles: ['super_admin', 'tenant_admin', 'admin'], isDivider: true },
+   226→      { label: 'Employee Settings', href: '/employees/settings', icon: <FiSettings className="w-4 h-4" />, moduleKey: 'employees', roles: ['super_admin', 'tenant_admin', 'admin'], isNew: true },
+   227→      { label: 'Employee Configuration', href: '/employees/configuration', icon: <FiSliders className="w-4 h-4" />, moduleKey: 'employees', roles: ['super_admin', 'tenant_admin', 'admin'], isNew: true },
+   228→      { label: 'Bulk Import', href: '/employees/bulk-import', icon: <FiUpload className="w-4 h-4" />, moduleKey: 'employees', roles: ['super_admin', 'tenant_admin', 'admin'], isNew: true },
+   229→      { label: 'Approval Workflows', href: '/employees/approval-config', icon: <FiCheckSquare className="w-4 h-4" />, moduleKey: 'employees', roles: ['super_admin', 'tenant_admin', 'admin'], isNew: true },
+   230→
+   231→      // ── Reports ──
+   232→      { label: 'Reports', href: '#reports-divider', icon: <FiFileText className="w-3.5 h-3.5" />, moduleKey: 'employees', roles: ['super_admin', 'tenant_admin', 'admin', 'manager'], isDivider: true },
+   233→      { label: 'Employee Reports', href: '/employees/reports', icon: <FiBarChart2 className="w-4 h-4" />, moduleKey: 'employees', roles: ['super_admin', 'tenant_admin', 'admin', 'manager'], isNew: true },
+   234→    ],
+   235→  },
+   236→
+   237→  // ─── 4. LEAVE MODULE ───
+   238→  // Employee: Apply Leave, My Leave Balance, View Leave Applications (self-service)
+   239→  // Manager: + Approve Leave, Team Leave Reports
+   240→  {
+   241→    key: 'leave',
+   242→    label: 'Leave',
+   243→    sectionIcon: FiCalendar,
+   244→    sectionColor: C.leave,
+   245→    description: 'Leave management & tracking',
+   246→    dashboardTabs: [
+   247→      { label: 'Overview', key: 'overview', icon: <FiGrid className="w-4 h-4" /> },
+   248→      { label: 'Policy Config', key: 'settings', icon: <FiSettings className="w-4 h-4" /> },
+   249→      { label: 'Reports', key: 'reports', icon: <FiFileText className="w-4 h-4" />, isNew: true },
+   250→    ],
+   251→    items: [
+   252→      // Self-service: employee can apply for leave and view their own balance/applications
+   253→      { label: 'Leave Dashboard', href: '/leave', icon: <FiGrid className="w-4 h-4" />, moduleKey: 'leave', roles: ['super_admin', 'tenant_admin', 'admin', 'manager', 'employee'], isNew: true },
+   254→      { label: 'Apply Leave', href: '/leave/apply', icon: <FiCalendar className="w-4 h-4" />, moduleKey: 'leave', roles: ['super_admin', 'tenant_admin', 'admin', 'manager', 'employee'], isNew: true },
+   255→      // HR-only: Apply leave on behalf of employees
+   256→      { label: 'Apply Leave by HR', href: '/leave/apply-by-hr', icon: <FiUserPlus className="w-4 h-4" />, moduleKey: 'leave', roles: ['super_admin', 'tenant_admin', 'admin'], isNew: true },
+   257→      { label: 'Team Leave Calendar', href: '/leave/team-calendar', icon: <FiUsers className="w-4 h-4" />, moduleKey: 'leave', roles: ['super_admin', 'tenant_admin', 'admin', 'manager', 'employee'], isNew: true },
+   258→
+   259→      // ── Settings (admin-only) ──
+   260→      { label: 'Settings', href: '#settings-divider', icon: <FiSettings className="w-3.5 h-3.5" />, moduleKey: 'leave', roles: ['super_admin', 'tenant_admin', 'admin'], isDivider: true },
+   261→      { label: 'Leave Setup', href: '/leave/setup', icon: <FiSliders className="w-4 h-4" />, moduleKey: 'leave', roles: ['super_admin', 'tenant_admin', 'admin'], isNew: true },
+   262→      { label: 'Bulk Policy Mapping', href: '/leave/bulk-policy-mapping', icon: <FiLayers className="w-4 h-4" />, moduleKey: 'leave', roles: ['super_admin', 'tenant_admin', 'admin'], isNew: true },
+   263→      { label: 'Approval Workflows', href: '/leave/approval-workflows', icon: <FiCheckSquare className="w-4 h-4" />, moduleKey: 'leave', roles: ['super_admin', 'tenant_admin', 'admin'], isNew: true },
+   264→
+   265→      // ── Reports ──
+   266→      { label: 'Reports', href: '#reports-divider', icon: <FiFileText className="w-3.5 h-3.5" />, moduleKey: 'leave', roles: ['super_admin', 'tenant_admin', 'admin', 'manager'], isDivider: true },
+   267→      { label: 'Leave Reports', href: '/leave/reports', icon: <FiFileText className="w-4 h-4" />, moduleKey: 'leave', roles: ['super_admin', 'tenant_admin', 'admin', 'manager'], isNew: true },
+   268→    ],
+   269→  },
+   270→
+   271→  // ─── 5. ATTENDANCE MODULE ───
+   272→  // Employee: Apply Regularization, Apply WFH, Hourly Permission, Gatepass, Overtime, Comp-Off (self-service)
+   273→  // Manager: + Team view, Shifts, Holidays
+   274→  {
+   275→    key: 'attendance',
+   276→    label: 'Attendance',
+   277→    sectionIcon: FiClock,
+   278→    sectionColor: C.attendance,
+   279→    description: 'Attendance, time tracking & compliance',
+   280→    dashboardTabs: [
+   281→      { label: 'Overview', key: 'overview', icon: <FiGrid className="w-4 h-4" /> },
+   282→      { label: 'Settings', key: 'settings', icon: <FiSettings className="w-4 h-4" /> },
+   283→      { label: 'Reports', key: 'reports', icon: <FiFileText className="w-4 h-4" />, isNew: true },
+   284→    ],
+   285→    items: [
+   286→      // Self-service dashboard: visible to all
+   287→      { label: 'Attendance Dashboard', href: '/attendance', icon: <FiGrid className="w-4 h-4" />, moduleKey: 'attendance', roles: ['super_admin', 'tenant_admin', 'admin', 'manager', 'employee'], isNew: true },
+   288→
+   289→      // ── Requests (self-service) ──
+   290→      { label: 'Requests', href: '#requests-divider', icon: <FiClock className="w-3.5 h-3.5" />, moduleKey: 'attendance', roles: ['super_admin', 'tenant_admin', 'admin', 'manager', 'employee'], isDivider: true },
+   291→      // HR-only: Apply attendance on behalf
+   292→      { label: 'Apply Attendance by HR', href: '/attendance/apply-by-hr', icon: <FiUserPlus className="w-4 h-4" />, moduleKey: 'attendance', roles: ['super_admin', 'tenant_admin', 'admin'], isNew: true },
+   293→      // Employee self-service: regularize attendance, WFH, permissions, gatepass, overtime
+   294→      { label: 'Apply Regularization', href: '/attendance/regularize', icon: <FiRefreshCw className="w-4 h-4" />, moduleKey: 'attendance', roles: ['super_admin', 'tenant_admin', 'admin', 'manager', 'employee'] },
+   295→      { label: 'Apply WFH', href: '/attendance/wfh', icon: <FiHome className="w-4 h-4" />, moduleKey: 'attendance', roles: ['super_admin', 'tenant_admin', 'admin', 'manager', 'employee'], isNew: true },
+   296→      { label: 'Hourly Permission', href: '/attendance/permission', icon: <FiClock className="w-4 h-4" />, moduleKey: 'attendance', roles: ['super_admin', 'tenant_admin', 'admin', 'manager', 'employee'] },
+   297→      { label: 'Gatepass', href: '/attendance/gatepass', icon: <FiShield className="w-4 h-4" />, moduleKey: 'attendance', roles: ['super_admin', 'tenant_admin', 'admin', 'manager', 'employee'] },
+   298→      { label: 'Overtime Requests', href: '/attendance/overtime', icon: <FiClock className="w-4 h-4" />, moduleKey: 'attendance', roles: ['super_admin', 'tenant_admin', 'admin', 'manager', 'employee'] },
+   299→      { label: 'Comp-Off Balance', href: '/attendance/comp-off', icon: <FiGift className="w-4 h-4" />, moduleKey: 'attendance', roles: ['super_admin', 'tenant_admin', 'admin', 'manager', 'employee'] },
+   300→
+   301→      // ── Masters (admin/manager only) ──
+   302→      { label: 'Masters', href: '#masters-divider', icon: <FiDatabase className="w-3.5 h-3.5" />, moduleKey: 'attendance', roles: ['super_admin', 'tenant_admin', 'admin', 'manager'], isDivider: true },
+   303→      { label: 'Shifts', href: '/attendance/shifts', icon: <FiWatch className="w-4 h-4" />, moduleKey: 'attendance', roles: ['super_admin', 'tenant_admin', 'admin', 'manager'] },
+   304→      { label: 'Holiday Master', href: '/attendance/holidays', icon: <FiCalendar className="w-4 h-4" />, moduleKey: 'attendance', roles: ['super_admin', 'tenant_admin', 'admin', 'manager'] },
+   305→
+   306→      // ── Configuration (admin only) ──
+   307→      { label: 'Configuration', href: '#config-divider', icon: <FiSettings className="w-3.5 h-3.5" />, moduleKey: 'attendance', roles: ['super_admin', 'tenant_admin', 'admin'], isDivider: true },
+   308→      { label: 'Geofences', href: '/attendance/geofence', icon: <FiMapPin className="w-4 h-4" />, moduleKey: 'attendance', roles: ['super_admin', 'tenant_admin', 'admin'] },
+   309→      { label: 'Biometric Devices', href: '/attendance/biometric', icon: <FiMonitor className="w-4 h-4" />, moduleKey: 'attendance', roles: ['super_admin', 'tenant_admin', 'admin'] },
+   310→      { label: 'Muster Roll', href: '/attendance/muster-roll', icon: <FiFileText className="w-4 h-4" />, moduleKey: 'attendance', roles: ['super_admin', 'tenant_admin', 'admin'], isNew: true },
+   311→
+   312→      // ── Settings (admin only) ──
+   313→      { label: 'Settings', href: '#settings-divider', icon: <FiSettings className="w-3.5 h-3.5" />, moduleKey: 'attendance', roles: ['super_admin', 'tenant_admin', 'admin'], isDivider: true },
+   314→      { label: 'Attendance Settings', href: '/attendance/settings', icon: <FiSettings className="w-4 h-4" />, moduleKey: 'attendance', roles: ['super_admin', 'tenant_admin', 'admin'], isNew: true },
+   315→      { label: 'Attendance Policy Rules', href: '/attendance/policy-rules', icon: <FiSliders className="w-4 h-4" />, moduleKey: 'attendance', roles: ['super_admin', 'tenant_admin', 'admin'], isNew: true },
+   316→      { label: 'Approval Workflows', href: '/attendance/approval-workflows', icon: <FiGitBranch className="w-4 h-4" />, moduleKey: 'attendance', roles: ['super_admin', 'tenant_admin', 'admin'], isNew: true },
+   317→
+   318→      // ── Reports (admin/manager only) ──
+   319→      { label: 'Reports', href: '#reports-divider', icon: <FiFileText className="w-3.5 h-3.5" />, moduleKey: 'attendance', roles: ['super_admin', 'tenant_admin', 'admin', 'manager'], isDivider: true },
+   320→      { label: 'Burnout Analytics', href: '/attendance/burnout', icon: <FiActivity className="w-4 h-4" />, moduleKey: 'attendance', roles: ['super_admin', 'tenant_admin', 'admin', 'manager'] },
+   321→      { label: 'Audit Trail', href: '/attendance/audit-log', icon: <FiLock className="w-4 h-4" />, moduleKey: 'attendance', roles: ['super_admin', 'tenant_admin', 'admin'] },
+   322→      { label: 'Punch Activity Log', href: '/attendance/punch-log', icon: <FiList className="w-4 h-4" />, moduleKey: 'attendance', roles: ['super_admin', 'tenant_admin', 'admin', 'manager'], isNew: true },
+   323→      { label: 'Attendance Reports', href: '/attendance/reports', icon: <FiFileText className="w-4 h-4" />, moduleKey: 'attendance', roles: ['super_admin', 'tenant_admin', 'admin', 'manager'], isNew: true },
+   324→    ],
+   325→  },
+   326→
+   327→  // ─── 6. PAYROLL MODULE ───
+   328→  // Employee: Payslips (self-service), Tax Declaration
+   329→  // Manager: + Team Payslip view, Approvals
+   330→  {
+   331→    key: 'payroll',
+   332→    label: 'Payroll',
+   333→    sectionIcon: FiDollarSign,
+   334→    sectionColor: C.payroll,
+   335→    description: 'Compensation, compliance & processing',
+   336→    dashboardTabs: [
+   337→      { label: 'Overview', key: 'overview', icon: <FiGrid className="w-4 h-4" /> },
+   338→      { label: 'Reports', key: 'reports', icon: <FiFileText className="w-4 h-4" />, isNew: true },
+   339→      { label: 'Settings', key: 'settings', icon: <FiSettings className="w-4 h-4" />, isNew: true },
+   340→    ],
+   341→    items: [
+   342→      // Employee: My Payslips only (self-service)
+   343→      { label: 'My Payslips', href: '/payroll/payslips', icon: <FiFileText className="w-4 h-4" />, moduleKey: 'payroll', roles: ['super_admin', 'tenant_admin', 'admin', 'manager', 'employee'] },
+   344→
+   345→      // Admin/Manager: Group dashboard
+   346→      { label: 'Group Dashboard', href: '/payroll/group-dashboard', icon: <FiGlobe className="w-4 h-4" />, moduleKey: 'payroll', roles: ['super_admin', 'tenant_admin', 'admin'], isNew: true },
+   347→      { label: 'Payroll Dashboard', href: '/payroll', icon: <FiGrid className="w-4 h-4" />, moduleKey: 'payroll', roles: ['super_admin', 'tenant_admin', 'admin'], isNew: true },
+   348→
+   349→      // ── Payroll Masters (admin only) ──
+   350→      { label: 'Payroll Masters', href: '#masters-divider', icon: <FiDatabase className="w-3.5 h-3.5" />, moduleKey: 'payroll', roles: ['super_admin', 'tenant_admin', 'admin'], isDivider: true },
+   351→      { label: 'Salary Type Master', href: '/payroll/definitions', icon: <FiDatabase className="w-4 h-4" />, moduleKey: 'payroll', roles: ['super_admin', 'tenant_admin', 'admin'] },
+   352→      { label: 'Paycode Master', href: '/payroll/components', icon: <FiDatabase className="w-4 h-4" />, moduleKey: 'payroll', roles: ['super_admin', 'tenant_admin', 'admin'] },
+   353→      { label: 'Salary Structure Master', href: '/payroll/ctc-templates', icon: <FiLayers className="w-4 h-4" />, moduleKey: 'payroll', roles: ['super_admin', 'tenant_admin', 'admin'] },
+   354→      { label: 'Cost Center Master', href: '/payroll/dimensions', icon: <FiGrid className="w-4 h-4" />, moduleKey: 'payroll', roles: ['super_admin', 'tenant_admin', 'admin'] },
+   355→      { label: 'CTC Calculator', href: '/payroll/ctc-calculator', icon: <FiPercent className="w-4 h-4" />, moduleKey: 'payroll', roles: ['super_admin', 'tenant_admin', 'admin'] },
+   356→      { label: 'Statutory Components', href: '/payroll/statutory', icon: <FiShield className="w-4 h-4" />, moduleKey: 'payroll', roles: ['super_admin', 'tenant_admin', 'admin'] },
+   357→      { label: 'Income Tax Slabs', href: '/payroll/tax-slabs', icon: <FiBarChart2 className="w-4 h-4" />, moduleKey: 'payroll', roles: ['super_admin', 'tenant_admin', 'admin'] },
+   358→      { label: 'Gratuity', href: '/payroll/gratuity', icon: <FiDollarSign className="w-4 h-4" />, moduleKey: 'payroll', roles: ['super_admin', 'tenant_admin', 'admin'] },
+   359→      { label: 'Currency & FX', href: '/payroll/currency', icon: <FiGlobe className="w-4 h-4" />, moduleKey: 'payroll', roles: ['super_admin', 'tenant_admin', 'admin'] },
+   360→
+   361→      // ── Payroll Settings (admin only) ──
+   362→      { label: 'Payroll Settings', href: '/payroll/settings', icon: <FiSettings className="w-4 h-4" />, moduleKey: 'payroll', roles: ['super_admin', 'tenant_admin', 'admin'], isNew: true },
+   363→
+   364→      // ── Payroll Transactions ──
+   365→      { label: 'Payroll Transactions', href: '#transactions-divider', icon: <FiEdit3 className="w-3.5 h-3.5" />, moduleKey: 'payroll', roles: ['super_admin', 'tenant_admin', 'admin', 'manager'], isDivider: true },
+   366→      { label: 'Employee Salary Type', href: '/payroll/salary-settings', icon: <FiEdit3 className="w-4 h-4" />, moduleKey: 'payroll', roles: ['super_admin', 'tenant_admin', 'admin'] },
+   367→      { label: 'Adhoc Transaction', href: '/payroll/inputs', icon: <FiEdit3 className="w-4 h-4" />, moduleKey: 'payroll', roles: ['super_admin', 'tenant_admin', 'admin', 'manager'] },
+   368→      { label: 'Advance Request', href: '/payroll/loans', icon: <FiDollarSign className="w-4 h-4" />, moduleKey: 'payroll', roles: ['super_admin', 'tenant_admin', 'admin', 'manager', 'employee'] },
+   369→      { label: 'Salary Arrears', href: '/payroll/holds', icon: <FiLock className="w-4 h-4" />, moduleKey: 'payroll', roles: ['super_admin', 'tenant_admin', 'admin'] },
+   370→      { label: 'Payroll Readiness', href: '/payroll/validations', icon: <FiCheckSquare className="w-4 h-4" />, moduleKey: 'payroll', roles: ['super_admin', 'tenant_admin', 'admin'] },
+   371→      { label: 'Payroll Processing', href: '/payroll/processing', icon: <FiPlayCircle className="w-4 h-4" />, moduleKey: 'payroll', roles: ['super_admin', 'tenant_admin', 'admin'] },
+   372→      { label: 'Payroll Authorization', href: '/payroll/approvals', icon: <FiUserCheck className="w-4 h-4" />, moduleKey: 'payroll', roles: ['super_admin', 'tenant_admin', 'admin', 'manager'] },
+   373→      { label: 'Overtime', href: '/payroll/overtime', icon: <FiActivity className="w-4 h-4" />, moduleKey: 'payroll', roles: ['super_admin', 'tenant_admin', 'admin', 'manager'] },
+   374→      { label: 'F&F Settlement', href: '/payroll/fnf', icon: <FiTruck className="w-4 h-4" />, moduleKey: 'payroll', roles: ['super_admin', 'tenant_admin', 'admin'] },
+   375→      { label: 'Bank File Generation', href: '/payroll/bank-files', icon: <FiFile className="w-4 h-4" />, moduleKey: 'payroll', roles: ['super_admin', 'tenant_admin', 'admin'] },
+   376→      { label: 'Cross-Border Secondment', href: '/payroll/secondment', icon: <FiGlobe className="w-4 h-4" />, moduleKey: 'payroll', roles: ['super_admin', 'tenant_admin', 'admin'], isNew: true },
+   377→      { label: 'AI Insights', href: '/payroll/ai-insights', icon: <FiCpu className="w-4 h-4" />, moduleKey: 'payroll', roles: ['super_admin', 'tenant_admin', 'admin'], isNew: true },
+   378→
+   379→      // ── Reports (admin/manager only) ──
+   380→      { label: 'Payroll Reports', href: '#reports-divider', icon: <FiFileText className="w-3.5 h-3.5" />, moduleKey: 'payroll', roles: ['super_admin', 'tenant_admin', 'admin', 'manager'], isDivider: true },
+   381→      { label: 'Reports & Dashboard', href: '/payroll/reports', icon: <FiFileText className="w-4 h-4" />, moduleKey: 'payroll', roles: ['super_admin', 'tenant_admin', 'admin', 'manager'] },
+   382→      { label: 'India Compliance Center', href: '/payroll/india-compliance', icon: <FiShield className="w-4 h-4" />, moduleKey: 'payroll', roles: ['super_admin', 'tenant_admin', 'admin'], isNew: true },
+   383→    ],
+   384→  },
+   385→
+   386→  // ─── 7. RECRUITMENT MODULE ───
+   387→  // Reports / Settings → dashboardTabs
+   388→  // Note: "Recruitment" sidebar item restored. "Submissions" remains removed
+   389→  // (it duplicated Resumes).
+   390→  {
+   391→    key: 'recruitment',
+   392→    label: 'Recruitment',
+   393→    sectionIcon: FiUserPlus,
+   394→    sectionColor: C.recruitment,
+   395→    description: 'Talent acquisition & hiring pipeline',
+   396→    dashboardTabs: [
+   397→      { label: 'Overview', key: 'overview', icon: <FiGrid className="w-4 h-4" /> },
+   398→    ],
+   399→    items: [
+   400→      // ── Primary recruitment workflow (kept in operational order) ──
+   401→      { label: 'Recruitment Dashboard', href: '/dashboards/recruitment', icon: <FiGrid className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
+   402→      // Requisitions is an expandable parent — clicking it toggles the Form / List
+   403→      // sub-tabs open or closed; the children are the actual links.
+   404→      { label: 'Requisitions', href: '/requisitions', icon: <FiClipboard className="w-4 h-4" />, moduleKey: 'recruitment', children: [
+   405→        { label: 'Requisition Form', href: '/requisitions?view=form', icon: <FiEdit3 className="w-3.5 h-3.5" />, moduleKey: 'recruitment' },
+   406→        { label: 'Requisition', href: '/requisitions?view=list', icon: <FiList className="w-3.5 h-3.5" />, moduleKey: 'recruitment' },
+   407→      ] },
+   408→      { label: 'Create Jobs', href: '/recruitment?tab=jobs&single=jobs', icon: <FiBriefcase className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
+   409→      { label: 'Find Candidates', href: '/recruitment?tab=candidates&single=candidates', icon: <FiSearch className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
+   410→      { label: 'Interview Management', href: '/interviews', icon: <FiClock className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
+   411→      { label: 'My Interviews', href: '/my-interviews', icon: <FiVideo className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
+   412→      { label: 'Referrals', href: '/referrals', icon: <FiUsers className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
+   413→      { label: 'Talent Pool', href: '/recruitment/talent-pool', icon: <FiUsers className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
+   414→
+   415→      // ── Additional recruitment tools ──
+   416→      { label: 'Additional Tools', href: '#pipeline-divider', icon: <FiBriefcase className="w-3.5 h-3.5" />, moduleKey: 'recruitment', isDivider: true },
+   417→      { label: 'AI Interview', href: '/ai-interview', icon: <FiCpu className="w-4 h-4" />, moduleKey: 'recruitment' },
+   418→
+   419→      // ── Offer Management (mock-approved 2026-11: every item = its own screen,
+   420→      //    so Offer Dashboard can never be confused with Create Offer again) ──
+   421→      { label: 'Offer Management', href: '#offer-divider', icon: <FiStar className="w-3.5 h-3.5" />, moduleKey: 'recruitment', isDivider: true },
+   422→      { label: 'Offer Dashboard', href: '/offers/dashboard', icon: <FiGrid className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
+   423→      { label: 'Create Offer', href: '/offers/create', icon: <FiPlus className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
+   424→      { label: 'All Offers', href: '/offers', icon: <FiList className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
+   425→      { label: 'Offer Templates', href: '/offers/templates', icon: <FiFileText className="w-4 h-4" />, moduleKey: 'recruitment' },
+   426→
+   427→      // ── Analytics ──
+   428→      { label: 'Analytics', href: '#analytics-divider', icon: <FiBarChart2 className="w-3.5 h-3.5" />, moduleKey: 'recruitment', isDivider: true },
+   429→      { label: 'Candidate Flow', href: '/analytics/candidate-flow', icon: <FiBarChart2 className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
+   430→
+   431→      // ── Settings ──
+   432→      { label: 'Settings', href: '#settings-divider', icon: <FiSettings className="w-3.5 h-3.5" />, moduleKey: 'recruitment', isDivider: true },
+   433→      { label: 'Workflow Configuration', href: '/recruitment/workflow-config', icon: <FiGitBranch className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
+   434→      { label: 'Requisition Approval', href: '/settings/requisition-approval', icon: <FiShield className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
+   435→      { label: 'Job Approval', href: '/settings/job-approval', icon: <FiCheckSquare className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
+   436→      { label: 'Recruitment Settings', href: '/recruitment/settings', icon: <FiSettings className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
+   437→
+   438→      // ── Reports ──
+   439→      { label: 'Reports', href: '#reports-divider', icon: <FiFileText className="w-3.5 h-3.5" />, moduleKey: 'recruitment', isDivider: true },
+   440→      { label: 'Recruitment Reports', href: '/recruitment/reports', icon: <FiFileText className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
+   441→    ],
+   442→  },
+   443→
+   444→  // ─── 8. ONBOARDING MODULE ───
+   445→  // Reports / Settings → dashboardTabs
+   446→  {
+   447→    key: 'onboarding',
+   448→    label: 'Onboarding',
+   449→    sectionIcon: FiUserPlus,
+   450→    sectionColor: C.onboarding,
+   451→    description: 'New hire onboarding & induction',
+   452→    dashboardTabs: [
+   453→      { label: 'Overview', key: 'overview', icon: <FiGrid className="w-4 h-4" /> },
+   454→      { label: 'Reports', key: 'reports', icon: <FiFileText className="w-4 h-4" />, isNew: true },
+   455→      { label: 'Settings', key: 'settings', icon: <FiSettings className="w-4 h-4" />, isNew: true },
+   456→    ],
+   457→    items: [
+   458→      { label: 'Onboarding Dashboard', href: '/onboarding', icon: <FiGrid className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
+   459→
+   460→      // ── Candidate Onboarding ──
+   461→      { label: 'Candidate Onboarding', href: '#candidate-onboarding-divider', icon: <FiUserPlus className="w-3.5 h-3.5" />, moduleKey: 'onboarding', isDivider: true },
+   462→      { label: 'Onboarding Review', href: '/onboarding-review', icon: <FiUserCheck className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
+   463→      { label: 'BGV Dashboard', href: '/bgv-dashboard', icon: <FiShield className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
+   464→
+   465→      // ── Tasks ──
+   466→      { label: 'Tasks', href: '#tasks-divider', icon: <FiCheckSquare className="w-3.5 h-3.5" />, moduleKey: 'onboarding', isDivider: true },
+   467→      { label: 'Onboarding Tasks', href: '/onboarding/tasks', icon: <FiCheckSquare className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
+   468→      { label: 'Onboarding Templates', href: '/onboarding/templates', icon: <FiLayers className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
+   469→
+   470→      // ── Settings ──
+   471→      { label: 'Settings', href: '#settings-divider', icon: <FiSettings className="w-3.5 h-3.5" />, moduleKey: 'onboarding', isDivider: true },
+   472→      { label: 'Onboarding Settings', href: '/onboarding/settings', icon: <FiSettings className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
+   473→
+   474→      // ── Reports ──
+   475→      { label: 'Reports', href: '#reports-divider', icon: <FiFileText className="w-3.5 h-3.5" />, moduleKey: 'onboarding', isDivider: true },
+   476→      { label: 'Onboarding Reports', href: '/onboarding/reports', icon: <FiFileText className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
+   477→    ],
+   478→  },
+   479→
+   480→  // ─── 9. PREBOARDING MODULE ───
+   481→  // Reports → dashboardTabs
+   482→  {
+   483→    key: 'preboarding',
+   484→    label: 'Preboarding',
+   485→    sectionIcon: FiFileText,
+   486→    sectionColor: C.preboarding,
+   487→    description: 'Pre-hire preparation & documentation',
+   488→    dashboardTabs: [
+   489→      { label: 'Overview', key: 'overview', icon: <FiGrid className="w-4 h-4" /> },
+   490→      { label: 'Reports', key: 'reports', icon: <FiFileText className="w-4 h-4" />, isNew: true },
+   491→    ],
+   492→    items: [
+   493→      // BRD Section 4 — Preboarding sidebar structure (9 recommended screens)
+   494→      { label: 'Preboarding Dashboard', href: '/preboarding', icon: <FiGrid className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
+   495→      { label: 'Preboarding Candidates', href: '/preboarding/candidates', icon: <FiUsers className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
+   496→      { label: 'Initiation', href: '/preboarding/initiation', icon: <FiUserPlus className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
+   497→      { label: 'Documents', href: '/preboarding/documents', icon: <FiFileText className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
+   498→      { label: 'Joining Readiness', href: '/preboarding/readiness', icon: <FiCheckSquare className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
+   499→      { label: 'Joining Formalities', href: '/preboarding/joining-formalities', icon: <FiCalendar className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
+   500→      { label: 'Activity & History', href: '/preboarding/activity', icon: <FiClock className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
+   501→      { label: 'Employee Creation', href: '/preboarding/employee-creation', icon: <FiUserPlus className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
+   502→
+   503→      // ── Settings ──
+   504→      { label: 'Settings', href: '#settings-divider', icon: <FiSettings className="w-3.5 h-3.5" />, moduleKey: 'onboarding', isDivider: true },
+   505→      { label: 'Preboarding Settings', href: '/preboarding/settings', icon: <FiSettings className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
+   506→
+   507→      // ── Reports ──
+   508→      { label: 'Reports', href: '#reports-divider', icon: <FiFileText className="w-3.5 h-3.5" />, moduleKey: 'onboarding', isDivider: true },
+   509→      { label: 'Preboarding Reports', href: '/preboarding/reports', icon: <FiFileText className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
+   510→    ],
+   511→  },
+   512→
+   513→  // ─── 9b. VENDOR MANAGEMENT MODULE (BGV vendors — separate module per BRD) ───
+   514→  // HR-side management of background-verification vendor companies,
+   515→  // their portal users (invites/passwords) and BGV request tracking.
+   516→  {
+   517→    key: 'vendor-management',
+   518→    label: 'Vendor Management',
+   519→    sectionIcon: FiShield,
+   520→    sectionColor: C.onboarding,
+   521→    description: 'BGV vendor partners, portal users & verification tracking',
+   522→    items: [
+   523→      { label: 'Vendor Management Dashboard', href: '/vendor-management', icon: <FiGrid className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
+   524→
+   525→      // ── Vendors ──
+   526→      { label: 'Vendors', href: '#vm-vendors-divider', icon: <FiShield className="w-3.5 h-3.5" />, moduleKey: 'onboarding', isDivider: true },
+   527→      { label: 'BGV Vendors', href: '/vendor-management/vendors', icon: <FiShield className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
+   528→      { label: 'BGV Requests', href: '/vendor-management/requests', icon: <FiClipboard className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
+   529→    ],
+   530→  },
+   531→
+   532→  // ─── 10. APPRAISAL / PERFORMANCE MODULE ───
+   533→  // Reports / Settings → dashboardTabs
+   534→  {
+   535→    key: 'appraisal',
+   536→    label: 'Appraisal & Performance',
+   537→    sectionIcon: FiTrendingUp,
+   538→    sectionColor: C.appraisal,
+   539→    description: 'Performance reviews & growth tracking',
+   540→    dashboardTabs: [
+   541→      { label: 'Overview', key: 'overview', icon: <FiGrid className="w-4 h-4" /> },
+   542→      { label: 'Reports', key: 'reports', icon: <FiFileText className="w-4 h-4" />, isNew: true },
+   543→      { label: 'Settings', key: 'settings', icon: <FiSettings className="w-4 h-4" />, isNew: true },
+   544→    ],
+   545→    items: [
+   546→      { label: 'Appraisal Dashboard', href: '/performance', icon: <FiGrid className="w-4 h-4" />, moduleKey: 'performance', isNew: true },
+   547→
+   548→      // ── Performance ──
+   549→      { label: 'Performance', href: '#performance-divider', icon: <FiTrendingUp className="w-3.5 h-3.5" />, moduleKey: 'performance', isDivider: true },
+   550→      { label: 'Performance Reviews', href: '/performance/reviews', icon: <FiTrendingUp className="w-4 h-4" />, moduleKey: 'performance', isNew: true },
+   551→      { label: '360 Feedback', href: '/performance/feedback', icon: <FiMessageCircle className="w-4 h-4" />, moduleKey: 'performance', isNew: true },
+   552→      { label: 'OKR Cascade', href: '/okrs', icon: <FiTarget className="w-4 h-4" />, moduleKey: 'performance', isNew: true },
+   553→
+   554→      // ── Growth ──
+   555→      { label: 'Growth', href: '#growth-divider', icon: <FiAward className="w-3.5 h-3.5" />, moduleKey: 'performance', isDivider: true },
+   556→      { label: 'Training', href: '/training', icon: <FiBookOpen className="w-4 h-4" />, moduleKey: 'training' },
+   557→      { label: 'Engagement', href: '/engagement', icon: <FiHeart className="w-4 h-4" />, moduleKey: 'engagement', isNew: true },
+   558→      { label: 'Succession Planning', href: '/succession', icon: <FiTarget className="w-4 h-4" />, roles: ['super_admin', 'tenant_admin', 'admin'], isNew: true },
+   559→
+   560→      // ── Settings ──
+   561→      { label: 'Settings', href: '#settings-divider', icon: <FiSettings className="w-3.5 h-3.5" />, moduleKey: 'performance', isDivider: true },
+   562→      { label: 'Performance Settings', href: '/performance/settings', icon: <FiSettings className="w-4 h-4" />, moduleKey: 'performance', isNew: true },
+   563→
+   564→      // ── Reports ──
+   565→      { label: 'Reports', href: '#reports-divider', icon: <FiFileText className="w-3.5 h-3.5" />, moduleKey: 'performance', isDivider: true },
+   566→      { label: 'Performance Reports', href: '/performance/reports', icon: <FiFileText className="w-4 h-4" />, moduleKey: 'performance', isNew: true },
+   567→    ],
+   568→  },
+   569→
+   570→  // ─── 10b. LEARNING & DEVELOPMENT MODULE (Task 38) ───
+   571→  {
+   572→    key: 'learning',
+   573→    label: 'Learning & Development',
+   574→    sectionIcon: FiBookOpen,
+   575→    sectionColor: C.learning,
+   576→    description: 'Upskilling, compliance training & certifications',
+   577→    items: [
+   578→      { label: 'L&D Hub', href: '/learning', icon: <FiBookOpen className="w-4 h-4" />, moduleKey: 'learning', isNew: true },
+   579→      { label: 'Catalog', href: '#lnd-catalog-divider', icon: <FiBookOpen className="w-3.5 h-3.5" />, moduleKey: 'learning', isDivider: true },
+   580→      { label: 'Course Catalog', href: '/learning/catalog', icon: <FiBookOpen className="w-4 h-4" />, moduleKey: 'learning', isNew: true },
+   581→      { label: 'Learning Paths', href: '/learning/paths', icon: <FiTarget className="w-4 h-4" />, moduleKey: 'learning', isNew: true },
+   582→      { label: 'Learning', href: '#lnd-learn-divider', icon: <FiUsers className="w-3.5 h-3.5" />, moduleKey: 'learning', isDivider: true },
+   583→      { label: 'Assignments & Enrolment', href: '/learning/enrollments', icon: <FiUsers className="w-4 h-4" />, moduleKey: 'learning', isNew: true },
+   584→      { label: 'Course Requests', href: '/learning/requests', icon: <FiCheckCircle className="w-4 h-4" />, moduleKey: 'learning', isNew: true },
+   585→      { label: 'Certifications', href: '/learning/certifications', icon: <FiAward className="w-4 h-4" />, moduleKey: 'learning', isNew: true },
+   586→      { label: 'Governance', href: '#lnd-gov-divider', icon: <FiShield className="w-3.5 h-3.5" />, moduleKey: 'learning', isDivider: true },
+   587→      { label: 'Compliance Center', href: '/learning/compliance', icon: <FiShield className="w-4 h-4" />, moduleKey: 'learning', isNew: true },
+   588→      { label: 'Analytics & ROI', href: '/learning/analytics', icon: <FiTrendingUp className="w-4 h-4" />, moduleKey: 'learning', isNew: true },
+   589→    ],
+   590→  },
+   591→
+   592→  // ─── 11. PROJECT MANAGEMENT MODULE (includes Timesheet) ───
+   593→  // Reports / Settings → dashboardTabs
+   594→  {
+   595→    key: 'project',
+   596→    label: 'Project Management',
+   597→    sectionIcon: FiFolder,
+   598→    sectionColor: C.project,
+   599→    description: 'Projects, tasks & time tracking',
+   600→    dashboardTabs: [
+   601→      { label: 'Overview', key: 'overview', icon: <FiGrid className="w-4 h-4" /> },
+   602→      { label: 'Reports', key: 'reports', icon: <FiFileText className="w-4 h-4" />, isNew: true },
+   603→      { label: 'Settings', key: 'settings', icon: <FiSettings className="w-4 h-4" />, isNew: true },
+   604→    ],
+   605→    items: [
+   606→      { label: 'PM Dashboard', href: '/project-management', icon: <FiGrid className="w-4 h-4" />, moduleKey: 'projects', isNew: true },
+   607→
+   608→      // ── Management ──
+   609→      { label: 'Management', href: '#mgmt-divider', icon: <FiFolder className="w-3.5 h-3.5" />, moduleKey: 'projects', isDivider: true },
+   610→      { label: 'Projects', href: '/projects', icon: <FiFolder className="w-4 h-4" />, moduleKey: 'projects' },
+   611→      { label: 'Sprints', href: '/project-management/sprints', icon: <FiZap className="w-4 h-4" />, moduleKey: 'projects', isNew: true },
+   612→      { label: 'Tasks', href: '/project-management/tasks', icon: <FiCheckSquare className="w-4 h-4" />, moduleKey: 'projects', isNew: true },
+   613→      { label: 'Timesheets', href: '/timesheets', icon: <FiWatch className="w-4 h-4" />, moduleKey: 'attendance' },
+   614→      { label: 'Capacity Planner', href: '/projects/capacity', icon: <FiUsers className="w-4 h-4" />, moduleKey: 'projects', isNew: true },
+   615→      { label: 'Utilization', href: '/projects/utilization', icon: <FiTrendingUp className="w-4 h-4" />, isNew: true },
+   616→
+   617→      // ── Settings ──
+   618→      { label: 'Settings', href: '#settings-divider', icon: <FiSettings className="w-3.5 h-3.5" />, moduleKey: 'projects', isDivider: true },
+   619→      { label: 'Workflow Configuration', href: '/project-management/workflow-config', icon: <FiGitBranch className="w-4 h-4" />, moduleKey: 'projects', isNew: true },
+   620→      { label: 'Project Settings', href: '/project-management/settings', icon: <FiSettings className="w-4 h-4" />, moduleKey: 'projects', isNew: true },
+   621→
+   622→      // ── Reports ──
+   623→      { label: 'Reports', href: '#reports-divider', icon: <FiFileText className="w-3.5 h-3.5" />, moduleKey: 'projects', isDivider: true },
+   624→      { label: 'Project Reports', href: '/project-management/reports', icon: <FiFileText className="w-4 h-4" />, moduleKey: 'projects', isNew: true },
+   625→    ],
+   626→  },
+   627→
+   628→  // ─── 12. TRAVEL & EXPENSE MANAGEMENT ───
+   629→  // Reports / Settings → dashboardTabs
+   630→  {
+   631→    key: 'travel-expense',
+   632→    label: 'Travel & Expense',
+   633→    sectionIcon: FiMap,
+   634→    sectionColor: C.travel,
+   635→    description: 'Travel requests & expense claims',
+   636→    dashboardTabs: [
+   637→      { label: 'Overview', key: 'overview', icon: <FiGrid className="w-4 h-4" /> },
+   638→      { label: 'Reports', key: 'reports', icon: <FiFileText className="w-4 h-4" />, isNew: true },
+   639→      { label: 'Settings', key: 'settings', icon: <FiSettings className="w-4 h-4" />, isNew: true },
+   640→    ],
+   641→    items: [
+   642→      { label: 'Travel & Expense Dashboard', href: '/travel', icon: <FiGrid className="w-4 h-4" />, moduleKey: 'travel', isNew: true },
+   643→
+   644→      // ── Travel ──
+   645→      { label: 'Travel', href: '#travel-divider', icon: <FiMap className="w-3.5 h-3.5" />, moduleKey: 'travel', isDivider: true },
+   646→      { label: 'Travel Requests', href: '/travel/requests', icon: <FiMap className="w-4 h-4" />, moduleKey: 'travel', isNew: true },
+   647→
+   648→      // ── Expense ──
+   649→      { label: 'Expense', href: '#expense-divider', icon: <FiCreditCard className="w-3.5 h-3.5" />, moduleKey: 'expenses', isDivider: true },
+   650→      { label: 'Expense Claims', href: '/expenses', icon: <FiCreditCard className="w-4 h-4" />, moduleKey: 'expenses' },
+   651→
+   652→      // ── Settings ──
+   653→      { label: 'Settings', href: '#settings-divider', icon: <FiSettings className="w-3.5 h-3.5" />, moduleKey: 'travel', isDivider: true },
+   654→      { label: 'Travel Policy', href: '/travel/travel-policy', icon: <FiFileText className="w-4 h-4" />, moduleKey: 'travel' },
+   655→      { label: 'Travel & Expense Settings', href: '/travel/settings', icon: <FiSettings className="w-4 h-4" />, moduleKey: 'travel', isNew: true },
+   656→
+   657→      // ── Reports ──
+   658→      { label: 'Reports', href: '#reports-divider', icon: <FiFileText className="w-3.5 h-3.5" />, moduleKey: 'travel', isDivider: true },
+   659→      { label: 'Travel & Expense Reports', href: '/travel/reports', icon: <FiFileText className="w-4 h-4" />, moduleKey: 'travel', isNew: true },
+   660→    ],
+   661→  },
+   662→
+   663→  // ─── 13. ASSETS & IT MODULE ───
+   664→  // Reports / Settings → dashboardTabs
+   665→  {
+   666→    key: 'assets',
+   667→    label: 'Assets & IT',
+   668→    sectionIcon: FiPackage,
+   669→    sectionColor: C.assets,
+   670→    description: 'Asset management & IT administration',
+   671→    dashboardTabs: [
+   672→      { label: 'Overview', key: 'overview', icon: <FiGrid className="w-4 h-4" /> },
+   673→      { label: 'Reports', key: 'reports', icon: <FiFileText className="w-4 h-4" />, isNew: true },
+   674→      { label: 'Settings', key: 'settings', icon: <FiSettings className="w-4 h-4" />, isNew: true },
+   675→    ],
+   676→    items: [
+   677→      { label: 'Asset Dashboard', href: '/assets', icon: <FiGrid className="w-4 h-4" />, moduleKey: 'assets', isNew: true },
+   678→
+   679→      // ── Assets ──
+   680→      { label: 'Assets', href: '#assets-divider', icon: <FiPackage className="w-3.5 h-3.5" />, moduleKey: 'assets', isDivider: true },
+   681→      { label: 'Assets', href: '/assets/list', icon: <FiPackage className="w-4 h-4" />, moduleKey: 'assets' },
+   682→
+   683→      // ── IT Admin ──
+   684→      { label: 'IT Admin', href: '#itadmin-divider', icon: <FiMonitor className="w-3.5 h-3.5" />, moduleKey: 'it_admin_module', isDivider: true },
+   685→      { label: 'IT Admin Console', href: '/it-admin', icon: <FiMonitor className="w-4 h-4" />, moduleKey: 'it_admin_module', isNew: true },
+   686→      { label: 'Devices', href: '/it-admin/devices', icon: <FiMonitor className="w-4 h-4" />, moduleKey: 'it_admin_module', isNew: true },
+   687→      { label: 'Network', href: '/it-admin/network', icon: <FiGlobe className="w-4 h-4" />, moduleKey: 'it_admin_module', isNew: true },
+   688→      { label: 'Security', href: '/it-admin/security', icon: <FiShield className="w-4 h-4" />, moduleKey: 'it_admin_module', isNew: true },
+   689→      { label: 'Software', href: '/it-admin/software', icon: <FiPackage className="w-4 h-4" />, moduleKey: 'it_admin_module', isNew: true },
+   690→      { label: 'IT Tickets', href: '/it-admin/tickets', icon: <FiHelpCircle className="w-4 h-4" />, moduleKey: 'it_admin_module', isNew: true },
+   691→
+   692→      // ── Settings ──
+   693→      { label: 'Settings', href: '#settings-divider', icon: <FiSettings className="w-3.5 h-3.5" />, moduleKey: 'assets', isDivider: true },
+   694→      { label: 'Asset Settings', href: '/assets/settings', icon: <FiSettings className="w-4 h-4" />, moduleKey: 'assets', isNew: true },
+   695→
+   696→      // ── Reports ──
+   697→      { label: 'Reports', href: '#reports-divider', icon: <FiFileText className="w-3.5 h-3.5" />, moduleKey: 'assets', isDivider: true },
+   698→      { label: 'Asset Reports', href: '/assets/reports', icon: <FiFileText className="w-4 h-4" />, moduleKey: 'assets', isNew: true },
+   699→    ],
+   700→  },
+   701→
+   702→  // ─── 14a. ACCOUNTS & FINANCE MODULE ───
+   703→  {
+   704→    key: 'accounts',
+   705→    label: 'Accounts & Finance',
+   706→    sectionIcon: FiCreditCard,
+   707→    sectionColor: C.accounts,
+   708→    description: 'Accounting, invoicing & financial operations',
+   709→    dashboardTabs: [
+   710→      { label: 'Overview', key: 'overview', icon: <FiGrid className="w-4 h-4" /> },
+   711→      { label: 'Reports', key: 'reports', icon: <FiFileText className="w-4 h-4" />, isNew: true },
+   712→    ],
+   713→    items: [
+   714→      { label: 'Accounts Dashboard', href: '/accounts', icon: <FiGrid className="w-4 h-4" />, isNew: true },
+   715→
+   716→      // ── Accounting ──
+   717→      { label: 'Accounting', href: '#accounting-divider', icon: <FiLayers className="w-3.5 h-3.5" />, isDivider: true },
+   718→      { label: 'Chart of Accounts', href: '/accounts/chart-of-accounts', icon: <FiLayers className="w-4 h-4" />, isNew: true },
+   719→      { label: 'Journal Entries', href: '/accounts/journal-entries', icon: <FiEdit3 className="w-4 h-4" />, isNew: true },
+   720→
+   721→      // ── Payables & Receivables ──
+   722→      { label: 'Payables & Receivables', href: '#payables-divider', icon: <FiDollarSign className="w-3.5 h-3.5" />, isDivider: true },
+   723→      { label: 'Invoices', href: '/accounts/invoices', icon: <FiFileText className="w-4 h-4" />, isNew: true },
+   724→      { label: 'Bills', href: '/accounts/bills', icon: <FiDollarSign className="w-4 h-4" />, isNew: true },
+   725→
+   726→      // ── Banking ──
+   727→      { label: 'Banking', href: '#banking-divider', icon: <FiCreditCard className="w-3.5 h-3.5" />, isDivider: true },
+   728→      { label: 'Bank Reconciliation', href: '/accounts/bank-reconciliation', icon: <FiCreditCard className="w-4 h-4" />, isNew: true },
+   729→
+   730→      // ── Settings ──
+   731→      { label: 'Settings', href: '#settings-divider', icon: <FiSettings className="w-3.5 h-3.5" />, isDivider: true },
+   732→      { label: 'Accounts Settings', href: '/accounts/settings', icon: <FiSettings className="w-4 h-4" />, isNew: true },
+   733→
+   734→      // ── Reports ──
+   735→      { label: 'Reports', href: '#reports-divider', icon: <FiFileText className="w-3.5 h-3.5" />, isDivider: true },
+   736→      { label: 'Financial Reports', href: '/accounts/reports', icon: <FiFileText className="w-4 h-4" />, isNew: true },
+   737→    ],
+   738→  },
+   739→
+   740→  // ─── 14. CRM & SALES MODULE ───
+   741→  // Reports / Settings → dashboardTabs
+   742→  {
+   743→    key: 'crm',
+   744→    label: 'CRM & Sales',
+   745→    sectionIcon: FiTarget,
+   746→    sectionColor: C.crm,
+   747→    description: 'Customer relationships & sales pipeline',
+   748→    dashboardTabs: [
+   749→      { label: 'Overview', key: 'overview', icon: <FiGrid className="w-4 h-4" /> },
+   750→      { label: 'Reports', key: 'reports', icon: <FiFileText className="w-4 h-4" />, isNew: true },
+   751→      { label: 'Settings', key: 'settings', icon: <FiSettings className="w-4 h-4" />, isNew: true },
+   752→    ],
+   753→    items: [
+   754→      { label: 'CRM Dashboard', href: '/crm', icon: <FiGrid className="w-4 h-4" />, moduleKey: 'crm', isNew: true },
+   755→
+   756→      // ── Pipeline ──
+   757→      { label: 'Pipeline', href: '#pipeline-divider', icon: <FiTarget className="w-3.5 h-3.5" />, moduleKey: 'crm', isDivider: true },
+   758→      { label: 'Leads', href: '/crm/leads', icon: <FiUserPlus className="w-4 h-4" />, moduleKey: 'crm', isNew: true },
+   759→      { label: 'Contacts', href: '/crm/contacts', icon: <FiUsers className="w-4 h-4" />, moduleKey: 'crm', isNew: true },
+   760→      { label: 'Deals', href: '/crm/deals', icon: <FiBriefcase className="w-4 h-4" />, moduleKey: 'crm', isNew: true },
+   761→      { label: 'Activities', href: '/crm/activities', icon: <FiActivity className="w-4 h-4" />, moduleKey: 'crm', isNew: true },
+   762→
+   763→      // ── Settings ──
+   764→      { label: 'Settings', href: '#settings-divider', icon: <FiSettings className="w-3.5 h-3.5" />, moduleKey: 'crm', isDivider: true },
+   765→      { label: 'CRM Settings', href: '/crm/settings', icon: <FiSettings className="w-4 h-4" />, moduleKey: 'crm', isNew: true },
+   766→
+   767→      // ── Reports ──
+   768→      { label: 'Reports', href: '#reports-divider', icon: <FiFileText className="w-3.5 h-3.5" />, moduleKey: 'crm', isDivider: true },
+   769→      { label: 'CRM Reports', href: '/crm/reports', icon: <FiFileText className="w-4 h-4" />, moduleKey: 'crm', isNew: true },
+   770→    ],
+   771→  },
+   772→
+   773→  // ─── 15. EXTERNAL RELATIONS MODULE ───
+   774→  // Reports → dashboardTabs
+   775→  {
+   776→    key: 'external',
+   777→    label: 'External Relations',
+   778→    sectionIcon: FiGlobe,
+   779→    sectionColor: C.external,
+   780→    description: 'Clients, vendors & procurement',
+   781→    dashboardTabs: [
+   782→      { label: 'Overview', key: 'overview', icon: <FiGrid className="w-4 h-4" /> },
+   783→      { label: 'Reports', key: 'reports', icon: <FiFileText className="w-4 h-4" />, isNew: true },
+   784→    ],
+   785→    items: [
+   786→      { label: 'External Dashboard', href: '/clients', icon: <FiGrid className="w-4 h-4" />, moduleKey: 'company', isNew: true },
+   787→
+   788→      // ── Clients ──
+   789→      { label: 'Clients', href: '#clients-divider', icon: <FiGlobe className="w-3.5 h-3.5" />, moduleKey: 'company', isDivider: true },
+   790→      { label: 'Clients', href: '/clients/list', icon: <FiGlobe className="w-4 h-4" />, moduleKey: 'company' },
+   791→      { label: 'SOWs', href: '/clients/sow', icon: <FiFileText className="w-4 h-4" />, moduleKey: 'company', isNew: true },
+   792→      { label: 'Client Insights', href: '/clients/insights', icon: <FiTrendingUp className="w-4 h-4" />, moduleKey: 'company', isNew: true },
+   793→
+   794→      // ── Vendors ──
+   795→      { label: 'Vendors', href: '#vendors-divider', icon: <FiTruck className="w-3.5 h-3.5" />, moduleKey: 'company', isDivider: true },
+   796→      { label: 'BGV Vendors', href: '/vendor-management/vendors', icon: <FiShield className="w-4 h-4" />, moduleKey: 'company', isNew: true },
+   797→      { label: 'Vendor Compliance', href: '/vendors/compliance', icon: <FiShield className="w-4 h-4" />, moduleKey: 'company', isNew: true },
+   798→      { label: 'Purchase Orders', href: '/purchase-orders', icon: <FiCreditCard className="w-4 h-4" />, moduleKey: 'company', isNew: true },
+   799→      { label: 'Vendor Invoices', href: '/vendor-invoices', icon: <FiDollarSign className="w-4 h-4" />, moduleKey: 'company', isNew: true },
+   800→
+   801→      // ── Settings ──
+   802→      { label: 'Settings', href: '#settings-divider', icon: <FiSettings className="w-3.5 h-3.5" />, moduleKey: 'company', isDivider: true },
+   803→      { label: 'External Settings', href: '/clients/settings', icon: <FiSettings className="w-4 h-4" />, moduleKey: 'company', isNew: true },
+   804→      { label: 'Company Settings', href: '/company/settings', icon: <FiDatabase className="w-4 h-4" />, moduleKey: 'company', roles: ['super_admin', 'tenant_admin', 'admin'], isNew: true },
+   805→      { label: 'Policy', href: '/company/policies', icon: <FiFileText className="w-3.5 h-3.5" />, moduleKey: 'company', roles: ['super_admin', 'tenant_admin', 'admin'] },
+   806→
+   807→      // ── Reports ──
+   808→      { label: 'Reports', href: '#reports-divider', icon: <FiFileText className="w-3.5 h-3.5" />, moduleKey: 'company', isDivider: true },
+   809→      { label: 'External Reports', href: '/clients/reports', icon: <FiFileText className="w-4 h-4" />, moduleKey: 'company', isNew: true },
+   810→    ],
+   811→  },
+   812→
+   813→  // ─── 16. MARKETPLACE & WELLNESS MODULE ───
+   814→  {
+   815→    key: 'marketplace',
+   816→    label: 'Marketplace & Wellness',
+   817→    sectionIcon: FiShoppingBag,
+   818→    sectionColor: C.marketplace,
+   819→    description: 'Benefits, perks & financial wellness',
+   820→    dashboardTabs: [
+   821→      { label: 'Overview', key: 'overview', icon: <FiGrid className="w-4 h-4" /> },
+   822→      { label: 'Reports', key: 'reports', icon: <FiFileText className="w-4 h-4" />, isNew: true },
+   823→    ],
+   824→    items: [
+   825→      { label: 'Marketplace Hub', href: '/marketplace', icon: <FiGrid className="w-4 h-4" />, isNew: true },
+   826→      { label: 'My Wallet', href: '/marketplace/wallet', icon: <FiCreditCard className="w-4 h-4" />, isNew: true },
+   827→      { label: 'Corporate Catalog', href: '/marketplace/catalog', icon: <FiShoppingCart className="w-4 h-4" />, isNew: true },
+   828→      { label: 'Insurance Top-Up', href: '/marketplace/insurance', icon: <FiShield className="w-4 h-4" />, isNew: true },
+   829→      { label: 'Earned Wage Access', href: '/marketplace/ewa', icon: <FiDollarSign className="w-4 h-4" />, isNew: true },
+   830→      { label: 'Loan Marketplace', href: '/marketplace/loans', icon: <FiBriefcase className="w-4 h-4" />, isNew: true },
+   831→      { label: 'Gifting & Rewards', href: '/marketplace/gifting', icon: <FiGift className="w-4 h-4" />, isNew: true },
+   832→      { label: 'AI Insights', href: '/marketplace/insights', icon: <FiTrendingUp className="w-4 h-4" />, isNew: true },
+   833→    ],
+   834→  },
+   835→
+   836→  // ─── 17. SUPPORT & AI MODULE ───
+   837→  // Reports → dashboardTabs
+   838→  {
+   839→    key: 'support',
+   840→    label: 'Support & AI',
+   841→    sectionIcon: FiHelpCircle,
+   842→    sectionColor: C.support,
+   843→    description: 'Helpdesk, AI assistant & grievance handling',
+   844→    dashboardTabs: [
+   845→      { label: 'Overview', key: 'overview', icon: <FiGrid className="w-4 h-4" /> },
+   846→      { label: 'Reports', key: 'reports', icon: <FiFileText className="w-4 h-4" />, isNew: true },
+   847→    ],
+   848→    items: [
+   849→      { label: 'Support Dashboard', href: '/helpdesk', icon: <FiGrid className="w-4 h-4" />, moduleKey: 'helpdesk', roles: ['super_admin', 'tenant_admin', 'admin', 'manager', 'employee'], isNew: true },
+   850→      { label: 'Helpdesk', href: '/helpdesk/tickets', icon: <FiHelpCircle className="w-4 h-4" />, moduleKey: 'helpdesk', roles: ['super_admin', 'tenant_admin', 'admin', 'manager', 'employee'] },
+   851→      { label: 'Grievances', href: '/grievances', icon: <FiAlertCircle className="w-4 h-4" />, moduleKey: 'grievances', roles: ['super_admin', 'tenant_admin', 'admin', 'manager'] },
+   852→      { label: 'AI Assistant', href: '/ai-assistant', icon: <FiCpu className="w-4 h-4" />, roles: ['super_admin', 'tenant_admin', 'admin', 'manager'] },
+   853→
+   854→      // ── Settings ──
+   855→      { label: 'Settings', href: '#settings-divider', icon: <FiSettings className="w-3.5 h-3.5" />, moduleKey: 'helpdesk', roles: ['super_admin', 'tenant_admin', 'admin'], isDivider: true },
+   856→      { label: 'Support Settings', href: '/helpdesk/settings', icon: <FiSettings className="w-4 h-4" />, moduleKey: 'helpdesk', roles: ['super_admin', 'tenant_admin', 'admin'], isNew: true },
+   857→
+   858→      // ── Reports ──
+   859→      { label: 'Reports', href: '#reports-divider', icon: <FiFileText className="w-3.5 h-3.5" />, moduleKey: 'helpdesk', roles: ['super_admin', 'tenant_admin', 'admin'], isDivider: true },
+   860→      { label: 'Support Reports', href: '/helpdesk/reports', icon: <FiFileText className="w-4 h-4" />, moduleKey: 'helpdesk', roles: ['super_admin', 'tenant_admin', 'admin'], isNew: true },
+   861→    ],
+   862→  },
+   863→
+   864→  // ─── 18. COLLABORATION MODULE ───
+   865→  {
+   866→    key: 'collaboration',
+   867→    label: 'Collaboration',
+   868→    sectionIcon: FiMessageCircle,
+   869→    sectionColor: C.collaboration,
+   870→    description: 'Communication, chat & file sharing',
+   871→    dashboardTabs: [
+   872→      { label: 'Overview', key: 'overview', icon: <FiGrid className="w-4 h-4" /> },
+   873→    ],
+   874→    items: [
+   875→      { label: 'Collaboration Hub', href: '/collaboration', icon: <FiGrid className="w-4 h-4" />, moduleKey: 'collaboration', isNew: true },
+   876→
+   877→      // ── Communication ──
+   878→      { label: 'Communication', href: '#comm-divider', icon: <FiMessageCircle className="w-3.5 h-3.5" />, isDivider: true },
+   879→      { label: 'Chat', href: '/collaboration/chat', icon: <FiMessageCircle className="w-4 h-4" />, moduleKey: 'collaboration', isNew: true },
+   880→      { label: 'Calls', href: '/collaboration/calls', icon: <FiVideo className="w-4 h-4" />, moduleKey: 'collaboration', isNew: true },
+   881→      { label: 'Calendar', href: '/calendar', icon: <FiCalendar className="w-4 h-4" />, moduleKey: 'collaboration', isNew: true },
+   882→      { label: 'Email', href: '/email', icon: <FiMail className="w-4 h-4" />, moduleKey: 'collaboration', isNew: true },
+   883→
+   884→      // ── Productivity ──
+   885→      { label: 'Productivity', href: '#productivity-divider', icon: <FiCheckSquare className="w-3.5 h-3.5" />, isDivider: true },
+   886→      { label: 'To Do', href: '/todo', icon: <FiCheckSquare className="w-4 h-4" />, moduleKey: 'collaboration', isNew: true },
+   887→      { label: 'Notes', href: '/notes', icon: <FiEdit3 className="w-4 h-4" />, moduleKey: 'collaboration', isNew: true },
+   888→      { label: 'Social Feed', href: '/social-feed', icon: <FiUsers className="w-4 h-4" />, moduleKey: 'collaboration', isNew: true },
+   889→      { label: 'File Manager', href: '/file-manager', icon: <FiFolder className="w-4 h-4" />, moduleKey: 'collaboration', isNew: true },
+   890→      { label: 'Kanban Board', href: '/kanban', icon: <FiLayers className="w-4 h-4" />, moduleKey: 'collaboration', isNew: true },
+   891→
+   892→      // ── Settings (admin-only: tenant SMTP + collaboration governance) ──
+   893→      { label: 'Settings', href: '#settings-divider', icon: <FiSettings className="w-3.5 h-3.5" />, isDivider: true },
+   894→      { label: 'Collaboration Settings', href: '/collaboration/settings', icon: <FiSettings className="w-4 h-4" />, moduleKey: 'collaboration', roles: ['super_admin', 'tenant_admin', 'admin'], isNew: true },
+   895→      { label: 'SMTP Email Config', href: '/settings?tab=smtp', icon: <FiMail className="w-4 h-4" />, moduleKey: 'collaboration', roles: ['super_admin', 'tenant_admin', 'admin'], isNew: true },
+   896→
+   897→      // ── Reports (admin-only: org-wide collaboration analytics) ──
+   898→      { label: 'Reports', href: '#reports-divider', icon: <FiFileText className="w-3.5 h-3.5" />, isDivider: true },
+   899→      { label: 'Collaboration Reports', href: '/collaboration/reports', icon: <FiFileText className="w-4 h-4" />, moduleKey: 'collaboration', roles: ['super_admin', 'tenant_admin', 'admin'], isNew: true },
+   900→    ],
+   901→  },
+   902→
+   903→  // ─── 19. KNOWLEDGE BASE MODULE ───
+   904→  {
+   905→    key: 'knowledge',
+   906→    label: 'Knowledge Base',
+   907→    sectionIcon: FiBookOpen,
+   908→    sectionColor: C.knowledge,
+   909→    description: 'Documentation & knowledge management',
+   910→    dashboardTabs: [
+   911→      { label: 'Overview', key: 'overview', icon: <FiGrid className="w-4 h-4" /> },
+   912→    ],
+   913→    items: [
+   914→      { label: 'Documentation Hub', href: '/docs', icon: <FiBookOpen className="w-4 h-4" />, moduleKey: 'docs', roles: ['super_admin', 'tenant_admin', 'admin', 'manager', 'employee'], isNew: true },
+   915→
+   916→      // ── Settings ──
+   917→      { label: 'Settings', href: '#settings-divider', icon: <FiSettings className="w-3.5 h-3.5" />, moduleKey: 'docs', roles: ['super_admin', 'tenant_admin', 'admin'], isDivider: true },
+   918→      { label: 'Knowledge Settings', href: '/docs/settings', icon: <FiSettings className="w-4 h-4" />, moduleKey: 'docs', roles: ['super_admin', 'tenant_admin', 'admin'], isNew: true },
+   919→
+   920→      // ── Reports ──
+   921→      { label: 'Reports', href: '#reports-divider', icon: <FiFileText className="w-3.5 h-3.5" />, moduleKey: 'docs', roles: ['super_admin', 'tenant_admin', 'admin'], isDivider: true },
+   922→      { label: 'Knowledge Reports', href: '/docs/reports', icon: <FiFileText className="w-4 h-4" />, moduleKey: 'docs', roles: ['super_admin', 'tenant_admin', 'admin'], isNew: true },
+   923→    ],
+   924→  },
+   925→
+   926→  // ─── 20. GOVERNANCE MODULE ───
+   927→  {
+   928→    key: 'governance',
+   929→    label: 'Governance',
+   930→    sectionIcon: FiSettings,
+   931→    sectionColor: C.governance,
+   932→    description: 'Workflows, analytics & system configuration',
+   933→    dashboardTabs: [
+   934→      { label: 'Overview', key: 'overview', icon: <FiGrid className="w-4 h-4" /> },
+   935→      { label: 'AI Insights', key: 'ai-insights', icon: <FiCpu className="w-4 h-4" />, isNew: true },
+   936→    ],
+   937→    items: [
+   938→      { label: 'Governance Dashboard', href: '/governance', icon: <FiGrid className="w-4 h-4" />, moduleKey: 'governance', isNew: true },
+   939→
+   940→      // ── Workflows ──
+   941→      { label: 'Workflows', href: '#workflows-divider', icon: <FiGitBranch className="w-3.5 h-3.5" />, moduleKey: 'settings', isDivider: true },
+   942→      { label: 'Workflows', href: '/workflows', icon: <FiGitBranch className="w-4 h-4" />, moduleKey: 'settings' },
+   943→      { label: 'Scheduled Reports', href: '/reports/schedules', icon: <FiClock className="w-4 h-4" />, isNew: true },
+   944→      { label: 'Notifications', href: '/notifications', icon: <FiBell className="w-4 h-4" /> },
+   945→      { label: 'Notification Center', href: '/notifications/center', icon: <FiZap className="w-4 h-4" />, isNew: true },
+   946→
+   947→      // ── Analytics ──
+   948→      { label: 'Analytics', href: '#analytics-divider', icon: <FiBarChart2 className="w-3.5 h-3.5" />, moduleKey: 'reports', isDivider: true },
+   949→      { label: 'Reports & Analytics', href: '/reports', icon: <FiBarChart2 className="w-4 h-4" />, moduleKey: 'reports' },
+   950→
+   951→      // ── Settings ──
+   952→      { label: 'Settings', href: '#settings-divider', icon: <FiSettings className="w-3.5 h-3.5" />, moduleKey: 'settings', isDivider: true },
+   953→      { label: 'Settings & Configuration', href: '/settings', icon: <FiSettings className="w-4 h-4" />, moduleKey: 'settings' },
+   954→
+   955→      // ── Reports ──
+   956→      { label: 'Reports', href: '#reports-divider', icon: <FiFileText className="w-3.5 h-3.5" />, moduleKey: 'governance', isDivider: true },
+   957→      { label: 'Governance Reports', href: '/governance/reports', icon: <FiFileText className="w-4 h-4" />, moduleKey: 'governance', isNew: true },
+   958→    ],
+   959→  },
+   960→];
+   961→
+   962→// ─── Pinned items always visible at the top of the sidebar ───
+   963→export const PINNED_ITEMS: NavItem[] = [
+   964→  { label: 'Home', href: '/home', icon: <FiHome className="w-5 h-5" />, roles: ['super_admin', 'tenant_admin', 'admin', 'manager', 'employee'] },
+   965→  { label: 'Dashboard', href: '/dashboard', icon: <FiGrid className="w-5 h-5" />, moduleKey: 'dashboard' },
+   966→  { label: 'Modules', href: '/modules', icon: <FiGrid className="w-5 h-5" />, roles: ['super_admin', 'tenant_admin', 'admin', 'manager', 'employee'] },
+   967→];
+   968→
+   969→// Routes where no module is auto-selected in the sidebar
+   970→export const PICKER_ROUTES = ['/', '/home', '/dashboard', '/dashboards', '/modules'];
+   971→
+   972→// ─── Module groups for the Modules page ───
+   973→export const MODULE_GROUPS: ModuleGroup[] = [
+   974→  {
+   975→    groupLabel: 'Administration',
+   976→    groupDescription: 'Platform & tenant management',
+   977→    groupIcon: FiShield,
+   978→    sections: navSections.filter(s => ['super-admin', 'tenant'].includes(s.key)),
+   979→  },
+   980→  {
+   981→    groupLabel: 'Organization',
+   982→    groupDescription: 'Company & workforce management',
+   983→    groupIcon: FiBriefcase,
+   984→    sections: navSections.filter(s => ['company', 'employees'].includes(s.key)),
+   985→  },
+   986→  {
+   987→    groupLabel: 'Time & Leave',
+   988→    groupDescription: 'Attendance, leave & time tracking',
+   989→    groupIcon: FiClock,
+   990→    sections: navSections.filter(s => ['attendance', 'leave'].includes(s.key)),
+   991→  },
+   992→  {
+   993→    groupLabel: 'Compensation',
+   994→    groupDescription: 'Payroll, appraisal & performance',
+   995→    groupIcon: FiDollarSign,
+   996→    sections: navSections.filter(s => ['payroll', 'appraisal'].includes(s.key)),
+   997→  },
+   998→  {
+   999→    groupLabel: 'Talent',
+  1000→    groupDescription: 'Recruitment, onboarding, preboarding, vendor mgmt & learning',
+  1001→    groupIcon: FiUserPlus,
+  1002→    sections: navSections.filter(s => ['recruitment', 'onboarding', 'preboarding', 'vendor-management', 'learning'].includes(s.key)),
+  1003→  },
+  1004→  {
+  1005→    groupLabel: 'Operations',
+  1006→    groupDescription: 'Projects, travel, expenses & assets',
+  1007→    groupIcon: FiFolder,
+  1008→    sections: navSections.filter(s => ['project', 'travel-expense', 'assets', 'accounts'].includes(s.key)),
+  1009→  },
+  1010→  {
+  1011→    groupLabel: 'Business',
+  1012→    groupDescription: 'CRM, sales & external relations',
+  1013→    groupIcon: FiTarget,
+  1014→    sections: navSections.filter(s => ['crm', 'external', 'marketplace'].includes(s.key)),
+  1015→  },
+  1016→  {
+  1017→    groupLabel: 'Support & Intelligence',
+  1018→    groupDescription: 'Helpdesk, AI, collaboration & knowledge',
+  1019→    groupIcon: FiHelpCircle,
+  1020→    sections: navSections.filter(s => ['support', 'collaboration', 'knowledge'].includes(s.key)),
+  1021→  },
+  1022→  {
+  1023→    groupLabel: 'Governance',
+  1024→    groupDescription: 'Workflows, reports & system settings',
+  1025→    groupIcon: FiSettings,
+  1026→    sections: navSections.filter(s => ['governance'].includes(s.key)),
+  1027→  },
+  1028→];
+  1029→
