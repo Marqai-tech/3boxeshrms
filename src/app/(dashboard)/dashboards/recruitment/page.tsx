@@ -7,7 +7,7 @@ import {
   FiUserCheck, FiTrendingUp, FiPieChart,
   FiPlus, FiUsers, FiEye, FiLayers, FiSend,
   FiBarChart2, FiChevronRight, FiVideo, FiPhone,
-  FiMapPin, FiStar, FiUserPlus, FiGrid, FiSettings,
+  FiMapPin, FiStar, FiUserPlus, FiGrid,
 } from 'react-icons/fi';
 import ModuleDashboardShell, { DashboardTabConfig } from '@/components/ModuleDashboardShell';
 import {
@@ -21,7 +21,6 @@ import { useCompanyContextStore } from '@/store/companyContextStore';
 import {
   Panel, StatCard, StatSkeleton,
 } from '@/components/dashboard/smarthr-widgets';
-import { BackButton } from '@/components/hrms/BackButton';
 
 /* ═══════════════ helpers ═══════════════ */
 
@@ -84,13 +83,15 @@ const STAT_ACCENTS: Record<string, { bg: string; ring: string }> = {
 };
 
 const QUICK_ACTIONS = [
-  // All actions route to the NEW-build recruitment screens (Recruitment module
-  // tab screens), never the retired standalone pages.
+  // Task 190 — map to the NEW build screens (same query-param views the
+  // sidebar uses), not the old standalone pages:
+  //   Post New Job        → Create Jobs (single jobs tab)
+  //   Review Applications → Find Candidates / applications view
   { label: 'Post New Job', icon: FiPlus, color: COLORS.indigo, href: '/recruitment?tab=jobs&single=jobs' },
-  { label: 'Schedule Interview', icon: FiCalendar, color: COLORS.emerald, href: '/interviews' },
+  { label: 'Schedule Interview', icon: FiCalendar, color: COLORS.emerald, href: '/schedule-interview' },
   { label: 'Review Applications', icon: FiEye, color: COLORS.amber, href: '/recruitment?tab=candidates&single=candidates' },
   { label: 'Talent Pool', icon: FiUsers, color: COLORS.pink, href: '/recruitment/talent-pool' },
-  { label: 'Offer Management', icon: FiSend, color: COLORS.cyan, href: '/offers/dashboard' },
+  { label: 'Offer Management', icon: FiSend, color: COLORS.cyan, href: '/offers' },
   { label: 'Analytics', icon: FiBarChart2, color: COLORS.violet, href: '/recruitment/analytics' },
 ];
 
@@ -257,16 +258,12 @@ function InterviewTypeBadge({ type }: { type: string }) {
 
 /* ── Placeholder Tabs ── */
 
-/* User request: the top tab strip must contain ONLY Overview — the Reports
-   and Settings placeholder tabs (and their placeholder screens) are removed. */
 const recruitmentTabs: DashboardTabConfig[] = [
   { label: 'Overview', key: 'overview', icon: <FiGrid className="w-4 h-4" /> },
 ];
 
 function RecruitmentPageContent() {
   return (
-    <>
-      <BackButton fallbackHref="/recruitment" />
     <ModuleDashboardShell
       moduleKey="recruitment"
       moduleLabel="Recruitment"
@@ -277,7 +274,6 @@ function RecruitmentPageContent() {
       tabs={recruitmentTabs}
       overviewContent={<RecruitmentContent />}
     />
-    </>
   );
 }
 
@@ -386,9 +382,9 @@ function RecruitmentContent() {
   return (
     <div className="space-y-6 pb-8">
 
-      {/* User request: the top chip area (company name + year-quarter pills)
-          is removed — the dashboard opens directly with the KPI cards. */}
-
+      {/* Task 190 — the company/quarter chip row that used to sit here was
+          removed (redundant with the shell banner). The shell already renders
+          the SmartHR banner + DateChip on every tab. */}
       {/* ═══════ Stat Cards — shared SmartHR StatCard (Task 156-b) ═══════ */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
         {loading
@@ -609,9 +605,7 @@ function RecruitmentContent() {
                 </div>
               }
             >
-              {/* User request: no internal scrolling — the card grows with its
-                  content and the page scrolls normally. */}
-              <div className="space-y-3">
+              <div className="space-y-3 max-h-[340px] overflow-y-auto pr-1">
                 {upcomingInterviews.length === 0 ? (
                   <div className="py-8 text-center text-sm text-thb-text-muted">No upcoming interviews scheduled.</div>
                 ) : upcomingInterviews.map((interview) => {

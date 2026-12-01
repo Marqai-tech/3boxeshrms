@@ -1338,6 +1338,17 @@ export async function DELETE(
         data: { status: 'terminated', employeeStatus: 'terminated' },
       });
 
+      // 2026-11 email cascade fix: terminating an employee must free their
+      // email address for reuse (candidate registration was permanently
+      // blocked by the still-existing User row). Deactivate the linked User
+      // account; the register route ignores inactive users and terminated
+      // employees, so the address becomes available immediately.
+      if (existingEmployee.userId) {
+        try {
+          await db.user.update({ where: { id: existingEmployee.userId }, data: { status: 'inactive' } });
+        } catch { /* user may already be gone — non-fatal */ }
+      }
+
       try {
         const token = getTokenFromHeaders(request);
         if (token) {

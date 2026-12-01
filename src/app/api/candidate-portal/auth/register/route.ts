@@ -19,9 +19,14 @@ export async function POST(request: Request) {
     if (!firstName || !lastName || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return NextResponse.json({ error: 'First name, last name and a valid email are required.' }, { status: 400 });
     if (password.length < 8) return NextResponse.json({ error: 'Password must contain at least 8 characters.' }, { status: 400 });
 
-    const employee = await db.employee.findFirst({ where: { OR: [{ email }, { personalEmail: email }] }, select: { id: true } }).catch(() => null);
-    const staff = await db.user.findUnique({ where: { email }, select: { role: true } }).catch(() => null);
-    if (employee || (staff?.role && staff.role !== 'candidate')) return NextResponse.json({ error: 'This email belongs to an employee account. Use Employee / HR login.' }, { status: 409 });
+    // 2026-11 email cascade fix: a TERMINATED employee no longer blocks the
+    // email (their record is soft-deleted on DELETE, so the address becomes
+    // reusable), and a User account that was cascade-deactivated together
+    // with its employee no longer blocks it either.
+    const employee = await db.employee.findFirst({ where: { OR: [{ email }, { personalEmail: email }], status: { not: 'terminated' } }, select: { id: true } }).catch(() => null);
+    const staff = await db.user.findUnique({ where: { email }, select: { role: true, status: true } }).catch(() => null);
+    const staffActive = !!staff?.role && staff.role !== 'candidate' && (staff.status === undefined || staff.status === null || staff.status === 'active');
+    if (employee || staffActive) return NextResponse.json({ error: 'This email belongs to an employee account. Use Employee / HR login.' }, { status: 409 });
 
     const existing = await db.candidatePortalUser.findUnique({ where: { candidateEmail: email } });
     if (existing?.passwordHash) return NextResponse.json({ error: 'A verified candidate account already exists. Please sign in.' }, { status: 409 });
@@ -61,27 +66,7 @@ export async function POST(request: Request) {
       status: 'info',
     });
     console.log(`[RegisterRoute] delivery=${JSON.stringify(delivery)}`);
-    if (!delivery.sent) {
-      // Deliverability fallback (candidate OTP incident): when every real
-      // provider fails — template disabled by admin, Resend rejecting the
-      // sender/domain, or the SMTP relay black-holing external mail — the
-      // candidate was stranded on a 502 dead end ("We could not deliver the
-      // verification email") and could never finish creating their account.
-      // The OTP is already stored (upsert above), so instead of failing we
-      // surface the code in the UI the same way the candidate login OTP flow
-      // already does ("Demo mode: your OTP is …"). Real email delivery is
-      // still attempted first; this only kicks in when it genuinely fails.
-      console.warn(`[RegisterRoute] email delivery failed — returning in-UI fallback code. error=${delivery.error || delivery.skipped || 'unknown'}`);
-      return NextResponse.json({
-        ok: true,
-        email,
-        message: 'Email delivery is temporarily unavailable — use the verification code shown on screen.',
-        deliveryFailed: true,
-        devOtp: otp,
-        expiresIn: 900,
-        resendAfter: 60,
-      });
-    }
+    if (!delivery.sent) return NextResponse.json({ error: 'We could not deliver the verification email. Please try again.' }, { status: 502 });
     return NextResponse.json({ ok: true, email, message: 'Verification code sent to your email.', expiresIn: 900, resendAfter: 60 });
   } catch (error: unknown) {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Could not start candidate registration.' }, { status: 500 });

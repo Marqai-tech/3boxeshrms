@@ -1,17 +1,15 @@
 'use client';
 
-import { useEffect, useState, useCallback, useMemo } from 'react';
+import { useEffect, useState, useCallback, useMemo, Fragment, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import Link from 'next/link';
 import {
   FiPlus, FiX, FiCheck, FiXCircle, FiAlertCircle, FiEdit2, FiTrash2,
   FiArrowLeft, FiRotateCcw, FiClock, FiSearch, FiBriefcase, FiCalendar,
-  FiFileText, FiUsers, FiUser, FiDollarSign, FiLayers, FiExternalLink, FiCheckCircle, FiVolume2, FiMapPin,
+  FiFileText, FiUsers, FiUser, FiDollarSign, FiLayers, FiExternalLink, FiCheckCircle, FiHome, FiVolume2, FiClipboard,
 } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 import { useAuthStore } from '@/store/authStore';
 import { useCompanyContextStore } from '@/store/companyContextStore';
-import { BackButton } from '@/components/hrms/BackButton';
 
 function getAuthHeaders() {
   const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
@@ -19,8 +17,11 @@ function getAuthHeaders() {
 }
 
 interface Requisition {
-  id: string; requisitionId: string; positionType: string; numberOfOpenings: number; employmentType: string; priority: string; approvalStatus: string; status: string; skillsRequired: string | null; experienceRequired: string | null; qualification: string | null; salaryBudget: string | null; expectedJoiningDate: string | null; interviewPlan?: string | null; companyId?: string; hiringManagerId?: string; positionTitle?: string; branchId?: string | null; branch?: { id: string; name: string } | null; grade?: string | null; shiftTimings?: string | null;
+  id: string; requisitionId: string; positionType: string; numberOfOpenings: number; employmentType: string; priority: string; approvalStatus: string; status: string; skillsRequired: string | null; experienceRequired: string | null; qualification: string | null; salaryBudget: string | null; expectedJoiningDate: string | null; interviewPlan?: string | null; companyId?: string; hiringManagerId?: string; positionTitle?: string;
+  grade?: string | null;
   department?: { id?: string; name: string } | null; designation?: { id?: string; title: string } | null;
+  branch?: { id: string; name: string; city?: string | null } | null;
+  shift?: { id: string; name: string; startTime: string; endTime: string } | null;
 }
 
 interface ApprovalHistoryEntry {
@@ -32,7 +33,10 @@ const HR_ROLES = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'co
 const FINANCE_ROLES = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'finance_admin'];
 
 const initialForm = {
-  departmentId: '', designationId: '', positionTitle: '', positionType: 'new', numberOfOpenings: 1, branchId: '', grade: '', shiftTimings: '', employmentType: 'full-time', skillsRequired: '', experienceRequired: '', qualification: '', salaryBudget: '', priority: 'medium', expectedJoiningDate: '', reason: '', interviewPlan: JSON.stringify([{ sequence: 1, name: 'Technical Round 1', type: 'technical' }, { sequence: 2, name: 'HR Round', type: 'hr' }], null, 2),
+  departmentId: '', designationId: '', positionTitle: '', positionType: 'new', numberOfOpenings: 1, employmentType: 'full-time', skillsRequired: '', experienceRequired: '', qualification: '', salaryBudget: '', priority: 'medium', expectedJoiningDate: '', reason: '',
+  // 2026-11 requisition redesign — company-module sourced fields
+  branchId: '', grade: '', shiftId: '',
+  interviewPlan: JSON.stringify([{ sequence: 1, name: 'Technical Round 1', type: 'technical' }, { sequence: 2, name: 'HR Round', type: 'hr' }], null, 2),
 };
 
 type InterviewPlanRow = { name: string; type: 'technical' | 'hr' | 'ai' | 'client' };
@@ -59,31 +63,13 @@ function getApprovalLabel(status: string): string {
   return map[status] || status;
 }
 
-// Short status label for the narrow list column — full label shown via tooltip.
-function getApprovalShortLabel(status: string): string {
-  if (/^tier_\d+_approved$/.test(status)) {
-    const n = status.match(/^tier_(\d+)_approved$/)?.[1];
-    return `Tier ${n} OK`;
-  }
-  const map: Record<string, string> = {
-    draft: 'Draft',
-    pending: 'Pending',
-    manager_approved: 'Manager OK',
-    hr_approved: 'In Review',
-    budget_approved: 'Approved',
-    rejected: 'Rejected',
-    returned: 'Returned',
-  };
-  return map[status] || getApprovalLabel(status);
-}
-
 function getApprovalBadge(status: string) {
   const map: Record<string, string> = {
-    draft: 'inline-flex items-center whitespace-nowrap rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600',
-    pending: 'inline-flex items-center whitespace-nowrap rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-700',
-    hr_approved: 'inline-flex items-center whitespace-nowrap rounded-md bg-blue-100 px-2 py-0.5 text-[10px] font-semibold text-blue-700',
-    budget_approved: 'inline-flex items-center whitespace-nowrap rounded-md bg-green-100 px-2 py-0.5 text-[10px] font-semibold text-green-700',
-    rejected: 'inline-flex items-center whitespace-nowrap rounded-md bg-red-100 px-2 py-0.5 text-[10px] font-semibold text-red-700',
+    draft: 'inline-flex items-center rounded-md bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600',
+    pending: 'inline-flex items-center rounded-md bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-700',
+    hr_approved: 'inline-flex items-center rounded-md bg-blue-100 px-2.5 py-1 text-xs font-semibold text-blue-700',
+    budget_approved: 'inline-flex items-center rounded-md bg-green-100 px-2.5 py-1 text-xs font-semibold text-green-700',
+    rejected: 'inline-flex items-center rounded-md bg-red-100 px-2.5 py-1 text-xs font-semibold text-red-700',
     returned: 'inline-flex items-center rounded-md bg-green-100 px-2.5 py-1 text-xs font-semibold text-green-700',
   };
   return map[status] || 'inline-flex items-center rounded-md bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600';
@@ -91,10 +77,10 @@ function getApprovalBadge(status: string) {
 
 function getPriorityBadge(priority: string) {
   const map: Record<string, string> = {
-    low: 'inline-flex items-center whitespace-nowrap rounded-md bg-green-100 px-2 py-0.5 text-[10px] font-semibold text-green-700',
-    medium: 'inline-flex items-center whitespace-nowrap rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-700',
-    high: 'inline-flex items-center whitespace-nowrap rounded-md bg-red-100 px-2 py-0.5 text-[10px] font-semibold text-red-700',
-    critical: 'inline-flex items-center whitespace-nowrap rounded-md bg-red-100 px-2 py-0.5 text-[10px] font-semibold text-red-700',
+    low: 'inline-flex items-center rounded-md bg-green-100 px-2.5 py-1 text-xs font-semibold text-green-700',
+    medium: 'inline-flex items-center rounded-md bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-700',
+    high: 'inline-flex items-center rounded-md bg-red-100 px-2.5 py-1 text-xs font-semibold text-red-700',
+    critical: 'inline-flex items-center rounded-md bg-red-100 px-2.5 py-1 text-xs font-semibold text-red-700',
   };
   return map[priority] || 'inline-flex items-center rounded-md bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600';
 }
@@ -111,20 +97,19 @@ function getStatusBadge(status: string) {
 }
 
 // Detail mini-stat tile per the mock: white card, hairline border, small
-// colored icon on top, gray label, bold value. Values wrap instead of
-// truncate — no wording may ever be cropped/hidden (user requirement).
+// colored icon on top, gray label, bold value.
 function StatTile({ label, value, icon }: { label: string; value: string; icon: React.ReactNode }) {
   return (
-    <div className="min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2.5">
-      <span className="flex h-5 items-center">{icon}</span>
-      <p className="mt-1 text-xs text-slate-500">{label}</p>
-      <p className="mt-0.5 break-words text-sm font-bold text-slate-900">{value}</p>
+    <div className="min-w-0 rounded-lg border border-thb-border bg-white px-3 py-2">
+      <span className="flex h-4 items-center">{icon}</span>
+      <p className="mt-0.5 text-xs text-slate-500">{label}</p>
+      <p className="mt-px break-words text-sm font-bold text-slate-900" title={value}>{value}</p>
     </div>
   );
 }
 
 function DetailField({ label, value, capitalize = false }: { label: string; value: string; capitalize?: boolean }) {
-  return <div className="min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2.5"><p className="text-xs text-slate-500">{label}</p><p className={`mt-0.5 break-words text-sm font-semibold text-slate-800 ${capitalize ? 'capitalize' : ''}`}>{value}</p></div>;
+  return <div className="min-w-0 rounded-lg border border-thb-border bg-white px-3 py-2"><p className="text-xs text-slate-500">{label}</p><p className={`mt-px break-words text-sm font-semibold text-thb-text-primary ${capitalize ? 'capitalize' : ''}`}>{value}</p></div>;
 }
 
 // Vertical approval timeline: pick the most relevant history entry for a
@@ -165,14 +150,25 @@ function composeSalaryRange(min: string, max: string): string {
   if (a && b) return `${a}-${b}`;
   return a || b;
 }
-const INPUT_CLS = 'h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-green-500 focus:ring-2 focus:ring-green-500/15 disabled:bg-slate-50 disabled:text-slate-400 disabled:cursor-not-allowed';
-const LABEL_CLS = 'text-sm font-medium text-slate-600';
-const BADGE = 'inline-flex h-7 items-center rounded-md px-2.5 text-xs font-semibold';
-// Employee-module action button style — used by every detail-panel action so
-// wording is never cropped and buttons never overlap (they wrap on narrow screens).
-const ACTION_BTN_CLS = 'inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-4 py-2.5 text-sm font-bold shadow-sm transition';
+const INPUT_CLS = 'w-full rounded-lg border border-thb-border bg-white px-3 py-2 text-sm text-thb-text-primary outline-none transition placeholder:text-thb-text-muted focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-400 disabled:bg-slate-50 disabled:text-thb-text-muted disabled:cursor-not-allowed';
+const BADGE = 'inline-flex h-6 items-center rounded-md px-2 text-xs font-semibold';
+
 export default function RequisitionsPage() {
+  // Sidebar-driven navigation (2026-11: the module's inner left rail was
+  // removed — the global sidebar's "Requisition Form" / "Requisitions"
+  // sub-tabs are the only navigation). ?view=form opens the form; plain
+  // /requisitions shows the list. Keyed on useSearchParams so the sub-tab
+  // works even when the page is already mounted (same route, no remount).
+  return (
+    <Suspense fallback={<div className="p-6 text-xs text-slate-400">Loading…</div>}>
+      <RequisitionsInner />
+    </Suspense>
+  );
+}
+
+function RequisitionsInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { user } = useAuthStore();
   // C-30: company context store — single source of truth for which
   // company the user is operating in (their own company for non-admins,
@@ -184,6 +180,13 @@ export default function RequisitionsPage() {
   const isFinance = FINANCE_ROLES.includes(userRole);
 
   const [requisitions, setRequisitions] = useState<Requisition[]>([]);
+  // 2026-11: the tenant's configured requisition approval chain, resolved
+  // server-side (Approval Chain Settings). Drives the Approval Path strip on
+  // the form and the detail timeline — fully dynamic, never hardcoded.
+  const [wfTiers, setWfTiers] = useState<Array<{ tier: number; approverType?: string; label?: string }>>([
+    { tier: 1, approverType: 'hr_admin', label: 'HR Approval' },
+    { tier: 2, approverType: 'finance', label: 'Finance Approval' },
+  ]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -193,49 +196,41 @@ export default function RequisitionsPage() {
   const [viewingId, setViewingId] = useState<string | null>(null);
   const [approvalHistory, setApprovalHistory] = useState<ApprovalHistoryEntry[]>([]);
   const [form, setForm] = useState(initialForm);
-  // Company-module master data for the new form fields:
-  //   Location → Company → Branches,  Shift Timings → Company → Shifts,
-  //   Grade → Designation levels (company module). Budget auto-fills from the
-  //   designation's salary band. All fetched in fetchDeptDesignations below.
-  const [branches, setBranches] = useState<Array<{ id: string; name: string; city?: string | null }>>([]);
-  const [shifts, setShifts] = useState<Array<{ id: string; name: string; startTime?: string | null; endTime?: string | null }>>([]);
+  const [salaryMin, setSalaryMin] = useState('');
+  const [salaryMax, setSalaryMax] = useState('');
   const [skillChips, setSkillChips] = useState<string[]>([]);
   const [skillInput, setSkillInput] = useState('');
   const [search, setSearch] = useState('');
   const [activeTab, setActiveTab] = useState<'requisitions' | 'approvals'>('requisitions');
-  // Switching tabs must reset the list filter — a stale "Approved" filter
-  // from the Requisitions tab previously made My Approvals look broken
-  // (the intersection filtered out every pending row).
-  const switchTab = (tab: 'requisitions' | 'approvals') => {
-    setActiveTab(tab);
-    setListFilter('all');
-    // With the "Back to list" button removed (user request), clicking a tab is
-    // the way back — always exit any open requisition detail.
-    setViewingId(null);
-  };
   const [showFullDetails, setShowFullDetails] = useState(false);
   const [listFilter, setListFilter] = useState<'all' | 'action' | 'pending' | 'draft' | 'approved' | 'rejected'>('all');
+  // 2026-11 requisition redesign — full-screen detail view (click a requisition
+  // in the list → ONLY that requisition fills the screen; Back returns to the list).
+  const [detailOpen, setDetailOpen] = useState(false);
+  // Company-module master data for the redesign dropdowns (all scoped to the
+  // effective company via the company context store):
+  // Location → Branch, Shift timings → Shift, Grade → SalaryStructure names.
+  const [branches, setBranches] = useState<Array<{ id: string; name: string; city?: string | null }>>([]);
+  const [shifts, setShifts] = useState<Array<{ id: string; name: string; startTime: string; endTime: string }>>([]);
+  const [salaryStructures, setSalaryStructures] = useState<Array<{ id: string; name: string }>>([]);
 
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get('new') === '1') {
+    const view = searchParams.get('view');
+    if (searchParams.get('new') === '1' || view === 'form') {
       setEditingId(null);
       setForm(initialForm);
+      setSkillChips([]); setSkillInput(''); setSalaryMin(''); setSalaryMax('');
       setShowForm(true);
+      setDetailOpen(false);
+      setViewingId(null);
+    } else if (view === 'list') {
+      setShowForm(false);
+      setDetailOpen(false);
+      setViewingId(null);
     }
-  }, []);
-
-  // Sidebar deep-links: /requisitions?view=form opens the requisition form,
-  // /requisitions?view=list shows the list (Requisition Form / Requisition
-  // List sub-tabs under the Requisitions sidebar item). Reactive on the
-  // search params so switching sub-tabs without a remount still works.
-  const urlViewParams = useSearchParams();
-  const urlView = urlViewParams?.get('view');
-  useEffect(() => {
-    if (urlView === 'form') setShowForm(true);
-    if (urlView === 'list') setShowForm(false);
-  }, [urlView]);
+  }, [searchParams]);
   const [departments, setDepartments] = useState<Array<{ id: string; name: string; companyName?: string }>>([]);
-  const [designations, setDesignations] = useState<Array<{ id: string; title: string; departmentId: string | null; level?: number | null; minSalary?: number | null; maxSalary?: number | null }>>([]);
+  const [designations, setDesignations] = useState<Array<{ id: string; title: string; departmentId: string | null }>>([]);
   // NEW-8: the logged-in user's managed department (if they are a department
   // head). When set, the requisition form locks the department to it — the
   // API enforces the same rule server-side.
@@ -286,12 +281,9 @@ export default function RequisitionsPage() {
       // client-side, and server-side title-dedup would otherwise hide
       // another department's same-titled designation (two departments can
       // legitimately both have "Manager").
-      const [deptRes, desigRes, branchRes, shiftRes] = await Promise.all([
+      const [deptRes, desigRes] = await Promise.all([
         fetch(`/api/departments?limit=500${scopeParam}`, { headers: getAuthHeaders() }).catch(() => null),
         fetch(`/api/designations?limit=1000${scopeParam}&noDedupe=1`, { headers: getAuthHeaders() }).catch(() => null),
-        // Company-module master data: branches (locations) + shifts (timings)
-        fetch(`/api/branches?limit=500${scopeParam}`, { headers: getAuthHeaders() }).catch(() => null),
-        fetch(`/api/shifts?limit=500${scopeParam}`, { headers: getAuthHeaders() }).catch(() => null),
       ]);
       let anyFailed = false;
       if (deptRes?.ok) {
@@ -323,7 +315,7 @@ export default function RequisitionsPage() {
           const desigData = await desigRes.json();
           const desigList = desigData.designations || desigData.data || (Array.isArray(desigData) ? desigData : []);
           const seenDesig = new Set<string>();
-          const dedupedDesigs: Array<{ id: string; title: string; departmentId: string | null; level?: number | null; minSalary?: number | null; maxSalary?: number | null }> = [];
+          const dedupedDesigs: Array<{ id: string; title: string; departmentId: string | null }> = [];
           for (const d of desigList) {
             if (!d?.id || !d?.title) continue;
             // Dedupe by ID, never by title — same-titled designations in
@@ -331,27 +323,13 @@ export default function RequisitionsPage() {
             if (seenDesig.has(d.id)) continue;
             seenDesig.add(d.id);
             const deptId = d.departmentId || d.department?.id || null;
-            dedupedDesigs.push({ id: d.id, title: d.title, departmentId: deptId, level: d.level ?? null, minSalary: d.minSalary ?? null, maxSalary: d.maxSalary ?? null });
+            dedupedDesigs.push({ id: d.id, title: d.title, departmentId: deptId });
           }
           dedupedDesigs.sort((a, b) => a.title.localeCompare(b.title));
           setDesignations(dedupedDesigs);
         } catch { anyFailed = true; }
       } else {
         anyFailed = true;
-      }
-      if (branchRes?.ok) {
-        try {
-          const branchData = await branchRes.json();
-          const branchList = branchData.data || branchData.branches || (Array.isArray(branchData) ? branchData : []);
-          if (branchList.length) setBranches(branchList.filter((b: any) => b?.id && b?.name).map((b: any) => ({ id: b.id, name: String(b.name), city: b.city ?? null })));
-        } catch { /* non-fatal — Location select stays empty */ }
-      }
-      if (shiftRes?.ok) {
-        try {
-          const shiftData = await shiftRes.json();
-          const shiftList = shiftData.data || shiftData.shifts || (Array.isArray(shiftData) ? shiftData : []);
-          if (shiftList.length) setShifts(shiftList.filter((s: any) => s?.id && s?.name).map((s: any) => ({ id: s.id, name: String(s.name), startTime: s.startTime ?? '', endTime: s.endTime ?? '' })));
-        } catch { /* non-fatal — Shift select stays empty */ }
       }
       if (anyFailed) {
         console.error('Requisition master-data fetch failed', {
@@ -366,6 +344,32 @@ export default function RequisitionsPage() {
   }, [scopeQuery, companyId]);
 
   useEffect(() => { queueMicrotask(() => fetchDeptDesignations()); }, [fetchDeptDesignations]);
+
+  // 2026-11 redesign: company-module master data for Location / Shift timings /
+  // Grade dropdowns. Everything is scoped to the effective company — the same
+  // pattern the departments fetch uses (never cross-company data).
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      if (!companyId) { setBranches([]); setShifts([]); setSalaryStructures([]); return; }
+      try {
+        const [bRes, sRes, gRes] = await Promise.all([
+          fetch(`/api/branches?limit=200&companyId=${encodeURIComponent(companyId)}`, { headers: getAuthHeaders() }).catch(() => null),
+          fetch(`/api/shifts?limit=200&companyId=${encodeURIComponent(companyId)}`, { headers: getAuthHeaders() }).catch(() => null),
+          fetch(`/api/salary-structures?limit=200&companyId=${encodeURIComponent(companyId)}`, { headers: getAuthHeaders() }).catch(() => null),
+        ]);
+        if (cancelled) return;
+        const pick = (json: any, keys: string[]) => (Array.isArray(json) ? json : keys.map(k => json?.[k]).find(v => Array.isArray(v)) || []);
+        if (bRes?.ok) setBranches(pick(await bRes.json().catch(() => null), ['branches', 'data']).filter((b: any) => b?.id && b?.name));
+        else setBranches([]);
+        if (sRes?.ok) setShifts(pick(await sRes.json().catch(() => null), ['shifts', 'data']).filter((s: any) => s?.id && s?.name));
+        else setShifts([]);
+        if (gRes?.ok) setSalaryStructures(pick(await gRes.json().catch(() => null), ['salaryStructures', 'data']).filter((g: any) => g?.id && g?.name));
+        else setSalaryStructures([]);
+      } catch { /* non-fatal — dropdowns simply stay empty */ }
+    })();
+    return () => { cancelled = true };
+  }, [companyId]);
 
   // When the company context switches, drop any department/designation
   // chosen under the previous company — otherwise the form can submit a
@@ -388,7 +392,11 @@ export default function RequisitionsPage() {
     try {
       setLoading(true);
       const res = await fetch('/api/requisitions?limit=100', { headers: getAuthHeaders() });
-      if (res.ok) { const data = await res.json(); setRequisitions(Array.isArray(data) ? data : data.requisitions || []); }
+      if (res.ok) {
+        const data = await res.json();
+        setRequisitions(Array.isArray(data) ? data : data.requisitions || []);
+        if (Array.isArray(data?.workflowTiers) && data.workflowTiers.length > 0) setWfTiers(data.workflowTiers);
+      }
     } catch { toast.error('Failed to load requisitions'); }
     finally { setLoading(false); }
   }, []);
@@ -396,6 +404,18 @@ export default function RequisitionsPage() {
   useEffect(() => { queueMicrotask(() => fetchData()); }, [fetchData]);
 
   const resetFormExtras = () => { setSkillChips([]); setSkillInput(''); setSalaryMin(''); setSalaryMax(''); };
+
+  const handleAddNew = () => {
+    // NEW-8 fix: seed the manager's locked department so the form state
+    // matches the department shown in the locked select (the lock effect
+    // above also self-heals this on open).
+    setForm(managerDepartment ? { ...initialForm, departmentId: managerDepartment.id } : initialForm);
+    resetFormExtras();
+    setEditingId(null);
+    setShowForm(true);
+    setViewingId(null);
+    setTimeout(() => document.getElementById('crud-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
+  };
 
   const handleEdit = (item: Requisition) => {
     setForm({
@@ -409,14 +429,17 @@ export default function RequisitionsPage() {
       experienceRequired: item.experienceRequired || '',
       qualification: item.qualification || '',
       salaryBudget: item.salaryBudget || '',
-      branchId: item.branchId || '',
-      grade: item.grade || '',
-      shiftTimings: item.shiftTimings || '',
       priority: item.priority || 'medium',
       expectedJoiningDate: item.expectedJoiningDate ? new Date(item.expectedJoiningDate).toISOString().split('T')[0] : '',
       reason: '',
+      branchId: item.branch?.id || '',
+      grade: item.grade || '',
+      shiftId: item.shift?.id || '',
       interviewPlan: item.interviewPlan || initialForm.interviewPlan,
     });
+    const [sm, sx] = parseSalaryRange(item.salaryBudget);
+    setSalaryMin(sm);
+    setSalaryMax(sx);
     setSkillChips((item.skillsRequired || '').split(',').map(s => s.trim()).filter(Boolean));
     setSkillInput('');
     setEditingId(item.id);
@@ -430,6 +453,8 @@ export default function RequisitionsPage() {
     setEditingId(null);
     setForm(initialForm);
     resetFormExtras();
+    // Clean the URL so a refresh does not re-open the form (?view=form).
+    if (typeof window !== 'undefined' && window.location.search) router.replace('/requisitions');
   };
 
   const addSkillChips = (raw: string) => {
@@ -531,7 +556,14 @@ export default function RequisitionsPage() {
   const handleView = (id: string) => {
     setViewingId(id);
     setShowFullDetails(false);
+    setDetailOpen(true);
     fetchHistory(id);
+  };
+
+  const closeDetail = () => {
+    setDetailOpen(false);
+    setViewingId(null);
+    setShowFullDetails(false);
   };
 
   const handleCreateJobPosting = async (r: Requisition) => {
@@ -585,7 +617,7 @@ export default function RequisitionsPage() {
 
     if (isHr && r.approvalStatus === 'budget_approved') {
       buttons.push(
-        <button key="create_job" onClick={() => handleCreateJobPosting(r)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-emerald-600/20 transition hover:bg-emerald-700">
+        <button key="create_job" onClick={() => handleCreateJobPosting(r)} className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-600 px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700">
           <FiPlus className="h-4 w-4" />Create Job Posting
         </button>
       );
@@ -595,21 +627,10 @@ export default function RequisitionsPage() {
   };
 
   const needsAction = useCallback((r: Requisition) => {
-    // Tier-aware first: the list API annotates `nextTier.eligible` for ANY
-    // approval chain (department_head / specific_user / tier 3+ / custom),
-    // so this works even when the legacy role checks below would miss it.
-    if ((r as any).nextTier?.eligible) return true;
     if (isHr && r.approvalStatus === 'pending') return true;
     if (isFinance && r.approvalStatus === 'hr_approved') return true;
     return r.hiringManagerId === user?.id && ['draft', 'returned'].includes(r.approvalStatus);
   }, [isFinance, isHr, user?.id]);
-
-  // Grade options come from the company module: the designation levels
-  // configured for the selected department (Company → Departments → Designations).
-  const gradeOptions = useMemo(() => {
-    const levels = Array.from(new Set(visibleDesignations.map((d) => d.level).filter((l): l is number => l != null))).sort((a, b) => a - b);
-    return levels.map((l) => `Grade ${l}`);
-  }, [visibleDesignations]);
 
   const filteredRequisitions = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -627,84 +648,73 @@ export default function RequisitionsPage() {
     });
   }, [activeTab, listFilter, needsAction, requisitions, search]);
 
-  // No auto-selection: clicking a requisition opens it full-screen; the list
-  // stays clean until the user picks one.
-  const selectedRequisition = requisitions.find((r) => r.id === viewingId) || null;
+  const selectedRequisition = detailOpen ? (requisitions.find((r) => r.id === viewingId) || null) : null;
   const inApprovalCount = requisitions.filter((r) => ['pending', 'hr_approved'].includes(r.approvalStatus)).length;
   const approvedCount = requisitions.filter((r) => r.approvalStatus === 'budget_approved').length;
+  const rejectedCount = requisitions.filter((r) => r.approvalStatus === 'rejected').length;
   const needsActionCount = requisitions.filter(needsAction).length;
   const draftCount = requisitions.filter((r) => ['draft', 'returned'].includes(r.approvalStatus)).length;
-  const rejectedCount = requisitions.filter((r) => r.approvalStatus === 'rejected').length;
 
-  // Mock-styled primary/negative actions for the detail panel.
-  // Every button here is wired to a real API action — Approve / Reject /
-  // Return are always visible when it is the user's turn to act.
+  // Mock-styled primary/negative actions for the detail panel
   const detailActions = (r: Requisition) => {
     const actions: React.ReactNode[] = [];
     const isRequester = r.hiringManagerId === user?.id;
+    // 2026-11 (no repetitive buttons): the tier-driven chain decides the
+    // actions whenever it is configured — the legacy HR/Finance blocks only
+    // run when no chain annotation exists. Every state shows at most ONE
+    // approve-style button and ONE reject-style button, clearly labelled
+    // with the tier they act on.
+    const nextTier: { approverType: string; label: string; eligible: boolean } | null = (r as any).nextTier || null;
+
+    if (nextTier?.eligible) {
+      actions.push(
+        <button key="tier_approve" onClick={() => handleApproval(r.id, 'approve')} className="inline-flex items-center gap-2 rounded-lg bg-green-600 px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-green-700">
+          <FiCheck className="h-4 w-4" />Approve ({nextTier.label})
+        </button>,
+        <button key="tier_return" onClick={() => handleApproval(r.id, 'return')} className="inline-flex items-center gap-2 rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-bold text-red-600 transition hover:bg-red-50">
+          <FiRotateCcw className="h-4 w-4" />Return for Changes
+        </button>
+      );
+      return actions;
+    }
 
     if (isRequester && r.approvalStatus === 'returned') {
       actions.push(
-        <button key="resubmit" onClick={() => handleApproval(r.id, 'submit')} className={`${ACTION_BTN_CLS} border border-blue-300 bg-white text-blue-700 hover:bg-blue-50`}>
+        <button key="resubmit" onClick={() => handleApproval(r.id, 'submit')} className="inline-flex items-center gap-2 rounded-lg border border-blue-300 bg-white px-4 py-2 text-sm font-bold text-blue-700 transition hover:bg-blue-50">
           <FiRotateCcw className="h-4 w-4" />Resubmit
         </button>
       );
+      return actions;
     }
-    // Legacy role blocks run ONLY when the API did not annotate a next tier —
-    // otherwise the default HR/Finance chains would show both the legacy and
-    // tier-aware buttons (duplicated Approve/Reject rows).
-    const annotatedTier: { approverType: string; label: string; eligible: boolean } | null = (r as any).nextTier || null;
-    if (!annotatedTier) {
-      if (isHr && r.approvalStatus === 'pending') {
+
+    if (isHr && r.approvalStatus === 'pending') {
       actions.push(
-        <button key="hr_approve" onClick={() => handleApproval(r.id, 'hr_approve')} className={`${ACTION_BTN_CLS} bg-green-600 text-white hover:bg-green-700`}>
+        <button key="hr_approve" onClick={() => handleApproval(r.id, 'hr_approve')} className="inline-flex items-center gap-2 rounded-lg bg-green-600 px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-green-700">
           <FiCheck className="h-4 w-4" />Approve
         </button>,
-        <button key="hr_reject" onClick={() => handleApproval(r.id, 'hr_reject')} className={`${ACTION_BTN_CLS} border border-red-300 bg-white text-red-600 hover:bg-red-50`}>
+        <button key="hr_reject" onClick={() => handleApproval(r.id, 'hr_reject')} className="inline-flex items-center gap-2 rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-bold text-red-600 transition hover:bg-red-50">
           <FiXCircle className="h-4 w-4" />Reject
-        </button>,
-        <button key="return" onClick={() => handleApproval(r.id, 'return')} className={`${ACTION_BTN_CLS} border border-amber-300 bg-white text-amber-700 hover:bg-amber-50`}>
-          <FiRotateCcw className="h-4 w-4" />Return for Changes
         </button>
       );
-      }
-      if (isFinance && r.approvalStatus === 'hr_approved') {
-        actions.push(
-          <button key="fin_approve" onClick={() => handleApproval(r.id, 'finance_approve')} className={`${ACTION_BTN_CLS} bg-green-600 text-white hover:bg-green-700`}>
-            <FiCheck className="h-4 w-4" />Approve
-          </button>,
-          <button key="fin_reject" onClick={() => handleApproval(r.id, 'finance_reject')} className={`${ACTION_BTN_CLS} border border-red-300 bg-white text-red-600 hover:bg-red-50`}>
-            <FiXCircle className="h-4 w-4" />Reject
-          </button>,
-          <button key="fin_return" onClick={() => handleApproval(r.id, 'return')} className={`${ACTION_BTN_CLS} border border-amber-300 bg-white text-amber-700 hover:bg-amber-50`}>
-            <FiRotateCcw className="h-4 w-4" />Return for Changes
-          </button>
-        );
-      }
+      return actions;
     }
+
+    if (isFinance && r.approvalStatus === 'hr_approved') {
+      actions.push(
+        <button key="fin_approve" onClick={() => handleApproval(r.id, 'finance_approve')} className="inline-flex items-center gap-2 rounded-lg bg-green-600 px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-green-700">
+          <FiCheck className="h-4 w-4" />Approve (Finance)
+        </button>,
+        <button key="fin_reject" onClick={() => handleApproval(r.id, 'finance_reject')} className="inline-flex items-center gap-2 rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-bold text-red-600 transition hover:bg-red-50">
+          <FiXCircle className="h-4 w-4" />Reject
+        </button>
+      );
+      return actions;
+    }
+
     if (isHr && r.approvalStatus === 'budget_approved') {
       actions.push(
-        <button key="create_job" onClick={() => handleCreateJobPosting(r)} className={`${ACTION_BTN_CLS} bg-green-600 text-white hover:bg-green-700`}>
+        <button key="create_job" onClick={() => handleCreateJobPosting(r)} className="inline-flex items-center gap-2 rounded-lg bg-green-600 px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-green-700">
           <FiPlus className="h-4 w-4" />Create Job Posting
-        </button>
-      );
-    }
-    // NEW-8/NEW-9: tier-aware actions for ANY chain state (department_head,
-    // specific_user, tier_3+, custom chains). The API annotates each row with
-    // `nextTier` = the next pending tier + whether the current user is
-    // eligible. Approve advances whatever tier is next; Reject and Return
-    // are wired to the generic 'reject' / 'return' actions.
-    const nextTier = annotatedTier;
-    if (nextTier?.eligible) {
-      actions.push(
-        <button key="tier_approve" onClick={() => handleApproval(r.id, 'approve')} className={`${ACTION_BTN_CLS} bg-green-600 text-white hover:bg-green-700`}>
-          <FiCheck className="h-4 w-4" />Approve{nextTier?.label ? ` by ${String(nextTier.label).replace(/\s*Approval\s*$/i, '').trim()}` : ''}
-        </button>,
-        <button key="tier_reject" onClick={() => handleApproval(r.id, 'reject')} className={`${ACTION_BTN_CLS} border border-red-300 bg-white text-red-600 hover:bg-red-50`}>
-          <FiXCircle className="h-4 w-4" />Reject
-        </button>,
-        <button key="tier_return" onClick={() => handleApproval(r.id, 'return')} className={`${ACTION_BTN_CLS} border border-amber-300 bg-white text-amber-700 hover:bg-amber-50`}>
-          <FiRotateCcw className="h-4 w-4" />Return for Changes
         </button>
       );
     }
@@ -714,50 +724,57 @@ export default function RequisitionsPage() {
   if (showForm) {
     const roundRows = parseInterviewPlan(form.interviewPlan);
     return (
-      <div className="space-y-5">
-        {/* Back button + breadcrumb — required on every screen */}
-        <div className="flex items-center gap-3">
-          <BackButton onClick={handleCancelForm} fallbackHref="/requisitions?view=list" label="Back to List" />
-          <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-sm text-slate-500">
-            <Link href="/recruitment" className="transition hover:text-green-600">Recruitment</Link>
-            <span className="text-slate-400">/</span>
-            <span className="font-medium text-slate-700">{editingId ? 'Edit Requisition' : 'Raise Requisition'}</span>
-          </nav>
-        </div>
+      <div className="-m-3 flex flex-col gap-2.5 bg-slate-50 p-2.5">
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        {/* Breadcrumb */}
+        <nav aria-label="Breadcrumb" className="flex shrink-0 items-center gap-1.5 text-xs font-medium text-slate-500 [@media(max-height:760px)]:hidden">
+          <a href="/dashboard" className="text-slate-400 transition hover:text-green-700" aria-label="Home"><FiHome className="h-3.5 w-3.5" /></a>
+          <span className="text-slate-300">/</span>
+          <a href="/recruitment" className="transition hover:text-green-700">Recruitment</a>
+          <span className="text-slate-300">/</span>
+          <button type="button" onClick={handleCancelForm} className="transition hover:text-green-700">Requisitions</button>
+          <span className="text-slate-300">/</span>
+          <span className="font-semibold text-green-700">{editingId ? 'Edit Requisition' : 'Raise Requisition'}</span>
+        </nav>
 
-        {/* Title row */}
-        <div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h2 className="text-xl font-bold text-slate-900">{editingId ? 'Edit Requisition' : 'Raise New Requisition'}</h2>
-            <span className="inline-flex h-7 items-center gap-1 rounded-md bg-green-100 px-2.5 text-xs font-bold text-green-700"><FiFileText className="h-3.5 w-3.5" />{editingId ? 'Editing' : 'Draft'}</span>
-          </div>
-          <p className="mt-1 text-sm text-slate-500">Create a hiring request with role details, requirements, budget and interview rounds.</p>
+        {/* Compact title row */}
+        <div className="flex shrink-0 items-center gap-2.5">
+          <h1 className="text-2xl font-bold leading-[26px] text-slate-900">{editingId ? 'Edit Requisition' : 'Raise New Requisition'}</h1>
+          <span className="inline-flex h-6 items-center gap-1 rounded-md bg-green-100 px-2 text-xs font-bold text-green-700"><FiFileText className="h-3 w-3" />{editingId ? 'Editing' : 'Draft'}</span>
         </div>
+        <p className="shrink-0 text-xs leading-4 text-slate-500 [@media(max-height:760px)]:hidden">Create a hiring request with role details, requirements, budget and interview rounds.</p>
 
-        {/* Required-field note + compact approval path */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-          <span className="text-sm text-slate-500">Required fields are marked with <span className="font-bold text-red-500">*</span></span>
-          <div className="flex flex-wrap items-center gap-1.5 text-sm">
-            <span className="font-semibold text-slate-600">Approval Path:</span>
-            <span className="inline-flex h-7 items-center gap-1 rounded-md bg-green-50 px-2.5 font-semibold text-green-700 ring-1 ring-inset ring-green-100"><FiUser className="h-3.5 w-3.5" />HR</span>
+        {/* Required-field note + compact approval path (dynamic: rendered from
+            the tenant's configured approval chain — Approval Chain Settings —
+            with the final Job Posting step always last) */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-thb-border bg-white px-3 py-1.5 shadow-sm [@media(max-height:680px)]:hidden">
+          <span className="text-xs text-slate-500">Required fields are marked with <span className="font-bold text-red-500">*</span></span>
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="font-bold text-slate-600">Approval Path:</span>
+            {wfTiers.map((t, i) => {
+              const icon = t.approverType === 'finance' ? <FiDollarSign className="h-3 w-3" /> : t.approverType === 'department_head' ? <FiUsers className="h-3 w-3" /> : t.approverType === 'specific_user' ? <FiUser className="h-3 w-3" /> : <FiUser className="h-3 w-3" />;
+              return (
+                <Fragment key={`${t.tier}-${t.label || i}`}>
+                  {i > 0 && <span className="text-slate-400">→</span>}
+                  <span className="inline-flex h-6 items-center gap-1 rounded-md bg-green-50 px-2 font-bold text-green-700 ring-1 ring-inset ring-green-100">{icon}{t.label || `Tier ${t.tier}`}</span>
+                </Fragment>
+              );
+            })}
             <span className="text-slate-400">→</span>
-            <span className="inline-flex h-7 items-center gap-1 rounded-md bg-green-50 px-2.5 font-semibold text-green-700 ring-1 ring-inset ring-green-100"><FiDollarSign className="h-3.5 w-3.5" />Finance</span>
-            <span className="text-slate-400">→</span>
-            <span className="inline-flex h-7 items-center gap-1 rounded-md bg-green-50 px-2.5 font-semibold text-green-700 ring-1 ring-inset ring-green-100"><FiVolume2 className="h-3.5 w-3.5" />Job Posting</span>
+            <span className="inline-flex h-6 items-center gap-1 rounded-md bg-green-50 px-2 font-bold text-green-700 ring-1 ring-inset ring-green-100"><FiVolume2 className="h-3 w-3" />Job Posting</span>
           </div>
         </div>
 
         {/* Two-column cards */}
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="grid shrink-0 grid-cols-1 gap-2 lg:grid-cols-2">
           {/* Role & Position */}
-          <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <section className="rounded-lg border border-thb-border bg-white p-2.5 shadow-sm">
             <div className="flex items-center gap-2">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-green-50 text-green-600"><FiBriefcase className="h-4 w-4" /></span>
-              <h3 className="text-base font-bold text-slate-900">Role &amp; Position</h3>
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-green-50 text-green-600"><FiBriefcase className="h-4 w-4" /></span>
+              <h2 className="text-xl font-bold text-slate-900">Role &amp; Position</h2>
             </div>
-            <div className="mt-3 space-y-3">
-              <div>
-                <label className={`${LABEL_CLS} mb-1 block`}>Department <span className="text-red-500">*</span></label>
+            <div className="mt-2 grid grid-cols-[118px_minmax(0,1fr)] items-center gap-x-2.5 gap-y-1">
+              <label className="text-xs font-semibold text-slate-600">Department <span className="text-red-500">*</span></label>
               {managerDepartment ? (
                 // NEW-8: Department Manager — locked to their own department.
                 // The API also forces this server-side, so it cannot be bypassed.
@@ -765,13 +782,23 @@ export default function RequisitionsPage() {
                   <select required disabled value={managerDepartment.id} className={`${INPUT_CLS} bg-slate-100 text-slate-600`} title="Locked to your department">
                     <option value={managerDepartment.id}>{managerDepartment.name} (your department)</option>
                   </select>
-                  <p className="mt-0.5 text-[10px] text-slate-500">You can raise requisitions only for your own department. Hiring Manager is set to you automatically.</p>
+                  <p className="mt-0.5 text-xs text-slate-500">You can raise requisitions only for your own department. Hiring Manager is set to you automatically.</p>
                 </div>
               ) : departments.length > 0 ? (
                 <select required value={form.departmentId} onChange={(e) => {
                   const newDeptId = e.target.value;
                   const stillValid = visibleDesignations.some(d => d.id === form.designationId);
-                  setForm({ ...form, departmentId: newDeptId, designationId: stillValid ? form.designationId : '', positionTitle: stillValid ? form.positionTitle : '' });
+                  // Position auto-select: when the freshly chosen department has
+                  // exactly one designation, select it immediately (and sync the
+                  // position title) instead of making the user pick again.
+                  const nextDesigs = newDeptId ? designations.filter(d => d.departmentId === newDeptId) : [];
+                  const auto = !stillValid && nextDesigs.length === 1 ? nextDesigs[0] : null;
+                  setForm({
+                    ...form,
+                    departmentId: newDeptId,
+                    designationId: stillValid ? form.designationId : (auto ? auto.id : ''),
+                    positionTitle: stillValid ? form.positionTitle : (auto ? auto.title : ''),
+                  });
                 }} className={INPUT_CLS}>
                   <option value="">Select department…</option>
                   {departments.map(d => <option key={d.id} value={d.id}>{d.name}{d.companyName ? ` — ${d.companyName}` : ''}</option>)}
@@ -786,178 +813,152 @@ export default function RequisitionsPage() {
                   <p className="mt-0.5 text-xs text-amber-600">No departments exist yet — HR/Admin must create them under Company → Departments, then refresh this page.</p>
                 </div>
               )}
-              </div>
 
-              <div>
-                <label className={`${LABEL_CLS} mb-1 block`}>Position / Designation <span className="text-red-500">*</span></label>
-                {visibleDesignations.length > 0 ? (
-                  <select value={form.designationId} disabled={!form.departmentId} onChange={(e) => {
-                    const desig = visibleDesignations.find(d => d.id === e.target.value);
-                    // Company-module auto-fill: Grade comes from the designation
-                    // level, Budget from the designation's company salary band.
-                    const band = (desig?.minSalary != null && desig?.maxSalary != null)
-                      ? `₹${Number(desig.minSalary).toLocaleString('en-IN')} – ₹${Number(desig.maxSalary).toLocaleString('en-IN')}`
-                      : form.salaryBudget;
-                    const grade = desig?.level != null ? `Grade ${desig.level}` : form.grade;
-                    setForm({ ...form, designationId: e.target.value, positionTitle: desig?.title || form.positionTitle, salaryBudget: band, grade });
-                  }} className={INPUT_CLS}>
-                    <option value="">{form.departmentId ? 'Select designation…' : 'Pick a department first…'}</option>
-                    {visibleDesignations.map(d => <option key={d.id} value={d.id}>{d.title}</option>)}
-                  </select>
-                ) : (
-                  <input value={form.positionTitle} onChange={(e) => setForm({ ...form, positionTitle: e.target.value, designationId: e.target.value })} placeholder="e.g. Data Engineer 2" className={INPUT_CLS} />
-                )}
-                {form.departmentId && visibleDesignations.length === 0 && (
-                  <p className="mt-1 text-xs text-slate-400">No designations configured for this department — type the position name above.</p>
-                )}
-              </div>
+              <label className="text-xs font-semibold text-slate-600">Position / Designation <span className="text-red-500">*</span></label>
+              {designations.length > 0 ? (
+                <select value={form.designationId} disabled={!form.departmentId} onChange={(e) => {
+                  const desig = visibleDesignations.find(d => d.id === e.target.value);
+                  setForm({ ...form, designationId: e.target.value, positionTitle: desig?.title || form.positionTitle });
+                }} className={INPUT_CLS}>
+                  <option value="">{form.departmentId ? 'Select designation…' : 'Pick a department first…'}</option>
+                  {visibleDesignations.map(d => <option key={d.id} value={d.id}>{d.title}</option>)}
+                </select>
+              ) : (
+                <input value={form.positionTitle} onChange={(e) => setForm({ ...form, positionTitle: e.target.value, designationId: e.target.value })} placeholder="e.g. Data Engineer 2" className={INPUT_CLS} />
+              )}
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className={`${LABEL_CLS} mb-1 block`}>Position Type <span className="text-red-500">*</span></label>
-                  <select value={form.positionType} onChange={(e) => setForm({ ...form, positionType: e.target.value })} className={INPUT_CLS}>
-                    <option value="new">New</option>
-                    <option value="replacement">Replacement</option>
-                  </select>
-                </div>
-                <div>
-                  <label className={`${LABEL_CLS} mb-1 block`}>Vacancies <span className="text-red-500">*</span></label>
-                  <input type="number" min={1} value={form.numberOfOpenings} onChange={(e) => setForm({ ...form, numberOfOpenings: parseInt(e.target.value) || 1 })} className={INPUT_CLS} />
-                </div>
-                <div>
-                  <label className={`${LABEL_CLS} mb-1 block`}>Employment Type <span className="text-red-500">*</span></label>
-                  <select value={form.employmentType} onChange={(e) => setForm({ ...form, employmentType: e.target.value })} className={INPUT_CLS}>
-                    <option value="full-time">Full-time</option>
-                    <option value="part-time">Part-time</option>
-                    <option value="contract">Contract</option>
-                    <option value="internship">Internship</option>
-                  </select>
-                </div>
-                <div>
-                  <label className={`${LABEL_CLS} mb-1 block`}>Priority <span className="text-red-500">*</span></label>
-                  <select value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value })} className={INPUT_CLS}>
-                    <option value="low">Low</option>
-                    <option value="medium">Medium</option>
-                    <option value="high">High</option>
-                    <option value="critical">Critical</option>
-                  </select>
-                </div>
-              </div>
+              <label className="text-xs font-semibold text-slate-600">Position Type <span className="text-red-500">*</span></label>
+              <select value={form.positionType} onChange={(e) => setForm({ ...form, positionType: e.target.value })} className={INPUT_CLS}>
+                <option value="new">New</option>
+                <option value="replacement">Replacement</option>
+              </select>
 
-              {/* Company-module linked fields: Location ← Company → Branches,
-                  Grade ← designation levels, Shift Timings ← Company → Shifts. */}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className={`${LABEL_CLS} mb-1 block`}>Location <span className="text-red-500">*</span></label>
-                  <select value={form.branchId} onChange={(e) => setForm({ ...form, branchId: e.target.value })} className={INPUT_CLS}>
-                    <option value="">{branches.length ? 'Select location…' : 'No locations found'}</option>
-                    {branches.map(b => <option key={b.id} value={b.id}>{b.name}{b.city ? ` — ${b.city}` : ''}</option>)}
-                  </select>
-                  <p className="mt-0.5 text-[10px] text-slate-500">Locations come from Company → Branches master data.</p>
-                </div>
-                <div>
-                  <label className={`${LABEL_CLS} mb-1 block`}>Grade <span className="text-red-500">*</span></label>
-                  <select value={form.grade} onChange={(e) => setForm({ ...form, grade: e.target.value })} className={INPUT_CLS}>
-                    <option value="">{gradeOptions.length ? 'Select grade…' : 'Pick a department first…'}</option>
-                    {gradeOptions.map(g => <option key={g} value={g}>{g}</option>)}
-                  </select>
-                  <p className="mt-0.5 text-[10px] text-slate-500">Grades come from the designation levels in the company module.</p>
-                </div>
-                <div className="sm:col-span-2">
-                  <label className={`${LABEL_CLS} mb-1 block`}>Shift Timings</label>
-                  <select value={form.shiftTimings} onChange={(e) => setForm({ ...form, shiftTimings: e.target.value })} className={INPUT_CLS}>
-                    <option value="">{shifts.length ? 'Select shift…' : 'No shifts configured'}</option>
-                    {shifts.map(s => <option key={s.id} value={`${s.name}${s.startTime ? ` (${s.startTime}${s.endTime ? `–${s.endTime}` : ''})` : ''}`}>{s.name}{s.startTime ? ` — ${s.startTime}${s.endTime ? `–${s.endTime}` : ''}` : ''}</option>)}
-                  </select>
-                  <p className="mt-0.5 text-[10px] text-slate-500">Shift timings come from Company → Shifts master data.</p>
-                </div>
-              </div>
+              <label className="text-xs font-semibold text-slate-600">Vacancies <span className="text-red-500">*</span></label>
+              <input type="number" min={1} value={form.numberOfOpenings} onChange={(e) => setForm({ ...form, numberOfOpenings: parseInt(e.target.value) || 1 })} className={INPUT_CLS} />
+
+              <label className="text-xs font-semibold text-slate-600">Employment Type <span className="text-red-500">*</span></label>
+              <select value={form.employmentType} onChange={(e) => setForm({ ...form, employmentType: e.target.value })} className={INPUT_CLS}>
+                <option value="full-time">Full-time</option>
+                <option value="part-time">Part-time</option>
+                <option value="contract">Contract</option>
+                <option value="internship">Internship</option>
+              </select>
+
+              <label className="text-xs font-semibold text-slate-600">Priority <span className="text-red-500">*</span></label>
+              <select value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value })} className={INPUT_CLS}>
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="critical">Critical</option>
+              </select>
             </div>
           </section>
 
           {/* Requirements & Budget */}
-          <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <section className="rounded-lg border border-thb-border bg-white p-2.5 shadow-sm">
             <div className="flex items-center gap-2">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-green-50 text-green-600"><FiDollarSign className="h-4 w-4" /></span>
-              <h3 className="text-base font-bold text-slate-900">Requirements &amp; Budget</h3>
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-green-50 text-green-600"><FiDollarSign className="h-4 w-4" /></span>
+              <h2 className="text-xl font-bold text-slate-900">Requirements &amp; Budget</h2>
             </div>
-            <div className="mt-3 space-y-3">
+            <div className="mt-2 grid grid-cols-[118px_minmax(0,1fr)] items-center gap-x-2.5 gap-y-1">
+              <label className="text-xs font-semibold text-slate-600">Budget <span className="text-red-500">*</span></label>
               <div>
-                <label className={`${LABEL_CLS} mb-1 block`}>Budget <span className="text-red-500">*</span></label>
-                <input value={form.salaryBudget} onChange={(e) => setForm({ ...form, salaryBudget: e.target.value })} placeholder="e.g. ₹9,00,000 – ₹12,00,000" className={INPUT_CLS} inputMode="text" />
-                <p className="mt-0.5 text-[10px] text-slate-500">Auto-filled from the company module — picking a Position inserts its salary band; you can adjust it.</p>
+                <input value={form.salaryBudget} onChange={(e) => setForm({ ...form, salaryBudget: e.target.value })} placeholder="e.g. 8-12 LPA" className={INPUT_CLS} />
+                <p className="mt-0.5 text-xs text-slate-400">Single budget figure for this requisition (company context: {branches.length ? 'linked' : 'company scope applies'}).</p>
               </div>
 
+              {/* 2026-11 redesign: company-module sourced dropdowns. Options come
+                  from the effective company's master data only. */}
+              <label className="text-xs font-semibold text-slate-600">Grade</label>
               <div>
-                <label className={`${LABEL_CLS} mb-1 block`}>Required Skills <span className="text-red-500">*</span></label>
-                <div className="flex min-h-[42px] w-full flex-wrap items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1.5 transition focus-within:border-green-500 focus-within:ring-2 focus-within:ring-green-500/15">
-                  {skillChips.map((chip) => (
-                    <span key={chip} className="inline-flex items-center gap-1 rounded-md bg-green-100 px-2 py-0.5 text-xs font-semibold text-green-800">
-                      {chip}
-                      <button type="button" onClick={() => removeSkillChip(chip)} className="text-green-600 transition hover:text-red-500" aria-label={`Remove skill ${chip}`}><FiX className="h-3 w-3" /></button>
-                    </span>
-                  ))}
-                  <input
-                    value={skillInput}
-                    onChange={(e) => setSkillInput(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addSkillChips(skillInput); } else if (e.key === 'Backspace' && !skillInput && skillChips.length > 0) { removeSkillChip(skillChips[skillChips.length - 1]); } }}
-                    onBlur={() => { if (skillInput.trim()) addSkillChips(skillInput); }}
-                    placeholder={skillChips.length === 0 ? 'Type a skill and press Enter' : 'Add skill…'}
-                    className="h-7 min-w-[120px] flex-1 border-0 bg-transparent text-sm text-slate-800 outline-none placeholder:text-slate-400"
-                    aria-label="Add required skill"
-                  />
-                </div>
+                <select value={form.grade} onChange={(e) => setForm({ ...form, grade: e.target.value })} className={INPUT_CLS}>
+                  <option value="">{salaryStructures.length ? 'Select grade…' : 'No grades in company module'}</option>
+                  {salaryStructures.map(g => <option key={g.id} value={g.name}>{g.name}</option>)}
+                </select>
+                {salaryStructures.length === 0 && <p className="mt-0.5 text-xs text-slate-400">Grades come from Company → Salary Structures.</p>}
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className={`${LABEL_CLS} mb-1 block`}>Experience Required <span className="text-red-500">*</span></label>
-                  <input value={form.experienceRequired} onChange={(e) => setForm({ ...form, experienceRequired: e.target.value })} placeholder="e.g. 3-5 years" list="exp-suggestions" className={INPUT_CLS} />
-                  <datalist id="exp-suggestions">
-                    <option value="0-1 years" /><option value="1-3 years" /><option value="3-5 years" /><option value="5-8 years" /><option value="8+ years" />
-                  </datalist>
-                </div>
-                <div>
-                  <label className={`${LABEL_CLS} mb-1 block`}>Qualification <span className="text-red-500">*</span></label>
-                  <input value={form.qualification} onChange={(e) => setForm({ ...form, qualification: e.target.value })} placeholder="e.g. B.E. / B.Tech" list="qual-suggestions" className={INPUT_CLS} />
-                  <datalist id="qual-suggestions">
-                    <option value="B.E. / B.Tech" /><option value="M.Tech" /><option value="MBA" /><option value="Any Graduate" /><option value="Post Graduate" />
-                  </datalist>
-                </div>
-                <div className="sm:col-span-2">
-                  <label className={`${LABEL_CLS} mb-1 block`}>Position Closing Date <span className="text-red-500">*</span></label>
-                  <input type="date" value={form.expectedJoiningDate} onChange={(e) => setForm({ ...form, expectedJoiningDate: e.target.value })} className={INPUT_CLS} />
-                </div>
+              <label className="text-xs font-semibold text-slate-600">Location</label>
+              <div>
+                <select value={form.branchId} onChange={(e) => setForm({ ...form, branchId: e.target.value })} className={INPUT_CLS}>
+                  <option value="">{branches.length ? 'Select location…' : 'No locations in company module'}</option>
+                  {branches.map(b => <option key={b.id} value={b.id}>{b.name}{b.city ? ` — ${b.city}` : ''}</option>)}
+                </select>
+                {branches.length === 0 && <p className="mt-0.5 text-xs text-slate-400">Locations come from Company → Branches.</p>}
               </div>
+
+              <label className="text-xs font-semibold text-slate-600">Shift Timings</label>
+              <div>
+                <select value={form.shiftId} onChange={(e) => setForm({ ...form, shiftId: e.target.value })} className={INPUT_CLS}>
+                  <option value="">{shifts.length ? 'Select shift…' : 'No shifts in company module'}</option>
+                  {shifts.map(s => <option key={s.id} value={s.id}>{s.name} · {s.startTime}–{s.endTime}</option>)}
+                </select>
+                {shifts.length === 0 && <p className="mt-0.5 text-xs text-slate-400">Shifts come from Company → Shifts.</p>}
+              </div>
+
+              <label className="text-xs font-semibold text-slate-600">Required Skills <span className="text-red-500">*</span></label>
+              <div className="flex min-h-[34px] w-full flex-wrap items-center gap-1 rounded-lg border border-thb-border bg-white px-1.5 py-1 transition focus-within:border-green-500 focus-within:ring-2 focus-within:ring-green-500/15">
+                {skillChips.map((chip) => (
+                  <span key={chip} className="inline-flex items-center gap-1 rounded-md bg-green-100 px-1.5 py-0.5 text-xs font-semibold text-green-800">
+                    {chip}
+                    <button type="button" onClick={() => removeSkillChip(chip)} className="text-green-600 transition hover:text-red-500" aria-label={`Remove skill ${chip}`}><FiX className="h-3 w-3" /></button>
+                  </span>
+                ))}
+                <input
+                  value={skillInput}
+                  onChange={(e) => setSkillInput(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addSkillChips(skillInput); } else if (e.key === 'Backspace' && !skillInput && skillChips.length > 0) { removeSkillChip(skillChips[skillChips.length - 1]); } }}
+                  onBlur={() => { if (skillInput.trim()) addSkillChips(skillInput); }}
+                  placeholder={skillChips.length === 0 ? 'Type a skill and press Enter' : 'Add skill…'}
+                  className="h-6 min-w-[100px] flex-1 border-0 bg-transparent text-sm text-thb-text-primary outline-none placeholder:text-slate-400"
+                  aria-label="Add required skill"
+                />
+              </div>
+
+              <label className="text-xs font-semibold text-slate-600">Experience Required <span className="text-red-500">*</span></label>
+              <input value={form.experienceRequired} onChange={(e) => setForm({ ...form, experienceRequired: e.target.value })} placeholder="e.g. 3-5 years" list="exp-suggestions" className={INPUT_CLS} />
+              <datalist id="exp-suggestions">
+                <option value="0-1 years" /><option value="1-3 years" /><option value="3-5 years" /><option value="5-8 years" /><option value="8+ years" />
+              </datalist>
+
+              <label className="text-xs font-semibold text-slate-600">Qualification <span className="text-red-500">*</span></label>
+              <input value={form.qualification} onChange={(e) => setForm({ ...form, qualification: e.target.value })} placeholder="e.g. B.E. / B.Tech" list="qual-suggestions" className={INPUT_CLS} />
+              <datalist id="qual-suggestions">
+                <option value="B.E. / B.Tech" /><option value="M.Tech" /><option value="MBA" /><option value="Any Graduate" /><option value="Post Graduate" />
+              </datalist>
+
+              <label className="text-xs font-semibold text-slate-600">Position Closing Date <span className="text-red-500">*</span></label>
+              <input type="date" value={form.expectedJoiningDate} onChange={(e) => setForm({ ...form, expectedJoiningDate: e.target.value })} className={INPUT_CLS} />
             </div>
           </section>
         </div>
 
-        {/* Interview Rounds — full width table, grows with the page (no inner scroll) */}
-        <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        {/* Interview Rounds — full width, compact table (grows naturally with
+            the card; NO inner scrolling) */}
+        <section className="rounded-lg border border-thb-border bg-white p-2.5 shadow-sm">
           <div className="flex items-center gap-2">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-green-50 text-green-600"><FiUsers className="h-4 w-4" /></span>
-            <h3 className="text-base font-bold text-slate-900">Interview Rounds <span className="text-red-500">*</span></h3>
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-green-50 text-green-600"><FiUsers className="h-4 w-4" /></span>
+            <h2 className="text-xl font-bold text-slate-900">Interview Rounds <span className="text-red-500">*</span></h2>
           </div>
-          <div id="interview-rounds-list" className="mt-3 rounded-lg border border-slate-200">
-            <div className="grid grid-cols-[36px_minmax(0,1fr)_170px_90px] gap-2 rounded-t-lg bg-green-50 px-3 py-2 text-xs font-bold text-slate-700">
+          <div id="interview-rounds-list" className="mt-1.5 rounded-lg border border-thb-border">
+            <div className="grid grid-cols-[36px_minmax(0,1fr)_150px_80px] gap-2 rounded-t-lg bg-green-50 px-2.5 py-1.5 text-xs font-bold text-slate-700">
               <span>#</span><span>Round Name</span><span>Round Type</span><span className="text-center">Actions</span>
             </div>
             {roundRows.map((row, i) => (
-              <div key={i} className="grid grid-cols-[36px_minmax(0,1fr)_170px_90px] items-center gap-2 border-t border-slate-100 px-3 py-1.5">
+              <div key={i} className="grid grid-cols-[36px_minmax(0,1fr)_150px_80px] items-center gap-2 border-t border-slate-100 px-2.5 py-1">
                 <span className="text-sm font-semibold text-slate-500">{i + 1}</span>
                 <input
                   id={`round-name-${i}`}
                   value={row.name}
                   placeholder="Enter round name"
                   onChange={e => { const next = [...roundRows]; next[i] = { ...row, name: e.target.value }; setForm({ ...form, interviewPlan: serializeInterviewPlan(next) }); }}
-                  className={INPUT_CLS}
+                  className="w-full rounded-lg border border-thb-border bg-white px-3 py-2 text-sm text-thb-text-primary outline-none transition placeholder:text-slate-400 focus:border-green-500 focus:ring-2 focus:ring-green-500/15"
                   aria-label={`Round ${i + 1} name`}
                 />
                 <select
                   value={row.type}
                   onChange={e => { const next = [...roundRows]; next[i] = { ...row, type: e.target.value as InterviewPlanRow['type'] }; setForm({ ...form, interviewPlan: serializeInterviewPlan(next) }); }}
-                  className={INPUT_CLS}
+                  className="w-full rounded-lg border border-thb-border bg-white px-3 py-2 text-sm text-thb-text-primary outline-none transition focus:border-green-500 focus:ring-2 focus:ring-green-500/15"
                   aria-label={`Round ${i + 1} type`}
                 >
                   <option value="technical">Technical</option>
@@ -966,24 +967,25 @@ export default function RequisitionsPage() {
                   <option value="ai">AI</option>
                 </select>
                 <div className="flex items-center justify-center gap-1">
-                  <button type="button" onClick={() => focusRoundName(i)} className="flex h-8 w-8 items-center justify-center rounded-md text-green-600 transition hover:bg-green-50" aria-label={`Edit round ${i + 1}`}><FiEdit2 className="h-4 w-4" /></button>
-                  <button type="button" onClick={() => setForm({ ...form, interviewPlan: serializeInterviewPlan(roundRows.filter((_, index) => index !== i)) })} className="flex h-8 w-8 items-center justify-center rounded-md text-red-500 transition hover:bg-red-50" aria-label={`Delete round ${i + 1}`}><FiTrash2 className="h-4 w-4" /></button>
+                  <button type="button" onClick={() => focusRoundName(i)} className="flex h-7 w-7 items-center justify-center rounded-md text-green-600 transition hover:bg-green-50" aria-label={`Edit round ${i + 1}`}><FiEdit2 className="h-3.5 w-3.5" /></button>
+                  <button type="button" onClick={() => setForm({ ...form, interviewPlan: serializeInterviewPlan(roundRows.filter((_, index) => index !== i)) })} className="flex h-7 w-7 items-center justify-center rounded-md text-red-500 transition hover:bg-red-50" aria-label={`Delete round ${i + 1}`}><FiTrash2 className="h-3.5 w-3.5" /></button>
                 </div>
               </div>
             ))}
-            {roundRows.length === 0 && <div className="border-t border-slate-100 px-3 py-5 text-center text-sm text-red-600">No interview rounds configured. Click <b>Add Round</b> and enter a round name.</div>}
+            {roundRows.length === 0 && <div className="border-t border-slate-100 px-3 py-4 text-center text-xs text-red-600">No interview rounds configured. Click <b>Add Round</b> and enter a round name.</div>}
           </div>
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-            <button type="button" onClick={() => { const next = [...roundRows, { name: '', type: 'technical' as const }]; setForm({ ...form, interviewPlan: serializeInterviewPlan(next) }); }} className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-green-600 bg-white px-4 text-sm font-bold text-green-700 transition hover:bg-green-50"><FiPlus className="h-4 w-4" />Add Round</button>
+          <div className="mt-2 flex shrink-0 items-center justify-between gap-2">
+            <button type="button" onClick={() => { const next = [...roundRows, { name: '', type: 'technical' as const }]; setForm({ ...form, interviewPlan: serializeInterviewPlan(next) }); setTimeout(() => { document.getElementById(`round-name-${next.length - 1}`)?.focus(); }, 50); }} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-green-600 bg-white px-3 text-xs font-bold text-green-700 transition hover:bg-green-50"><FiPlus className="h-3.5 w-3.5" />Add Round</button>
             <p className="text-xs text-slate-400">{roundRows.length} round(s) configured · at least one named round is required to submit</p>
           </div>
         </section>
 
         {/* Bottom action bar */}
-        <div className="flex flex-wrap items-center justify-end gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-          <button onClick={handleCancelForm} className="inline-flex h-10 items-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-600 transition hover:bg-slate-50">Cancel</button>
-          <button onClick={() => handleSave('draft')} disabled={submitting} className="inline-flex h-10 items-center rounded-lg border-2 border-green-600 bg-white px-4 text-sm font-bold text-green-700 transition hover:bg-green-50 disabled:opacity-50">{submitting ? 'Saving…' : 'Save as Draft'}</button>
-          <button onClick={() => handleSave('submit')} disabled={submitting} className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-green-600 px-5 text-sm font-bold text-white shadow-sm transition hover:bg-green-700 disabled:opacity-50"><FiCheck className="h-4 w-4" />{submitting ? 'Saving…' : 'Submit for Approval'}</button>
+        <div className="flex shrink-0 items-center justify-end gap-2 rounded-lg border border-thb-border bg-white px-3 py-2 shadow-sm">
+          <button onClick={handleCancelForm} className="inline-flex h-9 items-center rounded-md border border-thb-border bg-white px-4 text-sm font-bold text-slate-600 transition hover:bg-slate-50">Cancel</button>
+          <button onClick={() => handleSave('draft')} disabled={submitting} className="inline-flex h-9 items-center rounded-md border-2 border-green-600 bg-white px-4 text-sm font-bold text-green-700 transition hover:bg-green-50 disabled:opacity-50">{submitting ? 'Saving…' : 'Save as Draft'}</button>
+          <button onClick={() => handleSave('submit')} disabled={submitting} className="inline-flex h-9 items-center gap-1.5 rounded-md bg-green-600 px-5 text-sm font-bold text-white shadow-sm transition hover:bg-green-700 disabled:opacity-50"><FiCheck className="h-3.5 w-3.5" />{submitting ? 'Saving…' : 'Submit for Approval'}</button>
+        </div>
         </div>
       </div>
     );
@@ -991,179 +993,171 @@ export default function RequisitionsPage() {
 
 
   return (
-    <div className="space-y-6">
-      {/* Back button — required on every screen */}
-      <div>
-        <BackButton fallbackHref="/recruitment" />
+    // EXACT same page treatment as the Requisition Form screen: full-bleed
+    // slate-50 canvas, inner gap-1.5 column — one uniform CSS language.
+    <div className="-m-3 flex flex-col gap-2.5 bg-slate-50 p-2.5">
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+      {/* Breadcrumb (same style as the form screen's breadcrumb) */}
+      <nav aria-label="Breadcrumb" className="flex shrink-0 items-center gap-1.5 text-xs font-medium text-slate-500">
+        <a href="/dashboard" className="text-slate-400 transition hover:text-green-700" aria-label="Home"><FiHome className="h-3.5 w-3.5" /></a>
+        <span className="text-slate-300">/</span>
+        <a href="/recruitment" className="transition hover:text-green-700">Recruitment</a>
+        <span className="text-slate-300">/</span>
+        <span className="font-semibold text-green-700">Requisitions</span>
+      </nav>
+
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div>
+          <h1 className="text-2xl font-bold leading-[26px] text-slate-900">Requisitions</h1>
+          <p className="mt-0.5 text-xs leading-4 text-slate-500">Raise, review, and approve hiring requests in one place</p>
+        </div>
+        <div className="flex items-center gap-2">
+          {!(managerDepartment || isHr) && (
+            <span className="inline-flex items-center gap-1.5 rounded-lg border border-thb-border bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-400">
+              Only Department Heads or HR can raise requisitions — use the Requisition Form tab in the sidebar
+            </span>
+          )}
+        </div>
       </div>
 
-      {/* Header — Employee-module typography */}
-      <div className="-mt-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      {/* Tabs */}
+      <div className="flex items-end gap-1 border-b border-transparent">
+        <button type="button" onClick={() => setActiveTab('requisitions')} className={`rounded-md px-3 py-1.5 text-xs font-bold transition ${activeTab === 'requisitions' ? 'bg-green-50 text-green-700 shadow-[inset_0_-2px_0_0_#16a34a]' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'}`}>Requisitions</button>
+        <button type="button" onClick={() => setActiveTab('approvals')} className={`rounded-md px-3 py-1.5 text-xs font-bold transition ${activeTab === 'approvals' ? 'bg-green-50 text-green-700 shadow-[inset_0_-2px_0_0_#16a34a]' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'}`}>My Approvals ({needsActionCount})</button>
+      </div>
+
+      {/* Stat cards */}
+      <section aria-label="Requisition workspace" className="space-y-2.5">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <button type="button" onClick={() => { setActiveTab('requisitions'); setListFilter('action'); }} className="flex items-center gap-2.5 rounded-lg border border-thb-border bg-white p-2.5 text-left shadow-sm transition hover:border-green-300">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-green-50 text-green-600"><FiCheck className="h-4 w-4" /></span>
+            <span><span className="block text-xs font-semibold text-slate-600">Needs My Action</span><span className="mt-px block text-2xl font-bold text-slate-900">{needsActionCount}</span></span>
+          </button>
+          <button type="button" onClick={() => { setActiveTab('requisitions'); setListFilter('pending'); }} className="flex items-center gap-2.5 rounded-lg border border-thb-border bg-white p-2.5 text-left shadow-sm transition hover:border-amber-300">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-600"><FiClock className="h-4 w-4" /></span>
+            <span><span className="block text-xs font-semibold text-slate-600">Pending Approvals</span><span className="mt-px block text-2xl font-bold text-slate-900">{inApprovalCount}</span></span>
+          </button>
+          <button type="button" onClick={() => { setActiveTab('requisitions'); setListFilter('approved'); }} className="flex items-center gap-2.5 rounded-lg border border-thb-border bg-white p-2.5 text-left shadow-sm transition hover:border-blue-300">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600"><FiCheckCircle className="h-4 w-4" /></span>
+            <span><span className="block text-xs font-semibold text-slate-600">Approved This Month</span><span className="mt-px block text-2xl font-bold text-slate-900">{approvedCount}</span></span>
+          </button>
+        </div>
+
+        {!detailOpen && (
         <div className="min-w-0">
-          <h2 className="text-xl font-bold text-slate-900 mb-1">Requisitions</h2>
-          <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-sm text-slate-500">
-            <button type="button" onClick={() => router.push('/recruitment')} className="transition hover:text-green-600">Recruitment</button>
-            <span className="text-slate-400">/</span>
-            <span className="font-medium text-slate-700">Requisitions</span>
-          </nav>
-        </div>
-        <p className="text-sm text-slate-500">Raise, review, and approve hiring requests in one place</p>
-      </div>
-
-      {/* Tabs — Employee-module underline style. switchTab resets the list
-          filter so My Approvals is never silently filtered to empty. */}
-      <div className="flex items-center gap-1 border-b border-thb-border overflow-x-auto">
-        <button type="button" onClick={() => switchTab('requisitions')} className={`flex items-center gap-1.5 whitespace-nowrap px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${activeTab === 'requisitions' ? 'border-green-600 text-green-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>Requisition</button>
-        <button type="button" onClick={() => switchTab('approvals')} className={`flex items-center gap-1.5 whitespace-nowrap px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${activeTab === 'approvals' ? 'border-green-600 text-green-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>My Approvals ({needsActionCount})</button>
-      </div>
-
-      {/* Stat cards — Employee-module white card style */}
-      <section aria-label="Requisition workspace" className="space-y-4">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <button type="button" onClick={() => { switchTab('requisitions'); setListFilter('action'); }} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-green-300">
-            <span className="min-w-0">
-              <span className="block text-sm font-semibold text-slate-500">Needs My Action</span>
-              <span className="mt-1 block text-2xl font-bold text-slate-900">{needsActionCount}</span>
-            </span>
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-green-50 text-green-600"><FiCheck className="h-5 w-5" /></span>
-          </button>
-          <button type="button" onClick={() => { switchTab('requisitions'); setListFilter('pending'); }} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-amber-300">
-            <span className="min-w-0">
-              <span className="block text-sm font-semibold text-slate-500">Pending Approvals</span>
-              <span className="mt-1 block text-2xl font-bold text-slate-900">{inApprovalCount}</span>
-            </span>
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-500"><FiClock className="h-5 w-5" /></span>
-          </button>
-          <button type="button" onClick={() => { switchTab('requisitions'); setListFilter('approved'); }} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-blue-300">
-            <span className="min-w-0">
-              <span className="block text-sm font-semibold text-slate-500">Approved This Month</span>
-              <span className="mt-1 block text-2xl font-bold text-slate-900">{approvedCount}</span>
-            </span>
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-500"><FiCheckCircle className="h-5 w-5" /></span>
-          </button>
-        </div>
-
-        <div className="space-y-4">
-          {/* Requisition List — full width; hidden while a requisition is open full-screen */}
-          {!selectedRequisition && (
-          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-            <div className="border-b border-slate-100 p-4">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-bold text-slate-900">{activeTab === 'approvals' ? 'Awaiting My Action' : 'Requisition'}</h3>
-                {activeTab === 'approvals' && <span className="inline-flex h-7 items-center rounded-md bg-green-50 px-2.5 text-xs font-bold text-green-700">Approval queue</span>}
+          {/* Requisition List */}
+          <div className="overflow-hidden rounded-lg border border-thb-border bg-white shadow-sm">
+            <div className="border-b border-slate-100 p-2.5">
+              <div className="flex items-center gap-2">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-green-50 text-green-600"><FiClipboard className="h-4 w-4" /></span>
+                <h2 className="text-xl font-bold text-slate-900">Requisition</h2>
               </div>
-              <div className="relative mt-3"><FiSearch className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by ID, title, or department..." className="h-10 w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-green-500 focus:ring-2 focus:ring-green-500/10" /></div>
-              <div className="mt-3 flex flex-wrap gap-1.5">
-                {([['all', `All (${requisitions.length})`], ['action', `Needs Action (${needsActionCount})`], ['pending', `Pending (${inApprovalCount})`], ['draft', `Draft (${draftCount})`], ['approved', `Approved (${approvedCount})`], ['rejected', `Rejected (${rejectedCount})`]] as const).map(([key, label]) => <button type="button" key={key} onClick={() => { switchTab('requisitions'); setListFilter(key); }} className={`rounded-full px-3 py-1 text-xs font-semibold whitespace-nowrap transition ${listFilter === key ? 'bg-green-700 text-white shadow-sm' : 'border border-slate-300 bg-white text-slate-700 hover:border-green-400 hover:text-green-700'}`}>{label}</button>)}
+              <div className="relative mt-2"><FiSearch className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by ID, title, or department..." className="w-full rounded-lg border border-thb-border bg-white py-2 pl-8 pr-3 text-sm text-thb-text-primary outline-none transition placeholder:text-thb-text-muted focus:border-green-400 focus:ring-2 focus:ring-green-500/20" /></div>
+              <div className="mt-2 flex flex-wrap gap-1">
+                {([['all', `All (${requisitions.length})`], ['action', `Needs Action (${needsActionCount})`], ['pending', `Pending (${inApprovalCount})`], ['approved', `Approved (${approvedCount})`], ['rejected', `Rejected (${rejectedCount})`], ['draft', `Draft (${draftCount})`]] as const).map(([key, label]) => <button type="button" key={key} onClick={() => { setActiveTab('requisitions'); setListFilter(key); }} className={`rounded-full px-2.5 py-0.5 text-xs font-semibold transition ${listFilter === key ? 'bg-green-700 text-white shadow-sm' : 'border border-thb-border bg-white text-slate-700 hover:border-green-400 hover:text-green-700'}`}>{label}</button>)}
               </div>
             </div>
-            {/* Columns sized so every badge fits without cropping. The grid keeps
-                a 920px min-width and scrolls horizontally on phones — columns
-                never overlap. */}
+            {/* Column widths sized so NOTHING is cropped — full status labels
+                ("Pending Approval", "In Finance Review") always fit. The table
+                sits in a min-width wrapper so a narrow window can never clip
+                badges — it simply scrolls sideways inside the card. In the
+                My Approvals tab an extra wrapping Actions column appears. */}
             <div className="overflow-x-auto">
-            <div className="min-w-[920px]">
-            <div className="grid grid-cols-[70px_minmax(0,1.25fr)_minmax(0,0.9fr)_minmax(0,0.85fr)_42px_76px_96px_minmax(0,0.8fr)_minmax(0,1.05fr)] items-center gap-1.5 border-b border-slate-100 bg-slate-50/80 px-3 py-2 text-[10px] font-bold uppercase tracking-wide text-slate-500">
-              <span className="whitespace-nowrap">Req ID</span><span className="whitespace-nowrap">Position</span><span className="whitespace-nowrap">Department</span><span className="whitespace-nowrap">Location</span><span className="whitespace-nowrap text-center">Open</span><span className="whitespace-nowrap text-center">Priority</span><span className="whitespace-nowrap text-center">Status</span><span className="whitespace-nowrap">Requested By</span><span className="whitespace-nowrap text-right">View</span>
+              <div className="min-w-[560px]">
+            <div className={`grid ${activeTab === 'approvals' ? 'grid-cols-[100px_minmax(0,1fr)_40px_80px_140px_170px]' : 'grid-cols-[100px_minmax(0,1fr)_40px_80px_140px]'} items-center gap-1.5 border-b border-slate-100 bg-slate-50/80 px-2.5 py-1.5 text-xs font-bold uppercase tracking-wide text-slate-500`}>
+              <span>Req ID</span><span>Position</span><span className="text-center">Open</span><span className="text-center">Priority</span><span className="text-center">Status</span>{activeTab === 'approvals' && <span className="text-center">Actions</span>}
             </div>
-            <div className="space-y-1.5 p-3">
-              {loading ? Array.from({ length: 5 }).map((_, i) => <div key={i} className="h-14 animate-pulse rounded-lg bg-slate-100" />) : filteredRequisitions.length === 0 ? (
-                <div className="px-4 py-12 text-center">
-                  <FiSearch className="mx-auto h-8 w-8 text-slate-300" />
-                  <p className="mt-3 text-sm font-semibold text-slate-700">{activeTab === 'approvals' ? 'Nothing needs your action right now' : 'No matching requisitions'}</p>
-                  <p className="mt-1 text-xs text-slate-400">{activeTab === 'approvals' ? 'Requisitions waiting for your approval will appear here automatically.' : 'Try another search or filter.'}</p>
-                </div>
-              ) : filteredRequisitions.map((r) => {
+            <div className="space-y-1.5 p-2">
+              {loading ? Array.from({ length: 5 }).map((_, i) => <div key={i} className="h-12 animate-pulse rounded-lg bg-slate-100" />) : filteredRequisitions.length === 0 ? <div className="px-4 py-10 text-center"><FiSearch className="mx-auto h-6 w-6 text-slate-300" /><p className="mt-2 text-xs font-semibold text-slate-700">No matching requisitions</p><p className="mt-1 text-xs text-slate-400">Try another search or filter.</p></div> : filteredRequisitions.map((r) => {
                 const selected = selectedRequisition?.id === r.id;
-                // Dynamic status naming: say WHO it is waiting on, taken from
-                // the workflow tier (e.g. "Pending HR", "Pending Finance").
-                const tier = (r as any).nextTier as { label?: string; eligible?: boolean } | null | undefined;
-                const tierName = tier?.label ? String(tier.label).replace(/\s*Approval\s*$/i, '').trim() : '';
-                const inFlight = ['pending', 'hr_approved'].includes(r.approvalStatus) || /^tier_\d+_approved$/.test(r.approvalStatus);
-                const statusText = inFlight && tierName ? `Pending ${tierName}` : getApprovalShortLabel(r.approvalStatus);
-                const statusTitle = inFlight && tierName ? `Waiting for ${tierName} approval` : getApprovalLabel(r.approvalStatus);
-                return <div key={r.id} role="button" tabIndex={0} onClick={() => handleView(r.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') handleView(r.id); }} className={`grid min-h-[56px] w-full cursor-pointer grid-cols-[70px_minmax(0,1.25fr)_minmax(0,0.9fr)_minmax(0,0.85fr)_42px_76px_96px_minmax(0,0.8fr)_minmax(0,1.05fr)] items-center gap-1.5 rounded-lg border px-3 py-2 text-left transition ${selected ? 'border-green-500 bg-green-50/60 shadow-sm' : 'border-slate-200 bg-white hover:border-green-300 hover:bg-slate-50'}`}>
-                  <span className="text-[11px] font-bold text-slate-900" title={r.requisitionId || '—'}>{r.requisitionId || '—'}</span>
-                  <span className="min-w-0" title={r.designation?.title || r.positionTitle || 'Position not specified'}><span className="block truncate text-[13px] font-bold text-slate-900">{r.designation?.title || r.positionTitle || 'Position not specified'}</span></span>
-                  <span className="min-w-0" title={r.department?.name || 'Not specified'}><span className="block truncate text-xs font-semibold text-slate-700">{r.department?.name || 'Not specified'}</span></span>
-                  <span className="min-w-0" title={branches.find((b) => b.id === r.branchId)?.name || 'Not specified'}><span className="block truncate text-xs font-semibold text-slate-700">{branches.find((b) => b.id === r.branchId)?.name || 'Not specified'}</span></span>
-                  <span className="text-center text-[13px] font-bold tabular-nums text-slate-900">{r.numberOfOpenings}</span>
-                  <span className="flex min-w-0 justify-center"><span className={`${getPriorityBadge(r.priority)} max-w-full`} title={r.priority}><span className="capitalize">{r.priority}</span></span></span>
-                  <span className="flex min-w-0 justify-center"><span className={`${getApprovalBadge(r.approvalStatus)} max-w-full`} title={statusTitle}>{statusText}</span></span>
-                  <span className="min-w-0" title={(r as any).managerName || 'Not specified'}><span className="block truncate text-xs font-semibold text-slate-700">{(r as any).managerName || 'Not specified'}</span></span>
-                  {/* Single "View Requisition" action (user request): approvals
-                      and edits happen inside the full-screen view. */}
-                  <span className="flex min-w-0 justify-end" onClick={(e) => e.stopPropagation()}>
-                    <button type="button" title="Open the full requisition view" onClick={() => handleView(r.id)} className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-green-600 bg-white px-2.5 py-1.5 text-[11px] font-bold text-green-700 transition hover:bg-green-50"><FiFileText className="h-3 w-3" /> View Requisition</button>
-                  </span>
+                return <div role="button" tabIndex={0} key={r.id} onClick={() => handleView(r.id)} onKeyDown={(e) => { if (e.key === 'Enter') handleView(r.id); }} className={`grid min-h-[46px] w-full cursor-pointer ${activeTab === 'approvals' ? 'grid-cols-[100px_minmax(0,1fr)_40px_80px_140px_170px]' : 'grid-cols-[100px_minmax(0,1fr)_40px_80px_140px]'} items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-left transition ${selected ? 'border-green-500 bg-green-50/60 shadow-sm' : 'border-thb-border bg-white hover:border-green-300 hover:bg-slate-50'}`}>
+                  <span className="break-all text-xs font-bold text-slate-900" title={r.requisitionId || '—'}>{r.requisitionId || '—'}</span>
+                  <span className="min-w-0" title={`${r.designation?.title || r.positionTitle || 'Position not specified'} — ${r.department?.name || 'Department not specified'}`}><span className="block break-words text-xs font-bold text-slate-900">{r.designation?.title || r.positionTitle || 'Position not specified'}</span><span className="block break-words text-xs text-slate-500">{r.department?.name || 'Department not specified'}</span></span>
+                  <span className="text-center text-xs font-bold tabular-nums text-slate-900">{r.numberOfOpenings}</span>
+                  <span className="flex justify-center"><span className={`${getPriorityBadge(r.priority)} justify-center`}><span className="capitalize">{r.priority}</span></span></span>
+                  <span className="flex justify-center"><span className={`${getApprovalBadge(r.approvalStatus)} justify-center whitespace-nowrap`}>{getApprovalLabel(r.approvalStatus)}</span></span>
+                  {activeTab === 'approvals' && <div className="flex flex-wrap items-center justify-center gap-1" onClick={(e) => e.stopPropagation()}>{getApprovalButtons(r)}</div>}
                 </div>;
               })}
             </div>
-            </div>
+              </div>
             </div>
           </div>
-          )}
+        </div>
+        )}
 
-          {/* Requisition Detail — full-screen: shows ONLY the selected
-              requisition. No back button (user request) — the "Requisition
-              List" tab returns to the list. */}
-          {selectedRequisition && (
-          <div id="view-panel" className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-            {(() => {
+        {/* Full-screen requisition detail (2026-11 redesign): clicking a
+            requisition shows ONLY that requisition, filling the screen.
+            The Back button returns to the Requisitions list. */}
+        {detailOpen && selectedRequisition && (() => {
               const r = selectedRequisition;
-              const stageIndex = r.approvalStatus === 'budget_approved' ? 3 : r.approvalStatus === 'hr_approved' ? 2 : r.approvalStatus === 'pending' ? 1 : 0;
+              // 2026-11: stage positions follow the tenant's configured chain —
+              // Submitted → [tier labels from Approval Chain Settings] → Job Posting
+              const tierLabels = wfTiers.map((t) => t.label || `Tier ${t.tier}`);
+              const timelineLabels = ['Submitted', ...tierLabels, 'Job Posting'];
+              const lastStage = timelineLabels.length - 1;
+              const statusToStage: Record<string, number> = { pending: 1, hr_approved: 2, tier_2_approved: 3, tier_3_approved: 4, tier_4_approved: 5, tier_5_approved: 6, tier_6_approved: 7, tier_7_approved: 8, tier_8_approved: 9, tier_9_approved: 10 };
+              const stageIndex = r.approvalStatus === 'budget_approved' ? lastStage : Math.min(statusToStage[r.approvalStatus] ?? 1, lastStage);
               const isFailed = r.approvalStatus === 'rejected';
               const skillList = (r.skillsRequired || '').split(',').map(s => s.trim()).filter(Boolean);
-              return <div className="p-4">
+              return <div className="rounded-lg border border-thb-border bg-white p-2.5 shadow-sm">
+                {/* Back to list — top of the card, aligned like the form's header row */}
+                <button type="button" onClick={closeDetail} className="inline-flex items-center gap-1.5 rounded-md border border-thb-border bg-white px-3 py-1.5 text-xs font-bold text-slate-600 transition hover:bg-slate-50">
+                  <FiArrowLeft className="h-3.5 w-3.5" /> Back to Requisitions
+                </button>
                 {/* Detail header */}
-                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-3">
-                  <div className="flex min-w-0 items-start gap-3">
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-green-50 text-green-600"><FiFileText className="h-5 w-5" /></span>
+                <div className="mt-2.5 flex items-start justify-between gap-3 border-b border-slate-100 pb-2.5">
+                  <div className="flex min-w-0 items-start gap-2.5">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-green-50 text-green-600"><FiFileText className="h-4 w-4" /></span>
                     <div className="min-w-0">
                       <p className="text-xs font-bold text-slate-900">{r.requisitionId || 'REQUISITION'}</p>
-                      <h3 className="break-words text-base font-bold tracking-tight text-slate-900">{r.designation?.title || r.positionTitle || 'Position not specified'}</h3>
-                      <p className="mt-0.5 text-sm text-slate-500">{r.department?.name || 'Department not specified'}</p>
+                      <h2 className="break-words text-2xl font-bold tracking-tight text-slate-900">{r.designation?.title || r.positionTitle || 'Position not specified'}</h2>
+                      <p className="mt-px text-xs text-slate-500">{r.department?.name || 'Department not specified'}</p>
                     </div>
                   </div>
-                  <span className="shrink-0"><span className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-red-100 px-2.5 py-1 text-xs font-bold text-red-600"><span className="capitalize">{r.priority}</span><span>Priority</span></span></span>
+                  <span className="shrink-0"><span className="inline-flex items-center rounded-md bg-red-100 px-2 py-0.5 text-xs font-bold text-red-600"><span className="capitalize">{r.priority}</span> Priority</span></span>
                 </div>
 
                 {/* Mini stat tiles */}
-                <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-                  <StatTile label="Openings" value={String(r.numberOfOpenings)} icon={<FiUsers className="h-4 w-4 text-green-600" />} />
-                  <StatTile label="Budget" value={r.salaryBudget || 'Not specified'} icon={<FiDollarSign className="h-4 w-4 text-amber-500" />} />
-                  <StatTile label="Closing Date" value={r.expectedJoiningDate ? new Date(r.expectedJoiningDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Not specified'} icon={<FiCalendar className="h-4 w-4 text-green-600" />} />
-                  <StatTile label="Interview Rounds" value={String(parseInterviewPlan(r.interviewPlan || '[]').length)} icon={<FiLayers className="h-4 w-4 text-green-600" />} />
-                  <StatTile label="Grade" value={r.grade || 'Not specified'} icon={<FiLayers className="h-4 w-4 text-violet-500" />} />
-                  <StatTile label="Location" value={branches.find((b) => b.id === r.branchId)?.name || 'Not specified'} icon={<FiMapPin className="h-4 w-4 text-cyan-500" />} />
-                  <StatTile label="Shift Timings" value={r.shiftTimings || 'Not specified'} icon={<FiClock className="h-4 w-4 text-slate-500" />} />
+                <div className="mt-2.5 grid grid-cols-2 gap-2 lg:grid-cols-4">
+                  <StatTile label="Openings" value={String(r.numberOfOpenings)} icon={<FiUsers className="h-3.5 w-3.5 text-green-600" />} />
+                  <StatTile label="Budget" value={r.salaryBudget || 'Not specified'} icon={<FiDollarSign className="h-3.5 w-3.5 text-amber-500" />} />
+                  <StatTile label="Closing Date" value={r.expectedJoiningDate ? new Date(r.expectedJoiningDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Not specified'} icon={<FiCalendar className="h-3.5 w-3.5 text-green-600" />} />
+                  <StatTile label="Interview Rounds" value={String(parseInterviewPlan(r.interviewPlan || '[]').length)} icon={<FiLayers className="h-3.5 w-3.5 text-green-600" />} />
                 </div>
 
                 {/* Required skills */}
-                <div className="mt-4">
-                  <h4 className="text-sm font-bold text-slate-900">Required Skills</h4>
-                  <div className="mt-1.5 flex flex-wrap gap-1.5">
-                    {skillList.length > 0 ? skillList.map((skill) => <span key={skill} className="rounded-md bg-green-100 px-2.5 py-1 text-xs font-medium text-green-800">{skill}</span>) : <span className="text-xs text-slate-400">Not specified</span>}
+                <div className="mt-2.5">
+                  <div className="flex items-center gap-2">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-green-50 text-green-600"><FiLayers className="h-4 w-4" /></span>
+                    <h3 className="text-xl font-bold text-slate-900">Required Skills</h3>
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {skillList.length > 0 ? skillList.map((skill) => <span key={skill} className="rounded-md bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800">{skill}</span>) : <span className="text-xs text-slate-400">Not specified</span>}
                   </div>
                 </div>
 
-                {/* Approval timeline — labels never crop: text sits in its own
-                    non-shrinking span, connectors absorb the remaining width */}
-                <div className="mt-4">
-                  <h4 className="text-sm font-bold text-slate-900">Approval Timeline</h4>
-                  <div className="mt-2 flex items-center gap-1">
-                    {['Submitted', 'HR Review', 'Finance', 'Job Posting'].map((label, index) => {
-                      const done = index < stageIndex || (index === 3 && r.approvalStatus === 'budget_approved');
+                {/* Approval timeline (horizontal compact strip, replaces tall vertical) */}
+                <div className="mt-2.5">
+                  <div className="flex items-center gap-2">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-green-50 text-green-600"><FiCheckCircle className="h-4 w-4" /></span>
+                    <h3 className="text-xl font-bold text-slate-900">Approval Timeline</h3>
+                  </div>
+                  <div className="mt-1.5 flex items-center gap-1">
+                    {timelineLabels.map((label, index) => {
+                      const done = index < stageIndex || (index === lastStage && r.approvalStatus === 'budget_approved');
                       const current = index === stageIndex && r.approvalStatus !== 'budget_approved';
-                      const isLast = index === 3;
+                      const isLast = index === lastStage;
                       return (
-                        <div key={label} className="flex items-center gap-1 flex-1 min-w-0">
-                          <div className="flex shrink-0 items-center gap-1.5">
-                            <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${isFailed && current ? 'border-red-500 bg-red-50 text-red-600' : done ? 'border-green-600 bg-green-600 text-white' : current ? 'border-green-500 bg-white' : 'border-slate-300 bg-white'}`}>
-                              {done ? <FiCheck className="h-3 w-3" /> : <span className={`h-1.5 w-1.5 rounded-full ${current ? 'bg-green-500' : 'bg-slate-200'}`} />}
+                        <div key={label} className="flex items-center gap-1 flex-1">
+                          <div className="flex items-center gap-1">
+                            <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${isFailed && current ? 'border-red-500 bg-red-50 text-red-600' : done ? 'border-green-600 bg-green-600 text-white' : current ? 'border-green-500 bg-white' : 'border-thb-border bg-white'}`}>
+                              {done ? <FiCheck className="h-2.5 w-2.5" /> : <span className={`h-1.5 w-1.5 rounded-full ${current ? 'bg-green-500' : 'bg-slate-200'}`} />}
                             </span>
                             <span className={`text-xs font-semibold ${current || done ? 'text-slate-900' : 'text-slate-500'}`}>{label}</span>
                           </div>
-                          {!isLast && <span className={`h-px min-w-[8px] flex-1 ${done ? 'bg-green-500' : 'bg-slate-200'}`} />}
+                          {!isLast && <span className={`h-px flex-1 ${done ? 'bg-green-500' : 'bg-slate-200'}`} />}
                         </div>
                       );
                     })}
@@ -1172,36 +1166,33 @@ export default function RequisitionsPage() {
 
                 {/* Full details (toggled by View Full Details) */}
                 {showFullDetails && (
-                  <div className="mt-4 grid auto-rows-fr gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2">
+                  <div className="mt-2.5 grid auto-rows-fr gap-2 border-t border-slate-100 pt-2.5 sm:grid-cols-2">
                     <DetailField label="Experience" value={r.experienceRequired || 'Not specified'} />
                     <DetailField label="Qualification" value={r.qualification || 'Not specified'} />
                     <DetailField label="Position Type" value={r.positionType || 'Not specified'} capitalize />
                     <DetailField label="Employment Type" value={r.employmentType || 'Not specified'} capitalize />
+                    <DetailField label="Budget" value={r.salaryBudget || 'Not specified'} />
                     <DetailField label="Grade" value={r.grade || 'Not specified'} />
-                    <DetailField label="Location" value={branches.find((b) => b.id === r.branchId)?.name || (r as any).branch?.name || 'Not specified'} />
-                    <DetailField label="Shift Timings" value={r.shiftTimings || 'Not specified'} />
+                    <DetailField label="Location" value={r.branch ? `${r.branch.name}${r.branch.city ? ` — ${r.branch.city}` : ''}` : 'Not specified'} />
+                    <DetailField label="Shift Timings" value={r.shift ? `${r.shift.name} · ${r.shift.startTime}–${r.shift.endTime}` : 'Not specified'} />
                   </div>
                 )}
 
                 {/* Approval history */}
-                {approvalHistory.length > 0 && !showFullDetails && <details className="group mt-4 rounded-lg border border-slate-200 bg-slate-50"><summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2 text-xs font-semibold text-slate-700"><span>Approval history ({approvalHistory.length})</span><span className="text-slate-400 transition group-open:rotate-90">›</span></summary><div className="max-h-40 space-y-1.5 overflow-y-auto border-t border-slate-200 p-2">{approvalHistory.map((h) => <div key={h.id} className="rounded-md border border-slate-100 bg-white p-2 text-xs"><p className="text-slate-700">{h.details}</p><p className="mt-0.5 text-slate-400">{new Date(h.createdAt).toLocaleString('en-IN')}</p></div>)}</div></details>}
+                {approvalHistory.length > 0 && !showFullDetails && <details className="group mt-2.5 rounded-lg border border-thb-border bg-slate-50"><summary className="flex cursor-pointer list-none items-center justify-between px-2.5 py-1.5 text-xs font-semibold text-slate-700"><span>Approval history ({approvalHistory.length})</span><span className="text-slate-400 transition group-open:rotate-90">›</span></summary><div className="space-y-1.5 border-t border-thb-border p-2">{approvalHistory.map((h) => <div key={h.id} className="rounded-md border border-slate-100 bg-white p-2 text-xs"><p className="text-slate-700">{h.details}</p><p className="mt-px text-slate-400">{new Date(h.createdAt).toLocaleString('en-IN')}</p></div>)}</div></details>}
 
-                {/* Actions — buttons wrap, never overlap; Approve / Reject are
-                    always shown when it is the user's turn to act */}
-                <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
-                  {(() => { const actions = detailActions(r); return actions.length > 0 ? actions : <span className="text-sm text-slate-400">No actions available for your role at this stage.</span>; })()}
-                  <button type="button" onClick={() => setShowFullDetails((v) => !v)} className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-green-600 bg-white px-3 py-1.5 text-xs font-bold text-green-700 transition hover:bg-green-50">
-                    <FiExternalLink className="h-3.5 w-3.5" />{showFullDetails ? 'Hide' : 'View Full Details'}
+                {/* Actions */}
+                <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2.5">
+                  {(() => { const actions = detailActions(r); return actions.length > 0 ? actions : <span className="text-xs text-slate-400">No actions available for your role at this stage.</span>; })()}
+                  <button type="button" onClick={() => setShowFullDetails((v) => !v)} className="inline-flex items-center gap-1 rounded-md border border-green-600 bg-white px-2.5 py-1 text-xs font-bold text-green-700 transition hover:bg-green-50">
+                    <FiExternalLink className="h-3 w-3" />{showFullDetails ? 'Hide' : 'View Full Details'}
                   </button>
-                  {(r.approvalStatus === 'draft' || r.approvalStatus === 'returned') && <button type="button" onClick={() => handleEdit(r)} className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 transition hover:bg-slate-50"><FiEdit2 className="h-3.5 w-3.5" /> Edit</button>}
-                  {r.approvalStatus === 'draft' && <button type="button" onClick={() => setDeleteConfirmId(r.id)} className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-red-300 bg-white px-3 py-1.5 text-xs font-bold text-red-600 transition hover:bg-red-50"><FiTrash2 className="h-3.5 w-3.5" /> Delete</button>}
+                  {(r.approvalStatus === 'draft' || r.approvalStatus === 'returned') && <button type="button" onClick={() => handleEdit(r)} className="inline-flex items-center gap-1 rounded-md border border-thb-border bg-white px-2 py-1 text-xs font-bold text-slate-700 transition hover:bg-slate-50"><FiEdit2 className="h-3 w-3" /> Edit</button>}
+                  {r.approvalStatus === 'draft' && <button type="button" onClick={() => setDeleteConfirmId(r.id)} className="inline-flex items-center gap-1 rounded-md border border-red-300 bg-white px-2 py-1 text-xs font-bold text-red-600 transition hover:bg-red-50"><FiTrash2 className="h-3 w-3" /> Delete</button>}
                 </div>
-                {deleteConfirmId === r.id && <div className="mt-3 flex flex-col gap-2 rounded-lg border border-red-200 bg-red-50 p-3 sm:flex-row sm:items-center sm:justify-between"><p className="text-sm font-semibold text-red-700">Delete this draft requisition permanently?</p><div className="flex gap-2"><button type="button" onClick={() => setDeleteConfirmId(null)} className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">Cancel</button><button type="button" onClick={() => handleDelete(r.id)} disabled={deleting} className="rounded-md bg-red-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">{deleting ? 'Deleting…' : 'Delete Draft'}</button></div></div>}
+                {deleteConfirmId === r.id && <div className="mt-2 flex flex-col gap-2 rounded-lg border border-red-200 bg-red-50 p-2 sm:flex-row sm:items-center sm:justify-between"><p className="text-xs font-semibold text-red-700">Delete this draft requisition permanently?</p><div className="flex gap-1.5"><button type="button" onClick={() => setDeleteConfirmId(null)} className="rounded-md border border-thb-border bg-white px-2 py-1 text-xs font-semibold">Cancel</button><button type="button" onClick={() => handleDelete(r.id)} disabled={deleting} className="rounded-md bg-red-600 px-2 py-1 text-xs font-semibold text-white disabled:opacity-50">{deleting ? 'Deleting…' : 'Delete Draft'}</button></div></div>}
               </div>;
             })()}
-          </div>
-          )}
-        </div>
       </section>
 
       {/* Hidden legacy sections kept for parity (table / mobile cards / old view panel) */}
@@ -1259,6 +1250,7 @@ export default function RequisitionsPage() {
       })()}
 
       {/* Embedded Form */}
+      </div>
     </div>
   );
 }

@@ -38,6 +38,11 @@ export default function Sidebar({ collapsed, onToggle, isMobileMenu = false, cur
   const fetchModules = useTenantModuleStore((state) => state.fetchModules);
   const enabledModules = useTenantModuleStore((state) => state.enabledModules);
 
+  // Expandable groups (2026-11): clicking a parent tab like "Requisition"
+  // toggles its sub-tabs (Requisition Form / Requisition List). Keys are
+  // item labels; a group with an active child defaults to open.
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+
   // ─── GOLDEN RULE: Use companyContextStore's tenant (filtered) for branding ───
   // NEVER use user.tenant from authStore directly — it may contain hidden tenant
   // data (e.g., "Marq AI Tech Pvt Ltd"). The companyContextStore is always filtered.
@@ -88,19 +93,14 @@ export default function Sidebar({ collapsed, onToggle, isMobileMenu = false, cur
             // 1. Module-level check (sidebar visibility for the whole module)
             if (item.moduleKey && !canRoleAccessModule(userRole, item.moduleKey)) {
               // Interviewer toggle: HR/Admin can mark a user as an interviewer
-              // (User.isInterviewer). Marked employees get their "My Interviews"
-              // tab AND the full Recruitment module so they can follow the hiring
-              // pipeline (requisitions, jobs, candidates, interview management).
-              // Everything outside recruitment stays hidden for self-service
-              // roles. Server APIs remain authoritative — writes (scheduling,
-              // job creation, requisitions) are still HR/Admin-only (403).
-              if (user?.isInterviewer === true) {
-                const itemPath = (item.href || '').split('?')[0];
-                if (itemPath === '/my-interviews' || item.moduleKey === 'recruitment') {
-                  return true;
-                }
+              // (User.isInterviewer). Marked employees see ONLY the "My
+              // Interviews" tab from the recruitment module — everything else
+              // stays hidden for self-service roles. The page + scope=mine API
+              // are server-scoped to the logged-in panelist.
+              const itemPath = (item.href || '').split('?')[0];
+              if (!(itemPath === '/my-interviews' && user?.isInterviewer === true)) {
+                return false;
               }
-              return false;
             }
             // 2. Per-item role check (granular — e.g., 'employee' can see 'Apply Leave'
             //    but not 'Leave Policy & Settings' even though both are moduleKey='leave')
@@ -180,32 +180,8 @@ export default function Sidebar({ collapsed, onToggle, isMobileMenu = false, cur
       if (item.isDivider || item.href.startsWith('#')) return false;
       return currentFullPath === item.href || pathname === item.href.split('?')[0];
     });
-    if (hasExactMatch) return false;
-    // Sub-route ownership: several items can share one base path (Create Jobs,
-    // Find Candidates, Resumes all live under /recruitment). Query-string items
-    // must NOT all light up for deeper sub-routes like /recruitment/<jobId> —
-    // only the FIRST item with that base path owns the sub-route highlight.
-    if (href.includes('?')) {
-      const firstWithSamePath = items.find(
-        (item) => !item.isDivider && !item.href.startsWith('#') && item.href.split('?')[0] === hrefPath
-      );
-      return firstWithSamePath?.href === href;
-    }
-    return true;
+    return !hasExactMatch;
   };
-
-  // Expandable parent items (e.g. Requisitions → Form / List). Clicking the
-  // parent toggles its children; when a child is the active page the group
-  // auto-opens (unless the user explicitly closed it on this visit).
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
-  const childActive = (item: import('@/lib/navData').NavItem) =>
-    (item.children || []).some((child) => currentFullPath === child.href);
-  const parentPathActive = (item: import('@/lib/navData').NavItem) =>
-    pathname === item.href.split('?')[0] && !item.href.includes('?')
-      ? !(item.children || []).some((child) => currentFullPath === child.href)
-      : false;
-  const isGroupOpen = (item: import('@/lib/navData').NavItem) =>
-    openGroups[item.label] ?? childActive(item);
 
   const handleLogout = async () => {
     await logout();
@@ -333,16 +309,18 @@ export default function Sidebar({ collapsed, onToggle, isMobileMenu = false, cur
                 }
 
                 const isActive = isBestMatch(item.href, currentSection.items);
-                // Expandable parent (e.g. Requisitions with Form / List children)
+
+                // Expandable group (e.g. Requisition): the parent row toggles
+                // its sub-tabs; a group whose child is active stays open.
                 if (item.children && item.children.length > 0) {
-                  const groupActive = childActive(item) || parentPathActive(item);
-                  const open = isGroupOpen(item);
+                  const groupActive = item.children.some((c) => isBestMatch(c.href, item.children!) || isItemActive(c.href));
+                  const isOpen = openGroups[item.label] ?? groupActive;
                   return (
                     <li key={item.href}>
                       <button
                         type="button"
-                        onClick={() => setOpenGroups(prev => ({ ...prev, [item.label]: !open }))}
-                        className={`flex w-full items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium transition-all duration-200 group relative ${
+                        onClick={() => setOpenGroups((s) => ({ ...s, [item.label]: !isOpen }))}
+                        className={`flex w-full items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium transition-all duration-200 relative ${
                           groupActive
                             ? 'bg-green-500/15 text-green-400'
                             : 'text-thb-sidebar-text hover:bg-thb-sidebar-hover hover:text-slate-200'
@@ -352,18 +330,16 @@ export default function Sidebar({ collapsed, onToggle, isMobileMenu = false, cur
                         {groupActive && (
                           <div className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-4 bg-green-500 rounded-r-full" />
                         )}
-                        <span className={`flex-shrink-0 ${groupActive ? 'text-green-400' : 'text-thb-sidebar-text group-hover:text-slate-200'} transition-colors`}>
+                        <span className={`flex-shrink-0 ${groupActive ? 'text-green-400' : 'text-thb-sidebar-text'} transition-colors`}>
                           {item.icon}
                         </span>
                         <span className="flex-1 whitespace-nowrap overflow-hidden text-left">{item.label}</span>
-                        <FiChevronDown
-                          className={`flex-shrink-0 w-3.5 h-3.5 transition-transform duration-200 ${open ? 'rotate-180' : ''} ${groupActive ? 'text-green-400' : 'text-thb-sidebar-text/60'}`}
-                        />
+                        <FiChevronDown className={`w-3.5 h-3.5 flex-shrink-0 transition-transform duration-200 ${isOpen ? '' : '-rotate-90'}`} />
                       </button>
-                      {open && (
-                        <ul className="mt-0.5 mb-1 space-y-0.5">
+                      {isOpen && (
+                        <ul className="mt-0.5 mb-1 space-y-0.5 pl-4">
                           {item.children.map((child) => {
-                            const childIsActive = currentFullPath === child.href;
+                            const childActive = isBestMatch(child.href, item.children!);
                             return (
                               <li key={child.href}>
                                 <Link
@@ -371,27 +347,35 @@ export default function Sidebar({ collapsed, onToggle, isMobileMenu = false, cur
                                   prefetch={false}
                                   scroll={true}
                                   onClick={() => {
-                                    const childPath = child.href.split('?')[0];
-                                    const childQuery = child.href.includes('?') ? child.href.split('?')[1] : '';
-                                    if (pathname === childPath && childQuery) {
-                                      router.push(`${childPath}?${childQuery}`);
+                                    // Same-path different-query navigation (e.g.
+                                    // /requisitions → /requisitions?view=form):
+                                    // Next.js Link ignores it — force it.
+                                    const hrefPath = child.href.split('?')[0];
+                                    const hrefQuery = child.href.includes('?') ? child.href.split('?')[1] : '';
+                                    if (pathname === hrefPath && hrefQuery) {
+                                      router.push(`${hrefPath}?${hrefQuery}`);
                                     }
                                     if (isMobileMenu) onToggle();
                                   }}
-                                  className={`flex items-center gap-2 pl-8 pr-3 py-1.5 rounded-lg text-[11px] font-medium transition-all duration-200 relative ${
-                                    childIsActive
+                                  className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-200 relative ${
+                                    childActive
                                       ? 'bg-green-500/15 text-green-400'
-                                      : 'text-thb-sidebar-text/80 hover:bg-thb-sidebar-hover hover:text-slate-200'
+                                      : 'text-thb-sidebar-text hover:bg-thb-sidebar-hover hover:text-slate-200'
                                   }`}
                                   title={child.label}
                                 >
-                                  {childIsActive && (
-                                    <div className="absolute left-[22px] top-1/2 -translate-y-1/2 w-[2px] h-3.5 bg-green-500 rounded-r-full" />
+                                  {childActive && (
+                                    <div className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-4 bg-green-500 rounded-r-full" />
                                   )}
-                                  <span className={`flex-shrink-0 ${childIsActive ? 'text-green-400' : 'text-thb-sidebar-text/60'}`}>
+                                  <span className={`flex-shrink-0 ${childActive ? 'text-green-400' : 'text-thb-sidebar-text'} transition-colors`}>
                                     {child.icon}
                                   </span>
-                                  <span className="flex-1 whitespace-nowrap overflow-hidden">{child.label}</span>
+                                  <span className="flex-1 whitespace-nowrap overflow-hidden text-left">{child.label}</span>
+                                  {child.isNew && (
+                                    <span className="flex-shrink-0 text-[8px] font-bold uppercase tracking-wider px-1 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/20">
+                                      NEW
+                                    </span>
+                                  )}
                                 </Link>
                               </li>
                             );
@@ -401,6 +385,7 @@ export default function Sidebar({ collapsed, onToggle, isMobileMenu = false, cur
                     </li>
                   );
                 }
+
                 return (
                   <li key={item.href}>
                     <Link

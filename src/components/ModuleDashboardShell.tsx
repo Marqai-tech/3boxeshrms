@@ -117,7 +117,8 @@ export default function ModuleDashboardShell({
           right={headerRight ?? <DateChip value={todayChip} />}
         />
 
-        {/* Tab Bar */}
+        {/* Tab Bar (hidden entirely for single-tab dashboards) */}
+        {tabs.length > 1 && (
         <div className="flex items-center gap-1 bg-slate-100 rounded-xl p-1 overflow-x-auto">
           {tabs.map((tab) => {
             const isActive = activeTab === tab.key;
@@ -142,6 +143,7 @@ export default function ModuleDashboardShell({
             );
           })}
         </div>
+        )}
       </div>
 
       {/* Tab Content */}
