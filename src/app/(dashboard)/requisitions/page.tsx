@@ -60,7 +60,12 @@ function getApprovalLabel(status: string): string {
     rejected: 'Rejected',
     returned: 'Needs My Action',
   };
-  return map[status] || status;
+  if (map[status]) return map[status];
+  // Dynamic chains (Workflow Configuration): intermediate tier statuses
+  // (tier_2_approved … tier_9_approved) render with their tier number.
+  const m = /^tier_(\d+)_approved$/.exec(status);
+  if (m) return `Tier ${m[1]} approved`;
+  return status;
 }
 
 function getApprovalBadge(status: string) {
@@ -72,6 +77,8 @@ function getApprovalBadge(status: string) {
     rejected: 'inline-flex items-center rounded-md bg-red-100 px-2.5 py-1 text-xs font-semibold text-red-700',
     returned: 'inline-flex items-center rounded-md bg-green-100 px-2.5 py-1 text-xs font-semibold text-green-700',
   };
+  const tierM = /^tier_(\d+)_approved$/.exec(status);
+  if (tierM) return 'inline-flex items-center rounded-md bg-blue-100 px-2.5 py-1 text-xs font-semibold text-blue-700';
   return map[status] || 'inline-flex items-center rounded-md bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600';
 }
 

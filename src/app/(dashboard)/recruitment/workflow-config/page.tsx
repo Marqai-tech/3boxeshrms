@@ -32,13 +32,15 @@ function getAuthHeaders() {
   return { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
 }
 
-type WfType = 'recruitment' | 'preboarding' | 'onboarding' | 'requisition' | 'interview-panel';
+type WfType = 'recruitment' | 'preboarding' | 'onboarding' | 'requisition' | 'job' | 'offer' | 'interview-panel';
 
 const TABS: { key: WfType; label: string; hint: string }[] = [
   { key: 'recruitment', label: 'Recruitment Pipeline', hint: 'Application stages & offer approval chain' },
   { key: 'preboarding', label: 'Preboarding Stages', hint: 'Offer acceptance → Day 1 stage machine' },
   { key: 'onboarding', label: 'Onboarding Checklist', hint: 'Tasks auto-generated when a candidate converts' },
   { key: 'requisition', label: 'Requisition Approval', hint: 'Configurable approval chain (Manager → HR → Finance → …)' },
+  { key: 'job', label: 'Job Approval', hint: 'Approval chain a job posting must clear before it goes live' },
+  { key: 'offer', label: 'Offer Approvals & Rules', hint: 'Dynamic offer approval levels + offer rules — change anytime' },
   { key: 'interview-panel', label: 'Interview Panel', hint: 'Mark employees as interviewers — they see the "My Interviews" tab' },
 ];
 
@@ -68,6 +70,48 @@ interface OnbTask { task: string; category: string; dueOffsetDays: number; assig
 interface OnbPhase { key: string; label: string; tasks: OnbTask[] }
 interface OnboardingCfg { generateFromTemplates: boolean; buddyEnabled?: boolean; phases: OnbPhase[] }
 interface RequisitionCfg { tiers: Tier[]; skipFinanceBelowBudget?: number | null; allowManagerSubmit?: boolean }
+interface JobCfg { enabled?: boolean; tiers: Tier[] }
+
+// ─── Offer approvals & rules (OfferWorkflowConfig — /api/offers/workflow-config) ───
+// Levels are fully dynamic: tenants add/remove/reorder levels and pick the
+// approver type per level; each level is signed in the Offers → Approvals
+// queue before the offer can be sent. Tenant admins / HR can sign any level.
+interface OfferRules {
+  salaryThreshold?: number;
+  requiredApproverRoles?: string[];
+  rejectionBehavior?: 'send_back_to_hr' | 'reject_permanently';
+  candidateNotification?: boolean;
+  approvalReminderDays?: number;
+  offerExpiryDays?: number;
+  esignatureRequired?: boolean;
+  autoConvertAfterAcceptance?: boolean;
+  bgvRequired?: boolean;
+  preboardingAfterAcceptance?: boolean;
+  employeeIdFormat?: string;
+}
+interface OfferCfg { approvalRequired: boolean; levels: Tier[]; rules: OfferRules }
+
+const OFFER_RULES_DEFAULTS: OfferRules = {
+  salaryThreshold: 1500000,
+  requiredApproverRoles: ['hr_admin', 'finance'],
+  rejectionBehavior: 'send_back_to_hr',
+  candidateNotification: true,
+  approvalReminderDays: 2,
+  offerExpiryDays: 7,
+  esignatureRequired: false,
+  autoConvertAfterAcceptance: false,
+  bgvRequired: true,
+  preboardingAfterAcceptance: true,
+  employeeIdFormat: 'EMP-{YYYY}-{NNN}',
+};
+
+const OFFER_APPROVER_TYPES: { value: string; label: string; hint: string }[] = [
+  { value: 'hr_admin', label: 'HR Admin', hint: 'HR / Admin users (tenant admin can always sign)' },
+  { value: 'finance', label: 'Finance Admin', hint: 'Finance users (budget / CTC sign-off)' },
+  { value: 'ceo', label: 'CEO', hint: 'Final executive sign-off' },
+  { value: 'tenant_admin', label: 'Tenant Admin', hint: 'Tenant administrator' },
+  { value: 'specific_user', label: 'Specific User', hint: 'One named approver' },
+];
 
 function NumberInput({ value, onChange, min, max, placeholder, className = '' }: {
   value: number | null; onChange: (v: number | null) => void; min?: number; max?: number; placeholder?: string; className?: string;
@@ -125,22 +169,39 @@ export default function WorkflowConfigPage() {
   const [onbCfg, setOnbCfg] = useState<OnboardingCfg | null>(null);
   // C-32: Requisition approval workflow config — chain of tiers (HR → Finance → ...)
   const [reqCfg, setReqCfg] = useState<RequisitionCfg | null>(null);
+  // Job approval chain — same engine family as requisition (workflowType='job')
+  const [jobCfg, setJobCfg] = useState<JobCfg | null>(null);
+  // Offer approvals & rules — OfferWorkflowConfig via /api/offers/workflow-config
+  const [offerCfg, setOfferCfg] = useState<OfferCfg | null>(null);
   const [users, setUsers] = useState<Array<{ id: string; name: string }>>([]);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
       const headers = getAuthHeaders();
-      const [r1, r2, r3, r4] = await Promise.all([
+      const [r1, r2, r3, r4, r5, r6] = await Promise.all([
         fetch('/api/recruitment/workflow-config?type=recruitment', { headers }),
         fetch('/api/recruitment/workflow-config?type=preboarding', { headers }),
         fetch('/api/recruitment/workflow-config?type=onboarding', { headers }),
         fetch('/api/recruitment/workflow-config?type=requisition', { headers }),
+        fetch('/api/recruitment/workflow-config?type=job', { headers }),
+        fetch('/api/offers/workflow-config', { headers }),
       ]);
       if (r1.ok) { const j = await r1.json(); setRecCfg(j.effective); setCustomized((p) => ({ ...p, recruitment: !!j.saved })); }
       if (r2.ok) { const j = await r2.json(); setPbCfg(j.effective); setCustomized((p) => ({ ...p, preboarding: !!j.saved })); }
       if (r3.ok) { const j = await r3.json(); setOnbCfg(j.effective); setCustomized((p) => ({ ...p, onboarding: !!j.saved })); }
       if (r4.ok) { const j = await r4.json(); setReqCfg(j.effective); setCustomized((p) => ({ ...p, requisition: !!j.saved })); }
+      if (r5.ok) { const j = await r5.json(); setJobCfg(j.effective); setCustomized((p) => ({ ...p, job: !!j.saved })); }
+      if (r6.ok) {
+        const j = await r6.json();
+        if (j.config) {
+          setOfferCfg({
+            approvalRequired: j.config.approvalRequired !== false,
+            levels: Array.isArray(j.config.levels) ? j.config.levels : [],
+            rules: { ...OFFER_RULES_DEFAULTS, ...(j.config.rules || {}) },
+          });
+        }
+      }
     } catch {
       toast.error('Failed to load workflow configuration');
     } finally {
@@ -164,7 +225,32 @@ export default function WorkflowConfigPage() {
   }, []);
 
   const save = async (type: WfType) => {
-    const cfg = type === 'recruitment' ? recCfg : type === 'preboarding' ? pbCfg : type === 'onboarding' ? onbCfg : type === 'requisition' ? reqCfg : null;
+    // Offer approvals & rules use the dedicated OfferWorkflowConfig API
+    if (type === 'offer') {
+      if (!offerCfg) return;
+      if (offerCfg.approvalRequired && offerCfg.levels.length === 0) {
+        toast.error('Add at least one approval level, or turn the approval chain off');
+        return;
+      }
+      setSaving(true);
+      try {
+        const res = await fetch('/api/offers/workflow-config', {
+          method: 'PUT',
+          headers: getAuthHeaders(),
+          body: JSON.stringify({ approvalRequired: offerCfg.approvalRequired, levels: offerCfg.levels.map((l, i) => ({ ...l, tier: i + 1 })), rules: offerCfg.rules }),
+        });
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(j.error || 'Save failed');
+        toast.success('Offer approvals & rules saved — applies to every new offer immediately');
+        setCustomized((p) => ({ ...p, offer: true }));
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : 'Save failed');
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+    const cfg = type === 'recruitment' ? recCfg : type === 'preboarding' ? pbCfg : type === 'onboarding' ? onbCfg : type === 'requisition' ? reqCfg : type === 'job' ? jobCfg : null;
     if (!cfg) return;
     setSaving(true);
     try {
@@ -185,6 +271,16 @@ export default function WorkflowConfigPage() {
   };
 
   const reset = async (type: WfType) => {
+    if (type === 'offer') {
+      // OfferWorkflowConfig has no DELETE endpoint — "reset" = save the built-in defaults
+      if (!confirm('Reset offer approvals & rules to the system defaults (HR → Finance levels, standard rules)?')) return;
+      setOfferCfg({ approvalRequired: true, levels: [
+        { tier: 1, approverType: 'hr_admin', label: 'HR Admin Approval' },
+        { tier: 2, approverType: 'finance', label: 'Finance / Budget Approval' },
+      ], rules: { ...OFFER_RULES_DEFAULTS } });
+      toast.success('Defaults loaded — press Save to apply them');
+      return;
+    }
     if (!confirm('Reset this workflow to the system defaults? Your customization will be removed.')) return;
     try {
       const res = await fetch(`/api/recruitment/workflow-config?type=${type}`, { method: 'DELETE', headers: getAuthHeaders() });
@@ -677,6 +773,231 @@ export default function WorkflowConfigPage() {
               </div>
 
               <SaveBar onSave={() => save('requisition')} saving={saving} />
+            </div>
+          )}
+
+          {/* ═══════════ JOB APPROVAL ═══════════ */}
+          {activeTab === 'job' && jobCfg && (
+            <div className="space-y-4">
+              <div className="thb-card p-5">
+                <div className="flex items-center justify-between mb-1">
+                  <h2 className="text-sm font-bold text-thb-text-primary">Job Posting Approval Chain</h2>
+                  <button onClick={() => reset('job')} className="text-[11px] text-thb-text-muted hover:text-red-500 flex items-center gap-1"><FiRotateCcw className="w-3 h-3" /> Reset to defaults</button>
+                </div>
+                <p className="text-[11px] text-thb-text-muted mb-4">
+                  Define who must approve a job posting before it goes live. Tier 1 approves → Tier 2 approves → … → the posting is published. Add, remove, reorder and relabel tiers any time — the chain applies to every job submitted afterwards.
+                </p>
+                <label className="flex items-center gap-2 text-xs text-thb-text-secondary cursor-pointer mb-4">
+                  <input
+                    type="checkbox"
+                    checked={jobCfg.enabled !== false}
+                    onChange={(e) => setJobCfg({ ...jobCfg, enabled: e.target.checked })}
+                    className="accent-emerald-600"
+                  />
+                  Require approval before a job posting can be published
+                </label>
+                <div className="space-y-2">
+                  {jobCfg.tiers.map((t, i) => (
+                    <div key={i} className="flex flex-wrap items-center gap-2 rounded-lg border border-thb-border bg-white px-3 py-2">
+                      <span className="text-[11px] font-bold text-thb-text-muted w-12">Tier {i + 1}</span>
+                      <select
+                        value={t.approverType}
+                        onChange={(e) => { const next = [...jobCfg.tiers]; next[i] = { ...t, approverType: e.target.value }; setJobCfg({ ...jobCfg, tiers: next }); }}
+                        className="px-2.5 py-1.5 border border-thb-border rounded-lg text-xs bg-white"
+                        title="Who approves at this tier"
+                      >
+                        {APPROVER_TYPES.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}
+                      </select>
+                      {t.approverType === 'specific_user' && (
+                        <select
+                          value={t.approverUserId || ''}
+                          onChange={(e) => { const next = [...jobCfg.tiers]; next[i] = { ...t, approverUserId: e.target.value || null }; setJobCfg({ ...jobCfg, tiers: next }); }}
+                          className="px-2.5 py-1.5 border border-thb-border rounded-lg text-xs bg-white"
+                        >
+                          <option value="">Select approver…</option>
+                          {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                        </select>
+                      )}
+                      <input
+                        value={t.label || ''}
+                        onChange={(e) => { const next = [...jobCfg.tiers]; next[i] = { ...t, label: e.target.value }; setJobCfg({ ...jobCfg, tiers: next }); }}
+                        placeholder="Label (e.g. HR Approval)"
+                        className="flex-1 min-w-[140px] px-2.5 py-1.5 border border-thb-border rounded-lg text-xs bg-white"
+                      />
+                      <div className="flex items-center gap-1 ml-auto">
+                        <button onClick={() => setJobCfg({ ...jobCfg, tiers: move(jobCfg.tiers, i, -1) })} className="p-1.5 rounded hover:bg-slate-200 text-thb-text-muted" title="Move up"><FiArrowUp className="w-3.5 h-3.5" /></button>
+                        <button onClick={() => setJobCfg({ ...jobCfg, tiers: move(jobCfg.tiers, i, 1) })} className="p-1.5 rounded hover:bg-slate-200 text-thb-text-muted" title="Move down"><FiArrowDown className="w-3.5 h-3.5" /></button>
+                        <button
+                          onClick={() => { if (jobCfg.tiers.length > 1) setJobCfg({ ...jobCfg, tiers: jobCfg.tiers.filter((_, j) => j !== i) }); }}
+                          disabled={jobCfg.tiers.length <= 1}
+                          className="p-1.5 rounded hover:bg-red-50 text-red-400 disabled:opacity-40 disabled:hover:bg-transparent"
+                          title="Remove tier"
+                        ><FiTrash2 className="w-3.5 h-3.5" /></button>
+                      </div>
+                    </div>
+                  ))}
+                  <button
+                    onClick={() => setJobCfg({ ...jobCfg, tiers: [...jobCfg.tiers, { tier: jobCfg.tiers.length + 1, approverType: 'hr_admin', approverUserId: null, label: '' }] })}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-thb-border text-xs text-thb-text-secondary hover:bg-slate-100"
+                  >
+                    <FiPlus className="w-3.5 h-3.5" /> Add approval tier
+                  </button>
+                </div>
+              </div>
+              <SaveBar onSave={() => save('job')} saving={saving} />
+            </div>
+          )}
+
+          {/* ═══════════ OFFER APPROVALS & RULES ═══════════ */}
+          {activeTab === 'offer' && offerCfg && (
+            <div className="space-y-4">
+              <div className="thb-card p-5">
+                <div className="flex items-center justify-between mb-1">
+                  <h2 className="text-sm font-bold text-thb-text-primary">Offer Approval Levels</h2>
+                  <button onClick={() => reset('offer')} className="text-[11px] text-thb-text-muted hover:text-red-500 flex items-center gap-1"><FiRotateCcw className="w-3 h-3" /> Reset to defaults</button>
+                </div>
+                <p className="text-[11px] text-thb-text-muted mb-4">
+                  Fully dynamic — add, remove, reorder and relabel levels any time. Every offer submitted for approval follows this chain level by level (each level is signed in Offers → Approvals before the offer can be sent).
+                  Tenant Admin / Admin / HR can sign any level; Finance Admin signs the Finance levels.
+                </p>
+                <label className="flex items-center gap-2 text-xs text-thb-text-secondary cursor-pointer mb-4">
+                  <input
+                    type="checkbox"
+                    checked={offerCfg.approvalRequired}
+                    onChange={(e) => setOfferCfg({ ...offerCfg, approvalRequired: e.target.checked })}
+                    className="accent-emerald-600"
+                  />
+                  Require the approval chain before an offer can be sent to the candidate
+                </label>
+                {offerCfg.approvalRequired && (
+                  <div className="space-y-2">
+                    {offerCfg.levels.map((t, i) => (
+                      <div key={i} className="flex flex-wrap items-center gap-2 rounded-lg border border-thb-border bg-white px-3 py-2">
+                        <span className="text-[11px] font-bold text-thb-text-muted w-16">Level {i + 1}</span>
+                        <select
+                          value={t.approverType}
+                          onChange={(e) => { const next = [...offerCfg.levels]; next[i] = { ...t, approverType: e.target.value }; setOfferCfg({ ...offerCfg, levels: next }); }}
+                          className="px-2.5 py-1.5 border border-thb-border rounded-lg text-xs bg-white"
+                          title="Who approves at this level"
+                        >
+                          {OFFER_APPROVER_TYPES.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}
+                        </select>
+                        {t.approverType === 'specific_user' && (
+                          <select
+                            value={t.approverUserId || ''}
+                            onChange={(e) => { const next = [...offerCfg.levels]; next[i] = { ...t, approverUserId: e.target.value || null }; setOfferCfg({ ...offerCfg, levels: next }); }}
+                            className="px-2.5 py-1.5 border border-thb-border rounded-lg text-xs bg-white"
+                          >
+                            <option value="">Select approver…</option>
+                            {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                          </select>
+                        )}
+                        <input
+                          value={t.label || ''}
+                          onChange={(e) => { const next = [...offerCfg.levels]; next[i] = { ...t, label: e.target.value }; setOfferCfg({ ...offerCfg, levels: next }); }}
+                          placeholder="Label (e.g. HR Admin Approval)"
+                          className="flex-1 min-w-[140px] px-2.5 py-1.5 border border-thb-border rounded-lg text-xs bg-white"
+                        />
+                        <div className="flex items-center gap-1 ml-auto">
+                          <button onClick={() => setOfferCfg({ ...offerCfg, levels: move(offerCfg.levels, i, -1) })} className="p-1.5 rounded hover:bg-slate-200 text-thb-text-muted" title="Move up"><FiArrowUp className="w-3.5 h-3.5" /></button>
+                          <button onClick={() => setOfferCfg({ ...offerCfg, levels: move(offerCfg.levels, i, 1) })} className="p-1.5 rounded hover:bg-slate-200 text-thb-text-muted" title="Move down"><FiArrowDown className="w-3.5 h-3.5" /></button>
+                          <button
+                            onClick={() => setOfferCfg({ ...offerCfg, levels: offerCfg.levels.filter((_, j) => j !== i) })}
+                            className="p-1.5 rounded hover:bg-red-50 text-red-400"
+                            title="Remove level"
+                          ><FiTrash2 className="w-3.5 h-3.5" /></button>
+                        </div>
+                      </div>
+                    ))}
+                    <button
+                      onClick={() => setOfferCfg({ ...offerCfg, levels: [...offerCfg.levels, { tier: offerCfg.levels.length + 1, approverType: 'hr_admin', approverUserId: null, label: '' }] })}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-thb-border text-xs text-thb-text-secondary hover:bg-slate-100"
+                    >
+                      <FiPlus className="w-3.5 h-3.5" /> Add approval level
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Offer rules */}
+              <div className="thb-card p-5">
+                <h2 className="text-sm font-bold text-thb-text-primary mb-1">Offer Rules</h2>
+                <p className="text-[11px] text-thb-text-muted mb-4">Consolidated here from the former Offer Rules page — these rules apply to every offer in this tenant.</p>
+                <div className="grid md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-thb-text-secondary mb-1">Salary threshold (INR / year)</label>
+                    <NumberInput
+                      value={offerCfg.rules.salaryThreshold ?? null}
+                      onChange={(v) => setOfferCfg({ ...offerCfg, rules: { ...offerCfg.rules, salaryThreshold: v ?? undefined } })}
+                      min={0}
+                      placeholder="e.g. 1500000"
+                      className="w-full"
+                    />
+                    <p className="text-[10px] text-thb-text-muted mt-1">Offers above this amount are flagged for closer review.</p>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-thb-text-secondary mb-1">On rejection</label>
+                    <select
+                      value={offerCfg.rules.rejectionBehavior || 'send_back_to_hr'}
+                      onChange={(e) => setOfferCfg({ ...offerCfg, rules: { ...offerCfg.rules, rejectionBehavior: e.target.value as OfferRules['rejectionBehavior'] } })}
+                      className="w-full px-2.5 py-1.5 border border-thb-border rounded-lg text-xs bg-white"
+                    >
+                      <option value="send_back_to_hr">Send back to HR for revision</option>
+                      <option value="reject_permanently">Reject permanently</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-thb-text-secondary mb-1">Approval reminder (days)</label>
+                    <NumberInput
+                      value={offerCfg.rules.approvalReminderDays ?? null}
+                      onChange={(v) => setOfferCfg({ ...offerCfg, rules: { ...offerCfg.rules, approvalReminderDays: v ?? 2 } })}
+                      min={1}
+                      max={30}
+                      className="w-full"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-thb-text-secondary mb-1">Offer expiry (days)</label>
+                    <NumberInput
+                      value={offerCfg.rules.offerExpiryDays ?? null}
+                      onChange={(v) => setOfferCfg({ ...offerCfg, rules: { ...offerCfg.rules, offerExpiryDays: v ?? 7 } })}
+                      min={1}
+                      max={90}
+                      className="w-full"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-thb-text-secondary mb-1">Employee ID format</label>
+                    <input
+                      value={offerCfg.rules.employeeIdFormat || ''}
+                      onChange={(e) => setOfferCfg({ ...offerCfg, rules: { ...offerCfg.rules, employeeIdFormat: e.target.value } })}
+                      placeholder="EMP-{YYYY}-{NNN}"
+                      className="w-full px-2.5 py-1.5 border border-thb-border rounded-lg text-xs bg-white"
+                    />
+                    <p className="text-[10px] text-thb-text-muted mt-1">{"Tokens: {YYYY} year, {NNN} running number"}</p>
+                  </div>
+                </div>
+                <div className="grid md:grid-cols-2 gap-2 mt-4">
+                  {([
+                    ['candidateNotification', 'Notify the candidate when the offer is sent'],
+                    ['esignatureRequired', 'Require e-signature on the offer'],
+                    ['autoConvertAfterAcceptance', 'Auto-convert to employee after acceptance'],
+                    ['bgvRequired', 'Require background verification'],
+                    ['preboardingAfterAcceptance', 'Start preboarding after acceptance'],
+                  ] as Array<[keyof OfferRules, string]>).map(([key, label]) => (
+                    <label key={String(key)} className="flex items-center gap-2 text-xs text-thb-text-secondary cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={offerCfg.rules[key] === true}
+                        onChange={(e) => setOfferCfg({ ...offerCfg, rules: { ...offerCfg.rules, [key]: e.target.checked } })}
+                        className="accent-emerald-600"
+                      />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <SaveBar onSave={() => save('offer')} saving={saving} />
             </div>
           )}
 

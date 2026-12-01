@@ -156,7 +156,11 @@ export async function POST(request: Request) {
 
     // Permission check: caller must match the assigned approver role or userId
     const HR_ROLES = ['super_admin', 'tenant_admin', 'admin', 'hr_admin', 'company_hr_admin'];
-    const isAssigned = approval.approverUserId === userId || approval.approverRole === role || HR_ROLES.includes(role);
+    // Role matching with aliases: a 'finance' level can also be signed by a
+    // finance_admin user; Tenant Admin / Admin / HR can sign any level.
+    const approverMatch = approval.approverRole === role
+      || (String(approval.approverRole) === 'finance' && role === 'finance_admin');
+    const isAssigned = approval.approverUserId === userId || approverMatch || HR_ROLES.includes(role);
     if (!isAssigned) {
       return NextResponse.json({ error: 'You are not authorized to act on this approval' }, { status: 403, headers: corsHeaders() });
     }

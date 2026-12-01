@@ -17,7 +17,6 @@ export async function OPTIONS() {
 const DEFAULT_LEVELS = [
   { tier: 1, approverType: 'hr_admin', label: 'HR Admin Approval' },
   { tier: 2, approverType: 'finance', label: 'Finance / Budget Approval' },
-  { tier: 3, approverType: 'ceo', label: 'CEO Final Approval' },
 ];
 
 const DEFAULT_RULES = {
