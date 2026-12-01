@@ -323,15 +323,38 @@ export async function POST(request: Request) {
       decoded.userId,
     ).catch(() => []) as any[];
     const managedDepartment: { id: string; name: string } | null = managedDeptRows[0] || null;
-    if (managedDepartment) {
-      resolvedDepartmentId = managedDepartment.id;
+
+    // 2026-12: role-based manager authorization. The department chain may
+    // record the manager via the employee's own departmentId instead of
+    // Department.headId (e.g. shaiksiraj@marqaitech.com — role 'manager',
+    // Employee department 'Software Development', but the department's headId
+    // is empty — he was blocked with 403 even though role and department
+    // match). For requisition creation a 'manager' is authorized by
+    // ROLE + DEPARTMENT match alone — designation is NOT checked.
+    let managerDeptByRole: { id: string; name: string } | null = null;
+    if (!managedDepartment && (decoded.role as string) === 'manager') {
+      const empDeptRows = await db.$queryRawUnsafe(
+        `SELECT d."id", d."name" FROM "Employee" e
+           JOIN "Department" d ON d."id" = e."departmentId"
+          WHERE e."userId" = $1 AND e."departmentId" IS NOT NULL
+          LIMIT 1`,
+        decoded.userId,
+      ).catch(() => []) as any[];
+      managerDeptByRole = empDeptRows[0] || null;
+    }
+    const effectiveManagedDept = managedDepartment || managerDeptByRole;
+    if (effectiveManagedDept) {
+      // Department managers are FORCED to their own department — the
+      // client-sent value cannot override it.
+      resolvedDepartmentId = effectiveManagedDept.id;
     }
 
-    // ─── NEW-8 (strict): ONLY Department Heads and HR/Admin can raise requisitions ───
-    // A regular employee (or any other role) is rejected even with a direct
-    // API call. Department heads are locked to their own department (above);
-    // HR/Admin keep the ability to raise on behalf of any department.
-    if (!managedDepartment && !HR_ROLES.includes((decoded.role as string) || '')) {
+    // ─── NEW-8 (strict): ONLY Department Heads / Managers (own department) and
+    // HR/Admin can raise requisitions. A regular employee (or any other role)
+    // is rejected even with a direct API call. Managers are locked to their
+    // own department (above); HR/Admin keep the ability to raise on behalf of
+    // any department.
+    if (!effectiveManagedDept && !HR_ROLES.includes((decoded.role as string) || '')) {
       return NextResponse.json(
         { error: 'Only Department Heads (managers) or HR/Admin can raise requisitions.' },
         { status: 403, headers: corsHeaders() },

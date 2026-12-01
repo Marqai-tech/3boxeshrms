@@ -258,7 +258,21 @@ function RequisitionsInner() {
         const json = await r.json().catch(() => null);
         const rows: any[] = json?.data || [];
         const mine = rows.find((d) => d?.head?.userId === user.id);
-        if (!cancelled && mine) setManagerDepartment({ id: mine.id, name: mine.name });
+        if (mine) {
+          if (!cancelled) setManagerDepartment({ id: mine.id, name: mine.name });
+        } else if (user?.role === 'manager') {
+          // 2026-12: a 'manager' is authorized by role + department match even
+          // when the department chain has no headId set (the API enforces the
+          // same rule server-side). Resolve the manager's own department via
+          // their employee record so the form locks to it like a head's does.
+          try {
+            const er = await fetch('/api/employees?own=1&limit=1', { headers: getAuthHeaders() });
+            const ej = await er.json().catch(() => null);
+            const empRow = (ej?.employees || ej?.data || [])[0];
+            const myDept = empRow?.departmentId ? rows.find((d) => d.id === empRow.departmentId) : null;
+            if (!cancelled && myDept) setManagerDepartment({ id: myDept.id, name: myDept.name });
+          } catch { /* non-fatal — the API still enforces the rule server-side */ }
+        }
       } catch { /* non-fatal — falls back to unrestricted view */ }
     })();
     return () => { cancelled = true };
