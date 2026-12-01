@@ -148,7 +148,11 @@ function renderTemplate(
   const monthlySalary = Number(offer.offeredSalary || 0);
   const fixedPlusVariable = fixedPay + variablePay;
 
-  const money = (n: number) => formatMoney(n > 0 ? n : null, currency);
+  // Template placeholders render BARE numbers (no currency prefix) — the
+  // template itself decides how to display currency via the {{currency}}
+  // placeholder. This avoids the "INR INR 17,00,000" double-prefix that
+  // showed up in templates written as "{{currency}} {{ctc}}".
+  const num = (n: number) => (n > 0 ? n.toLocaleString('en-IN') : '—');
 
   const replacements: Record<string, string> = {
     candidateName: offer.candidateName || '',
@@ -157,16 +161,16 @@ function renderTemplate(
     department: offer.department || '—',
     location: '—',
     employmentType: 'Full-time',
-    salary: money(monthlySalary),
-    monthly: money(monthlySalary),
-    monthlySalary: money(monthlySalary),
-    ctc: money(ctcValue),
-    ctcPerAnnum: money(ctcValue),
-    annualCTC: money(ctcValue),
-    fixedPay: money(fixedPay),
-    variablePay: money(variablePay),
-    joiningBonus: money(joiningBonus),
-    fixedPlusVariable: money(fixedPlusVariable),
+    salary: num(monthlySalary),
+    monthly: num(monthlySalary),
+    monthlySalary: num(monthlySalary),
+    ctc: num(ctcValue),
+    ctcPerAnnum: num(ctcValue),
+    annualCTC: num(ctcValue),
+    fixedPay: num(fixedPay),
+    variablePay: num(variablePay),
+    joiningBonus: num(joiningBonus),
+    fixedPlusVariable: num(fixedPlusVariable),
     currency,
     joiningDate: formatDate(offer.joiningDate),
     probationDays: String(offer.probationPeriod || 90),
