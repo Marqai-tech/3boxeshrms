@@ -49,6 +49,183 @@ export async function GET(request: Request) {
 
     await ensureSchemaSynced();
 
+    const { searchParams } = new URL(request.url);
+
+    // ─── Cockpit scope (?scope=all): HR/Admin tenant-wide referral view ───
+    // Returns every referral in the tenant plus the aggregated KPI stats,
+    // referrer leaderboard, bonus payout queue and the referral bonus policy
+    // (from Offer Rules → Workflow Configuration). Employee callers fall
+    // through to their own scoped list below.
+    const scope = searchParams.get('scope');
+    const role = String((decoded as any).role || '').toLowerCase();
+    const COCKPIT_ROLES = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin', 'finance_admin', 'recruiter'];
+
+    if (scope === 'all' && COCKPIT_ROLES.includes(role)) {
+      const yearStart = new Date(new Date().getFullYear(), 0, 1);
+      const referrals = await withSchemaSync(() =>
+        db.referral.findMany({
+          include: {
+            jobPosting: { select: { id: true, title: true, location: true, type: true, status: true } },
+            referrerEmployee: {
+              select: { id: true, firstName: true, lastName: true, employeeId: true, department: { select: { name: true } } },
+            },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 400,
+        })
+      );
+
+      // Best-effort stage sync: mirror the linked JobApplication status into
+      // the referral row (match on job + candidate email) so the cockpit
+      // tracks candidates through the live pipeline without manual updates.
+      const activeStatuses = ['pending', 'applied', 'interviewed', 'offered'];
+      const syncPairs = referrals
+        .filter((r: any) => ['pending', 'applied'].includes(r.status))
+        .slice(0, 100)
+        .map((r: any) => ({ id: r.id, email: r.candidateEmail, jobId: r.jobPostingId }));
+      if (syncPairs.length > 0) {
+        const apps = await db.jobApplication.findMany({
+          where: { OR: syncPairs.map((p: any) => ({ candidateEmail: p.email, jobPostingId: p.jobId })) },
+          select: { jobPostingId: true, candidateEmail: true, status: true },
+          take: 300,
+        }).catch(() => [] as any[]);
+        const appMap = new Map(apps.map((a: any) => [`${a.candidateEmail}|${a.jobPostingId}`, a.status]));
+        for (const p of syncPairs) {
+          const raw = appMap.get(`${p.email}|${p.jobId}`);
+          if (!raw) continue;
+          // JobApplication vocab: applied | screening | interview | offered | hired | rejected
+          const mapped = raw === 'interview' ? 'interviewed' : raw === 'screening' ? 'applied' : raw;
+          const referral = referrals.find((r: any) => r.id === p.id) as any;
+          if (referral && referral.status !== mapped && ['applied', 'interviewed', 'offered', 'hired', 'rejected'].includes(mapped)) {
+            await db.referral.update({
+              where: { id: p.id },
+              data: { status: mapped, ...(mapped === 'hired' && !referral.hiredAt ? { hiredAt: new Date() } : {}) },
+            }).catch(() => null);
+            referral.status = mapped;
+          }
+        }
+      }
+
+      const hiredStatuses = ['hired', 'bonus_paid'];
+      const active = referrals.filter((r: any) => activeStatuses.includes(r.status));
+      const hiredThisYear = referrals.filter((r: any) => hiredStatuses.includes(r.status) && r.hiredAt && new Date(r.hiredAt) >= yearStart);
+
+      // Total tenant hires this year (referral + direct) from JobApplication
+      // so the "% of hires via referral" KPI can be computed.
+      const hiredApps = await db.jobApplication.findMany({
+        where: { status: 'hired', updatedAt: { gte: yearStart } },
+        select: { appliedDate: true, updatedAt: true, source: true },
+        take: 1000,
+      }).catch(() => [] as any[]);
+      const totalHires = Math.max(hiredApps.length, hiredThisYear.length);
+      const hiredPct = totalHires > 0 ? Math.round((hiredThisYear.length / totalHires) * 100) : 0;
+
+      const payoutRows = referrals.filter((r: any) => hiredStatuses.includes(r.status));
+      const pendingBonuses = payoutRows.filter((r: any) => !r.bonusPaidAt);
+      const pendingAmount = pendingBonuses.reduce(
+        (s: number, r: any) => s + (typeof r.bonusAmount === 'number' ? (r.bonusAmount as number) : 0),
+        0
+      );
+
+      const avgTthReferral = hiredThisYear.length > 0
+        ? Math.round(hiredThisYear.reduce(
+            (s: number, r: any) => s + (new Date(r.hiredAt as any).getTime() - new Date(r.createdAt).getTime()) / 86400000,
+            0
+          ) / hiredThisYear.length)
+        : null;
+      const directApps = hiredApps.filter((a: any) => a.source !== 'referral');
+      const avgTthDirect = directApps.length > 0
+        ? Math.round(directApps.reduce(
+            (s: number, a: any) => s + (new Date(a.updatedAt).getTime() - new Date(a.appliedDate).getTime()) / 86400000,
+            0
+          ) / directApps.length)
+        : null;
+
+      const employeesReferred = new Set(
+        referrals.filter((r: any) => new Date(r.createdAt) >= yearStart).map((r: any) => r.referrerEmployeeId)
+      ).size;
+
+      // Referrer leaderboard — ranked by hires; pipeline + earned shown too.
+      const byReferrer = new Map<string, { name: string; department: string; hires: number; pipeline: number; earned: number }>();
+      for (const r of referrals as any[]) {
+        const entry = byReferrer.get(r.referrerEmployeeId) || {
+          name: `${r.referrerEmployee?.firstName || ''} ${r.referrerEmployee?.lastName || ''}`.trim() || 'Unknown',
+          department: r.referrerEmployee?.department?.name || '',
+          hires: 0, pipeline: 0, earned: 0,
+        };
+        if (hiredStatuses.includes(r.status)) entry.hires += 1;
+        if (activeStatuses.includes(r.status)) entry.pipeline += 1;
+        if (r.status === 'bonus_paid' && typeof r.bonusAmount === 'number') entry.earned += r.bonusAmount as number;
+        byReferrer.set(r.referrerEmployeeId, entry);
+      }
+      const leaderboard = [...byReferrer.entries()]
+        .map(([id, v]) => ({ id, ...v }))
+        .sort((a, b) => b.hires - a.hires || b.pipeline - a.pipeline || b.earned - a.earned)
+        .slice(0, 5);
+
+      // Referral bonus policy — stored in OfferWorkflowConfig.rules, edited in
+      // Workflow Configuration → Offer Approvals & Rules.
+      let policy = {
+        referralBonusAmount: 40000,
+        referralBonusEligibility: 'Senior & above roles',
+        referralBonusSplit: 'half_join_half_retention',
+        referralRetentionMonths: 6,
+        referralPanelExclusion: true,
+        referralBonusTiming: 'First payout after joining',
+      };
+      try {
+        const owf = await (db as any).offerWorkflowConfig.findFirst();
+        const rulesRaw = owf?.rules ? (typeof owf.rules === 'string' ? JSON.parse(owf.rules) : owf.rules) : null;
+        if (rulesRaw) {
+          policy = {
+            referralBonusAmount: Number(rulesRaw.referralBonusAmount) || 40000,
+            referralBonusEligibility: rulesRaw.referralBonusEligibility || 'Senior & above roles',
+            referralBonusSplit: rulesRaw.referralBonusSplit || 'half_join_half_retention',
+            referralRetentionMonths: Number(rulesRaw.referralRetentionMonths) || 6,
+            referralPanelExclusion: rulesRaw.referralPanelExclusion !== false,
+            referralBonusTiming: rulesRaw.referralBonusTiming || 'First payout after joining',
+          };
+        }
+      } catch { /* built-in defaults */ }
+
+      return NextResponse.json(
+        {
+          scope: 'all',
+          referrals,
+          count: referrals.length,
+          stats: {
+            active: active.length,
+            activeJobs: new Set(active.map((r: any) => r.jobPostingId)).size,
+            hiredThisYear: hiredThisYear.length,
+            hiredPct,
+            bonusesPending: pendingBonuses.filter((r: any) => !r.bonusApprovedAt).length,
+            bonusesPendingAmount: pendingAmount,
+            avgTthReferral,
+            avgTthDirect,
+            employeesReferred,
+          },
+          leaderboard,
+          payouts: payoutRows.map((r: any) => ({
+            id: r.id,
+            candidateName: r.candidateName,
+            jobTitle: r.jobPosting?.title || '',
+            referrer: `${r.referrerEmployee?.firstName || ''} ${r.referrerEmployee?.lastName || ''}`.trim() || 'Unknown',
+            referrerId: r.referrerEmployeeId,
+            bonusAmount: r.bonusAmount,
+            bonusCurrency: r.bonusCurrency,
+            hiredAt: r.hiredAt,
+            bonusApprovedAt: r.bonusApprovedAt,
+            bonusPaidAt: r.bonusPaidAt,
+            payoutRef: r.bonusPayoutRef,
+            bonusStatus: r.bonusPaidAt ? 'paid' : r.bonusApprovedAt ? 'approved' : 'pending_approval',
+          })),
+          policy,
+          bonusCurrency: 'INR',
+        },
+        { headers: corsHeaders() }
+      );
+    }
+
     // Resolve the employee record for this user — fail gracefully if
     // they don't have one yet (e.g. admins without an Employee row).
     const employee = await db.employee.findFirst({
@@ -64,7 +241,6 @@ export async function GET(request: Request) {
       );
     }
 
-    const { searchParams } = new URL(request.url);
     const status = searchParams.get('status');
     const jobId = searchParams.get('jobId');
 

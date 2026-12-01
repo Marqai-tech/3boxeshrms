@@ -50,10 +50,12 @@ interface Referral {
   status: string; // pending | applied | interviewed | offered | hired | rejected | bonus_paid
   hiredAt?: string | null;
   bonusPaidAt?: string | null;
+  acknowledgedAt?: string | null;
+  bonusApprovedAt?: string | null;
   createdAt: string;
   updatedAt: string;
   jobPosting?: { id: string; title: string; location?: string | null; type?: string } | null;
-  referrerEmployee?: { id: string; firstName: string; lastName: string; employeeId: string } | null;
+  referrerEmployee?: { id: string; firstName: string; lastName: string; employeeId: string; department?: { name: string } | null } | null;
 }
 
 interface TrackableLink {
@@ -285,8 +287,10 @@ export default function ReferralsPage() {
     queueMicrotask(() => {
       fetchJobs();
       fetchReferrals();
+      fetchCockpit();
+      fetchStageLabels();
     });
-  }, [fetchJobs, fetchReferrals]);
+  }, [fetchJobs, fetchReferrals, fetchCockpit, fetchStageLabels]);
 
   /* ── Generate trackable link for a job ── */
   const handleGenerateLink = async (jobId: string) => {
@@ -458,6 +462,109 @@ export default function ReferralsPage() {
     }
   };
 
+  /* ── Cockpit (HR/Admin view — mock screen): KPIs, leaderboard, payouts, policy ── */
+  interface CockpitStats {
+    active: number; activeJobs: number; hiredThisYear: number; hiredPct: number;
+    bonusesPending: number; bonusesPendingAmount: number;
+    avgTthReferral: number | null; avgTthDirect: number | null; employeesReferred: number;
+  }
+  interface LeaderRow { id: string; name: string; department: string; hires: number; pipeline: number; earned: number }
+  interface PayoutRow {
+    id: string; candidateName: string; jobTitle: string; referrer: string; referrerId: string;
+    bonusAmount: number | null; bonusCurrency: string; hiredAt: string | null;
+    bonusApprovedAt: string | null; bonusPaidAt: string | null; payoutRef: string | null; bonusStatus: string;
+  }
+  interface BonusPolicy {
+    referralBonusAmount: number; referralBonusEligibility: string; referralBonusSplit: string;
+    referralRetentionMonths: number; referralPanelExclusion: boolean; referralBonusTiming: string;
+  }
+  const [cockpit, setCockpit] = useState<{ stats: CockpitStats; leaderboard: LeaderRow[]; payouts: PayoutRow[]; policy: BonusPolicy } | null>(null);
+  const [cockpitReferralsAll, setCockpitReferralsAll] = useState<Referral[]>([]);
+  const [stageLabels, setStageLabels] = useState<Record<string, string>>({});
+  const [jobFilter, setJobFilter] = useState('');
+  const [refTypeFilter, setRefTypeFilter] = useState('');
+  const [sortOrder, setSortOrder] = useState<'newest' | 'oldest'>('newest');
+  const [cockpitActionId, setCockpitActionId] = useState<string | null>(null);
+  const [policyCardRef, setPolicyCardRef] = useState<HTMLDivElement | null>(null);
+
+  // Dynamic hiring-stage labels come from Workflow Configuration →
+  // Recruitment Pipeline, so the cockpit always matches the tenant's
+  // configured pipeline vocabulary.
+  const fetchStageLabels = useCallback(async () => {
+    try {
+      const res = await fetch('/api/recruitment/workflow-config?type=recruitment', { headers: getAuthHeaders() });
+      if (!res.ok) return;
+      const data = await res.json();
+      const map: Record<string, string> = {};
+      for (const s of data.effective?.stages || []) map[s.key] = s.label;
+      setStageLabels(map);
+    } catch { /* keep defaults */ }
+  }, []);
+
+  const fetchCockpit = useCallback(async () => {
+    try {
+      const res = await fetch('/api/referrals?scope=all', { headers: getAuthHeaders() });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.scope === 'all') {
+        setCockpit({
+          stats: data.stats,
+          leaderboard: Array.isArray(data.leaderboard) ? data.leaderboard : [],
+          payouts: Array.isArray(data.payouts) ? data.payouts : [],
+          policy: data.policy,
+        });
+        setCockpitReferralsAll(Array.isArray(data.referrals) ? data.referrals : []);
+      }
+    } catch { /* cockpit is optional — employee view still works */ }
+  }, []);
+
+  const handlePayoutAction = async (id: string, action: 'approve_bonus' | 'mark_paid') => {
+    let payoutRef: string | undefined;
+    if (action === 'mark_paid') {
+      const ref = window.prompt('Payment reference (UTR / bank transfer ref) — optional, recorded on the payout:');
+      if (ref === null) return; // cancelled
+      payoutRef = ref.trim() || undefined;
+    }
+    if (action === 'approve_bonus' && !confirm('Approve this referral bonus for payout?')) return;
+    setCockpitActionId(id);
+    try {
+      const res = await fetch(`/api/referrals/${id}`, {
+        method: 'PATCH',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ action, payoutRef }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Action failed');
+      toast.success(action === 'approve_bonus' ? 'Bonus approved — moved to the payout queue' : 'Bonus recorded as paid — receipt sent to the referrer');
+      fetchCockpit();
+      fetchReferrals();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Action failed');
+    } finally {
+      setCockpitActionId(null);
+    }
+  };
+
+  const handleAcknowledgeReferrer = async (id: string) => {
+    setCockpitActionId(id);
+    try {
+      const res = await fetch(`/api/referrals/${id}`, {
+        method: 'PATCH',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ action: 'acknowledge' }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to acknowledge');
+      toast.success('Referrer acknowledged');
+      fetchCockpit();
+      fetchReferrals();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to acknowledge');
+    } finally {
+      setCockpitActionId(null);
+    }
+  };
+
   /* ── Derived: filtered referrals ── */
   const filteredReferrals = useMemo(() => {
     return referrals.filter((r) => {
@@ -485,58 +592,388 @@ export default function ReferralsPage() {
     return { total, pending, applied, hired, totalClicks, conversionRate };
   }, [referrals]);
 
+  /* ── Cockpit derived data ── */
+  const stageLabelFor = useCallback((r: Referral): string => {
+    switch (r.status) {
+      case 'pending': return 'New — to screen';
+      case 'applied': return stageLabels['screening'] || 'Screening';
+      case 'interviewed': return stageLabels['interview'] || 'Interview stage';
+      case 'offered': return stageLabels['offered'] || 'Offer stage';
+      case 'hired':
+      case 'bonus_paid':
+        return `Hired${r.hiredAt ? ` · starts ${formatDate(r.hiredAt)}` : ''}`;
+      case 'rejected': return stageLabels['rejected'] || 'Rejected';
+      default: return r.status;
+    }
+  }, [stageLabels]);
+
+  const stagePillCls = (status: string): string => {
+    switch (status) {
+      case 'pending': return 'bg-sky-100 text-sky-700';
+      case 'applied': return 'bg-blue-100 text-blue-700';
+      case 'interviewed': return 'bg-amber-100 text-amber-700';
+      case 'offered': return 'bg-emerald-100 text-emerald-700';
+      case 'hired':
+      case 'bonus_paid': return 'bg-green-100 text-green-700';
+      case 'rejected': return 'bg-red-100 text-red-600';
+      default: return 'bg-slate-100 text-slate-600';
+    }
+  };
+
+  const bonusPillFor = (r: Referral): { label: string; cls: string } | null => {
+    if (!['hired', 'bonus_paid'].includes(r.status)) return null;
+    const amt = formatBonus(r.bonusAmount ?? cockpit?.policy.referralBonusAmount ?? 0, r.bonusCurrency);
+    if (r.bonusPaidAt) return { label: `${amt} paid ✓`, cls: 'bg-green-100 text-green-700' };
+    if (r.bonusApprovedAt) return { label: `${amt} · approved — ready to pay`, cls: 'bg-amber-100 text-amber-700' };
+    return { label: `${amt} on joining`, cls: 'bg-amber-100 text-amber-800' };
+  };
+
+  const cockpitRows = useMemo(() => {
+    if (!cockpit) return [];
+    const rows = [...cockpitReferralsAll];
+    const filtered = rows.filter((r) => {
+      if (statusFilter && r.status !== statusFilter) return false;
+      if (jobFilter && r.jobPostingId !== jobFilter) return false;
+      if (refTypeFilter && r.referrerEmployeeId !== refTypeFilter) return false;
+      if (search) {
+        const q = search.toLowerCase();
+        const hay = [r.candidateName, r.candidateEmail, r.jobPosting?.title, r.referrerEmployee?.firstName, r.referrerEmployee?.lastName, r.notes]
+          .filter(Boolean).join(' ').toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    filtered.sort((a, b) => sortOrder === 'newest'
+      ? new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      : new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+    return filtered;
+  }, [cockpit, cockpitReferralsAll, statusFilter, jobFilter, refTypeFilter, search, sortOrder]);
+
+  const referrerOptions = useMemo(() => {
+    if (!cockpit) return [];
+    const seen = new Map<string, string>();
+    for (const r of cockpitReferralsAll) {
+      const name = `${r.referrerEmployee?.firstName || ''} ${r.referrerEmployee?.lastName || ''}`.trim();
+      if (name && !seen.has(r.referrerEmployeeId)) seen.set(r.referrerEmployeeId, name);
+    }
+    return [...seen.entries()].map(([id, name]) => ({ id, name }));
+  }, [cockpit, cockpitReferralsAll]);
+
+  const cockpitJobOptions = useMemo(() => {
+    if (!cockpit) return [];
+    const seen = new Map<string, string>();
+    for (const r of cockpitReferralsAll) {
+      if (r.jobPosting?.title && !seen.has(r.jobPostingId)) seen.set(r.jobPostingId, r.jobPosting.title);
+    }
+    return [...seen.entries()].map(([id, title]) => ({ id, title }));
+  }, [cockpit, cockpitReferralsAll]);
+
   return (
     <div className="space-y-6">
       <BackButton fallbackHref="/recruitment" />
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
+          <p className="text-xs text-thb-text-muted mb-1">Recruitment / <span className="text-teal-600 font-semibold">Referrals</span></p>
           <h1 className="text-2xl font-bold text-thb-text-primary flex items-center gap-2">
             <FiShare2 className="w-6 h-6 text-teal-500" />
-            Employee Referral Portal
+            Referrals
           </h1>
           <p className="text-thb-text-secondary mt-1">
-            Share open roles with your network — earn bonuses when your referrals get hired.
+            Employee-referred candidates — tracked from submission to hire, with bonuses paid at each milestone.
           </p>
         </div>
-        <button
-          onClick={() => handleOpenForm()}
-          className="inline-flex items-center gap-2 px-4 py-2.5 bg-teal-500 text-white rounded-lg hover:bg-teal-600 font-medium text-sm shadow-sm shadow-teal-500/25 transition-colors"
-        >
-          <FiPlus className="w-4 h-4" /> Refer Someone
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => policyCardRef?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+            className="inline-flex items-center gap-2 px-3.5 py-2.5 border border-slate-200 bg-white text-slate-700 rounded-lg hover:bg-slate-50 font-medium text-sm"
+          >
+            <FiInfo className="w-4 h-4" /> Bonus policy
+          </button>
+          <button
+            onClick={() => handleOpenForm()}
+            className="inline-flex items-center gap-2 px-4 py-2.5 bg-teal-500 text-white rounded-lg hover:bg-teal-600 font-medium text-sm shadow-sm shadow-teal-500/25 transition-colors"
+          >
+            <FiPlus className="w-4 h-4" /> Refer a candidate
+          </button>
+        </div>
       </div>
 
-      {/* Stats strip */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <StatCard
-          icon={<FiAward className="w-5 h-5" />}
-          label="Total Bonus Earned"
-          value={formatBonus(totalBonusEarned, bonusCurrency)}
-          accent="from-emerald-500 to-teal-600"
-        />
-        <StatCard
-          icon={<FiUsers className="w-5 h-5" />}
-          label="Referrals Made"
-          value={String(stats.total)}
-          accent="from-teal-500 to-teal-600"
-          sub={`${stats.pending} pending`}
-        />
-        <StatCard
-          icon={<FiLink2 className="w-5 h-5" />}
-          label="Link Clicks"
-          value={String(stats.totalClicks)}
-          accent="from-green-500 to-emerald-600"
-          sub="across all links"
-        />
-        <StatCard
-          icon={<FiTrendingUp className="w-5 h-5" />}
-          label="Conversion Rate"
-          value={`${stats.conversionRate.toFixed(0)}%`}
-          accent="from-amber-500 to-orange-600"
-          sub={`${stats.hired} hired`}
-        />
-      </div>
+      {cockpit ? (
+        <>
+          {/* KPI row — Referrals cockpit */}
+          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
+            <KpiCard value={String(cockpit.stats.active)} dot="bg-teal-500" label="Active referrals" sub={`in pipeline across ${cockpit.stats.activeJobs} job${cockpit.stats.activeJobs === 1 ? '' : 's'}`} />
+            <KpiCard value={String(cockpit.stats.hiredThisYear)} dot="bg-emerald-500" label="Hired this year" sub={`${cockpit.stats.hiredPct}% of all hires came via referral`} />
+            <KpiCard value={String(cockpit.stats.bonusesPending)} dot="bg-amber-500" label="Bonuses to approve" sub={`${formatBonus(cockpit.stats.bonusesPendingAmount, 'INR')} pending payout`} />
+            <KpiCard value={cockpit.stats.avgTthReferral !== null ? `${cockpit.stats.avgTthReferral}` : '—'} dot="bg-sky-500" label="Days avg. time-to-hire" sub={cockpit.stats.avgTthDirect !== null ? `vs ${cockpit.stats.avgTthDirect} days for direct applies` : 'referral hires this year'} />
+            <KpiCard value={String(cockpit.stats.employeesReferred)} dot="bg-violet-500" label="Employees referred" sub="participation this year" />
+          </div>
+
+          {/* Cockpit grid: All referrals table + right sidebar */}
+          <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 items-start">
+            {/* ── All referrals ── */}
+            <div className="xl:col-span-2 thb-card p-5">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+                <h2 className="text-lg font-semibold text-thb-text-primary">All referrals</h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white">
+                    <FiSearch className="w-3.5 h-3.5 text-slate-400" />
+                    <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search referrals, referrers…" className="text-xs outline-none w-36 sm:w-44" />
+                  </div>
+                  <select value={jobFilter} onChange={(e) => setJobFilter(e.target.value)} className="px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-xs">
+                    <option value="">Job: All</option>
+                    {cockpitJobOptions.map((j) => <option key={j.id} value={j.id}>{j.title}</option>)}
+                  </select>
+                  <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-xs">
+                    <option value="">Stage: All</option>
+                    {STATUS_OPTIONS.filter((o) => o.value).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                  </select>
+                  <select value={refTypeFilter} onChange={(e) => setRefTypeFilter(e.target.value)} className="px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-xs">
+                    <option value="">Referrer: All</option>
+                    {referrerOptions.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                  </select>
+                  <select value={sortOrder} onChange={(e) => setSortOrder(e.target.value as 'newest' | 'oldest')} className="px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-xs">
+                    <option value="newest">Sorted: newest</option>
+                    <option value="oldest">Sorted: oldest</option>
+                  </select>
+                </div>
+              </div>
+
+              {cockpitRows.length === 0 ? (
+                <div className="text-center py-10 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+                  <FiUsers className="w-9 h-9 mx-auto mb-2 text-slate-300" />
+                  <p className="text-sm font-semibold text-slate-700">No referrals yet</p>
+                  <p className="text-xs text-slate-500 mt-1">Employees refer candidates here — the pipeline and bonuses appear automatically.</p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-slate-200 text-left text-[11px] font-semibold text-thb-text-secondary uppercase tracking-wider">
+                        <th className="py-2.5 px-2">Candidate</th>
+                        <th className="py-2.5 px-2">Referred by</th>
+                        <th className="py-2.5 px-2">Job</th>
+                        <th className="py-2.5 px-2">Stage</th>
+                        <th className="py-2.5 px-2">Bonus status</th>
+                        <th className="py-2.5 px-2">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {cockpitRows.map((r) => {
+                        const pill = bonusPillFor(r);
+                        const isExp = expandedReferralId === r.id;
+                        const canAck = ['pending', 'applied'].includes(r.status) && !r.acknowledgedAt;
+                        return (
+                          <Fragment key={r.id}>
+                            <tr className="border-b border-slate-100 hover:bg-slate-50 align-top">
+                              <td className="py-3 px-2">
+                                <div className="font-medium text-thb-text-primary">{r.candidateName}</div>
+                                <div className="text-xs text-thb-text-muted">referred {formatRelativeTime(r.createdAt)}{r.candidateResume ? ' · resume attached ✓' : ''}</div>
+                              </td>
+                              <td className="py-3 px-2">
+                                <div className="text-xs font-medium text-thb-text-primary">
+                                  {`${r.referrerEmployee?.firstName || ''} ${r.referrerEmployee?.lastName || ''}`.trim() || 'Unknown'}
+                                </div>
+                                <div className="text-[11px] text-thb-text-muted">{r.referrerEmployee?.department?.name || ''}</div>
+                              </td>
+                              <td className="py-3 px-2 text-xs text-thb-text-secondary">{r.jobPosting?.title || '—'}</td>
+                              <td className="py-3 px-2">
+                                <span className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold ${stagePillCls(r.status)}`}>{stageLabelFor(r)}</span>
+                              </td>
+                              <td className="py-3 px-2">
+                                {pill ? (
+                                  <span className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold ${pill.cls}`}>{pill.label}</span>
+                                ) : (
+                                  <span className="text-slate-300">—</span>
+                                )}
+                              </td>
+                              <td className="py-3 px-2">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {canAck && (
+                                    <button onClick={() => handleAcknowledgeReferrer(r.id)} disabled={cockpitActionId === r.id} className="px-2 py-1 text-[11px] font-medium text-teal-700 bg-teal-50 hover:bg-teal-100 rounded">
+                                      Acknowledge referrer
+                                    </button>
+                                  )}
+                                  {['hired', 'bonus_paid'].includes(r.status) && !r.bonusPaidAt && !r.bonusApprovedAt && (
+                                    <button onClick={() => handlePayoutAction(r.id, 'approve_bonus')} disabled={cockpitActionId === r.id} className="px-2 py-1 text-[11px] font-semibold text-white bg-teal-500 hover:bg-teal-600 rounded">
+                                      Approve {formatBonus(r.bonusAmount ?? cockpit.policy.referralBonusAmount, r.bonusCurrency)}
+                                    </button>
+                                  )}
+                                  {r.bonusApprovedAt && !r.bonusPaidAt && (
+                                    <button onClick={() => handlePayoutAction(r.id, 'mark_paid')} disabled={cockpitActionId === r.id} className="px-2 py-1 text-[11px] font-semibold text-white bg-emerald-500 hover:bg-emerald-600 rounded">
+                                      Mark paid
+                                    </button>
+                                  )}
+                                  <button
+                                    onClick={() => setExpandedReferralId(isExp ? null : r.id)}
+                                    className="px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100 rounded border border-slate-200"
+                                  >
+                                    {isExp ? 'Hide' : 'History'}
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                            {isExp && (
+                              <tr className="bg-slate-50/60">
+                                <td colSpan={6} className="px-4 py-3">
+                                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                                    <div>
+                                      <p className="font-semibold text-thb-text-secondary uppercase tracking-wider mb-1">Candidate</p>
+                                      <p className="text-thb-text-primary">{r.candidateName}</p>
+                                      <p className="text-thb-text-muted">{r.candidateEmail}</p>
+                                      {r.candidatePhone && <p className="text-thb-text-muted">{r.candidatePhone}</p>}
+                                      {r.candidateResume && r.candidateResume.startsWith('data:') && (
+                                        <a href={r.candidateResume} download={`resume-${r.candidateName.replace(/\s+/g, '-').toLowerCase()}.pdf`} className="mt-1 inline-flex items-center gap-1 px-2 py-1 text-[11px] text-sky-700 bg-sky-50 hover:bg-sky-100 rounded">
+                                          <FiExternalLink className="w-3 h-3" /> Download resume
+                                        </a>
+                                      )}
+                                    </div>
+                                    <div>
+                                      <p className="font-semibold text-thb-text-secondary uppercase tracking-wider mb-1">Bonus timeline</p>
+                                      <p className="text-thb-text-muted">Referred: {formatDate(r.createdAt)}</p>
+                                      {r.acknowledgedAt && <p className="text-teal-700">Acknowledged: {formatDate(r.acknowledgedAt)}</p>}
+                                      {r.hiredAt && <p className="text-emerald-700 font-medium">Hired: {formatDate(r.hiredAt)}</p>}
+                                      {r.bonusApprovedAt && <p className="text-amber-700">Bonus approved: {formatDate(r.bonusApprovedAt)}</p>}
+                                      {r.bonusPaidAt && <p className="text-emerald-700 font-medium">Bonus paid: {formatDate(r.bonusPaidAt)}</p>}
+                                    </div>
+                                    <div>
+                                      <p className="font-semibold text-thb-text-secondary uppercase tracking-wider mb-1">Notes</p>
+                                      <p className="text-thb-text-muted whitespace-pre-wrap">{r.notes || 'No notes provided.'}</p>
+                                      {r.status === 'pending' && (
+                                        <button onClick={() => handleDeleteReferral(r.id, r.status)} className="mt-2 inline-flex items-center gap-1 px-2 py-1 text-[11px] text-red-600 hover:bg-red-50 rounded">
+                                          <FiTrash2 className="w-3 h-3" /> Delete
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            {/* ── Right sidebar ── */}
+            <div className="space-y-5">
+              {/* Referrer leaderboard */}
+              <div className="thb-card p-5">
+                <h2 className="text-sm font-bold text-thb-text-primary flex items-center gap-1.5">
+                  <FiAward className="w-4 h-4 text-amber-500" /> Referrer leaderboard — this year
+                </h2>
+                <p className="text-[11px] text-thb-text-muted mb-3">Ranked by hires; referrals in pipeline shown too.</p>
+                {cockpit.leaderboard.length === 0 ? (
+                  <p className="text-xs text-thb-text-muted">No referrers yet.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {cockpit.leaderboard.map((row, i) => (
+                      <div key={row.id} className={`flex items-center gap-3 rounded-xl border px-3 py-2.5 ${i === 0 ? 'border-teal-300 bg-teal-50/60' : 'border-slate-200 bg-white'}`}>
+                        <span className={`w-6 h-6 shrink-0 rounded-full flex items-center justify-center text-[11px] font-bold ${i === 0 ? 'bg-amber-400 text-white' : 'bg-slate-100 text-slate-600'}`}>{i + 1}</span>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-semibold text-thb-text-primary truncate">{row.name}{row.department ? <span className="text-thb-text-muted font-normal"> · {row.department}</span> : null}</p>
+                          <p className="text-[11px] text-thb-text-muted">{row.hires} hired · {row.pipeline} in pipeline</p>
+                        </div>
+                        <span className="text-xs font-bold text-emerald-700 shrink-0">{formatBonus(row.earned, 'INR')}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Bonus payouts — need your action */}
+              <div className="thb-card p-5">
+                <h2 className="text-sm font-bold text-thb-text-primary flex items-center gap-1.5">
+                  <FiDollarSign className="w-4 h-4 text-amber-500" /> Bonus payouts — need your action
+                </h2>
+                <p className="text-[11px] text-thb-text-muted mb-3">
+                  Rule: {formatBonus(cockpit.policy.referralBonusAmount, 'INR')} paid after the referred hire joins ({cockpit.policy.referralBonusSplit === 'half_join_half_retention' ? `half at joining, half after ${cockpit.policy.referralRetentionMonths}-month retention` : 'full amount on joining'}).
+                </p>
+                {cockpit.payouts.length === 0 ? (
+                  <p className="text-xs text-thb-text-muted">No referral payouts yet.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {cockpit.payouts.slice(0, 4).map((p) => (
+                      <div key={p.id} className={`rounded-xl border px-3 py-2.5 ${p.bonusStatus === 'pending_approval' ? 'border-amber-200 bg-amber-50/70' : p.bonusStatus === 'approved' ? 'border-teal-200 bg-teal-50/70' : 'border-slate-200 bg-white'}`}>
+                        <p className="text-xs font-semibold text-thb-text-primary">
+                          {p.referrer} — {formatBonus(p.bonusAmount ?? cockpit.policy.referralBonusAmount, p.bonusCurrency)}{' '}
+                          {p.bonusStatus === 'paid' ? `paid ${formatDate(p.bonusPaidAt)}` : p.bonusStatus === 'approved' ? 'approved · ready to pay' : `to approve`}
+                        </p>
+                        <p className="text-[11px] text-thb-text-muted">
+                          ({p.candidateName} — {p.jobTitle}{p.hiredAt ? ` · joins ${formatDate(p.hiredAt)}` : ''})
+                          {p.bonusStatus === 'paid' ? ' · receipt sent to referrer ✓ no action' : p.bonusStatus === 'approved' ? ' · record the bank transfer to close it' : ''}
+                        </p>
+                        {p.bonusStatus === 'pending_approval' && (
+                          <button onClick={() => handlePayoutAction(p.id, 'approve_bonus')} disabled={cockpitActionId === p.id} className="mt-1.5 px-2.5 py-1 text-[11px] font-semibold text-white bg-teal-500 hover:bg-teal-600 rounded">
+                            Approve {formatBonus(p.bonusAmount ?? cockpit.policy.referralBonusAmount, p.bonusCurrency)}
+                          </button>
+                        )}
+                        {p.bonusStatus === 'approved' && (
+                          <button onClick={() => handlePayoutAction(p.id, 'mark_paid')} disabled={cockpitActionId === p.id} className="mt-1.5 px-2.5 py-1 text-[11px] font-semibold text-white bg-emerald-500 hover:bg-emerald-600 rounded">
+                            Mark paid
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                    {cockpit.payouts.length > 4 && (
+                      <p className="text-[11px] text-thb-text-muted">+ {cockpit.payouts.length - 4} more in the table on the left</p>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Bonus policy (from Offer Rules → Workflow Configuration) */}
+              <div className="thb-card p-5" ref={setPolicyCardRef}>
+                <h2 className="text-sm font-bold text-thb-text-primary mb-3">Bonus policy (from Offer Rules)</h2>
+                <div className="space-y-1.5 text-xs text-thb-text-secondary">
+                  <p><strong>{formatBonus(cockpit.policy.referralBonusAmount, 'INR')}</strong> per successful referral — {cockpit.policy.referralBonusEligibility}</p>
+                  <p><strong>{cockpit.policy.referralBonusTiming}</strong></p>
+                  <p><strong>{cockpit.policy.referralBonusSplit === 'half_join_half_retention' ? `Half at joining, half after ${cockpit.policy.referralRetentionMonths}-month retention` : 'Full bonus on joining'}</strong>{cockpit.policy.referralPanelExclusion ? ' · referrer must not be on the interview panel' : ''}</p>
+                </div>
+                <div className="flex items-center gap-2 mt-3">
+                  <Link href="/recruitment/workflow-config" className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50">Edit policy</Link>
+                  <span className="text-[11px] text-thb-text-muted">in Workflow Configuration → Offer Approvals &amp; Rules</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </>
+      ) : (
+        /* Employee stats strip */
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <StatCard
+            icon={<FiAward className="w-5 h-5" />}
+            label="Total Bonus Earned"
+            value={formatBonus(totalBonusEarned, bonusCurrency)}
+            accent="from-emerald-500 to-teal-600"
+          />
+          <StatCard
+            icon={<FiUsers className="w-5 h-5" />}
+            label="Referrals Made"
+            value={String(stats.total)}
+            accent="from-teal-500 to-teal-600"
+            sub={`${stats.pending} pending`}
+          />
+          <StatCard
+            icon={<FiLink2 className="w-5 h-5" />}
+            label="Link Clicks"
+            value={String(stats.totalClicks)}
+            accent="from-green-500 to-emerald-600"
+            sub="across all links"
+          />
+          <StatCard
+            icon={<FiTrendingUp className="w-5 h-5" />}
+            label="Conversion Rate"
+            value={`${stats.conversionRate.toFixed(0)}%`}
+            accent="from-amber-500 to-orange-600"
+            sub={`${stats.hired} hired`}
+          />
+        </div>
+      )}
 
       {/* Bonus currency selector (defaults new referrals to this currency) */}
       <div className="thb-card p-4 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-6">
@@ -952,6 +1389,22 @@ export default function ReferralsPage() {
 /* ──────────────────────────────────────────────────────────────────── */
 /* Stat Card                                                             */
 /* ──────────────────────────────────────────────────────────────────── */
+/* ── KPI card (Referrals cockpit, mock screen) ── */
+function KpiCard({ value, dot, label, sub }: { value: string; dot: string; label: string; sub?: string }) {
+  return (
+    <div className="thb-card p-4">
+      <p className="text-2xl font-bold text-thb-text-primary">{value}</p>
+      <div className="flex items-start gap-1.5 mt-1">
+        <span className={`w-2 h-2 rounded-full ${dot} mt-1 shrink-0`} />
+        <div>
+          <p className="text-xs font-semibold text-thb-text-secondary">{label}</p>
+          {sub && <p className="text-[11px] text-thb-text-muted leading-snug">{sub}</p>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function StatCard({
   icon, label, value, accent, sub,
 }: {

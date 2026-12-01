@@ -70,7 +70,7 @@ export async function GET(
 
     // Authorization: referrer or HR/admin roles only.
     const role = String(decoded.role || '').toLowerCase();
-    const isAdmin = ['super_admin', 'tenant_admin', 'ceo', 'admin'].includes(role);
+    const isAdmin = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin', 'finance_admin'].includes(role);
     // Need to look up the employee for this user to compare IDs.
     const callerEmployee = await db.employee.findFirst({
       where: { userId: decoded.userId as string },
@@ -160,7 +160,7 @@ export async function PATCH(
     }
 
     const role = String(decoded.role || '').toLowerCase();
-    const isAdmin = ['super_admin', 'tenant_admin', 'ceo', 'admin'].includes(role);
+    const isAdmin = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin', 'finance_admin'].includes(role);
     const callerEmployee = await db.employee.findFirst({
       where: { userId: decoded.userId as string },
       select: { id: true },
@@ -196,6 +196,28 @@ export async function PATCH(
     // can edit notes on their own referrals but not advance the status
     // (would let them mark their own referrals as 'bonus_paid').
     if (isAdmin) {
+      // Bonus payout lifecycle actions (manual payout ledger until the
+      // Payroll module ships — approved bonuses become a payroll earning
+      // input later). Tenant Admin / HR / Finance can all act.
+      //   acknowledge    → HR acknowledged the submission (referrer sees it)
+      //   approve_bonus  → bonus approved; moves to the payout queue
+      //   mark_paid      → recorded as paid (bank transfer / UTR in payoutRef)
+      if (body.action === 'acknowledge') {
+        data.acknowledgedAt = new Date();
+      }
+      if (body.action === 'approve_bonus') {
+        data.bonusApprovedAt = new Date();
+        data.bonusApprovedBy = String(decoded.userId || '');
+      }
+      if (body.action === 'mark_paid') {
+        if (!existing.bonusPaidAt) data.bonusPaidAt = new Date();
+        data.bonusPaidBy = String(decoded.userId || '');
+        data.status = 'bonus_paid';
+        if (typeof body.payoutRef === 'string' && body.payoutRef.trim()) {
+          data.bonusPayoutRef = body.payoutRef.trim().slice(0, 120);
+        }
+      }
+
       if (typeof body.status === 'string') {
         if (!VALID_STATUSES.includes(body.status)) {
           return NextResponse.json(
@@ -415,7 +437,7 @@ export async function DELETE(
     }
 
     const role = String(decoded.role || '').toLowerCase();
-    const isAdmin = ['super_admin', 'tenant_admin', 'ceo', 'admin'].includes(role);
+    const isAdmin = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin', 'finance_admin'].includes(role);
     const callerEmployee = await db.employee.findFirst({
       where: { userId: decoded.userId as string },
       select: { id: true },

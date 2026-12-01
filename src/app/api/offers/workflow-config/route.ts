@@ -31,6 +31,13 @@ const DEFAULT_RULES = {
   bgvRequired: true,
   preboardingAfterAcceptance: true,
   employeeIdFormat: 'EMP-{YYYY}-{NNN}',
+  // ─── Referral bonus policy (drives the Referrals cockpit + payouts) ───
+  referralBonusAmount: 40000,               // ₹ per successful referral
+  referralBonusEligibility: 'Senior & above roles',
+  referralBonusSplit: 'half_join_half_retention', // 'full_on_joining' | 'half_join_half_retention'
+  referralRetentionMonths: 6,               // retention window for the split
+  referralPanelExclusion: true,             // referrer must not be on that candidate's interview panel
+  referralBonusTiming: 'First payout after joining',
 };
 
 /**

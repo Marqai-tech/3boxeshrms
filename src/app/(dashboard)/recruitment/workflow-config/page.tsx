@@ -88,6 +88,13 @@ interface OfferRules {
   bgvRequired?: boolean;
   preboardingAfterAcceptance?: boolean;
   employeeIdFormat?: string;
+  // Referral bonus policy (drives the Referrals cockpit + payouts)
+  referralBonusAmount?: number;
+  referralBonusEligibility?: string;
+  referralBonusSplit?: 'full_on_joining' | 'half_join_half_retention';
+  referralRetentionMonths?: number;
+  referralPanelExclusion?: boolean;
+  referralBonusTiming?: string;
 }
 interface OfferCfg { approvalRequired: boolean; levels: Tier[]; rules: OfferRules }
 
@@ -103,6 +110,12 @@ const OFFER_RULES_DEFAULTS: OfferRules = {
   bgvRequired: true,
   preboardingAfterAcceptance: true,
   employeeIdFormat: 'EMP-{YYYY}-{NNN}',
+  referralBonusAmount: 40000,
+  referralBonusEligibility: 'Senior & above roles',
+  referralBonusSplit: 'half_join_half_retention',
+  referralRetentionMonths: 6,
+  referralPanelExclusion: true,
+  referralBonusTiming: 'First payout after joining',
 };
 
 const OFFER_APPROVER_TYPES: { value: string; label: string; hint: string }[] = [
@@ -996,6 +1009,62 @@ export default function WorkflowConfigPage() {
                     </label>
                   ))}
                 </div>
+              </div>
+              {/* Referral bonus policy — drives the Referrals cockpit */}
+              <div className="thb-card p-5">
+                <h2 className="text-sm font-bold text-thb-text-primary mb-1">Referral Bonus Policy</h2>
+                <p className="text-[11px] text-thb-text-muted mb-4">Shown on the Referrals cockpit and enforced on bonus payouts — how much a referrer earns when their referred candidate is hired, and how it is paid (manual payout ledger until the Payroll module goes live).</p>
+                <div className="grid md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-thb-text-secondary mb-1">Bonus amount per successful referral (₹)</label>
+                    <NumberInput
+                      value={offerCfg.rules.referralBonusAmount ?? null}
+                      onChange={(v) => setOfferCfg({ ...offerCfg, rules: { ...offerCfg.rules, referralBonusAmount: v ?? 40000 } })}
+                      min={0}
+                      placeholder="e.g. 40000"
+                      className="w-full"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-thb-text-secondary mb-1">Eligibility</label>
+                    <input
+                      value={offerCfg.rules.referralBonusEligibility || ''}
+                      onChange={(e) => setOfferCfg({ ...offerCfg, rules: { ...offerCfg.rules, referralBonusEligibility: e.target.value } })}
+                      placeholder="Senior &amp; above roles"
+                      className="w-full px-2.5 py-1.5 border border-thb-border rounded-lg text-xs bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-thb-text-secondary mb-1">Payment split</label>
+                    <select
+                      value={offerCfg.rules.referralBonusSplit || 'half_join_half_retention'}
+                      onChange={(e) => setOfferCfg({ ...offerCfg, rules: { ...offerCfg.rules, referralBonusSplit: e.target.value as OfferRules['referralBonusSplit'] } })}
+                      className="w-full px-2.5 py-1.5 border border-thb-border rounded-lg text-xs bg-white"
+                    >
+                      <option value="full_on_joining">Full bonus on joining</option>
+                      <option value="half_join_half_retention">Half at joining, half after retention window</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-thb-text-secondary mb-1">Retention window (months)</label>
+                    <NumberInput
+                      value={offerCfg.rules.referralRetentionMonths ?? null}
+                      onChange={(v) => setOfferCfg({ ...offerCfg, rules: { ...offerCfg.rules, referralRetentionMonths: v ?? 6 } })}
+                      min={1}
+                      max={24}
+                      className="w-full"
+                    />
+                  </div>
+                </div>
+                <label className="flex items-center gap-2 text-xs text-thb-text-secondary cursor-pointer mt-3">
+                  <input
+                    type="checkbox"
+                    checked={offerCfg.rules.referralPanelExclusion !== false}
+                    onChange={(e) => setOfferCfg({ ...offerCfg, rules: { ...offerCfg.rules, referralPanelExclusion: e.target.checked } })}
+                    className="accent-emerald-600"
+                  />
+                  Referrer must not be on the interview panel for their referred candidate
+                </label>
               </div>
               <SaveBar onSave={() => save('offer')} saving={saving} />
             </div>

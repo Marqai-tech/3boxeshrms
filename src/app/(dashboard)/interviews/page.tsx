@@ -322,17 +322,31 @@ function PipelineBucket({ id, title, subtitle, count, tone, isOpen, onToggle, ch
   );
 }
 
-function PipelineCandidateChip({ c, onSchedule }: {
+function PipelineCandidateChip({ c, onSchedule, onOpenProfile }: {
   c: { applicationId: string; candidateName: string; jobTitle: string; lastRound: number; planTotal: number; appStatus?: string; lastRoundType?: string | null };
   onSchedule?: () => void;
+  onOpenProfile?: () => void;
 }) {
   const lastLabel = c.lastRound > 0 ? `R${c.lastRound} done` : (c.appStatus === 'shortlisted' ? 'Shortlisted' : c.appStatus === 'screening' ? 'Screened' : 'New');
   return (
-    <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
+    <div
+      className={`flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 ${onOpenProfile ? 'cursor-pointer hover:border-teal-300 hover:shadow-sm transition' : ''}`}
+      onClick={onOpenProfile}
+      title={onOpenProfile ? `Open ${c.candidateName}'s profile` : undefined}
+    >
       <div className="min-w-0 flex-1">
         <p className="text-[11px] font-bold text-slate-700 truncate leading-tight">{c.candidateName}</p>
         <p className="text-[9.5px] text-slate-400 truncate leading-tight">{c.jobTitle} · {lastLabel}{c.lastRoundType ? ` (${c.lastRoundType})` : ''}</p>
       </div>
+      {onOpenProfile && (
+        <button
+          onClick={(e) => { e.stopPropagation(); onOpenProfile(); }}
+          className="shrink-0 inline-flex items-center gap-1 h-[24px] px-2 rounded-[6px] border border-slate-200 text-slate-600 text-[10px] font-bold hover:bg-slate-50 transition"
+          title={`Open ${c.candidateName}'s candidate profile`}
+        >
+          Profile
+        </button>
+      )}
       {onSchedule && (
         <button
           onClick={(e) => { e.stopPropagation(); onSchedule(); }}
@@ -955,7 +969,7 @@ export default function InterviewsPage() {
                 onToggle={() => setOpenPipelineBucket(openPipelineBucket === 'r1' ? null : 'r1')}
               >
                 {pipeline.round1Ready.map(c => (
-                  <PipelineCandidateChip key={c.applicationId} c={c} onSchedule={() => scheduleFromPipeline(c.applicationId)} />
+                  <PipelineCandidateChip key={c.applicationId} c={c} onSchedule={() => scheduleFromPipeline(c.applicationId)} onOpenProfile={() => router.push(`/interviews/candidate/${c.applicationId}`)} />
                 ))}
               </PipelineBucket>
 
@@ -984,7 +998,7 @@ export default function InterviewsPage() {
                   onToggle={() => setOpenPipelineBucket(openPipelineBucket === `r${b.nextRound}` ? null : `r${b.nextRound}`)}
                 >
                   {b.candidates.map(c => (
-                    <PipelineCandidateChip key={c.applicationId} c={c} onSchedule={() => scheduleFromPipeline(c.applicationId)} />
+                    <PipelineCandidateChip key={c.applicationId} c={c} onSchedule={() => scheduleFromPipeline(c.applicationId)} onOpenProfile={() => router.push(`/interviews/candidate/${c.applicationId}`)} />
                   ))}
                 </PipelineBucket>
               ))}
@@ -1000,7 +1014,7 @@ export default function InterviewsPage() {
                 onToggle={() => setOpenPipelineBucket(openPipelineBucket === 'prog' ? null : 'prog')}
               >
                 {pipeline.inProgress.map(c => (
-                  <PipelineCandidateChip key={c.applicationId} c={c} />
+                  <PipelineCandidateChip key={c.applicationId} c={c} onOpenProfile={() => router.push(`/interviews/candidate/${c.applicationId}`)} />
                 ))}
               </PipelineBucket>
 
@@ -1015,7 +1029,7 @@ export default function InterviewsPage() {
                 onToggle={() => setOpenPipelineBucket(openPipelineBucket === 'dec' ? null : 'dec')}
               >
                 {pipeline.decisionPending.map(c => (
-                  <PipelineCandidateChip key={c.applicationId} c={c} />
+                  <PipelineCandidateChip key={c.applicationId} c={c} onOpenProfile={() => router.push(`/interviews/candidate/${c.applicationId}`)} />
                 ))}
               </PipelineBucket>
             </>

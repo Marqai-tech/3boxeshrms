@@ -5596,6 +5596,13 @@ model Referral {
   status                String   @default("pending")
   hiredAt               DateTime?
   bonusPaidAt           DateTime?
+  // Bonus payout lifecycle (no payroll dependency): hired → pending approval
+  // → approved → paid. acknowledgedAt = HR acknowledged the submission.
+  acknowledgedAt        DateTime?
+  bonusApprovedBy       String?
+  bonusApprovedAt       DateTime?
+  bonusPaidBy           String?
+  bonusPayoutRef        String?
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 

@@ -54,20 +54,36 @@ export async function GET(
 
     const { id } = await params;
 
-    // ─── 1) Interview → application ───
+    // ─── 1) Interview → application (falls back to treating the id as a
+    //     JobApplication id, so the Hiring-Pipeline "ready" cards on the
+    //     interview dashboard can deep-link candidate profiles for
+    //     candidates who have no interview rows yet) ───
+    let applicationId: string | null = null;
     const ivRows = await db.$queryRawUnsafe<Array<{ jobApplicationId: string }>>(
       `SELECT "jobApplicationId" FROM "Interview" WHERE "id" = $1 LIMIT 1`,
       id
     );
     const interview = (ivRows as Array<{ jobApplicationId: string }>)?.[0];
-    if (!interview?.jobApplicationId) {
-      return NextResponse.json({ error: 'Interview not found' }, { status: 404, headers: corsHeaders() });
+    if (interview?.jobApplicationId) {
+      applicationId = interview.jobApplicationId;
+    } else {
+      const appRow = await db.$queryRawUnsafe<Array<{ id: string }>>(
+        `SELECT "id" FROM "JobApplication" WHERE "id" = $1 LIMIT 1`,
+        id
+      ).catch(() => [] as Array<{ id: string }>);
+      applicationId = appRow?.[0]?.id || null;
+    }
+    if (!applicationId) {
+      return NextResponse.json({ error: 'Interview or application not found' }, { status: 404, headers: corsHeaders() });
     }
 
     // ─── 2) Access gate: panel member of THIS interview, or HR / admin ───
     const role = String((decoded as { role?: string }).role || '').toLowerCase();
     const isPrivileged = role.includes('hr') || role.includes('admin') || role.includes('super');
     if (!isPrivileged) {
+      if (!interview) {
+        return NextResponse.json({ error: 'Only HR / panel members can view candidate profiles.' }, { status: 403, headers: corsHeaders() });
+      }
       const member = await db.$queryRawUnsafe<Array<{ id: string }>>(
         `SELECT "id" FROM "InterviewPanelMember" WHERE "interviewId" = $1 AND "userId" = $2 LIMIT 1`,
         id,
@@ -80,7 +96,7 @@ export async function GET(
 
     // ─── 3) Application + posting + linked candidate + latest resume parse ───
     const app = await db.jobApplication.findUnique({
-      where: { id: interview.jobApplicationId },
+      where: { id: applicationId },
       select: {
         id: true,
         candidateName: true,
