@@ -215,12 +215,19 @@ function LeavePageContent() {
   // see the Team tab. Managers always see it (for their own team).
   const canSeeTeamTab = isManager || proxyStatus.isActive;
 
-  // Determine WHY the Team tab is visible (for the indicator badge)
-  const teamTabReason: string | null = isManager
-    ? 'Manager'
-    : proxyStatus.isActive
-      ? `Proxy for ${proxyStatus.delegations.map(d => d.approverName).join(', ')}`
-      : null;
+  // Determine WHY the Team tab is visible (for the indicator badge).
+  // Bug fix: previously this showed ONLY "Manager" when the user was a
+  // manager — hiding the fact that they were ALSO an active proxy. Now we
+  // show both roles when applicable (e.g. "Manager · Proxy for Vardhani").
+  const teamTabReason: string | null = (() => {
+    const parts: string[] = [];
+    if (isManager) parts.push('Manager');
+    if (proxyStatus.isActive) {
+      const proxyNames = proxyStatus.delegations.map(d => d.approverName).join(', ');
+      parts.push(`Proxy for ${proxyNames}`);
+    }
+    return parts.length > 0 ? parts.join(' · ') : null;
+  })();
 
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
   const [allLeaveRequests, setAllLeaveRequests] = useState<LeaveRequest[]>([]); // team-wide (manager/admin)
@@ -284,16 +291,28 @@ function LeavePageContent() {
       // also fetch pending requests assigned to the approver they're
       // proxying for. These appear in the Team tab so the proxy can
       // approve/reject them. ───
+      // Bug fix: previously the client filter compared `r.currentApproverId
+      // === del.approverUserId` (the ORIGINAL approver's userId). But for
+      // 'sla_timeout' and 'always' activation conditions, the workflow
+      // substitutes the proxy at submission time — so currentApproverId is
+      // set to the PROXY's userId, not the approver's. The old filter never
+      // matched for those cases. Now we accept requests where
+      // currentApproverId matches EITHER the approver's userId (for
+      // 'on_leave' delegations where the proxy hasn't been substituted yet)
+      // OR the proxy's own userId (= scope.userId, since the main fetch's
+      // OR clause already includes {currentApproverId: own.userId} — but
+      // we re-check here to be safe for the case where the main fetch
+      // returned the request under the employeeId clause instead).
       if (proxyStatus.isActive) {
         for (const del of proxyStatus.delegations) {
           try {
-            // Fetch pending requests where currentApproverId = the approver's userId.
-            // We use the scope=all + status=pending + currentApproverId filter.
             const proxyRes = await fetch(`/api/leave?status=pending&limit=50${sq ? `&${sq}` : ''}`, { headers }).catch(() => null);
             if (proxyRes?.ok) {
               const proxyData = await proxyRes.json();
               const proxyPending = (proxyData.leaveRequests || []).filter(
-                (r: LeaveRequest) => r.currentApproverId === del.approverUserId
+                (r: LeaveRequest) =>
+                  r.currentApproverId === del.approverUserId ||
+                  r.currentApproverId === user?.id
               );
               // Merge with existing allLeaveRequests (dedup by id)
               setAllLeaveRequests(prev => {
@@ -566,7 +585,17 @@ function LeavePageContent() {
       {activeTab === 'team' && canSeeTeamTab && (
         <ManagerView
           loading={loading}
-          leaveRequests={allLeaveRequests}
+          // Bug fix: exclude the manager's OWN leave requests from the Team tab.
+          // Previously the main fetch used view=self which returns
+          //   where.OR = [{employeeId: own}, {currentApproverId: own.userId, status:'pending'}]
+          // — the first clause includes the manager's own leaves, which then
+          // surfaced in the "Approve Hold & Cancellation Requests" table
+          // (manager seeing their own leave as something to approve). Now we
+          // filter those out by employeeId so the Team tab only shows leaves
+          // the manager/proxy needs to ACT on (not their own).
+          leaveRequests={allLeaveRequests.filter(
+            (r) => r.employeeId !== employee?.id
+          )}
           leaveTypes={leaveTypes}
           holidays={holidays}
           teamCalendar={teamCalendar}

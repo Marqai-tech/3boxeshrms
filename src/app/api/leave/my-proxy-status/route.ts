@@ -153,17 +153,25 @@ export async function GET(req: NextRequest) {
         } catch {}
       } else if (cond === 'sla_timeout') {
         // Check if there are pending requests assigned to the approver
-        // that have exceeded the SLA hours
+        // that have exceeded the SLA hours.
+        // Bug fix: the workflow substitutes the proxy at submission time for
+        // 'sla_timeout' (and 'always') delegations — so currentApproverId is
+        // set to the PROXY's userId, not the approver's. The old query only
+        // looked for currentApproverId = approverUserId, which never matched
+        // for substituted requests. Now we look for EITHER:
+        //   (a) currentApproverId = approverUserId (for leaves submitted
+        //       BEFORE the delegation was created — stale routing)
+        //   (b) currentApproverId = proxyUserId (= auth.userId, the current
+        //       user — for leaves submitted after the delegation was created)
         const slaHours = Number(d.slaHours) || 24;
         try {
-          // Find pending requests where currentApproverId = approver's userId
-          // AND the request has been pending longer than slaHours
           const slaRows: any[] = await db.$queryRawUnsafe(
             `SELECT COUNT(*)::int AS cnt FROM "LeaveRequest"
              WHERE "status" = 'pending'
-               AND "currentApproverId" = $1
+               AND ("currentApproverId" = $1 OR "currentApproverId" = $2)
                AND "createdAt" <= NOW() - INTERVAL '${slaHours} hours'`,
             d.approverUserId,
+            auth.userId,
           );
           const overdueCount = slaRows[0]?.cnt || 0;
           if (overdueCount > 0) {
@@ -174,14 +182,20 @@ export async function GET(req: NextRequest) {
       }
 
       if (isActive) {
-        // Count pending requests this proxy can act on
+        // Count pending requests this proxy can act on.
+        // Bug fix: same as the sla_timeout query above — for 'sla_timeout'
+        // and 'always' delegations, the workflow substitutes the proxy at
+        // submission time (currentApproverId = proxyUserId). Count BOTH
+        // the approver's and the proxy's userId so the pendingCount reflects
+        // all requests the proxy can actually approve.
         let pendingCount = 0;
         try {
           const pendingRows: any[] = await db.$queryRawUnsafe(
             `SELECT COUNT(*)::int AS cnt FROM "LeaveRequest"
              WHERE "status" = 'pending'
-               AND "currentApproverId" = $1`,
+               AND ("currentApproverId" = $1 OR "currentApproverId" = $2)`,
             d.approverUserId,
+            auth.userId,
           );
           pendingCount = pendingRows[0]?.cnt || 0;
         } catch {}
