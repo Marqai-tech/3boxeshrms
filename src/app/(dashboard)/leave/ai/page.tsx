@@ -17,7 +17,9 @@ interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
-  source?: 'llama' | 'fallback';
+  source?: 'llama' | 'deterministic' | 'fallback';
+  intent?: string;
+  actionTaken?: string;
   context?: {
     employeeName?: string;
     role?: string;
@@ -32,19 +34,19 @@ interface ChatMessage {
 const EMPLOYEE_QUICK_QUESTIONS = [
   'What leave types am I eligible for?',
   'How many Casual Leaves do I have?',
-  'What is my leave balance?',
-  'Can I apply for leave during probation?',
-  'What are the carry-forward rules?',
   'Show my recent leave requests',
+  'Apply for 1 day casual leave tomorrow',
+  'Who is on leave today?',
+  'What are the carry-forward rules?',
 ];
 
 const HR_QUICK_QUESTIONS = [
-  'Who took leave this year?',
-  'List employees on leave today',
+  'Who is on leave today?',
+  'Who took leave on 15 Dec?',
+  'List all leave types configured',
   'Show team leave summary',
-  'What leave types are configured?',
-  'How many pending leave requests are there?',
-  'Show approved leaves this month',
+  'How many pending leave requests?',
+  'Apply for 2 days sick leave tomorrow',
 ];
 
 export default function LeaveAIPage() {
@@ -114,6 +116,8 @@ export default function LeaveAIPage() {
         role: 'assistant',
         content: data.reply || 'I apologize, I could not generate a response. Please try again.',
         source: data.source,
+        intent: data.intent,
+        actionTaken: data.actionTaken,
         context: data.context,
         timestamp: new Date().toISOString(),
       };
@@ -230,14 +234,23 @@ export default function LeaveAIPage() {
                 <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
               </div>
               {msg.role === 'assistant' && msg.source && (
-                <div className="flex items-center gap-2 mt-1.5 ml-1">
+                <div className="flex items-center gap-2 mt-1.5 ml-1 flex-wrap">
                   {msg.source === 'llama' ? (
                     <span className="inline-flex items-center gap-1 text-[10px] font-medium text-teal-600">
                       <FiCheckCircle className="w-3 h-3" /> AI-powered · based on HRMS policy data
                     </span>
+                  ) : msg.source === 'deterministic' ? (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-medium text-blue-600">
+                      <FiZap className="w-3 h-3" /> Direct API response · validated against HRMS policy
+                    </span>
                   ) : (
                     <span className="inline-flex items-center gap-1 text-[10px] font-medium text-amber-600">
                       <FiAlertCircle className="w-3 h-3" /> Fallback response
+                    </span>
+                  )}
+                  {msg.actionTaken === 'apply_success' && (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-600">
+                      <FiCheckCircle className="w-3 h-3" /> Leave applied
                     </span>
                   )}
                   {msg.context && msg.context.applicableLeaveTypes !== undefined && (
