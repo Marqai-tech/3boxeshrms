@@ -224,24 +224,32 @@ export async function PUT(
       updateData.hiringTeam = hiringTeam ? (typeof hiringTeam === 'string' ? hiringTeam : JSON.stringify(hiringTeam)) : null;
     }
 
-    // ─── Dynamic job approval guard (resubmission, mirrors requisition) ───
-    // Saving edits to a posting that has not completed its approval chain
-    // (pending / tier states / returned / rejected) resubmits it into the
-    // tenant-configured chain: status → 'pending_approval', the configured
-    // chain is re-frozen and Tier 1 is notified again. The requester sees
-    // this in the UI as "Resubmit for Approval" when the posting was
-    // returned for correction. Drafts ('on_hold') and closed/filled
-    // transitions skip the chain; already-approved postings keep their
-    // approval and just get the content update.
+    // ─── Edit lock (mirrors the requisition rule) ───
+    // Once a posting is submitted it is FROZEN: only drafts ('on_hold') and
+    // postings RETURNED for correction may be edited. Everything else
+    // (pending / tier states / approved / rejected) is locked — edit access
+    // returns only when an approver returns the posting for correction.
+    const jasLock = String(existing.jobApprovalStatus || '');
+    const isEditableJob = String(existing.status) === 'on_hold' || jasLock === 'returned';
+    if (!isEditableJob) {
+      return NextResponse.json(
+        { error: 'This job posting was submitted for approval and is locked — it can be edited only after it is returned for correction.' },
+        { status: 403, headers: corsHeaders() }
+      );
+    }
+
+    // ─── Approval routing on save ───
+    // Saving an edit to a returned posting (or publishing a draft as open)
+    // routes it through the tenant-configured approval chain: status →
+    // 'pending_approval', the configured chain is re-frozen and Tier 1 is
+    // notified. The requester sees this as "Resubmit for Approval" when the
+    // posting was returned for correction. Saving back to 'on_hold' and
+    // closing/filling transitions skip the chain.
     let resubmittedForApproval = false;
     const effectiveStatus = updateData.status !== undefined ? String(updateData.status) : existing.status;
-    const jas = String(existing.jobApprovalStatus || '');
-    // In-flight approval states: waiting on a tier, returned for correction,
-    // or rejected. Any of these means the posting has NOT completed the chain.
-    const jasInFlight = ['pending', 'returned', 'rejected'].includes(jas) || /^tier_\d+_approved$/.test(jas);
     const holdsAsDraft = effectiveStatus === 'on_hold';
     const leavesPipeline = ['closed', 'filled'].includes(effectiveStatus);
-    if (!holdsAsDraft && !leavesPipeline && jasInFlight) {
+    if (!holdsAsDraft && !leavesPipeline && jasLock !== 'approved') {
       await ensureJobApprovalColumns(db);
       const jobConfig = await resolveJobApprovalConfig(db, decodedRec.tenantId as string, null).catch(() => null);
       const approvalApplies = !!jobConfig && jobConfig.enabled !== false && Array.isArray(jobConfig.tiers) && jobConfig.tiers.length > 0;

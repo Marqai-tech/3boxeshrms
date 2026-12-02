@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback, Fragment, useMemo, useRef } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useSearchParams, useRouter } from 'next/navigation';
 import { FindCandidates } from '@/components/hrms/find-candidates';
 import {
   FiBriefcase,
@@ -168,6 +168,13 @@ function getJobApprovalBadge(job: { status?: string | null; jobApprovalStatus?: 
   return { className: 'thb-badge thb-badge-warning', label: 'Pending Approval' };
 }
 
+/* Edit lock (mirrors the requisition rule): once a posting is submitted for
+ * approval it is frozen — it can only be edited when the approver RETURNS it
+ * for correction (or while it is still a draft saved as on_hold). */
+function canEditJob(job: { status?: string | null; jobApprovalStatus?: string | null }) {
+  return job.status === 'on_hold' || job.jobApprovalStatus === 'returned';
+}
+
 function getAppStatusBadge(status: string) {
   const map: Record<string, string> = {
     applied: 'thb-badge thb-badge-info',
@@ -298,6 +305,7 @@ type ApprovedRequisition = {
   positionTitle?: string | null;
   department?: { id: string; name: string; code?: string | null } | null;
   designation?: { id: string; title: string } | null;
+  branch?: { id: string; name: string; city?: string | null } | null;
   numberOfOpenings: number;
   employmentType: string;
   priority: string;
@@ -1196,6 +1204,7 @@ export default function RecruitmentPage() {
   // ?single=jobs|candidates|analytics → show ONLY that tab button (hide others)
   // ?view=kanban|resumes|submissions → hint for the candidates view mode
   const searchParams = useSearchParams();
+  const router = useRouter();
   const urlTab = (searchParams?.get('tab') as 'jobs' | 'candidates' | 'analytics' | null) || null;
   const urlSingle = (searchParams?.get('single') as 'jobs' | 'candidates' | 'analytics' | null) || null;
   const urlView = searchParams?.get('view') || null; // 'kanban' | 'resumes' | 'submissions'
@@ -1527,7 +1536,6 @@ export default function RecruitmentPage() {
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const [expandedJob, setExpandedJob] = useState<string | null>(null);
 
   /* ─── Job Search Matrix (talent-acquisition candidate shortlisting) ─── */
   const [searchFilters, setSearchFilters] = useState({
@@ -1755,9 +1763,10 @@ export default function RecruitmentPage() {
           id: r.id,
           requisitionId: r.requisitionId,
           departmentId: r.departmentId || undefined,
-          positionTitle: r.designation?.title || null,
+          positionTitle: r.positionTitle || r.designation?.title || null,
           department: r.department ? { id: r.department.id, name: r.department.name, code: r.department.code ?? null } : null,
           designation: r.designation ? { id: r.designation.id, title: r.designation.title } : null,
+          branch: r.branch ? { id: r.branch.id, name: r.branch.name, city: r.branch.city ?? null } : null,
           numberOfOpenings: r.numberOfOpenings ?? 1,
           employmentType: r.employmentType || 'full-time',
           priority: r.priority || 'medium',
@@ -1796,6 +1805,12 @@ export default function RecruitmentPage() {
 
   /* Open Job Form - Edit */
   const handleOpenEditJobForm = (job: JobPosting) => {
+    // Edit lock (mirrors requisitions): submitted postings are frozen until
+    // an approver returns them for correction; drafts (on_hold) stay editable.
+    if (!canEditJob(job)) {
+      toast.error('This posting was submitted for approval and is locked — it can be edited only after it is returned for correction.');
+      return;
+    }
     setEditingJobId(job.id);
     // Resubmission context: if the posting was returned for correction, the
     // form shows the approver's reason banner and "Resubmit for Approval" —
@@ -1868,6 +1883,10 @@ export default function RecruitmentPage() {
       experience,
       salary: req.salaryBudget || '',
       vacancies: String(req.numberOfOpenings || 1),
+      // Reflect the requisition's location (branch) and closing date
+      // (expected joining date) straight into the posting form.
+      location: req.branch?.city || req.branch?.name || '',
+      closingDate: req.expectedJoiningDate ? String(req.expectedJoiningDate).split('T')[0] : '',
       requirements: requirementParts.join('\n'),
       interviewPlan: requisitionPlanToJobForm(req.interviewPlan),
     });
@@ -2212,7 +2231,6 @@ export default function RecruitmentPage() {
       return true;
     });
   }, [displayJobs, jobSearch, jobTypeFilter, jobStatusFilter, jobDeptFilter]);
-  const selectedJob = useMemo(() => displayJobs.find(job => job.id === expandedJob) || filteredJobs[0] || null, [displayJobs, expandedJob, filteredJobs]);
 
   const filteredCandidates = useMemo(() => {
     return maskedApplications.filter(app => {
@@ -2702,7 +2720,6 @@ export default function RecruitmentPage() {
                       const badge = getJobStatusBadge(job.status);
                       const typeBadge = getJobTypeBadge(job.type);
                       const isDeleting = deleteConfirmId === job.id;
-                      const isExpanded = expandedJob === job.id;
                       return (
                         <Fragment key={job.id}>
                           {isDeleting ? (
@@ -2728,7 +2745,7 @@ export default function RecruitmentPage() {
                             </tr>
                           ) : (
                             <>
-                              <tr onClick={() => setExpandedJob(job.id)} className={`cursor-pointer border-b border-thb-border/50 hover:bg-slate-50/50 transition-colors ${isExpanded ? 'bg-teal-50/30' : ''}`}>
+                              <tr onClick={(e) => { if ((e.target as HTMLElement).closest("a,button")) return; router.push(`/recruitment/${job.id}`); }} className={`cursor-pointer border-b border-thb-border/50 hover:bg-slate-50/50 transition-colors`}>
                                 <td className="px-5 py-4">
                                   <div className="min-w-0">
                                     <p className="text-sm font-semibold text-thb-text-primary">{job.title}</p>
@@ -2800,127 +2817,23 @@ export default function RecruitmentPage() {
                                     </Link>
                                     {isAdmin && (
                                       <>
-                                        <button onClick={() => handleOpenEditJobForm(job)} className="p-2 rounded-lg text-thb-text-muted hover:text-amber-600 hover:bg-amber-50 transition-colors" title="Edit">
-                                          <FiEdit2 className="w-4 h-4" />
-                                        </button>
+                                        {canEditJob(job) ? (
+                                          <button onClick={() => handleOpenEditJobForm(job)} className="p-2 rounded-lg text-thb-text-muted hover:text-amber-600 hover:bg-amber-50 transition-colors" title="Edit">
+                                            <FiEdit2 className="w-4 h-4" />
+                                          </button>
+                                        ) : (
+                                          <span className="p-2 rounded-lg text-thb-text-muted/40 cursor-not-allowed" title="Locked — this posting was submitted for approval. Only returned postings (or drafts) can be edited.">
+                                            <FiLock className="w-4 h-4" />
+                                          </span>
+                                        )}
                                         <button onClick={() => setDeleteConfirmId(job.id)} className="p-2 rounded-lg text-thb-text-muted hover:text-red-600 hover:bg-red-50 transition-colors" title="Delete">
                                           <FiTrash2 className="w-4 h-4" />
                                         </button>
                                       </>
                                     )}
-                                    <button onClick={() => setExpandedJob(isExpanded ? null : job.id)} className={`p-2 rounded-lg transition-colors ${isExpanded ? 'text-teal-600 bg-teal-50' : 'text-thb-text-muted hover:bg-slate-100'}`}>
-                                      {isExpanded ? <FiChevronUp className="w-4 h-4" /> : <FiChevronDown className="w-4 h-4" />}
-                                    </button>
                                   </div>
                                 </td>
                               </tr>
-                              {/* Expanded Content */}
-                              {false && isExpanded && (
-                                <tr className="bg-slate-50/50">
-                                  <td colSpan={7} className="px-5 py-5">
-                                    <div className="space-y-4">
-                                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                                        <div>
-                                          <h4 className="text-sm font-semibold text-thb-text-primary mb-2">Description</h4>
-                                          <p className="text-sm text-thb-text-secondary whitespace-pre-wrap">{job.description}</p>
-                                        </div>
-                                        <div className="space-y-3">
-                                          {job.requirements && (
-                                            <div>
-                                              <h4 className="text-sm font-semibold text-thb-text-primary mb-2">Requirements</h4>
-                                              <p className="text-sm text-thb-text-secondary whitespace-pre-wrap">{job.requirements}</p>
-                                            </div>
-                                          )}
-                                          {(job.experience || job.salary) && (
-                                            <div className="flex gap-4">
-                                              {job.experience && <span className="text-sm text-thb-text-secondary">Experience: <strong>{job.experience}</strong></span>}
-                                              {job.salary && <span className="text-sm text-thb-text-secondary">Salary: <strong>{job.salary}</strong></span>}
-                                            </div>
-                                          )}
-                                          {job.closingDate && (
-                                            <span className="text-sm text-thb-text-secondary flex items-center gap-1">
-                                              <FiCalendar className="w-3.5 h-3.5" />Closes {formatDate(job.closingDate)}
-                                            </span>
-                                          )}
-                                        </div>
-                                      </div>
-                                      {/* Applications for this job */}
-                                      {job.applications && job.applications.length > 0 && (
-                                        <div>
-                                          <div className="flex items-center justify-between mb-2">
-                                            <h4 className="text-sm font-semibold text-thb-text-primary">Applications ({job.applications.length})</h4>
-                                            {!isRecruiterOrAdmin && (
-                                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-semibold ring-1 ring-emerald-200" title="PII is masked for your role per REQ-SEC-REC-03.">
-                                                <FiShield className="w-2.5 h-2.5" /> PII masked
-                                              </span>
-                                            )}
-                                          </div>
-                                          <div className="space-y-2 max-h-64 overflow-y-auto">
-                                            {job.applications.map(rawApp => {
-                                              const app = maskCandidateFields(
-                                                rawApp as unknown as Record<string, unknown>,
-                                                user?.role,
-                                                piiPolicies,
-                                              ) as unknown as JobApplication & { __piiMaskedFields?: string[] };
-                                              const appBadge = getAppStatusBadge(app.status);
-                                              const isEditing = editingAppId === app.id;
-                                              const maskedFields = app.__piiMaskedFields || [];
-                                              return (
-                                                <div key={app.id} className={`flex items-center justify-between p-3 bg-white rounded-lg border transition-colors ${isEditing ? 'border-teal-300 bg-teal-50/50' : 'border-thb-border'}`}>
-                                                  <div className="min-w-0">
-                                                    <div className="flex items-center gap-1.5">
-                                                      <p className="text-sm font-medium text-thb-text-primary">{app.candidateName}</p>
-                                                      {maskedFields.length > 0 && (
-                                                        <span
-                                                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-semibold ring-1 ring-emerald-200"
-                                                          title={buildPiiMaskTooltip(maskedFields)}
-                                                        >
-                                                          <FiShield className="w-2.5 h-2.5" /> PII masked
-                                                        </span>
-                                                      )}
-                                                    </div>
-                                                    <p className="text-xs text-thb-text-muted">{app.candidateEmail} · Applied {formatDate(app.appliedDate)}</p>
-                                                  </div>
-                                                  {isEditing ? (
-                                                    <div className="flex items-center gap-2">
-                                                      <select
-                                                        value={editAppStatus}
-                                                        onChange={e => setEditAppStatus(e.target.value)}
-                                                        className="px-2 py-1 rounded border border-thb-border text-xs focus:outline-none focus:ring-2 focus:ring-teal-500/20"
-                                                      >
-                                                        <option value="applied">Applied</option>
-                                                        <option value="screening">Screening</option>
-                                                        <option value="shortlisted">Shortlisted</option>
-                                                        <option value="interview">Interview</option>
-                                                        <option value="rejected">Rejected</option>
-                                                      </select>
-                                                      <button onClick={() => handleSaveAppStatus(app.id)} className="px-2.5 py-1 bg-teal-600 text-white text-xs font-medium rounded hover:bg-teal-700 transition-colors">
-                                                        Save
-                                                      </button>
-                                                      <button onClick={handleCancelAppEdit} className="px-2.5 py-1 border border-thb-border text-xs font-medium rounded hover:bg-slate-50 transition-colors">
-                                                        Cancel
-                                                      </button>
-                                                    </div>
-                                                  ) : (
-                                                    <div className="flex items-center gap-2">
-                                                      <span className={appBadge.className}>{appBadge.label}</span>
-                                                      {isAdmin && ['applied', 'screening', 'shortlisted', 'interview'].includes(app.status) && (
-                                                        <button onClick={() => handleOpenAppEdit(app)} className="p-1 rounded text-thb-text-muted hover:text-amber-500 hover:bg-amber-50 transition-colors" title="Change Hiring Stage">
-                                                          <FiEdit2 className="w-3.5 h-3.5" />
-                                                        </button>
-                                                      )}
-                                                    </div>
-                                                  )}
-                                                </div>
-                                              );
-                                            })}
-                                          </div>
-                                        </div>
-                                      )}
-                                    </div>
-                                  </td>
-                                </tr>
-                              )}
                             </>
                           )}
                         </Fragment>
@@ -2932,72 +2845,6 @@ export default function RecruitmentPage() {
             </div>
           </div>
           </div>
-          <section className="thb-card flex min-h-0 h-full flex-col overflow-hidden border border-thb-border">
-            <div className="border-b border-thb-border px-4 py-3"><h2 className="text-lg font-bold text-thb-text-primary">Job Details</h2><p className="mt-0.5 text-xs text-thb-text-muted">Select a job to view its posting details.</p></div>
-            {selectedJob ? <div className="flex h-[calc(100%-4.5rem)] flex-col gap-3 overflow-y-auto p-4">
-              <div className="flex items-start justify-between gap-3"><div><h3 className="text-xl font-bold text-slate-950">{selectedJob.title}</h3><p className="mt-1 text-xs text-slate-500">{selectedJob.position || 'Job posting'} · {selectedJob.department?.name || 'Department'}</p></div><span className={getJobApprovalBadge(selectedJob) ? getJobApprovalBadge(selectedJob)!.className : getJobStatusBadge(selectedJob.status).className}>{getJobApprovalBadge(selectedJob) ? getJobApprovalBadge(selectedJob)!.label : getJobStatusBadge(selectedJob.status).label}</span></div>
-              {/* Job approval chain — mirrors the requisition approval panel:
-                  tier progress + Approve / Reject / Return for Changes for the
-                  current-tier approver, return reason for the requester. */}
-              {(() => {
-                const approvalBadge = getJobApprovalBadge(selectedJob);
-                const qRow = jobApprovalRow(selectedJob.id);
-                let chain: Array<{ tier?: number; label?: string; approverType?: string }> = [];
-                try {
-                  const raw = selectedJob.jobApprovalChain ? JSON.parse(selectedJob.jobApprovalChain) : [];
-                  if (Array.isArray(raw)) chain = raw;
-                } catch { /* keep [] */ }
-                const s = String(selectedJob.jobApprovalStatus || 'pending');
-                const tierMatch = s.match(/^tier_(\d+)_approved$/);
-                const doneCount = s === 'approved' ? chain.length : tierMatch ? parseInt(tierMatch[1], 10) : 0;
-                if (!approvalBadge && chain.length === 0) return null;
-                return (
-                  <div className="rounded-lg border border-slate-200 bg-white p-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <h4 className="text-xs font-bold text-slate-800">Approval {qRow?.currentTier ? <span className="font-normal text-slate-500">· waiting on {qRow.currentTier.label || qRow.currentTier.approverType} ({(qRow.currentTier.index ?? 0) + 1}/{qRow.currentTier.total})</span> : null}</h4>
-                      {approvalBadge && <span className={approvalBadge.className}>{approvalBadge.label}</span>}
-                    </div>
-                    {chain.length > 0 && (
-                      <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px] font-semibold">
-                        {chain.map((t, i) => (
-                          <span key={i} className="inline-flex items-center gap-1">
-                            <span className={`rounded-full px-2 py-1 ${i < doneCount ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200' : i === doneCount && s !== 'rejected' && s !== 'returned' ? 'bg-amber-50 text-amber-700 ring-1 ring-amber-200' : 'bg-slate-100 text-slate-500 ring-1 ring-slate-200'}`}>
-                              {i < doneCount ? '✓ ' : ''}{t.label || String(t.approverType || '').replace(/_/g, ' ')}
-                            </span>
-                            {i < chain.length - 1 && <span className="text-slate-300">→</span>}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                    {qRow?.canApprove && selectedJob.status === 'pending_approval' && (
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        <button type="button" onClick={() => handleJobApprovalAction(selectedJob.id, 'approve')} disabled={jobActionBusy} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-50"><FiCheck className="h-3.5 w-3.5" />Approve{qRow.currentTier ? ` (${qRow.currentTier.label || qRow.currentTier.approverType})` : ''}</button>
-                        <button type="button" onClick={() => handleJobApprovalAction(selectedJob.id, 'reject')} disabled={jobActionBusy} className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 py-2 text-xs font-bold text-red-600 transition hover:bg-red-50 disabled:opacity-50"><FiXCircle className="h-3.5 w-3.5" />Reject</button>
-                        <button type="button" onClick={() => handleJobApprovalAction(selectedJob.id, 'return')} disabled={jobActionBusy} className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-bold text-amber-700 transition hover:bg-amber-50 disabled:opacity-50"><FiRotateCcw className="h-3.5 w-3.5" />Return for Changes</button>
-                      </div>
-                    )}
-                    {s === 'returned' && selectedJob.jobApprovalRemarks && (
-                      <div className="mt-3 rounded-md border border-red-200 bg-red-50 p-2.5">
-                        <p className="text-xs font-bold text-red-700">Returned for correction — please review the approver’s reason, update the posting and resubmit.</p>
-                        <p className="mt-0.5 break-words text-xs text-red-600"><span className="font-semibold">Approver’s reason:</span> {selectedJob.jobApprovalRemarks}</p>
-                      </div>
-                    )}
-                    {s === 'rejected' && selectedJob.jobApprovalRemarks && (
-                      <div className="mt-3 rounded-md border border-red-200 bg-red-50 p-2.5">
-                        <p className="text-xs font-bold text-red-700">Rejected during approval.</p>
-                        <p className="mt-0.5 break-words text-xs text-red-600"><span className="font-semibold">Reason:</span> {selectedJob.jobApprovalRemarks}</p>
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
-              <div className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-slate-50/60 px-3 text-xs"><div className="flex items-center justify-between gap-4 py-2"><span className="text-slate-500">Employment type</span><b className="capitalize text-slate-900">{selectedJob.type}</b></div><div className="flex items-center justify-between gap-4 py-2"><span className="text-slate-500">Openings</span><b className="text-slate-900">{selectedJob.vacancies}</b></div><div className="flex items-center justify-between gap-4 py-2"><span className="text-slate-500">Location</span><b className="text-right text-slate-900">{selectedJob.location || 'Not specified'}</b></div><div className="flex items-center justify-between gap-4 py-2"><span className="text-slate-500">Closing date</span><b className="text-slate-900">{selectedJob.closingDate ? formatDate(selectedJob.closingDate) : 'Not specified'}</b></div><div className="flex items-center justify-between gap-4 py-2"><span className="text-slate-500">Salary budget</span><b className="text-right text-slate-900">{selectedJob.salary || 'Not specified'}</b></div></div>
-              <div><h4 className="text-xs font-bold text-slate-800">Interview Rounds</h4><div className="mt-1 flex flex-wrap gap-1.5">{parseInterviewPlan(selectedJob.interviewPlan || '').map((round, index) => <span key={`${round.name}-${index}`} className="rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-semibold text-emerald-700">{index + 1}. {round.name || 'Unnamed round'}</span>)}</div></div>
-              <div className="rounded-lg border border-emerald-100 bg-emerald-50/60 p-3"><h4 className="text-xs font-bold text-emerald-900">Applications</h4><p className="mt-1 text-2xl font-bold text-emerald-700">{selectedJob._count?.applications || selectedJob.applications?.length || 0}</p></div>
-              <div className="space-y-3"><div><h4 className="text-xs font-bold text-slate-800">Description</h4><p className="mt-1 line-clamp-3 whitespace-pre-wrap rounded-lg bg-slate-50 p-2.5 text-xs leading-5 text-slate-600">{selectedJob.description || 'No description added.'}</p></div><div><h4 className="text-xs font-bold text-slate-800">Requirements</h4><p className="mt-1 line-clamp-3 whitespace-pre-wrap rounded-lg bg-slate-50 p-2.5 text-xs leading-5 text-slate-600">{selectedJob.requirements || 'No requirements added.'}</p></div></div>
-              <div className="mt-auto flex flex-wrap gap-2 border-t border-slate-100 pt-3"><button type="button" onClick={() => handleOpenEditJobForm(selectedJob)} className="rounded-lg border border-thb-border px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Edit Job</button><Link href={`/recruitment/${selectedJob.id}`} className="rounded-lg border border-teal-200 px-3 py-2 text-xs font-semibold text-teal-700 hover:bg-teal-50">View Applications</Link><button type="button" onClick={() => setDeleteConfirmId(selectedJob.id)} className="rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50">Delete</button></div>
-            </div> : <div className="flex h-[420px] items-center justify-center p-6 text-center text-sm text-slate-500">No job postings available.</div>}
-          </section>
         </div>
         )}
         {jobsSubTab === 'requisitions' && (
