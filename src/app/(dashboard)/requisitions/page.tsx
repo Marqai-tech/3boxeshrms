@@ -1142,7 +1142,7 @@ function RequisitionsInner() {
             <div className="border-b border-slate-100 p-2.5">
               <div className="flex items-center gap-2">
                 <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-green-50 text-green-600"><FiClipboard className="h-4 w-4" /></span>
-                <h2 className="text-xl font-bold text-slate-900">Requisition</h2>
+                <h2 className="text-xl font-bold text-slate-900">Requisition List</h2>
               </div>
               <div className="relative mt-2"><FiSearch className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by ID, title, or department..." className="w-full rounded-lg border border-thb-border bg-white py-2 pl-8 pr-3 text-sm text-thb-text-primary outline-none transition placeholder:text-thb-text-muted focus:border-green-400 focus:ring-2 focus:ring-green-500/20" /></div>
               <div className="mt-2 flex flex-wrap gap-1">
@@ -1152,19 +1152,22 @@ function RequisitionsInner() {
             {/* Column widths sized so NOTHING is cropped — full status labels
                 ("Pending Approval", "In Finance Review") always fit. The table
                 sits in a min-width wrapper so a narrow window can never clip
-                badges — it simply scrolls sideways inside the card. In the
+                badges — it simply scrolls sideways inside the card. Department
+                and Requested By have their own dedicated columns. In the
                 My Approvals tab an extra wrapping Actions column appears. */}
             <div className="overflow-x-auto">
-              <div className="min-w-[560px]">
-            <div className={`grid ${activeTab === 'approvals' ? 'grid-cols-[100px_minmax(0,1fr)_40px_80px_140px_170px]' : 'grid-cols-[100px_minmax(0,1fr)_40px_80px_140px]'} items-center gap-1.5 border-b border-slate-100 bg-slate-50/80 px-2.5 py-1.5 text-xs font-bold uppercase tracking-wide text-slate-500`}>
-              <span>Req ID</span><span>Position</span><span className="text-center">Open</span><span className="text-center">Priority</span><span className="text-center">Status</span>{activeTab === 'approvals' && <span className="text-center">Actions</span>}
+              <div className="min-w-[920px]">
+            <div className={`grid ${activeTab === 'approvals' ? 'grid-cols-[100px_minmax(0,1fr)_110px_110px_40px_80px_140px_170px]' : 'grid-cols-[100px_minmax(0,1fr)_110px_110px_40px_80px_140px]'} items-center gap-1.5 border-b border-slate-100 bg-slate-50/80 px-2.5 py-1.5 text-xs font-bold uppercase tracking-wide text-slate-500`}>
+              <span>Req ID</span><span>Position</span><span>Department</span><span>Requested By</span><span className="text-center">Open</span><span className="text-center">Priority</span><span className="text-center">Status</span>{activeTab === 'approvals' && <span className="text-center">Actions</span>}
             </div>
             <div className="space-y-1.5 p-2">
               {loading ? Array.from({ length: 5 }).map((_, i) => <div key={i} className="h-12 animate-pulse rounded-lg bg-slate-100" />) : filteredRequisitions.length === 0 ? <div className="px-4 py-10 text-center"><FiSearch className="mx-auto h-6 w-6 text-slate-300" /><p className="mt-2 text-xs font-semibold text-slate-700">No matching requisitions</p><p className="mt-1 text-xs text-slate-400">Try another search or filter.</p></div> : filteredRequisitions.map((r) => {
                 const selected = selectedRequisition?.id === r.id;
-                return <div role="button" tabIndex={0} key={r.id} onClick={() => handleView(r.id)} onKeyDown={(e) => { if (e.key === 'Enter') handleView(r.id); }} className={`grid min-h-[46px] w-full cursor-pointer ${activeTab === 'approvals' ? 'grid-cols-[100px_minmax(0,1fr)_40px_80px_140px_170px]' : 'grid-cols-[100px_minmax(0,1fr)_40px_80px_140px]'} items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-left transition ${selected ? 'border-green-500 bg-green-50/60 shadow-sm' : 'border-thb-border bg-white hover:border-green-300 hover:bg-slate-50'}`}>
+                return <div role="button" tabIndex={0} key={r.id} onClick={() => handleView(r.id)} onKeyDown={(e) => { if (e.key === 'Enter') handleView(r.id); }} className={`grid min-h-[46px] w-full cursor-pointer ${activeTab === 'approvals' ? 'grid-cols-[100px_minmax(0,1fr)_110px_110px_40px_80px_140px_170px]' : 'grid-cols-[100px_minmax(0,1fr)_110px_110px_40px_80px_140px]'} items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-left transition ${selected ? 'border-green-500 bg-green-50/60 shadow-sm' : 'border-thb-border bg-white hover:border-green-300 hover:bg-slate-50'}`}>
                   <span className="break-all text-xs font-bold text-slate-900" title={r.requisitionId || '—'}>{r.requisitionId || '—'}</span>
-                  <span className="min-w-0" title={`${r.designation?.title || r.positionTitle || 'Position not specified'} — ${r.department?.name || 'Department not specified'}`}><span className="block break-words text-xs font-bold text-slate-900">{r.designation?.title || r.positionTitle || 'Position not specified'}</span><span className="block break-words text-xs text-slate-500">{r.department?.name || 'Department not specified'}</span><span className="block break-words text-[10px] font-medium text-slate-400">Requested by: <span className="text-slate-600">{r.managerName || '—'}</span></span></span>
+                  <span className="min-w-0" title={r.designation?.title || r.positionTitle || 'Position not specified'}><span className="block break-words text-xs font-bold text-slate-900">{r.designation?.title || r.positionTitle || 'Position not specified'}</span></span>
+                  <span className="min-w-0" title={r.department?.name || 'Department not specified'}><span className={`block break-words text-xs font-semibold ${r.department?.name ? 'text-slate-700' : 'text-slate-400'}`}>{r.department?.name || '—'}</span></span>
+                  <span className="min-w-0" title={r.managerName || '—'}><span className={`block break-words text-xs font-semibold ${r.managerName ? 'text-slate-700' : 'text-slate-400'}`}>{r.managerName || '—'}</span></span>
                   <span className="text-center text-xs font-bold tabular-nums text-slate-900">{r.numberOfOpenings}</span>
                   <span className="flex justify-center"><span className={`${getPriorityBadge(r.priority)} justify-center`}><span className="capitalize">{r.priority}</span></span></span>
                   <span className="flex flex-col items-center justify-center gap-0.5"><span className={`${getApprovalBadge(r.approvalStatus)} justify-center whitespace-nowrap`}>{getApprovalLabel(r.approvalStatus)}</span>{r.approvalStatus === 'returned' && r.rejectionReason && <span className="max-w-[135px] truncate text-[10px] font-medium text-red-600" title={r.rejectionReason}>Returned: {r.rejectionReason}</span>}{isReadyForJobCreation(r) && <span className={READY_BADGE_CLS}>Ready for Job Creation</span>}</span>
