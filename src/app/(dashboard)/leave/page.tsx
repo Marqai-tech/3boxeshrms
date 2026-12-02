@@ -313,7 +313,12 @@ function LeavePageContent() {
   // Source 3: LeaveTypePolicyMapping rows). This ensures the dashboard shows
   // exactly the same leave types as /leave/apply.
   const effectiveBalances = useMemo(() => {
-    if (leaveBalances.length > 0) return leaveBalances;
+    // Bug fix: if the API returns balances but ALL have total=0 (no real
+    // LeaveBalance records in the DB), fall through to the synthetic
+    // balances created from the leave type's defaultDays. Previously,
+    // even 0-value API balances passed the length > 0 check and the
+    // cards showed 0/0 instead of the configured entitlement.
+    if (leaveBalances.length > 0 && leaveBalances.some(b => (b.total || 0) > 0)) return leaveBalances;
 
     // Filter leave types using the shared resolver (same as Apply Leave page)
     const filteredTypes = filterLeaveTypesForEmployee(
@@ -1396,6 +1401,9 @@ function ManagerView({ loading, leaveRequests, leaveTypes, holidays, teamCalenda
 
       <TeamActionsTable leaveRequests={leaveRequests} onCancelled={onCancelled} />
 
+      {/* ─── Team Leaves table (all leave requests with filters + status tabs) ─── */}
+      <TeamLeavesTable leaveRequests={leaveRequests} leaveTypes={leaveTypes} />
+
       <TeamCalendarGrid teamCalendar={teamCalendar} holidays={holidays} leaveRequests={leaveRequests} />
     </div>
   );
@@ -2067,6 +2075,152 @@ function timeAgo(date: Date) {
   if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
   if (diff < 7 * 86_400_000) return `${Math.floor(diff / 86_400_000)}d ago`;
   return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+/* ── Team Leaves Table — all team leave requests with filters + status tabs ── */
+function TeamLeavesTable({ leaveRequests, leaveTypes }: { leaveRequests: any[]; leaveTypes: LeaveType[] }) {
+  const [statusFilter, setStatusFilter] = useState<'all' | 'approved' | 'pending' | 'rejected' | 'cancelled'>('all');
+  const [typeFilter, setTypeFilter] = useState('');
+  const [search, setSearch] = useState('');
+
+  const counts = {
+    all: leaveRequests.length,
+    approved: leaveRequests.filter(l => l.status === 'approved').length,
+    pending: leaveRequests.filter(l => l.status === 'pending').length,
+    rejected: leaveRequests.filter(l => l.status === 'rejected').length,
+    cancelled: leaveRequests.filter(l => l.status === 'cancelled' || l.status === 'withdrawn').length,
+  };
+
+  const filtered = leaveRequests.filter(l => {
+    if (statusFilter === 'all') {} else if (statusFilter === 'cancelled') { if (l.status !== 'cancelled' && l.status !== 'withdrawn') return false; }
+    else if (l.status !== statusFilter) return false;
+    if (typeFilter && l.leaveTypeId !== typeFilter) return false;
+    if (search) {
+      const name = `${l.employee?.firstName || ''} ${l.employee?.lastName || ''}`.toLowerCase();
+      const empId = (l.employee?.employeeId || '').toLowerCase();
+      const reason = (l.reason || '').toLowerCase();
+      const q = search.toLowerCase();
+      if (!name.includes(q) && !empId.includes(q) && !reason.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const statusPill = (status: string) => {
+    const map: Record<string, { bg: string; text: string; label: string }> = {
+      approved: { bg: 'bg-emerald-50 border-emerald-200', text: 'text-emerald-700', label: 'Approved' },
+      pending: { bg: 'bg-amber-50 border-amber-200', text: 'text-amber-700', label: 'Pending' },
+      rejected: { bg: 'bg-red-50 border-red-200', text: 'text-red-700', label: 'Rejected' },
+      cancelled: { bg: 'bg-slate-100 border-slate-200', text: 'text-slate-600', label: 'Cancelled' },
+      withdrawn: { bg: 'bg-slate-100 border-slate-200', text: 'text-slate-600', label: 'Withdrawn' },
+      on_hold: { bg: 'bg-violet-50 border-violet-200', text: 'text-violet-700', label: 'On Hold' },
+      cancel_requested: { bg: 'bg-orange-50 border-orange-200', text: 'text-orange-700', label: 'Cancel Req.' },
+    };
+    const s = map[status] || { bg: 'bg-slate-100 border-slate-200', text: 'text-slate-600', label: status };
+    return <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold border ${s.bg} ${s.text}`}>{s.label}</span>;
+  };
+
+  const fmtDate = (d: string) => { try { return new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }); } catch { return d; } };
+  const fmtDays = (l: any) => {
+    if (l.halfDay) return '0.5';
+    if (l.chargeableDays != null) return String(l.chargeableDays);
+    return String(getDaysBetween(l.startDate, l.endDate, new Set()));
+  };
+
+  return (
+    <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+      {/* Header */}
+      <div className="px-5 py-3.5 border-b border-slate-100">
+        <h3 className="text-sm font-bold text-slate-700 flex items-center gap-2"><FiUsers className="w-4 h-4 text-emerald-500" /> Team Leaves</h3>
+      </div>
+
+      {/* Filters bar */}
+      <div className="px-5 py-3 border-b border-slate-100 flex flex-wrap items-center gap-3">
+        {/* Search */}
+        <input
+          type="text"
+          value={search}
+          onChange={e => setSearch(e.target.value)}
+          placeholder="Search employee, ID, reason…"
+          className="h-8 px-3 rounded-lg border border-slate-200 text-xs w-56 outline-none focus:ring-2 focus:ring-emerald-500/20"
+        />
+        {/* Leave type filter */}
+        <select value={typeFilter} onChange={e => setTypeFilter(e.target.value)} className="h-8 px-2 rounded-lg border border-slate-200 text-xs bg-white">
+          <option value="">All Leave Types</option>
+          {leaveTypes.map(lt => <option key={lt.id} value={lt.id}>{lt.code} — {lt.name}</option>)}
+        </select>
+      </div>
+
+      {/* Status tabs */}
+      <div className="px-5 py-2 border-b border-slate-100 flex gap-1">
+        {(['all', 'approved', 'pending', 'rejected', 'cancelled'] as const).map(s => (
+          <button key={s} onClick={() => setStatusFilter(s)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold capitalize ${statusFilter === s ? 'bg-slate-800 text-white' : 'text-slate-500 hover:bg-slate-100'}`}>
+            {s} <span className="ml-1 opacity-60">({counts[s]})</span>
+          </button>
+        ))}
+      </div>
+
+      {/* Table */}
+      <div className="overflow-x-auto max-h-[500px] overflow-y-auto">
+        <table className="w-full text-sm">
+          <thead className="sticky top-0 bg-slate-50/95 backdrop-blur z-10">
+            <tr className="border-b border-slate-200">
+              <th className="px-4 py-2.5 text-left text-[10.5px] font-bold text-slate-500 uppercase">Employee</th>
+              <th className="px-4 py-2.5 text-left text-[10.5px] font-bold text-slate-500 uppercase">Leave Type</th>
+              <th className="px-4 py-2.5 text-left text-[10.5px] font-bold text-slate-500 uppercase">Dates</th>
+              <th className="px-4 py-2.5 text-center text-[10.5px] font-bold text-slate-500 uppercase">Days</th>
+              <th className="px-4 py-2.5 text-left text-[10.5px] font-bold text-slate-500 uppercase">Reason</th>
+              <th className="px-4 py-2.5 text-left text-[10.5px] font-bold text-slate-500 uppercase">Applied</th>
+              <th className="px-4 py-2.5 text-left text-[10.5px] font-bold text-slate-500 uppercase">Approver</th>
+              <th className="px-4 py-2.5 text-center text-[10.5px] font-bold text-slate-500 uppercase">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filtered.length === 0 ? (
+              <tr><td colSpan={8} className="px-4 py-10 text-center text-slate-400 text-sm">No leave requests found.</td></tr>
+            ) : filtered.map(l => (
+              <tr key={l.id} className="border-b border-slate-100 hover:bg-slate-50/40">
+                {/* Employee */}
+                <td className="px-4 py-3 whitespace-nowrap">
+                  <p className="text-[12.5px] font-semibold text-slate-800">{l.employee?.firstName || ''} {l.employee?.lastName || ''}</p>
+                  <p className="text-[10.5px] text-slate-400">{l.employee?.employeeId || ''}</p>
+                </td>
+                {/* Leave Type */}
+                <td className="px-4 py-3 whitespace-nowrap">
+                  <p className="text-[12px] font-semibold text-slate-700">{l.leaveType?.name || '—'}</p>
+                  <p className="text-[10px] text-slate-400">{l.leaveType?.code || ''}</p>
+                </td>
+                {/* Dates */}
+                <td className="px-4 py-3 whitespace-nowrap text-[11.5px] text-slate-600">
+                  {fmtDate(l.startDate)} – {fmtDate(l.endDate)}
+                  {l.halfDay && <span className="block text-[10px] text-slate-400">Half day</span>}
+                </td>
+                {/* Days */}
+                <td className="px-4 py-3 text-center text-[12px] font-semibold text-slate-700">{fmtDays(l)}</td>
+                {/* Reason */}
+                <td className="px-4 py-3 text-[11.5px] text-slate-600 max-w-[200px] truncate" title={l.reason}>{l.reason || '—'}</td>
+                {/* Applied */}
+                <td className="px-4 py-3 whitespace-nowrap text-[11px] text-slate-500">
+                  {l.createdAt ? new Date(l.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : '—'}
+                </td>
+                {/* Approver */}
+                <td className="px-4 py-3 whitespace-nowrap text-[11px] text-slate-500">
+                  {l.approvedBy ? 'Approved' : l.currentApproverId ? 'Pending' : '—'}
+                </td>
+                {/* Status */}
+                <td className="px-4 py-3 text-center">{statusPill(l.status)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Footer count */}
+      <div className="px-5 py-2.5 border-t border-slate-100 text-[11px] text-slate-500">
+        Showing {filtered.length} of {leaveRequests.length} leave requests
+      </div>
+    </div>
+  );
 }
 
 export default function LeavePage() {
