@@ -55,6 +55,31 @@ export async function GET(req: NextRequest) {
       }, { headers: corsHeaders() });
     }
 
+    // ─── Feature flag: tenant-wide Proxy Management toggle ───
+    // When disabled, ALL proxy delegations are considered inactive — even for
+    // employees who were previously assigned. This makes the Team tab on the
+    // leave dashboard disappear on the user's next fetch / page focus, so they
+    // lose access immediately without needing to delete the delegation rows.
+    try {
+      const tenantId = auth.tenantId;
+      if (tenantId) {
+        const rows = await db.$queryRawUnsafe(
+          `SELECT settings FROM "LeaveFormSettings" WHERE "tenantId" = $1 LIMIT 1`,
+          tenantId,
+        ) as any[];
+        if (rows?.[0]?.settings) {
+          const s = typeof rows[0].settings === 'string' ? JSON.parse(rows[0].settings) : rows[0].settings;
+          if (s?.proxyManagementEnabled === false) {
+            return NextResponse.json({
+              isActive: false,
+              reason: 'Proxy Management is disabled for this tenant',
+              delegations: [],
+            }, { headers: corsHeaders() });
+          }
+        }
+      }
+    } catch { /* LeaveFormSettings table missing → feature is ON by default */ }
+
     const today = new Date().toISOString().slice(0, 10);
 
     // Fetch all proxy delegations where this user is the proxy

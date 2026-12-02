@@ -15,6 +15,26 @@ export async function OPTIONS() {
 }
 
 /**
+ * Reads the tenant-wide "Proxy Management feature enabled" flag from
+ * LeaveFormSettings. Returns true when the flag is missing (backward-compat
+ * for tenants that configured proxy delegations before the toggle existed).
+ */
+async function isProxyManagementEnabled(db: any, tenantId: string): Promise<boolean> {
+  try {
+    const rows = await db.$queryRawUnsafe(
+      `SELECT settings FROM "LeaveFormSettings" WHERE "tenantId" = $1 LIMIT 1`,
+      tenantId,
+    ) as any[];
+    if (!rows?.[0]?.settings) return true; // no settings row → default ON
+    const s = typeof rows[0].settings === 'string' ? JSON.parse(rows[0].settings) : rows[0].settings;
+    return s?.proxyManagementEnabled !== false;
+  } catch {
+    // LeaveFormSettings table doesn't exist yet → feature is ON by default
+    return true;
+  }
+}
+
+/**
  * Ensures the LeaveProxyDelegation table exists with all required columns.
  * Called on every request (idempotent — IF NOT EXISTS).
  */
@@ -269,6 +289,12 @@ export async function POST(request: NextRequest) {
     const tenantId = (decoded as any).tenantId;
     if (!tenantId) return NextResponse.json({ error: 'No tenant context' }, { status: 400, headers: corsHeaders() });
 
+    // Feature flag: when Proxy Management is disabled tenant-wide, reject all
+    // writes — even from admins. The toggle lives in LeaveFormSettings.
+    if (!(await isProxyManagementEnabled(db, tenantId))) {
+      return NextResponse.json({ error: 'Proxy Management is disabled for this tenant. Enable it from Leave → Approval Workflows → Application Form Settings.' }, { status: 403, headers: corsHeaders() });
+    }
+
     await ensureProxyTable(db);
 
     const body = await request.json();
@@ -360,6 +386,14 @@ export async function PUT(request: NextRequest) {
     const role = decoded.role as string;
     if (!['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin'].includes(role)) {
       return NextResponse.json({ error: 'Only admins can manage proxy delegations' }, { status: 403, headers: corsHeaders() });
+    }
+
+    const tenantId = (decoded as any).tenantId;
+    if (!tenantId) return NextResponse.json({ error: 'No tenant context' }, { status: 400, headers: corsHeaders() });
+
+    // Feature flag: when Proxy Management is disabled tenant-wide, reject all writes.
+    if (!(await isProxyManagementEnabled(db, tenantId))) {
+      return NextResponse.json({ error: 'Proxy Management is disabled for this tenant.' }, { status: 403, headers: corsHeaders() });
     }
 
     await ensureProxyTable(db);

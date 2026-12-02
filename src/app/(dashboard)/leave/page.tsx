@@ -488,7 +488,15 @@ function LeavePageContent() {
               <p className="text-[13.5px] font-bold text-blue-700 truncate max-w-[200px]">{companyName}</p>
             </div>
           </div>
-          {isManager && (
+          {/* RBAC: the "Reports" button (and the redirect to /leave/reports/*)
+              is restricted to HR/Admin/tenant_admin OR users with an explicit
+              leave→view RBAC grant. A plain manager no longer sees this
+              button — and even if they hit the URL directly, the report pages
+              themselves guard with <RoleAccessGuard> so they get an
+              "Access Restricted" screen instead of being redirected into the
+              reports. This is the "Download Reports should not redirect
+              unauthorized users" fix. */}
+          {isAdmin && (
             <button
               onClick={() => router.push('/leave/reports')}
               className="inline-flex items-center gap-1.5 h-[38px] px-4 rounded-[9px] border border-slate-200 bg-white text-slate-700 text-[13.5px] font-semibold hover:bg-slate-50"
@@ -1970,6 +1978,10 @@ function HRView({ loading, leaveRequests, leaveTypes, onLeaveTodayCount }: { loa
 
   // ─── Fetch actual backend configuration status for the checklist ───
   // The checklist status is now based on real data, not hardcoded values.
+  // Bug 3 fix: employeesWithPolicy counts employees whose leavePolicyId is
+  // set on the Employee record (covers BOTH Bulk Policy Mapping writes and
+  // individual profile assignments), merged with the leave-balance-derived
+  // count so newly-mapped employees without balance records yet still count.
   const [configStatus, setConfigStatus] = useState<{
     policiesCount: number;
     rulesCount: number;
@@ -1981,34 +1993,72 @@ function HRView({ loading, leaveRequests, leaveTypes, onLeaveTodayCount }: { loa
 
   useEffect(() => {
     let cancelled = false;
-    (async () => {
+    const fetchConfigStatus = async () => {
       try {
         const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
         const headers = { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
-        const [polRes, ruleRes, mapRes, balRes, lrRes] = await Promise.all([
+        const sq = scopeQuery();
+        const sep = sq ? `&${sq}` : '';
+        const [polRes, ruleRes, mapRes, balRes, lrRes, empRes] = await Promise.all([
           fetch('/api/policies?category=leave&limit=100', { headers }).catch(() => null),
           fetch('/api/leave-policy-rules?limit=100', { headers }).catch(() => null),
           fetch('/api/leave-type-policy-mappings?includeInactive=1', { headers }).catch(() => null),
           fetch('/api/leave/balance?limit=200', { headers }).catch(() => null),
           fetch('/api/leave?limit=100', { headers }).catch(() => null),
+          // Bug 3 fix: fetch the company roster so we can count employees with
+          // leavePolicyId actually set on their Employee record (covers BOTH
+          // bulk policy mapping writes AND individual profile assignments),
+          // not just employees who already have balance rows.
+          fetch(`/api/employees?limit=500&excludeManagement=0${sep}`, { headers }).catch(() => null),
         ]);
         const polData = polRes?.ok ? await polRes.json() : {};
         const ruleData = ruleRes?.ok ? await ruleRes.json() : {};
         const mapData = mapRes?.ok ? await mapRes.json() : {};
         const balData = balRes?.ok ? await balRes.json() : {};
         const lrData = lrRes?.ok ? await lrRes.json() : {};
+        const empData = empRes?.ok ? await empRes.json() : {};
         if (cancelled) return;
+        // Bug 3 fix: employeesWithPolicy = union of (a) employees with a
+        // leave balance row that has total > 0, AND (b) employees whose
+        // Employee.leavePolicyId is set. This way the count updates
+        // immediately after a Bulk Policy Mapping (which sets leavePolicyId),
+        // even before monthly balance crediting runs.
+        const balanceEmpIds = new Set(
+          (balData.balances || []).filter((b: any) => b.total > 0).map((b: any) => b.employeeId || b.employee?.id).filter(Boolean),
+        );
+        const rosterEmps: any[] = empData.employees || empData.data || [];
+        const rosterWithPolicy = rosterEmps.filter((e: any) => {
+          if (e.leavePolicyId) return true;
+          if (Array.isArray(e.leavePolicyIds) && e.leavePolicyIds.length > 0) return true;
+          if (typeof e.leavePolicyIds === 'string') {
+            try {
+              const arr = JSON.parse(e.leavePolicyIds);
+              if (Array.isArray(arr) && arr.length > 0) return true;
+            } catch { /* ignore */ }
+          }
+          return false;
+        });
+        const rosterEmpIds = new Set(rosterWithPolicy.map((e: any) => e.id));
+        // Union: employees who appear in EITHER set are considered "assigned".
+        const employeesWithPolicyCount = new Set([...balanceEmpIds, ...rosterEmpIds]).size;
         setConfigStatus({
           policiesCount: (polData.data || polData.policies || []).filter((p: any) => p.status === 'active').length,
           rulesCount: (ruleData.data || []).filter((r: any) => r.status === 'active').length,
           mappingsCount: (mapData.data || []).filter((m: any) => m.status === 'active').length,
-          employeesWithPolicy: (balData.balances || []).filter((b: any) => b.total > 0).length,
+          employeesWithPolicy: employeesWithPolicyCount,
           balanceRecords: (balData.balances || []).length,
           leaveRequestsCount: (lrData.leaveRequests || []).length,
         });
       } catch { /* non-fatal */ }
-    })();
-    return () => { cancelled = true; };
+    };
+    fetchConfigStatus();
+    // Bug 3 fix: re-fetch when the page regains focus — covers the case where
+    // the admin just completed a Bulk Policy Mapping in another tab and came
+    // back here. The count should update immediately without a manual refresh.
+    const onFocus = () => fetchConfigStatus();
+    window.addEventListener('focus', onFocus);
+    return () => { cancelled = true; window.removeEventListener('focus', onFocus); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // ─── Module Set-up checklist (corrected sequence) ───

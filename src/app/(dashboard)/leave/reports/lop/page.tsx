@@ -8,6 +8,11 @@ import {
 import Link from 'next/link';
 import toast from 'react-hot-toast';
 import { useCompanyContextStore } from '@/store/companyContextStore';
+import RoleAccessGuard from '@/components/RoleAccessGuard';
+
+// RBAC: LOP report is restricted to HR/Admin/tenant_admin OR users with an
+// explicit leave→view RBAC grant. Manager role alone does NOT grant access.
+const REPORT_ALLOWED_ROLES = ['super_admin', 'tenant_admin', 'admin', 'hr_admin'];
 
 function getAuthHeaders() {
   const t = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
@@ -148,6 +153,7 @@ export default function LOPReport() {
   };
 
   return (
+    <RoleAccessGuard allowedRoles={REPORT_ALLOWED_ROLES} moduleKey="leave" action="view">
     <div className="min-h-screen bg-slate-50">
       <div className="p-6 max-w-[1400px] mx-auto">
         {/* ---------- header ---------- */}
@@ -367,6 +373,7 @@ export default function LOPReport() {
         </div>
       )}
     </div>
+    </RoleAccessGuard>
   );
 }
 

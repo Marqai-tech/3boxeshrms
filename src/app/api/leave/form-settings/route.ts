@@ -46,7 +46,20 @@ export async function GET(request: Request) {
       showTeamOnLeave: true,
       showRelocation: false, mandatoryRelocation: true,
       showNotifyCc: true,
+      // ─── Feature flags (tenant-wide) ───
+      // When proxyManagementEnabled = false, the Proxy Management tab is hidden
+      // from ALL users (including those previously assigned as proxies), and
+      // the /api/leave/my-proxy-status endpoint returns isActive:false so the
+      // Team tab disappears for proxy-holders on their next fetch / page focus.
+      proxyManagementEnabled: true,
     };
+
+    // Backward-compat: existing settings rows that pre-date the flag fall back
+    // to "enabled" so we don't accidentally disable the feature for tenants
+    // that were using it before the toggle was introduced.
+    if (settings && settings.proxyManagementEnabled === undefined) {
+      settings.proxyManagementEnabled = true;
+    }
 
     return NextResponse.json({ settings: settings || DEFAULT_FIELDS }, { headers: corsHeaders() });
   } catch (error) {

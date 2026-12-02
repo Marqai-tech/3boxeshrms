@@ -4,8 +4,15 @@ import { FiDownload, FiCalendar, FiClock, FiTrendingUp, FiAlertCircle, FiBarChar
 import Link from 'next/link';
 import toast from 'react-hot-toast';
 import { useCompanyContextStore } from '@/store/companyContextStore';
+import RoleAccessGuard from '@/components/RoleAccessGuard';
 
 function getAuthHeaders() { const t = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null; return { 'Content-Type': 'application/json', ...(t ? { Authorization: `Bearer ${t}` } : {}) }; }
+
+// RBAC: Leave reports (Overview / Balance / LOP) are restricted to HR/Admin/
+// tenant_admin OR users who have been explicitly granted the leave→view
+// permission from the Permission master. Manager role alone does NOT grant
+// access — they need an RBAC grant.
+const REPORT_ALLOWED_ROLES = ['super_admin', 'tenant_admin', 'admin', 'hr_admin'];
 
 export default function LeaveOverviewReport() {
   const scopeQuery = useCompanyContextStore(s => s.scopeQuery);
@@ -62,6 +69,7 @@ export default function LeaveOverviewReport() {
   const totalTypeUsage = Object.values(typeDist).reduce((a: number, b: any) => a + (b.days || 0), 0) || 1;
 
   return (
+    <RoleAccessGuard allowedRoles={REPORT_ALLOWED_ROLES} moduleKey="leave" action="view">
     <div className="p-6 max-w-7xl mx-auto">
       <div className="flex items-center justify-between mb-6">
         <div className="flex items-center gap-3">
@@ -125,5 +133,6 @@ export default function LeaveOverviewReport() {
         </>
       )}
     </div>
+    </RoleAccessGuard>
   );
 }

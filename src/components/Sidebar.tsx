@@ -181,21 +181,41 @@ export default function Sidebar({ collapsed, onToggle, isMobileMenu = false, cur
     return pathname === hrefPath || (pathname?.startsWith(hrefPath + '/') || false);
   };
 
-  // Check if an item is the BEST match (exact full-URL match wins over prefix match)
+  // Check if an item is the BEST match.
+  // Rules (in priority order):
+  //   1. Exact full-URL match (path + query) → active
+  //   2. Path-only exact match (no query on the item) → active
+  //   3. Prefix match (pathname starts with hrefPath + '/')
+  //      → active ONLY if no other sibling is a more specific match
+  //      (i.e. no sibling has an exact match, AND no sibling has a LONGER
+  //      matching prefix). This prevents both "/leave" and "/leave/reports"
+  //      from being highlighted at the same time when the user is on
+  //      "/leave/reports/overview" — only the longest matching prefix wins.
   const isBestMatch = (href: string, items: import('@/lib/navData').NavItem[]) => {
     if (href.startsWith('#')) return false;
-    // Full URL match (path + query) always wins
     if (currentFullPath === href) return true;
-    // Path-only exact match (for items without query strings)
     const hrefPath = href.split('?')[0];
     if (pathname === hrefPath && !href.includes('?')) return true;
-    // For prefix matches, only active if no other item is an exact match
     if (!pathname?.startsWith(hrefPath + '/')) return false;
-    const hasExactMatch = items.some(item => {
-      if (item.isDivider || item.href.startsWith('#')) return false;
-      return currentFullPath === item.href || pathname === item.href.split('?')[0];
-    });
-    return !hasExactMatch;
+
+    // Walk all siblings to find a more specific match.
+    for (const item of items) {
+      if (item.isDivider || item.href.startsWith('#')) continue;
+      const itemPath = item.href.split('?')[0];
+      // (a) If ANY sibling is an exact match, only that sibling is active.
+      if (currentFullPath === item.href || pathname === itemPath) {
+        // This item is active only if IT is the exact match.
+        return pathname === hrefPath && !href.includes('?');
+      }
+      // (b) If ANY sibling has a LONGER matching prefix, defer to it.
+      if (
+        itemPath.length > hrefPath.length &&
+        pathname?.startsWith(itemPath + '/')
+      ) {
+        return false;
+      }
+    }
+    return true;
   };
 
   const handleLogout = async () => {

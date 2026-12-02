@@ -98,6 +98,40 @@ export default function ApprovalWorkflowsPage() {
     refreshFnRef.current?.();
   };
 
+  // ─── Proxy Management feature flag ───
+  // Tenant-wide toggle fetched from /api/leave/form-settings. When OFF, the
+  // Proxy Management tab is hidden for everyone (including admins) and the
+  // proxy-delegations API rejects all writes. We fetch this on mount so the
+  // tab visibility reflects the current setting immediately.
+  const [proxyMgmtEnabled, setProxyMgmtEnabled] = useState(true);
+  useEffect(() => {
+    let cancelled = false;
+    const fetchFlag = async () => {
+      try {
+        const r = await fetch('/api/leave/form-settings', { headers: getAuthHeaders() });
+        if (!r.ok || cancelled) return;
+        const d = await r.json();
+        if (!cancelled) setProxyMgmtEnabled(d?.settings?.proxyManagementEnabled !== false);
+      } catch { /* non-fatal — default to enabled */ }
+    };
+    fetchFlag();
+    // Re-check on focus: if an admin just toggled the flag in another tab,
+    // the sidebar / tab visibility should update when they come back here.
+    const onFocus = () => fetchFlag();
+    window.addEventListener('focus', onFocus);
+    return () => { cancelled = true; window.removeEventListener('focus', onFocus); };
+  }, []);
+
+  // If the user is on ?tab=proxy but the feature was just disabled, bounce
+  // them back to the workflow tab so they don't see a stale Proxy Management
+  // screen with no ability to make changes.
+  useEffect(() => {
+    if (!proxyMgmtEnabled && activeTab === 'proxy') {
+      switchTab('workflow');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [proxyMgmtEnabled, activeTab]);
+
   if (!isAdmin) {
     return (
       <div className="flex items-center justify-center min-h-[40vh]">
@@ -139,12 +173,14 @@ export default function ApprovalWorkflowsPage() {
         >
           <FiCheck className="w-4 h-4 inline mr-1.5" /> Application Form Settings
         </button>
-        <button
-          onClick={() => switchTab('proxy')}
-          className={`px-4 py-2.5 text-sm font-bold border-b-2 transition-colors ${activeTab === 'proxy' ? 'border-emerald-500 text-emerald-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
-        >
-          <FiUsers className="w-4 h-4 inline mr-1.5" /> Proxy Management
-        </button>
+        {proxyMgmtEnabled && (
+          <button
+            onClick={() => switchTab('proxy')}
+            className={`px-4 py-2.5 text-sm font-bold border-b-2 transition-colors ${activeTab === 'proxy' ? 'border-emerald-500 text-emerald-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
+          >
+            <FiUsers className="w-4 h-4 inline mr-1.5" /> Proxy Management
+          </button>
+        )}
       </div>
 
       {/* ═══ Active tab content ═══ */}

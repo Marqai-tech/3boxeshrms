@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import {
-  FiSettings, FiRefreshCw, FiSave, FiCheck,
+  FiSettings, FiRefreshCw, FiSave, FiCheck, FiUsers, FiAlertTriangle,
 } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 import { getAuthHeaders } from './shared';
@@ -83,6 +83,40 @@ export function FormSettingsTab({ registerRefresh, onLoadingChange }: FormSettin
         <div className="flex items-center justify-center py-16"><FiRefreshCw className="w-8 h-8 animate-spin text-slate-300" /></div>
       ) : formSettings ? (
         <div className="p-5">
+          {/* ─── Feature flags (tenant-wide) ─── */}
+          {/* Proxy Management feature toggle. When OFF, the Proxy Management tab
+              is hidden from all users, the proxy-delegations API rejects all
+              writes, and /api/leave/my-proxy-status returns isActive:false so
+              previously-assigned employees lose the Team tab on next refresh. */}
+          <div className={`mb-5 rounded-lg border p-4 ${formSettings.proxyManagementEnabled !== false ? 'border-emerald-200 bg-emerald-50/40' : 'border-amber-200 bg-amber-50/40'}`}>
+            <div className="flex items-start gap-3">
+              <span className={`w-9 h-9 flex-none rounded-lg inline-grid place-content-center ${formSettings.proxyManagementEnabled !== false ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
+                <FiUsers className="w-4 h-4" />
+              </span>
+              <div className="flex-1 min-w-0">
+                <p className="text-[14px] font-bold text-slate-900">Proxy Management feature</p>
+                <p className="text-[12px] text-slate-600 mt-0.5">
+                  When enabled, HR/Admin can configure proxy approvers (the <em>Proxy Management</em> tab is visible, and assigned employees see the <em>Team Leave</em> tab when their proxy is active).
+                  When <strong>disabled</strong>, the Proxy Management tab is hidden for everyone, and employees previously assigned as proxies immediately lose access (after their next session refresh / page focus).
+                </p>
+                {formSettings.proxyManagementEnabled === false && (
+                  <p className="text-[11.5px] text-amber-700 mt-1.5 flex items-center gap-1.5">
+                    <FiAlertTriangle className="w-3.5 h-3.5" />
+                    Currently disabled — proxy delegations are read-only and inactive.
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => updateFormSetting('proxyManagementEnabled', formSettings.proxyManagementEnabled === false)}
+                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors flex-none mt-1 ${formSettings.proxyManagementEnabled !== false ? 'bg-emerald-500' : 'bg-slate-300'}`}
+                aria-label="Toggle Proxy Management feature"
+              >
+                <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${formSettings.proxyManagementEnabled !== false ? 'translate-x-6' : 'translate-x-1'}`} />
+              </button>
+            </div>
+          </div>
+
           {/* ─── Settings table ─── */}
           <div className="border border-slate-200 rounded-lg overflow-hidden">
             {/* Header */}

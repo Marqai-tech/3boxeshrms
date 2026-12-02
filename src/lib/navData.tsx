@@ -264,8 +264,12 @@ export const navSections: NavSection[] = [
       { label: 'Approval Workflows', href: '/leave/approval-workflows', icon: <FiCheckSquare className="w-4 h-4" />, moduleKey: 'leave', roles: ['super_admin', 'tenant_admin', 'admin'], isNew: true },
 
       // ── Reports ──
-      { label: 'Reports', href: '#reports-divider', icon: <FiFileText className="w-3.5 h-3.5" />, moduleKey: 'leave', roles: ['super_admin', 'tenant_admin', 'admin', 'manager'], isDivider: true },
-      { label: 'Leave Reports', href: '/leave/reports', icon: <FiFileText className="w-4 h-4" />, moduleKey: 'leave', roles: ['super_admin', 'tenant_admin', 'admin', 'manager'], isNew: true },
+      // RBAC: Leave Reports are HR/Admin/tenant_admin only by default. A
+      // manager (or any other role) needs an explicit Permission-master grant
+      // (leave → view) to see this sidebar item — the page itself also guards
+      // with <RoleAccessGuard> so a direct URL visit is blocked too.
+      { label: 'Reports', href: '#reports-divider', icon: <FiFileText className="w-3.5 h-3.5" />, moduleKey: 'leave', roles: ['super_admin', 'tenant_admin', 'admin', 'hr_admin'], isDivider: true },
+      { label: 'Leave Reports', href: '/leave/reports', icon: <FiFileText className="w-4 h-4" />, moduleKey: 'leave', roles: ['super_admin', 'tenant_admin', 'admin', 'hr_admin'], isNew: true },
     ],
   },
 
