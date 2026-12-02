@@ -383,12 +383,45 @@ export async function POST(req: NextRequest) {
 
     // ─── 2. Validate employees belong to the same company ───
     const placeholders = employeeIds.map((_, i) => `$${i + 2}`).join(', ');
-    const validEmps = await db.$queryRawUnsafe<Array<{ id: string }>>(
-      `SELECT id FROM "Employee" WHERE "companyId" = $1 AND id IN (${placeholders})`,
+    const validEmps = await db.$queryRawUnsafe<Array<{ id: string; leavePolicyId: string | null }>>(
+      `SELECT id, "leavePolicyId" FROM "Employee" WHERE "companyId" = $1 AND id IN (${placeholders})`,
       companyId, ...employeeIds,
     );
-    const validIds = new Set(validEmps.map(v => v.id));
+    const validIds = new Set((validEmps as Array<{ id: string; leavePolicyId: string | null }>).map(v => v.id));
     const invalidCount = employeeIds.filter(id => !validIds.has(id)).length;
+
+    // ─── BUG-101 FIX: Compute alreadyOnIt / movedFromOther BEFORE updating ───
+    // Previously these were hardcoded to 0, so the result screen always showed
+    // "New mappings: N" (where N = applied count) even when all employees were
+    // already on the policy. Now we check each valid employee's current
+    // leavePolicyId to classify them correctly.
+    const targetPolicyId = policyIds[0];
+    let alreadyOnIt = 0;
+    let movedFromOther = 0;
+    let newMappings = 0;
+    for (const v of validEmps as Array<{ id: string; leavePolicyId: string | null }>) {
+      if (v.leavePolicyId === targetPolicyId) alreadyOnIt++;
+      else if (v.leavePolicyId) movedFromOther++;
+      else newMappings++;
+    }
+
+    // BUG-101 FIX: If NOTHING will change (0 new + 0 switched), return early
+    // with a clear message instead of pretending a mapping was applied.
+    if (newMappings === 0 && movedFromOther === 0) {
+      return ok({
+        success: true,
+        noOp: true,
+        message: `All ${alreadyOnIt} selected employee(s) are already on "${polRow.title}". No changes were made.`,
+        policy: { id: targetPolicyId, name: polRow.title, ruleCode: '—', leaveTypeId: '' },
+        applied: 0,
+        alreadyOnIt,
+        movedFromOther: 0,
+        newMappings: 0,
+        invalidEmployees: invalidCount,
+        mappingsSynced: 0,
+        totalMappedNow: 0,
+      }, 200);
+    }
 
     // ─── 3. Update Employee.leavePolicyId for each selected employee ───
     // BUG FIX: This updates the Employee table's leavePolicyId column so
@@ -421,25 +454,39 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    // ─── BUG-103 FIX: Compute the ACTUAL total count of employees on this
+    // policy across the company (not just the ones in this request). ───
+    let totalMappedNow = 0;
+    try {
+      const countRows = await db.$queryRawUnsafe<Array<{ cnt: number }>>(
+        `SELECT COUNT(*)::int AS cnt FROM "Employee" WHERE "companyId" = $1 AND "leavePolicyId" = $2 AND status = 'active'`,
+        companyId, targetPolicyId,
+      );
+      totalMappedNow = countRows[0]?.cnt || 0;
+    } catch {
+      totalMappedNow = applied + alreadyOnIt; // fallback
+    }
+
     // ─── 4. Audit log ───
     try {
       await safeAuditLog(db, {
         userId: scope.userId,
         action: 'BULK_POLICY_MAPPING',
         module: 'leave',
-        details: `Assigned policy "${polRow.title}" (${policyIds[0]}) to ${applied} employee(s)`,
+        details: `Assigned policy "${polRow.title}" (${targetPolicyId}) to ${applied} employee(s) (${newMappings} new, ${movedFromOther} switched, ${alreadyOnIt} already on it)`,
       });
     } catch {}
 
     return ok({
       success: true,
-      policy: { id: policyIds[0], name: polRow.title, ruleCode: '—', leaveTypeId: '' },
+      policy: { id: targetPolicyId, name: polRow.title, ruleCode: '—', leaveTypeId: '' },
       applied,
-      alreadyOnIt: 0,
-      movedFromOther: 0,
+      alreadyOnIt,
+      movedFromOther,
+      newMappings,
       invalidEmployees: invalidCount,
       mappingsSynced: 0,
-      totalMappedNow: applied,
+      totalMappedNow,
     }, 201);
   } catch (error) {
     console.error('[bulk-policy-mapping POST] Error:', error);

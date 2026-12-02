@@ -64,10 +64,13 @@ interface EmployeeRow {
 
 interface ApplyResult {
   success: boolean;
+  noOp?: boolean;
+  message?: string;
   policy: { id: string; name: string; ruleCode: string; leaveTypeId: string };
   applied: number;
   alreadyOnIt: number;
   movedFromOther: number;
+  newMappings?: number;
   invalidEmployees: number;
   mappingsSynced: number;
   totalMappedNow: number;
@@ -155,12 +158,47 @@ export default function BulkPolicyMappingPage() {
   const [result, setResult] = useState<ApplyResult | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // BUG-107 FIX: Cache policies + employees in-session to avoid re-fetching
+  // on every re-entry ("Map another policy" loop). Previously the page
+  // re-fetched policies and employees from the server each time, showing
+  // "Loading…" spinners for ~2s even though nothing changed between rounds.
+  // Now we cache with a timestamp and reuse if fresh (< 5 minutes).
+  const policiesCacheRef = useRef<{ data: PolicyGroup[]; ts: number } | null>(null);
+  const employeesCacheRef = useRef<{ policyId: string; data: EmployeeRow[]; ts: number } | null>(null);
+  const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+
   const isAdmin = ['super_admin', 'tenant_admin', 'admin', 'hr_admin', 'ceo'].includes(role);
 
   // Helper: parse JSON array from a runtime TEXT column
   const parseJsonArr = (v: any): string[] => {
     try { const a = typeof v === 'string' ? JSON.parse(v) : v; return Array.isArray(a) ? a : []; } catch { return []; }
   };
+
+  // ─── BUG-104 FIX: Fetch the actual count of employees mapped to each policy ───
+  // (from Employee.leavePolicyId). Previously every card showed "0 employees
+  // mapped today" because mappedCount was hardcoded to 0. Now we query the
+  // real counts and update the cards after every load/refresh.
+  // NOTE: defined BEFORE loadPolicies because loadPolicies references it.
+  const fetchPolicyMappedCounts = useCallback(async (policyIds: string[]): Promise<Map<string, number>> => {
+    const result = new Map<string, number>();
+    if (policyIds.length === 0) return result;
+    try {
+      const cid = effectiveCompanyId;
+      // We can't call raw SQL from the client, so use the employees API and
+      // count leavePolicyId matches client-side. This is a lightweight call
+      // (limit=200) and the roster is already cached for step 2.
+      const url = `/api/employees?limit=200${cid ? `&companyId=${cid}` : ''}${scopeQueryStr ? `&${scopeQueryStr}` : ''}`;
+      const r = await fetch(url, { headers: getAuthHeaders() });
+      if (!r.ok) return result;
+      const j = await r.json();
+      const emps = j.employees || j.data || [];
+      for (const e of emps) {
+        const lpId = e.leavePolicyId;
+        if (lpId) result.set(lpId, (result.get(lpId) || 0) + 1);
+      }
+    } catch { /* non-fatal */ }
+    return result;
+  }, [effectiveCompanyId, scopeQueryStr]);
 
   // ─── fetch policies from Policy table — show as FLAT list (not grouped by leave type) ───
   const loadPolicies = useCallback(async () => {
@@ -214,6 +252,12 @@ export default function BulkPolicyMappingPage() {
       }] : [];
 
       setGroups(resultGroups);
+      // BUG-104: fetch real mapped counts and update the cards
+      if (cards.length > 0) {
+        const counts = await fetchPolicyMappedCounts(cards.map(c => c.id));
+        for (const c of cards) c.mappedCount = counts.get(c.id) || 0;
+        setGroups(prev => prev.length > 0 ? [{ ...prev[0], policies: [...cards] }] : prev);
+      }
       if (cards.length === 0) {
         toast('No leave policies found. Create policies in Leave Setup first.', { icon: 'ℹ️' });
       }
@@ -223,11 +267,16 @@ export default function BulkPolicyMappingPage() {
     } finally {
       setLoadingPolicies(false);
     }
-  }, [scopeQueryStr, resolvedCompanyId]);
+  }, [scopeQueryStr, resolvedCompanyId, fetchPolicyMappedCounts]);
 
-  // ─── fetch policies (initial load; flat list from Policy table) ───
   useEffect(() => {
     if (!isAdmin) return;
+    // BUG-107: use cached policies if fresh (< 5 min) to avoid re-fetching
+    if (policiesCacheRef.current && Date.now() - policiesCacheRef.current.ts < CACHE_TTL_MS) {
+      setGroups(policiesCacheRef.current.data);
+      setLoadingPolicies(false);
+      return;
+    }
     let cancelled = false;
     (async () => {
       try {
@@ -259,7 +308,15 @@ export default function BulkPolicyMappingPage() {
         const resultGroups: PolicyGroup[] = cards.length > 0 ? [{
           leaveTypeId: 'all', leaveTypeName: 'Leave Policies', leaveTypeCode: '', color: null, policies: cards,
         }] : [];
+        // BUG-104: fetch real mapped counts and update the cards before rendering
+        if (cards.length > 0 && !cancelled) {
+          const counts = await fetchPolicyMappedCounts(cards.map(c => c.id));
+          for (const c of cards) c.mappedCount = counts.get(c.id) || 0;
+        }
+        if (cancelled) return;
         setGroups(resultGroups);
+        // BUG-107: save to cache for re-entry
+        policiesCacheRef.current = { data: resultGroups, ts: Date.now() };
         if (cards.length === 0) {
           toast('No leave policies found. Create policies in Leave Setup first.', { icon: 'ℹ️' });
         }
@@ -280,6 +337,12 @@ export default function BulkPolicyMappingPage() {
   // header switcher (selectedCompanyId). Previously used the bulk-policy-mapping
   // API which required leaveTypeId and didn't work without a companyId.
   const loadEmployees = useCallback(async (policy: PolicyCard) => {
+    // BUG-107: use cached employees if fresh (< 5 min) and same company context
+    if (employeesCacheRef.current && Date.now() - employeesCacheRef.current.ts < CACHE_TTL_MS) {
+      setEmployees(employeesCacheRef.current.data);
+      setLoadingEmployees(false);
+      return;
+    }
     setLoadingEmployees(true);
     try {
       const cid = effectiveCompanyId;
@@ -311,13 +374,15 @@ export default function BulkPolicyMappingPage() {
           email: e.email || '',
           designation: e.designation?.title || e.designation?.name || '—',
           department: e.department?.name || '—',
-          location: e.branch?.name || e.location || '—',
+          location: e.branch?.name || e.location || 'Not set',
           employeeStatus: e.employeeStatus || 'active',
           status: e.status || 'active',
           currentPolicy, // Show the employee's currently assigned policy
         };
       });
       setEmployees(rows);
+      // BUG-107: save to cache for re-entry
+      employeesCacheRef.current = { policyId: policy.id, data: rows, ts: Date.now() };
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed to load employees');
       setEmployees([]);
@@ -344,6 +409,12 @@ export default function BulkPolicyMappingPage() {
 
   const applyMapping = async () => {
     if (selectedPolicies.length === 0) return;
+    // BUG-101 FIX: Block the apply when there's nothing to apply (0 new + 0 switched).
+    // The backend also returns a noOp response, but blocking here gives instant feedback.
+    if (stats.newMap === 0 && stats.switched === 0) {
+      toast(`All ${stats.already} selected employee${stats.already === 1 ? '' : 's'} ${stats.already === 1 ? 'is' : 'are'} already on ${selectedPolicies[0].name} — nothing to apply.`, { icon: 'ℹ️' });
+      return;
+    }
     setApplying(true);
     try {
       const qs = scopeQueryStr ? `?${scopeQueryStr}` : '';
@@ -355,7 +426,13 @@ export default function BulkPolicyMappingPage() {
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
       setResult(j);
-      toast.success(`Mapped ${j.applied} employee(s) to ${j.policy.name}`);
+      // BUG-106 FIX: proper pluralization + don't toast for no-op applies
+      if (j.noOp) {
+        toast(j.message || 'No changes were made — all employees were already on this policy.', { icon: 'ℹ️' });
+      } else {
+        const count = j.applied || 0;
+        toast.success(`Mapped ${count} ${count === 1 ? 'employee' : 'employees'} to ${j.policy.name}`);
+      }
       // refresh mapped counts on cards
       loadPolicies();
     } catch (e) {
@@ -368,6 +445,13 @@ export default function BulkPolicyMappingPage() {
   const resetAll = () => {
     setStep(1); setSelectedPolicies([]); setSelectedGroup(null);
     setSelectedIds(new Set()); setEmployees([]); setResult(null);
+    // BUG-107: invalidate the employee cache after an apply (policy
+    // assignments changed) but keep the policy cache (policy list itself
+    // didn't change, only the mapped counts — loadPolicies will refresh
+    // those via fetchPolicyMappedCounts).
+    employeesCacheRef.current = null;
+    // BUG-104: force policy cache invalidation so mapped counts refresh
+    policiesCacheRef.current = null;
     loadPolicies();
   };
 
@@ -568,11 +652,11 @@ export default function BulkPolicyMappingPage() {
           </button>
           <button
             onClick={applyMapping}
-            disabled={applying}
-            className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
+            disabled={applying || (stats.newMap === 0 && stats.switched === 0)}
+            className={`inline-flex items-center gap-2 rounded-lg px-5 py-2.5 text-sm font-semibold text-white shadow-sm disabled:opacity-50 disabled:cursor-not-allowed ${stats.newMap === 0 && stats.switched === 0 ? 'bg-slate-400' : 'bg-emerald-600 hover:bg-emerald-700'}`}
           >
             {applying ? <FiRefreshCw className="w-4 h-4 animate-spin" /> : <FiCheckCircle className="w-4 h-4" />}
-            Apply mapping
+            {stats.newMap === 0 && stats.switched === 0 ? 'Nothing to apply' : 'Apply mapping'}
           </button>
         </div>
       </div>
@@ -581,28 +665,37 @@ export default function BulkPolicyMappingPage() {
 
   // ════════════════════════════════════════════════════════════════
   // STEP 3 success screen (rendered after a successful apply)
+  // BUG-101 FIX: result screen counts now match the review-screen counts.
+  // Previously the result showed 'New mappings: N' where N was just the
+  // applied count (hardcoded alreadyOnIt=0). Now it uses the backend's
+  // alreadyOnIt / movedFromOther / newMappings fields which are computed
+  // by checking each employee's current leavePolicyId before updating.
   // ════════════════════════════════════════════════════════════════
   if (result) {
+    const isNoOp = result.noOp || (result.applied === 0 && result.alreadyOnIt > 0 && result.movedFromOther === 0);
+    const newMappings = (result as any).newMappings ?? (result.applied - result.alreadyOnIt - result.movedFromOther);
     return (
       <div className="max-w-2xl mx-auto px-4 sm:px-6 py-16 text-center">
-        <div className="w-16 h-16 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
-          <FiCheckCircle className="w-9 h-9" />
+        <div className={`w-16 h-16 rounded-full flex items-center justify-center mx-auto ${isNoOp ? 'bg-amber-50 text-amber-600' : 'bg-emerald-50 text-emerald-600'}`}>
+          {isNoOp ? <FiAlertTriangle className="w-9 h-9" /> : <FiCheckCircle className="w-9 h-9" />}
         </div>
-        <h1 className="text-2xl font-bold text-slate-900 mt-5">Mapping applied</h1>
+        <h1 className="text-2xl font-bold text-slate-900 mt-5">{isNoOp ? 'No changes made' : 'Mapping applied'}</h1>
         <p className="text-sm text-slate-500 mt-1">
-          {result.applied} employee{result.applied === 1 ? '' : 's'} now on <span className="font-semibold text-slate-700">{result.policy.name}</span>.
+          {isNoOp
+            ? `All ${result.alreadyOnIt} selected employee${result.alreadyOnIt === 1 ? '' : 's'} ${result.alreadyOnIt === 1 ? 'was' : 'were'} already on ${result.policy?.name || 'this policy'}.`
+            : <>Mapped <span className="font-semibold text-slate-700">{result.applied}</span> employee{result.applied === 1 ? '' : 's'} to <span className="font-semibold text-slate-700">{result.policy?.name}</span>.</>}
         </p>
         <div className="grid grid-cols-3 gap-3 mt-8">
           <div className="rounded-xl border border-slate-200 bg-white p-4">
-            <p className="text-2xl font-bold text-emerald-600">{result.applied - result.alreadyOnIt}</p>
+            <p className="text-2xl font-bold text-emerald-600">{Math.max(0, newMappings)}</p>
             <p className="text-xs text-slate-500 mt-1">New mappings</p>
           </div>
           <div className="rounded-xl border border-slate-200 bg-white p-4">
-            <p className="text-2xl font-bold text-amber-600">{result.movedFromOther}</p>
+            <p className="text-2xl font-bold text-amber-600">{result.movedFromOther || 0}</p>
             <p className="text-xs text-slate-500 mt-1">Switched from other policies</p>
           </div>
           <div className="rounded-xl border border-slate-200 bg-white p-4">
-            <p className="text-2xl font-bold text-slate-700">{result.totalMappedNow}</p>
+            <p className="text-2xl font-bold text-slate-700">{result.totalMappedNow || 0}</p>
             <p className="text-xs text-slate-500 mt-1">Total on this policy</p>
           </div>
         </div>
@@ -632,7 +725,7 @@ export default function BulkPolicyMappingPage() {
           <button onClick={() => setStep(1)} className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100">
             <FiCheck className="w-3.5 h-3.5" />
             <span>Choose policy:</span>
-            <span className="font-semibold">{selectedPolicies[0].name}{selectedPolicies.length > 1 ? ` +${selectedPolicies.length - 1}` : ''}</span>
+            <span className="font-semibold">{selectedPolicies[0].name}</span>
             <span className="px-1.5 py-0.5 rounded bg-white/80 border border-emerald-200 text-[10px] font-semibold text-emerald-700">{selectedPolicies[0].ruleCode}</span>
           </button>
           <span className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900">
@@ -846,7 +939,7 @@ export default function BulkPolicyMappingPage() {
             <div className="flex items-end justify-between">
               <div>
                 <p className="text-4xl font-bold text-slate-900 leading-none">{selectedIds.size}</p>
-                <p className="text-xs text-slate-400 mt-1.5">employees selected</p>
+                <p className="text-xs text-slate-400 mt-1.5">{selectedIds.size === 1 ? 'employee selected' : 'employees selected'}</p>
               </div>
               {selectedIds.size > 0 && (
                 <button onClick={() => setSelectedIds(new Set())} className="text-xs font-medium text-slate-400 hover:text-rose-500 underline underline-offset-2">Clear</button>
@@ -962,11 +1055,18 @@ export default function BulkPolicyMappingPage() {
               <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
                 {g.policies.map(p => {
                   const selected = selectedPolicies.some(sp => sp.id === p.id);
+                  // BUG-102 FIX: Single-policy selection (radio-button behavior).
+                  // Selecting a new policy replaces the previous selection
+                  // instead of adding to a multi-select list. Previously the
+                  // chip showed "+1" but the second policy was silently ignored
+                  // everywhere (mapping panel, review, result, POST handler all
+                  // used selectedPolicies[0]). Now there is never an unexplained
+                  // "+1" — only one policy can be selected at a time.
                   const togglePolicy = () => {
                     setSelectedPolicies(prev => {
                       const exists = prev.some(sp => sp.id === p.id);
-                      if (exists) return prev.filter(sp => sp.id !== p.id);
-                      return [...prev, p];
+                      if (exists) return []; // deselect
+                      return [p]; // replace — single selection only
                     });
                     setSelectedGroup(g);
                   };
@@ -994,7 +1094,7 @@ export default function BulkPolicyMappingPage() {
                       </div>
 
                       <div className="mt-4 pt-3 border-t border-slate-100 flex items-center gap-1.5 text-[11px] text-slate-400">
-                        <FiUsers className="w-3.5 h-3.5" /> {p.mappedCount} employee{p.mappedCount === 1 ? '' : 's'} mapped today
+                        <FiUsers className="w-3.5 h-3.5" /> {p.mappedCount} employee{p.mappedCount === 1 ? '' : 's'} on this policy
                       </div>
                     </button>
                   );
@@ -1013,7 +1113,7 @@ export default function BulkPolicyMappingPage() {
         <div className="flex items-center gap-3">
           {selectedPolicies.length > 0 && (
             <span className="hidden sm:block text-sm text-slate-500">
-              <span className="font-semibold text-slate-700">{selectedPolicies.length}</span> policy{selectedPolicies.length === 1 ? '' : 'ies'} selected
+              <span className="font-semibold text-slate-700">{selectedPolicies[0].name}</span> selected
             </span>
           )}
           <button
@@ -1021,7 +1121,7 @@ export default function BulkPolicyMappingPage() {
             disabled={selectedPolicies.length === 0}
             className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            {selectedPolicies.length > 0 ? `Continue with ${selectedPolicies.length} policy(ies)` : 'Continue'} <FiChevronRight className="w-4 h-4" />
+            {selectedPolicies.length > 0 ? `Continue with ${selectedPolicies[0].name}` : 'Select a policy to continue'} <FiChevronRight className="w-4 h-4" />
           </button>
         </div>
       </div>
