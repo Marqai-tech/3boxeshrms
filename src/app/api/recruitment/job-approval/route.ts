@@ -36,11 +36,13 @@ export async function GET(request: Request) {
 
     const config = await resolveJobApprovalConfig(db, decodedRec.tenantId as string, null).catch(() => null);
 
-    // Every job that is waiting somewhere in the approval chain
+    // Every job that is waiting somewhere in the approval chain.
+    // 'returned' postings are back with the requester for correction —
+    // they re-enter this queue automatically when resubmitted (edit + save).
     const pendingJobs = await db.jobPosting.findMany({
       where: {
         status: 'pending_approval',
-        jobApprovalStatus: { notIn: ['approved', 'rejected'] },
+        jobApprovalStatus: { notIn: ['approved', 'rejected', 'returned'] },
       },
       include: { department: { select: { id: true, name: true } } },
       orderBy: { createdAt: 'desc' },
@@ -115,8 +117,14 @@ export async function POST(request: Request) {
 
     const body = await request.json();
     const { jobId, action, remarks } = body || {};
-    if (!jobId || !['approve', 'reject'].includes(action)) {
-      return NextResponse.json({ error: 'jobId and action (approve|reject) are required' }, { status: 400, headers: corsHeaders() });
+    if (!jobId || !['approve', 'reject', 'return'].includes(action)) {
+      return NextResponse.json({ error: 'jobId and action (approve|reject|return) are required' }, { status: 400, headers: corsHeaders() });
+    }
+    // The return reason is MANDATORY — the requester gets a notification with
+    // this text and a banner on the posting, so a bare "returned" default is
+    // not acceptable (same rule as the requisition return flow).
+    if (action === 'return' && (!remarks || !String(remarks).trim())) {
+      return NextResponse.json({ error: 'Return reason is required — tell the requester why it is being returned' }, { status: 400, headers: corsHeaders() });
     }
 
     const job = await db.jobPosting.findUnique({
@@ -126,6 +134,9 @@ export async function POST(request: Request) {
     if (!job) return NextResponse.json({ error: 'Job posting not found' }, { status: 404, headers: corsHeaders() });
     if (job.status !== 'pending_approval') {
       return NextResponse.json({ error: 'Job is not awaiting approval' }, { status: 409, headers: corsHeaders() });
+    }
+    if (['approved', 'rejected', 'returned'].includes(String(job.jobApprovalStatus || ''))) {
+      return NextResponse.json({ error: `Job is not awaiting approval (current state: ${job.jobApprovalStatus})` }, { status: 409, headers: corsHeaders() });
     }
 
     const canApprove = await canUserApproveJob(

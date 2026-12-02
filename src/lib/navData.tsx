@@ -438,8 +438,9 @@ export const navSections: NavSection[] = [
       // ── Settings ──
       { label: 'Settings', href: '#settings-divider', icon: <FiSettings className="w-3.5 h-3.5" />, moduleKey: 'recruitment', isDivider: true },
       { label: 'Workflow Configuration', href: '/recruitment/workflow-config', icon: <FiGitBranch className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
+      // Job Approval config was removed as a duplicate — it lives in
+      // Workflow Configuration → Job Approval (same workflowType='job' engine).
       { label: 'Requisition Approval', href: '/settings/requisition-approval', icon: <FiShield className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
-      { label: 'Job Approval', href: '/settings/job-approval', icon: <FiCheckSquare className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
       { label: 'Recruitment Settings', href: '/recruitment/settings', icon: <FiSettings className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
 
       // ── Reports ──

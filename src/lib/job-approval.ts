@@ -162,6 +162,50 @@ export async function notifyTierApprovers(
   }
 }
 
+/** Notify the job's owner (hiring manager, else HR admins) that the posting was returned. */
+export async function notifyJobReturned(
+  db: Record<string, any>,
+  tenantId: string,
+  job: { id: string; title: string; departmentId?: string | null; hiringTeam?: string | null },
+  reason: string,
+): Promise<void> {
+  try {
+    const { createNotification } = await import('@/lib/notifications');
+    const targets: Array<{ id: string }> = [];
+    // Hiring team ids are employee ids — map Employee.userId → User.
+    const managerEmployeeId = resolveJobHiringManagerId(job);
+    if (managerEmployeeId) {
+      try {
+        const rows = await db.$queryRawUnsafe(
+          `SELECT u."id" AS "userId" FROM "Employee" e LEFT JOIN "User" u ON u."id" = e."userId" WHERE e."id" = $1 LIMIT 1`,
+          managerEmployeeId,
+        ) as Array<{ userId?: string | null }>;
+        if (rows[0]?.userId) targets.push({ id: rows[0].userId });
+      } catch { /* fall through to HR admins */ }
+    }
+    if (targets.length === 0) {
+      const hrRows = await db.user.findMany({
+        where: { tenantId, role: { in: ['super_admin', 'tenant_admin', 'admin', 'hr_admin', 'company_hr_admin'] } },
+        select: { id: true },
+      });
+      targets.push(...hrRows);
+    }
+    for (const t of targets) {
+      await createNotification({
+        tenantId,
+        userId: t.id,
+        title: 'Job Posting Returned for Correction',
+        message: `Job posting "${job.title}" was returned. Please review the reason, update it and resubmit. Reason: ${reason}`,
+        type: 'warning',
+        category: 'recruitment',
+        link: `/recruitment/${job.id}`,
+      }).catch(() => null);
+    }
+  } catch {
+    /* notification failures must never break the approval flow */
+  }
+}
+
 /**
  * Submit a job for approval: freeze the configured chain, set status to
  * 'pending_approval' + jobApprovalStatus 'pending', and notify Tier 1.
@@ -185,17 +229,38 @@ export async function submitJobForApproval(
   return data;
 }
 
-/** Apply an approve/reject action and return the resulting update data. */
+/** Apply an approve/reject/return action and return the resulting update data. */
 export async function applyJobApprovalAction(
   db: Record<string, any>,
   tenantId: string,
   job: { id: string; title: string; departmentId?: string | null; jobApprovalChain?: string | null; jobApprovalStatus?: string | null },
-  action: 'approve' | 'reject',
+  action: 'approve' | 'reject' | 'return',
   remarks: string | null,
   approverName: string,
 ): Promise<{ data: Record<string, unknown>; final: boolean }> {
   const ctx = jobApprovalContext(job);
   if (!ctx) throw new Error('Job is not awaiting approval');
+  if (action === 'return') {
+    // Mirrors the requisition return flow: the posting goes back to the
+    // requester with a MANDATORY reason. Editing + saving it resubmits the
+    // posting into the approval chain (see PUT /api/recruitment/[id]).
+    await db.auditLog.create({
+      data: {
+        userId: null,
+        action: 'JOB_APPROVAL_RETURNED',
+        module: 'recruitment',
+        details: `Job posting "${job.title}" returned for correction by ${approverName} — reason: ${remarks || 'N/A'}`,
+      },
+    }).catch(() => null);
+    await notifyJobReturned(db, tenantId, job, remarks || '');
+    return {
+      data: {
+        jobApprovalStatus: 'returned',
+        jobApprovalRemarks: remarks,
+      },
+      final: false,
+    };
+  }
   const total = ctx.chain.length;
   if (action === 'reject') {
     return {

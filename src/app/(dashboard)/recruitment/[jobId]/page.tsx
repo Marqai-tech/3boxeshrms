@@ -8,7 +8,7 @@ import {
   FiCalendar, FiExternalLink,
   FiRefreshCw, FiStar, FiMail, FiPhone, FiXCircle, FiCheckCircle,
   FiAlertCircle, FiSend, FiEdit2, FiDollarSign, FiTarget,
-  FiTrendingUp,
+  FiTrendingUp, FiCheck, FiRotateCcw, FiAlertTriangle,
 } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 import { useAuthStore } from '@/store/authStore';
@@ -34,6 +34,19 @@ function getJobStatusBadge(status: string) {
   };
   const labels: Record<string, string> = { open: 'Open', closed: 'Closed', on_hold: 'On Hold', filled: 'Filled' };
   return { className: map[status] || 'thb-badge thb-badge-info', label: labels[status] || status };
+}
+
+/* Approval badge — mirrors the requisition approval vocabulary:
+ * pending → tier_<n>_approved → approved | rejected | returned. */
+function getApprovalBadge(job: { status?: string | null; jobApprovalStatus?: string | null }) {
+  const s = String(job.jobApprovalStatus || '');
+  const tierMatch = s.match(/^tier_(\d+)_approved$/);
+  if (job.status !== 'pending_approval' && !['pending', 'returned', 'rejected', 'approved'].includes(s) && !tierMatch) return null;
+  if (s === 'returned') return { className: 'bg-red-50 text-red-700 border border-red-200', label: 'Returned' };
+  if (s === 'rejected') return { className: 'bg-red-50 text-red-700 border border-red-200', label: 'Rejected' };
+  if (s === 'approved') return { className: 'bg-emerald-50 text-emerald-700 border border-emerald-200', label: 'Approved' };
+  if (tierMatch) return { className: 'bg-sky-50 text-sky-700 border border-sky-200', label: `Tier ${tierMatch[1]} approved` };
+  return { className: 'bg-amber-50 text-amber-700 border border-amber-200', label: 'Pending Approval' };
 }
 
 function getAppStatusBadge(status: string) {
@@ -116,6 +129,10 @@ interface JobPosting {
   postedDate: string;
   closingDate?: string | null;
   vacancies: number;
+  jobApprovalStatus?: string | null;
+  jobApprovalChain?: string | null;
+  jobApprovalRemarks?: string | null;
+  jobApprovedAt?: string | null;
   department?: { id: string; name: string } | null;
   applications?: JobApplication[];
 }
@@ -156,6 +173,10 @@ export default function JobDetailPage() {
   const [jobPosting, setJobPosting] = useState<JobPosting | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'applicants' | 'pipeline' | 'details'>('applicants');
+  // Job posting approval (mirrors the requisition approval panel) — the
+  // queue row carries canApprove + the tier we are waiting on.
+  const [approvalRow, setApprovalRow] = useState<{ canApprove: boolean; jobApprovalStatus: string; currentTier: { label?: string; approverType?: string; index: number; total: number } | null } | null>(null);
+  const [approvalBusy, setApprovalBusy] = useState(false);
 
   const [boardPostings, setBoardPostings] = useState<BoardPosting[]>([]);
   const [boardSelection, setBoardSelection] = useState<Record<string, boolean>>({});
@@ -178,6 +199,15 @@ export default function JobDetailPage() {
       }
       const data = await res.json();
       setJobPosting(data.jobPosting || null);
+      // Best-effort: the approver queue tells us whether THIS user can act on
+      // this posting right now (Approve / Reject / Return buttons).
+      fetch('/api/recruitment/job-approval', { headers: getAuthHeaders() })
+        .then(r => (r.ok ? r.json() : null))
+        .then(j => {
+          const rows = Array.isArray(j?.pending) ? j.pending : [];
+          setApprovalRow(rows.find((x: { id: string }) => x.id === jobId) || null);
+        })
+        .catch(() => setApprovalRow(null));
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Failed to load job');
     } finally {
@@ -211,6 +241,40 @@ export default function JobDetailPage() {
     const s = a.status as keyof typeof funnelCounts;
     if (s in funnelCounts) funnelCounts[s] += 1;
   });
+
+  /* Approve / Reject / Return this posting at its current tier — same
+   * interaction as the requisition approval actions (prompt for the
+   * mandatory reason on reject/return). */
+  const handleApprovalAction = async (action: 'approve' | 'reject' | 'return') => {
+    let remarks = '';
+    if (action === 'reject') {
+      remarks = window.prompt('Rejection reason (required):') || '';
+      if (!remarks.trim()) { toast.error('Rejection reason is required'); return; }
+    } else if (action === 'return') {
+      remarks = window.prompt('Reason for returning (required):') || '';
+      if (!remarks.trim()) { toast.error('Reason is required'); return; }
+    }
+    try {
+      setApprovalBusy(true);
+      const res = await fetch('/api/recruitment/job-approval', {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ jobId, action, remarks: remarks.trim() || undefined }),
+      });
+      if (!res.ok) { const d = await res.json(); throw new Error(d.error || 'Failed'); }
+      const approvalToasts: Record<string, string> = {
+        approve: 'Job posting approved',
+        reject: 'Job posting rejected',
+        return: 'Job posting returned to the requester with your reason',
+      };
+      toast.success(approvalToasts[action] || `Job posting ${action}`);
+      fetchJob();
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Action failed');
+    } finally {
+      setApprovalBusy(false);
+    }
+  };
 
   /* Multi-post to selected boards */
   const handleMultiPost = async () => {
@@ -358,6 +422,7 @@ export default function JobDetailPage() {
   }
 
   const badge = getJobStatusBadge(jobPosting.status);
+  const approvalBadge = getApprovalBadge(jobPosting);
   const typeBadge = getJobTypeBadge(jobPosting.type);
   const openPostings = boardPostings.filter((p) => p.status === 'posted' || p.status === 'pending');
 
@@ -400,7 +465,7 @@ export default function JobDetailPage() {
               <div className="flex items-center gap-3 flex-wrap">
                 <h2 className="text-xl font-bold text-white">{jobPosting.title}</h2>
                 <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-white/20 text-white backdrop-blur-sm border border-white/30">
-                  {badge.label}
+                  {approvalBadge ? approvalBadge.label : badge.label}
                 </span>
               </div>
               <p className="text-teal-100 text-sm mt-1">{jobPosting.position || jobPosting.title}</p>
@@ -468,6 +533,73 @@ export default function JobDetailPage() {
           )}
         </div>
       </div>
+
+      {/* ─── Job Approval (mirrors the requisition approval panel) ─── */}
+      {approvalBadge && (
+        <div className="thb-card p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h3 className="text-sm font-bold text-thb-text-primary">Approval</h3>
+              {approvalRow?.currentTier && (
+                <span className="text-xs text-thb-text-muted">waiting on {approvalRow.currentTier.label || approvalRow.currentTier.approverType} ({(approvalRow.currentTier.index ?? 0) + 1}/{approvalRow.currentTier.total})</span>
+              )}
+            </div>
+            <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${approvalBadge.className}`}>{approvalBadge.label}</span>
+          </div>
+          {(() => {
+            let chain: Array<{ tier?: number; label?: string; approverType?: string }> = [];
+            try {
+              const raw = jobPosting.jobApprovalChain ? JSON.parse(jobPosting.jobApprovalChain) : [];
+              if (Array.isArray(raw)) chain = raw;
+            } catch { /* keep [] */ }
+            const s = String(jobPosting.jobApprovalStatus || 'pending');
+            const tierMatch = s.match(/^tier_(\d+)_approved$/);
+            const doneCount = s === 'approved' ? chain.length : tierMatch ? parseInt(tierMatch[1], 10) : 0;
+            if (chain.length === 0) return null;
+            return (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px] font-semibold">
+                {chain.map((t, i) => (
+                  <span key={i} className="inline-flex items-center gap-1">
+                    <span className={`rounded-full px-2 py-1 ${i < doneCount ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200' : i === doneCount && s !== 'rejected' && s !== 'returned' ? 'bg-amber-50 text-amber-700 ring-1 ring-amber-200' : 'bg-slate-100 text-slate-500 ring-1 ring-slate-200'}`}>
+                      {i < doneCount ? '✓ ' : ''}{t.label || String(t.approverType || '').replace(/_/g, ' ')}
+                    </span>
+                    {i < chain.length - 1 && <span className="text-slate-300">→</span>}
+                  </span>
+                ))}
+              </div>
+            );
+          })()}
+          {approvalRow?.canApprove && jobPosting.status === 'pending_approval' && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" onClick={() => handleApprovalAction('approve')} disabled={approvalBusy} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-50"><FiCheck className="h-3.5 w-3.5" />Approve{approvalRow?.currentTier ? ` (${approvalRow.currentTier.label || approvalRow.currentTier.approverType})` : ''}</button>
+              <button type="button" onClick={() => handleApprovalAction('reject')} disabled={approvalBusy} className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 py-2 text-xs font-bold text-red-600 transition hover:bg-red-50 disabled:opacity-50"><FiXCircle className="h-3.5 w-3.5" />Reject</button>
+              <button type="button" onClick={() => handleApprovalAction('return')} disabled={approvalBusy} className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-bold text-amber-700 transition hover:bg-amber-50 disabled:opacity-50"><FiRotateCcw className="h-3.5 w-3.5" />Return for Changes</button>
+            </div>
+          )}
+          {String(jobPosting.jobApprovalStatus) === 'returned' && jobPosting.jobApprovalRemarks && (
+            <div className="mt-3 rounded-md border border-red-200 bg-red-50 p-2.5">
+              <div className="flex items-start gap-2">
+                <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-red-100 text-red-600"><FiAlertTriangle className="h-3.5 w-3.5" /></span>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-red-700">This job posting was returned for correction — please review the approver’s reason, update the posting and resubmit.</p>
+                  <p className="mt-0.5 break-words text-xs text-red-600"><span className="font-semibold">Approver’s reason:</span> {jobPosting.jobApprovalRemarks}</p>
+                </div>
+              </div>
+            </div>
+          )}
+          {String(jobPosting.jobApprovalStatus) === 'rejected' && jobPosting.jobApprovalRemarks && (
+            <div className="mt-3 rounded-md border border-red-200 bg-red-50 p-2.5">
+              <div className="flex items-start gap-2">
+                <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-red-100 text-red-600"><FiAlertTriangle className="h-3.5 w-3.5" /></span>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-red-700">This job posting was rejected during approval.</p>
+                  <p className="mt-0.5 break-words text-xs text-red-600"><span className="font-semibold">Reason:</span> {jobPosting.jobApprovalRemarks}</p>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* ─── Stats Row ─── */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">

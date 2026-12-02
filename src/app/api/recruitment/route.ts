@@ -584,7 +584,7 @@ export async function POST(request: Request) {
 
     // ─── Dynamic job approval flow ───
     // Jobs go through the tenant-configured approval chain (Recruitment →
-    // Settings → Job Approval) before going live. Drafts ('on_hold') skip
+    // Workflow Configuration → Job Approval) before going live. Drafts ('on_hold') skip
     // approval until they are activated (setting status to 'open' from the
     // list or the form re-routes them into the approval chain).
     const requestedStatus = typeof status === 'string' && status ? status : 'open';

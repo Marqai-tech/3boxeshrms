@@ -224,6 +224,40 @@ export async function PUT(
       updateData.hiringTeam = hiringTeam ? (typeof hiringTeam === 'string' ? hiringTeam : JSON.stringify(hiringTeam)) : null;
     }
 
+    // ─── Dynamic job approval guard (resubmission, mirrors requisition) ───
+    // Saving edits to a posting that has not completed its approval chain
+    // (pending / tier states / returned / rejected) resubmits it into the
+    // tenant-configured chain: status → 'pending_approval', the configured
+    // chain is re-frozen and Tier 1 is notified again. The requester sees
+    // this in the UI as "Resubmit for Approval" when the posting was
+    // returned for correction. Drafts ('on_hold') and closed/filled
+    // transitions skip the chain; already-approved postings keep their
+    // approval and just get the content update.
+    let resubmittedForApproval = false;
+    const effectiveStatus = updateData.status !== undefined ? String(updateData.status) : existing.status;
+    const jas = String(existing.jobApprovalStatus || '');
+    // In-flight approval states: waiting on a tier, returned for correction,
+    // or rejected. Any of these means the posting has NOT completed the chain.
+    const jasInFlight = ['pending', 'returned', 'rejected'].includes(jas) || /^tier_\d+_approved$/.test(jas);
+    const holdsAsDraft = effectiveStatus === 'on_hold';
+    const leavesPipeline = ['closed', 'filled'].includes(effectiveStatus);
+    if (!holdsAsDraft && !leavesPipeline && jasInFlight) {
+      await ensureJobApprovalColumns(db);
+      const jobConfig = await resolveJobApprovalConfig(db, decodedRec.tenantId as string, null).catch(() => null);
+      const approvalApplies = !!jobConfig && jobConfig.enabled !== false && Array.isArray(jobConfig.tiers) && jobConfig.tiers.length > 0;
+      if (approvalApplies && jobConfig) {
+        const approvalData = await submitJobForApproval(
+          db,
+          decodedRec.tenantId as string,
+          { id: existing.id, title: String(updateData.title ?? existing.title), departmentId: (updateData.departmentId as string | undefined) ?? existing.departmentId },
+          jobConfig,
+        );
+        Object.assign(updateData, approvalData);
+        updateData.status = 'pending_approval';
+        resubmittedForApproval = true;
+      }
+    }
+
     // Runtime column safety: hiringTeam is a new additive column; create it
     // if the tenant DB hasn't been schema-synced yet (P2022 guard).
     try {
@@ -243,14 +277,16 @@ export async function PUT(
     await db.auditLog.create({
       data: {
         userId: decoded.userId as string,
-        action: 'UPDATE_JOB_POSTING',
+        action: resubmittedForApproval ? 'RESUBMIT_JOB_POSTING' : 'UPDATE_JOB_POSTING',
         module: 'recruitment',
-        details: `Updated job posting: ${jobPosting.title}`,
+        details: resubmittedForApproval
+          ? `Job posting "${jobPosting.title}" resubmitted for approval after edits`
+          : `Updated job posting: ${jobPosting.title}`,
       },
     }).catch(() => null);
 
     return NextResponse.json(
-      { jobPosting },
+      { jobPosting, resubmitted: resubmittedForApproval },
       { headers: corsHeaders() }
     );
   } catch (error) {
