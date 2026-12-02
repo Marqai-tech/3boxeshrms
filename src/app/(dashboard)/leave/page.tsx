@@ -1384,8 +1384,8 @@ function ManagerView({ loading, leaveRequests, leaveTypes, holidays, teamCalenda
 
       <TeamActionsTable leaveRequests={leaveRequests} onCancelled={onCancelled} />
 
-      {/* ─── Team Leaves table (all leave requests with filters + status tabs) ─── */}
-      <TeamLeavesTable leaveRequests={leaveRequests} leaveTypes={leaveTypes} />
+      {/* ─── Team Leaves button + collapsible table ─── */}
+      <TeamLeavesSection leaveRequests={leaveRequests} leaveTypes={leaveTypes} />
 
       <TeamCalendarGrid teamCalendar={teamCalendar} holidays={holidays} leaveRequests={leaveRequests} />
     </div>
@@ -2058,6 +2058,32 @@ function timeAgo(date: Date) {
   if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
   if (diff < 7 * 86_400_000) return `${Math.floor(diff / 86_400_000)}d ago`;
   return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+/* ── Team Leaves Section — button to toggle the table ── */
+function TeamLeavesSection({ leaveRequests, leaveTypes }: { leaveRequests: any[]; leaveTypes: LeaveType[] }) {
+  const [showTable, setShowTable] = useState(false);
+
+  return (
+    <div>
+      {/* Toggle button */}
+      <button
+        onClick={() => setShowTable(!showTable)}
+        className={`w-full h-10 px-4 rounded-xl border-2 border-dashed text-sm font-bold flex items-center justify-center gap-2 transition-colors ${showTable ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-slate-200 text-slate-500 hover:border-emerald-300 hover:text-emerald-600'}`}
+      >
+        <FiUsers className="w-4 h-4" />
+        {showTable ? 'Hide Team Leaves' : 'Team Leaves'}
+        <span className="ml-1 px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded-full text-[10px] font-bold">{leaveRequests.length}</span>
+      </button>
+
+      {/* Collapsible table */}
+      {showTable && (
+        <div className="mt-3">
+          <TeamLeavesTable leaveRequests={leaveRequests} leaveTypes={leaveTypes} />
+        </div>
+      )}
+    </div>
+  );
 }
 
 /* ── Team Leaves Table — all team leave requests with filters + status tabs ── */
