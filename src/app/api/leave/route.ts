@@ -369,10 +369,12 @@ export async function GET(request: Request) {
     // BUG_139: fetch appliedByUserId via raw SQL (Prisma doesn't know the column
     // because it's added via ALTER TABLE, not in schema.prisma). Build a map of
     // requestId → appliedByUserId so we can annotate the Prisma results.
-    // Also fetch the hold/proposal runtime columns (Hold · Propose dates flows).
+    // Also fetch the hold/proposal runtime columns (Hold · Propose dates flows)
+    // AND the dayStatuses column (per-day partial approval).
     const requestIds = leaveRequests.map((lr: any) => lr.id);
     let appliedByMap: Record<string, string | null> = {};
     const holdMap: Record<string, { proposedHoldDates: unknown; holdComments: string | null }> = {};
+    const dayStatusesMap: Record<string, any[]> = {};
     if (requestIds.length > 0) {
       try {
         const rows: any[] = await db.$queryRawUnsafe(
@@ -394,6 +396,20 @@ export async function GET(request: Request) {
           holdMap[r.id] = { proposedHoldDates: parsed, holdComments: r.holdComments || null };
         }
       } catch { /* columns may not exist yet */ }
+      // Per-day partial approval: fetch dayStatuses JSONB column.
+      try {
+        const dsRows: Array<{ id: string; dayStatuses: any }> = await db.$queryRawUnsafe(
+          `SELECT id, "dayStatuses" FROM "LeaveRequest" WHERE id = ANY($1::text[])`,
+          requestIds
+        );
+        for (const r of dsRows) {
+          if (r.dayStatuses) {
+            try {
+              dayStatusesMap[r.id] = typeof r.dayStatuses === 'string' ? JSON.parse(r.dayStatuses) : r.dayStatuses;
+            } catch { /* ignore parse errors */ }
+          }
+        }
+      } catch { /* dayStatuses column may not exist yet — non-fatal */ }
     }
 
     // Annotate each request with appliedByHR flag (true when the submitter's
@@ -408,6 +424,9 @@ export async function GET(request: Request) {
         appliedByHR: !!(appliedByUserId && lr.employee?.userId && appliedByUserId !== lr.employee.userId),
         proposedHoldDates: holdInfo?.proposedHoldDates || null,
         holdComments: holdInfo?.holdComments || null,
+        // Per-day partial approval: attach the dayStatuses array so the
+        // frontend can render the per-day breakdown for partially_approved leaves.
+        dayStatuses: dayStatusesMap[lr.id] || null,
       };
     });
 

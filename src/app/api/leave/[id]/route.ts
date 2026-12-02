@@ -190,6 +190,19 @@ export async function PATCH(
     // Sanitize free-text comments to strip HTML/script content before persisting.
     const comments = sanitizeMultiLineText(body.comments, 2000);
 
+    // ─── Per-day partial approval ───
+    // When the manager provides `dayStatuses`, they are making a per-day
+    // decision: some days approved, some rejected. Only valid when
+    // `status === 'approved'`. If ANY day is 'rejected', the overall status
+    // becomes 'partially_approved' and only approved days are deducted.
+    const dayStatuses: Array<{ date: string; decision: 'approved' | 'rejected'; reason?: string }> | undefined =
+      Array.isArray(body.dayStatuses) ? body.dayStatuses : undefined;
+    if (dayStatuses && dayStatuses.length > 0) {
+      try {
+        await db.$executeRawUnsafe(`ALTER TABLE "LeaveRequest" ADD COLUMN IF NOT EXISTS "dayStatuses" JSONB`);
+      } catch { /* non-fatal */ }
+    }
+
     // ─── PM026: Route to proxy action ───
     // The ProxyManagementTab "Route" button sends { action: 'route_to_proxy',
     // currentApproverId: proxyUserId } to re-assign a pending request to a
@@ -1120,6 +1133,131 @@ export async function PATCH(
         } catch { /* non-fatal */ }
       }
       return NextResponse.json({ success: true, leaveRequest, message: 'Cancellation declined — leave stays approved' }, { headers: corsHeaders() });
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    // ─── Per-day PARTIAL APPROVAL ───
+    // When the manager provides dayStatuses with at least one rejected day,
+    // we finalize the leave as 'partially_approved' immediately — deducting
+    // only approved days from the balance and storing the per-day breakdown.
+    // This short-circuits the multi-tier workflow: the manager making the
+    // per-day decision is the final authority.
+    // ════════════════════════════════════════════════════════════════════
+    if (status === 'approved' && dayStatuses && dayStatuses.length > 0 && existingLeave.status === 'pending') {
+      // Authorize: admin/HR OR the assigned current-tier approver.
+      const isAuthorizedApprover = ['super_admin', 'tenant_admin', 'admin', 'hr_admin'].includes(userRole);
+      if (!isAuthorizedApprover) {
+        try {
+          const { canUserApproveCurrentTier } = await import('@/lib/leave-workflow');
+          const canApprove = await canUserApproveCurrentTier(db, id, userId, userRole, scope.tenantId);
+          if (!canApprove) {
+            return NextResponse.json({ error: 'You are not authorized to approve this leave request.' }, { status: 403, headers: corsHeaders() });
+          }
+        } catch {
+          return NextResponse.json({ error: 'Unable to verify approval authorization.' }, { status: 403, headers: corsHeaders() });
+        }
+      }
+
+      // Build the full date range.
+      const rangeStart = new Date(existingLeave.startDate);
+      const rangeEnd = new Date(existingLeave.endDate);
+      const allDates: string[] = [];
+      const cursor = new Date(rangeStart);
+      let guard = 0;
+      while (cursor <= rangeEnd && guard < 400) { guard++; allDates.push(cursor.toISOString().split('T')[0]); cursor.setDate(cursor.getDate() + 1); }
+
+      // Validate dayStatuses covers every date.
+      const providedDates = new Set(dayStatuses.map(d => d.date));
+      const missingDates = allDates.filter(d => !providedDates.has(d));
+      if (missingDates.length > 0) {
+        return NextResponse.json({ error: `dayStatuses missing decisions for ${missingDates.length} date(s)` }, { status: 400, headers: corsHeaders() });
+      }
+
+      const approvedDays = dayStatuses.filter(d => d.decision === 'approved');
+      const rejectedDays = dayStatuses.filter(d => d.decision === 'rejected');
+
+      // If ALL days approved → fall through to normal full approval.
+      if (rejectedDays.length > 0) {
+        // Compute days to deduct (approved working days only).
+        let daysToDeduct = 0;
+        try {
+          const { getWeekendDays, getHolidaysInRange } = await import('@/lib/working-days');
+          const weekendDow = await getWeekendDays(db, scope.tenantId, existingLeave.employee.companyId || undefined);
+          const holidayRows = await getHolidaysInRange(db, rangeStart, rangeEnd);
+          const holidaySet = new Set(holidayRows.map((h: any) => h.date));
+          let workingApprovedDays = 0;
+          for (const d of approvedDays) {
+            const dt = new Date(d.date + 'T00:00:00Z');
+            const dow = dt.getUTCDay();
+            const dateStr = dt.toISOString().split('T')[0];
+            if (!weekendDow.includes(dow) && !holidaySet.has(dateStr)) workingApprovedDays++;
+          }
+          daysToDeduct = existingLeave.halfDay ? workingApprovedDays * 0.5 : workingApprovedDays;
+        } catch {
+          daysToDeduct = existingLeave.halfDay ? approvedDays.length * 0.5 : approvedDays.length;
+        }
+
+        // Persist: set status to 'partially_approved', store dayStatuses.
+        const dayStatusesJson = JSON.stringify(dayStatuses);
+        try {
+          await db.$executeRawUnsafe(
+            `UPDATE "LeaveRequest" SET "status" = $1, "dayStatuses" = $2, "approvedBy" = $3, "approvedAt" = NOW(), "comments" = $4, "workflowStage" = 'final_approval', "currentApproverId" = NULL, "updatedAt" = NOW() WHERE "id" = $5`,
+            'partially_approved', dayStatusesJson, scope.userId || userId, comments || '', id,
+          );
+        } catch {
+          try {
+            await db.$executeRawUnsafe(`ALTER TABLE "LeaveRequest" ADD COLUMN IF NOT EXISTS "dayStatuses" JSONB`);
+            await db.$executeRawUnsafe(
+              `UPDATE "LeaveRequest" SET "status" = $1, "dayStatuses" = $2, "approvedBy" = $3, "approvedAt" = NOW(), "comments" = $4, "workflowStage" = 'final_approval', "currentApproverId" = NULL, "updatedAt" = NOW() WHERE "id" = $5`,
+              'partially_approved', dayStatusesJson, scope.userId || userId, comments || '', id,
+            );
+          } catch (e2) {
+            console.error('[leave PATCH] partial approval UPDATE failed:', e2);
+            return NextResponse.json({ error: 'Failed to save partial approval.' }, { status: 500, headers: corsHeaders() });
+          }
+        }
+
+        // Deduct only approved days from balance.
+        if (daysToDeduct > 0) {
+          try {
+            const year = new Date(existingLeave.startDate).getFullYear();
+            await db.leaveBalance.updateMany({
+              where: { employeeId: existingLeave.employeeId, leaveTypeId: existingLeave.leaveTypeId, year },
+              data: { used: { increment: daysToDeduct }, remaining: { decrement: daysToDeduct } },
+            });
+          } catch (e) { console.warn('[leave PATCH] Balance deduction failed (non-fatal):', e); }
+        }
+
+        // Sync attendance for approved days; clear rejected days.
+        try {
+          const { syncAttendanceForLeave } = await import('@/lib/attendance-sync');
+          if (approvedDays.length > 0) {
+            const approvedDates = approvedDays.map(d => d.date).sort();
+            await syncAttendanceForLeave(db, existingLeave.employeeId, approvedDates[0], approvedDates[approvedDates.length - 1], existingLeave.halfDay, existingLeave.halfDaySlot || undefined).catch(() => null);
+            for (const rj of rejectedDays) {
+              try { await db.$executeRawUnsafe(`DELETE FROM "Attendance" WHERE "employeeId" = $1 AND "date" = $2 AND "source" = 'leave_sync'`, existingLeave.employeeId, rj.date); } catch { /* non-fatal */ }
+            }
+          }
+        } catch { /* non-fatal */ }
+
+        // Notify the employee.
+        if (existingLeave.employee.userId) {
+          try {
+            const { dispatchLeaveEvent } = await import('@/lib/leave-notify');
+            await dispatchLeaveEvent(db, scope.tenantId, 'leave.approved', existingLeave, scope.userId, `Partially approved: ${approvedDays.length} of ${dayStatuses.length} day(s) approved. ${rejectedDays.length} day(s) rejected.${comments ? ' Comments: ' + comments : ''}`, request).catch(() => null);
+          } catch { /* non-fatal */ }
+          try {
+            const { createNotification } = await import('@/lib/notifications');
+            await createNotification({ tenantId: scope.tenantId, userId: existingLeave.employee.userId, title: 'Leave Partially Approved', message: `Your ${existingLeave.leaveType?.name || 'leave'} request was partially approved: ${approvedDays.length} day(s) approved, ${rejectedDays.length} day(s) rejected.`, type: 'info', category: 'leave', link: '/leave' }).catch(() => null);
+          } catch { /* non-fatal */ }
+        }
+
+        await safeAuditLog(db, { userId: scope.userId, action: 'PARTIALLY_APPROVE_LEAVE_REQUEST', module: 'leave', details: `Partially approved leave ${id}: ${approvedDays.length}/${dayStatuses.length} days approved for ${existingLeave.employee.firstName} ${existingLeave.employee.lastName}` });
+
+        const updatedLeave = await db.leaveRequest.findUnique({ where: { id }, include: { employee: { select: { firstName: true, lastName: true, userId: true } }, leaveType: true } }).catch(() => existingLeave);
+        return NextResponse.json({ leaveRequest: updatedLeave, partialApproval: true, approvedDays: approvedDays.length, rejectedDays: rejectedDays.length, totalDays: dayStatuses.length, daysDeducted: daysToDeduct, message: `Leave partially approved: ${approvedDays.length} of ${dayStatuses.length} day(s) approved.` }, { headers: corsHeaders() });
+      }
+      // If all days approved → fall through to normal approve flow below.
     }
 
     // ─── Handle cancellation (no workflow involved) ───

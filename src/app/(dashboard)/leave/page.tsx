@@ -105,6 +105,8 @@ function getStatusPill(status: string) {
   const map: Record<string, { bg: string; text: string; dot: string; label: string }> = {
     pending: { bg: 'bg-amber-50 border-amber-200', text: 'text-amber-700', dot: 'bg-amber-500', label: 'Pending' },
     approved: { bg: 'bg-emerald-50 border-emerald-200', text: 'text-emerald-700', dot: 'bg-emerald-500', label: 'Approved' },
+    // Per-day partial approval: manager approved some days, rejected others.
+    partially_approved: { bg: 'bg-violet-50 border-violet-300', text: 'text-violet-700', dot: 'bg-violet-600', label: 'Partially Approved' },
     rejected: { bg: 'bg-red-50 border-red-200', text: 'text-red-700', dot: 'bg-red-500', label: 'Rejected' },
     cancelled: { bg: 'bg-slate-100 border-slate-200', text: 'text-slate-600', dot: 'bg-slate-400', label: 'Cancelled' },
     on_hold: { bg: 'bg-violet-50 border-violet-200', text: 'text-violet-700', dot: 'bg-violet-500', label: 'On Hold' },
@@ -720,7 +722,7 @@ function LeaveStatusTable({
 }: {
   requests: LeaveRequest[]; loading: boolean; holidays: Holiday[]; onApply: (code?: string) => void; onCancelled: () => void;
 }) {
-  const [filterStatus, setFilterStatus] = useState<'all' | 'pending' | 'approved' | 'rejected' | 'cancelled' | 'on_hold' | 'cancel_requested'>('all');
+  const [filterStatus, setFilterStatus] = useState<'all' | 'pending' | 'approved' | 'partially_approved' | 'rejected' | 'cancelled' | 'on_hold' | 'cancel_requested'>('all');
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [withdrawingId, setWithdrawingId] = useState<string | null>(null);
   const [acceptingId, setAcceptingId] = useState<string | null>(null);
@@ -730,7 +732,7 @@ function LeaveStatusTable({
   const EMP_PAGE_SIZE = 10;
 
   const counts = useMemo(() => {
-    const c: Record<string, number> = { all: requests.length, pending: 0, approved: 0, rejected: 0, cancelled: 0, on_hold: 0, cancel_requested: 0 };
+    const c: Record<string, number> = { all: requests.length, pending: 0, approved: 0, partially_approved: 0, rejected: 0, cancelled: 0, on_hold: 0, cancel_requested: 0 };
     for (const r of requests) {
       const s = (r.status || '').toLowerCase();
       if (s in c && s !== 'all') c[s]++;
@@ -794,7 +796,8 @@ function LeaveStatusTable({
 
   const pills: Array<{ key: typeof filterStatus; label: string }> = [
     { key: 'all', label: 'All' }, { key: 'pending', label: 'Pending' },
-    { key: 'approved', label: 'Approved' }, { key: 'on_hold', label: 'On Hold' },
+    { key: 'approved', label: 'Approved' }, { key: 'partially_approved', label: 'Partial' },
+    { key: 'on_hold', label: 'On Hold' },
     { key: 'cancel_requested', label: 'Cancel Req.' },
     { key: 'rejected', label: 'Rejected' }, { key: 'cancelled', label: 'Cancelled' },
   ];
@@ -887,11 +890,36 @@ function LeaveStatusTable({
                     {lr.halfDay && <p className="text-[11px] text-slate-400 mt-0.5">{lr.halfDaySlot === 'second_half' ? 'Second half' : 'First half'}</p>}
                     {isBackDated && <span className="ml-1.5 inline-block text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 font-semibold">Back-dated</span>}
                   </td>
-                  <td className="px-3 py-3 text-sm text-slate-700 text-right tabular-nums whitespace-nowrap">{fmtNum(d)}</td>
+                  <td className="px-3 py-3 text-sm text-slate-700 text-right tabular-nums whitespace-nowrap">
+                    {lr.status === 'partially_approved' && (lr as any).dayStatuses && Array.isArray((lr as any).dayStatuses)
+                      ? (() => {
+                          const ds = (lr as any).dayStatuses as Array<{ date: string; decision: string }>;
+                          const approved = ds.filter(x => x.decision === 'approved').length;
+                          return <span className="text-violet-700 font-bold">{approved}/{ds.length}</span>;
+                        })()
+                      : fmtNum(d)}
+                  </td>
                   <td className="px-3 py-3 text-sm text-slate-700 truncate max-w-[200px]" title={reason}>
                     {reason}
                     {(lr.status === 'rejected' || isOnHold) && lr.holdComments && <p className="text-[11px] text-violet-600 mt-0.5 truncate">Hold: “{lr.holdComments}”</p>}
                     {lr.status === 'rejected' && lr.comments && <p className="text-[11px] text-red-600 mt-0.5 truncate">&ldquo;{lr.comments}&rdquo;</p>}
+                    {/* Per-day breakdown for partially approved leaves — shows the employee exactly which days were accepted vs rejected. */}
+                    {lr.status === 'partially_approved' && (lr as any).dayStatuses && Array.isArray((lr as any).dayStatuses) && (
+                      <div className="mt-1 rounded bg-violet-50/60 border border-violet-200/60 p-1.5">
+                        {((lr as any).dayStatuses as Array<{ date: string; decision: string }>).map((day, i) => {
+                          const dt = new Date(day.date + 'T00:00:00Z');
+                          const label = dt.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+                          const ok = day.decision === 'approved';
+                          return (
+                            <div key={i} className="flex items-center gap-1 text-[10px] py-0.5">
+                              <span className={`font-bold ${ok ? 'text-emerald-600' : 'text-red-500'}`}>{ok ? '✓' : '✗'}</span>
+                              <span className="text-slate-600 flex-1 truncate">{label}</span>
+                              <span className={`font-semibold ${ok ? 'text-emerald-600' : 'text-red-500'}`}>{ok ? 'Approved' : 'Rejected'}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </td>
                   <td className="px-3 py-3">
                     <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11.5px] font-bold border whitespace-nowrap ${pill.bg} ${pill.text}`}>
@@ -1580,6 +1608,10 @@ function ApproveLeavesTable({ pendingApprovals, holidays, onCancelled }: {
   const [approvingId, setApprovingId] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState<LeaveRequest | null>(null);
   const [bulkApproving, setBulkApproving] = useState(false);
+  // Per-day partial approval: when set, a modal opens showing each day in
+  // the leave range with Approve/Reject toggles. The manager can approve
+  // some days and reject others in a single action.
+  const [perDayFor, setPerDayFor] = useState<LeaveRequest | null>(null);
 
   const filtered = typeF === 'all' ? pendingApprovals : pendingApprovals.filter(a => a.leaveTypeId === typeF);
   const allOn = filtered.length > 0 && filtered.every(a => selected.includes(a.id));
@@ -1727,10 +1759,19 @@ function ApproveLeavesTable({ pendingApprovals, holidays, onCancelled }: {
                   </td>
                   <td className="px-3 py-3 text-right whitespace-nowrap">
                     <div className="inline-flex gap-1.5">
-                      <button onClick={() => approveOne(a.id)} disabled={approvingId === a.id} title="Approve"
+                      <button onClick={() => approveOne(a.id)} disabled={approvingId === a.id} title="Approve all days"
                         className="w-7 h-7 rounded-lg border border-slate-200 bg-white inline-flex items-center justify-center text-slate-500 hover:bg-emerald-50 hover:border-emerald-200 hover:text-emerald-700 disabled:opacity-50">
                         {approvingId === a.id ? <FiLoader className="w-3.5 h-3.5 animate-spin" /> : <FiCheck className="w-4 h-4" />}
                       </button>
+                      {/* Per-day partial approval: only show for multi-day leaves.
+                          Opens a modal where the manager can approve some days
+                          and reject others in a single action. */}
+                      {days > 1 && (
+                        <button onClick={() => setPerDayFor(a)} title="Approve per-day (accept some, reject others)"
+                          className="h-7 px-2 rounded-lg border border-violet-200 bg-violet-50 inline-flex items-center justify-center gap-1 text-violet-700 hover:bg-violet-100 text-[10px] font-bold whitespace-nowrap">
+                          <FiCalendar className="w-3 h-3" /> Per-day
+                        </button>
+                      )}
                       <button onClick={() => setRejecting(a)} title="Reject"
                         className="w-7 h-7 rounded-lg border border-slate-200 bg-white inline-flex items-center justify-center text-slate-500 hover:bg-red-50 hover:border-red-200 hover:text-red-600">
                         <FiX className="w-4 h-4" />
@@ -1746,6 +1787,8 @@ function ApproveLeavesTable({ pendingApprovals, holidays, onCancelled }: {
 
       {/* Reject modal */}
       {rejecting && <RejectModal req={rejecting} onClose={() => setRejecting(null)} onConfirm={confirmReject} />}
+      {/* Per-day partial approval modal */}
+      {perDayFor && <PerDayApproveModal req={perDayFor} onClose={() => setPerDayFor(null)} onCancelled={onCancelled} />}
     </div>
   );
 }
@@ -1774,6 +1817,121 @@ function RejectModal({ req, onClose, onConfirm }: { req: LeaveRequest; onClose: 
           <button onClick={onClose} className="h-9 px-4 rounded-lg border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50">Cancel</button>
           <button onClick={() => reason.trim() ? onConfirm(reason.trim()) : setErr(true)} className="h-9 px-4 rounded-lg bg-red-600 hover:bg-red-700 text-white text-sm font-semibold inline-flex items-center gap-1.5">
             <FiX className="w-4 h-4" /> Reject
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ── Per-day Partial Approval Modal ── */
+// Lets the manager approve some days and reject others in a single action.
+// Each day in the leave range gets an Approve/Reject toggle. On confirm,
+// the PATCH /api/leave/[id] endpoint receives { status: 'approved',
+// dayStatuses: [...] } and persists the per-day breakdown. The leave is
+// marked 'partially_approved' when any day is rejected; only approved days
+// are deducted from the balance.
+function PerDayApproveModal({ req, onClose, onCancelled }: { req: LeaveRequest; onClose: () => void; onCancelled: () => void }) {
+  const [decisions, setDecisions] = useState<Record<string, 'approved' | 'rejected'>>(() => {
+    const init: Record<string, 'approved' | 'rejected'> = {};
+    const s = new Date(req.startDate);
+    const e = new Date(req.endDate);
+    const c = new Date(s);
+    let g = 0;
+    while (c <= e && g < 400) { g++; init[c.toISOString().split('T')[0]] = 'approved'; c.setDate(c.getDate() + 1); }
+    return init;
+  });
+  const [comment, setComment] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const dates = Object.keys(decisions).sort();
+  const approvedCount = Object.values(decisions).filter(v => v === 'approved').length;
+  const rejectedCount = dates.length - approvedCount;
+  const fullName = req.employee ? `${req.employee.firstName} ${req.employee.lastName}`.trim() : 'Unknown';
+
+  const toggle = (date: string) => setDecisions(prev => ({ ...prev, [date]: prev[date] === 'approved' ? 'rejected' : 'approved' }));
+  const setAll = (d: 'approved' | 'rejected') => setDecisions(prev => { const n: Record<string, 'approved' | 'rejected'> = {}; for (const k of Object.keys(prev)) n[k] = d; return n; });
+
+  const submit = async () => {
+    try {
+      setBusy(true);
+      const dayStatuses = Object.entries(decisions).map(([date, decision]) => ({ date, decision }));
+      const res = await fetch(`/api/leave/${req.id}`, {
+        method: 'PATCH',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ status: 'approved', comments: comment, dayStatuses }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || 'Failed to submit');
+      toast.success(d.message || `Approved ${approvedCount} of ${dates.length} day(s)`);
+      onClose();
+      onCancelled();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-[2px] z-50 flex items-center justify-center p-5" onMouseDown={e => e.target === e.currentTarget && onClose()}>
+      <div className="bg-white rounded-2xl shadow-2xl p-5 w-full max-w-lg max-h-[90vh] overflow-y-auto">
+        <h3 className="text-base font-extrabold text-slate-900">Approve per-day</h3>
+        <p className="text-xs text-slate-500 mt-1">{fullName} · {req.leaveType?.name || 'Leave'} · {fmtRange(req.startDate, req.endDate)}</p>
+        <p className="text-[11px] text-slate-500 mt-1.5">Approve some days and reject others. The employee will see exactly which days were accepted.</p>
+
+        {/* Bulk actions */}
+        <div className="flex items-center gap-2 mt-4 mb-2">
+          <button onClick={() => setAll('approved')} className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-700 hover:bg-emerald-200">Approve all</button>
+          <button onClick={() => setAll('rejected')} className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-red-100 text-red-700 hover:bg-red-200">Reject all</button>
+          <span className="ml-auto text-[11px] font-semibold text-slate-600">{approvedCount} approved · {rejectedCount} rejected</span>
+        </div>
+
+        {/* Per-day list */}
+        <div className="space-y-1 max-h-60 overflow-y-auto rounded-lg border border-slate-200 p-2">
+          {dates.map(dateStr => {
+            const d = new Date(dateStr + 'T00:00:00Z');
+            const dayLabel = d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+            const isApproved = decisions[dateStr] === 'approved';
+            const dow = d.getUTCDay();
+            const isWeekend = dow === 0 || dow === 6;
+            return (
+              <div key={dateStr} className="flex items-center gap-2 px-2 py-1.5 rounded-md bg-slate-50">
+                <span className={`text-xs font-medium flex-1 ${isWeekend ? 'text-slate-400' : 'text-slate-700'}`}>
+                  {dayLabel}{isWeekend ? ' (weekend)' : ''}
+                </span>
+                <button onClick={() => toggle(dateStr)} type="button"
+                  className={`text-[10px] font-bold px-2.5 py-1 rounded transition-colors ${isApproved ? 'bg-emerald-500 text-white' : 'bg-slate-200 text-slate-500 hover:bg-slate-300'}`}>
+                  ✓ Approve
+                </button>
+                <button onClick={() => toggle(dateStr)} type="button"
+                  className={`text-[10px] font-bold px-2.5 py-1 rounded transition-colors ${!isApproved ? 'bg-red-500 text-white' : 'bg-slate-200 text-slate-500 hover:bg-slate-300'}`}>
+                  ✗ Reject
+                </button>
+              </div>
+            );
+          })}
+        </div>
+
+        {rejectedCount > 0 && (
+          <p className="text-[11px] text-violet-700 mt-2 font-medium">
+            This leave will be marked as <strong>Partially Approved</strong> — only {approvedCount} of {dates.length} day(s) will be deducted from the balance.
+          </p>
+        )}
+
+        {/* Comment */}
+        <label className="block text-xs font-semibold text-slate-700 mt-4 mb-1.5">Comment (optional — visible to employee)</label>
+        <textarea rows={2} value={comment} onChange={e => setComment(e.target.value)}
+          placeholder="e.g. Approved Mon–Tue, rejected Wed–Fri due to project deadline"
+          className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400" />
+
+        {/* Actions */}
+        <div className="flex justify-end gap-2 mt-4">
+          <button onClick={onClose} className="h-9 px-4 rounded-lg border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50">Cancel</button>
+          <button onClick={submit} disabled={busy}
+            className="h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-50">
+            {busy ? <FiLoader className="w-4 h-4 animate-spin" /> : <FiCheck className="w-4 h-4" />}
+            {busy ? 'Processing…' : `Confirm — ${approvedCount}/${dates.length} days approved`}
           </button>
         </div>
       </div>
