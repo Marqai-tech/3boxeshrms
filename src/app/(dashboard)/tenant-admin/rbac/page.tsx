@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { Fragment, useEffect, useState, useCallback, useRef } from 'react';
 import {
   FiShield, FiUsers, FiLock, FiPlus, FiEdit2, FiEye, FiTrash2,
   FiX, FiSearch, FiRefreshCw, FiGrid, FiCheck, FiChevronDown,
@@ -9,6 +9,7 @@ import {
 } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 import { useAuthStore } from '@/store/authStore';
+import { RECRUITMENT_TABS, recruitmentTabKeyFromAction } from '@/lib/recruitment-tabs';
 
 // ─── Auth Headers ──────────────────────────────────────────
 const getAuthHeaders = () => {
@@ -902,6 +903,18 @@ function PermissionCategoryRow({
   accentColor?: 'blue' | 'teal';
 }) {
   const actions = ['view', 'create', 'edit', 'delete', 'export', 'approve'];
+  // Req-5: per-role Recruitment TAB checkboxes — same chips as the
+  // super-admin matrix. Checking a chip grants that Recruitment tab to the
+  // role; a role with NO tab chips configured keeps legacy module access.
+  const recruitmentTabPerms = modules
+    .filter((mod) => mod.key === 'recruitment')
+    .flatMap((mod) => mod.permissions.filter((p) => p.action.startsWith('tab:')));
+
+  const tabChipLabel = (action: string): string => {
+    const key = recruitmentTabKeyFromAction(action);
+    return RECRUITMENT_TABS.find((t) => t.key === key)?.label || action.replace(/^tab:/, '').replace(/_/g, ' ');
+  };
+
   const onColor = accentColor === 'teal' ? 'bg-teal-500' : 'bg-green-500';
 
   return (
@@ -915,8 +928,11 @@ function PermissionCategoryRow({
           </div>
         </td>
       </tr>
-      {expanded && modules.map((mod) => (
-        <tr key={mod.id} className="border-b border-thb-border/50 hover:bg-slate-50/30 transition-colors">
+      {expanded && modules.map((mod) => {
+        const modTabPerms = mod.key === 'recruitment' ? recruitmentTabPerms : [];
+        return (
+        <Fragment key={mod.id}>
+        <tr className="border-b border-thb-border/50 hover:bg-slate-50/30 transition-colors">
           <td className="px-4 py-2.5 sticky left-0 bg-white z-10">
             <span className="text-sm text-thb-text-primary pl-4">{mod.name}</span>
           </td>
@@ -939,7 +955,36 @@ function PermissionCategoryRow({
             );
           })}
         </tr>
-      ))}
+        {expanded && modTabPerms.length > 0 && (
+          <tr className="border-b border-thb-border/50 bg-emerald-50/40">
+            <td className="px-4 py-2.5 sticky left-0 bg-white z-10 align-top">
+              <span className="text-xs font-bold text-emerald-800 pl-4">↳ Recruitment Tabs</span>
+              <p className="mt-1 max-w-[170px] text-[10px] leading-4 text-slate-500">Check only the tabs this role may open. Empty = legacy module access.</p>
+            </td>
+            <td colSpan={6} className="px-3 py-2.5">
+              <div className="flex flex-wrap gap-1.5">
+                {modTabPerms.map((perm) => {
+                  const isOn = permissionOverrides[perm.id] ?? false;
+                  return (
+                    <button
+                      key={perm.id}
+                      type="button"
+                      onClick={() => !disabled && onTogglePermission(perm.id)}
+                      title={`Recruitment tab: ${tabChipLabel(perm.action)}`}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors ${isOn ? 'border-emerald-300 bg-emerald-100 text-emerald-800' : 'border-slate-200 bg-white text-slate-500 hover:border-emerald-300 hover:text-emerald-700'} ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
+                    >
+                      <span className={`inline-block h-2 w-2 rounded-full ${isOn ? 'bg-emerald-600' : 'bg-slate-300'}`} />
+                      {tabChipLabel(perm.action)}
+                    </button>
+                  );
+                })}
+              </div>
+            </td>
+          </tr>
+        )}
+        </Fragment>
+        );
+      })}
     </>
   );
 }

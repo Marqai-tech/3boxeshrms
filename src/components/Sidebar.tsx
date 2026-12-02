@@ -16,6 +16,7 @@ import { navSections, PINNED_ITEMS, PICKER_ROUTES } from '@/lib/navData';
 import type { NavItem, NavSection } from '@/lib/navData';
 import { useTenantModuleStore } from '@/store/tenantModuleStore';
 import { loggedInPhotoUrl } from '@/lib/profile-photo';
+import { canAccessRecruitmentTab, matchRecruitmentTabHref } from '@/lib/recruitment-tabs';
 
 interface SidebarProps {
   collapsed: boolean;
@@ -31,6 +32,9 @@ export default function Sidebar({ collapsed, onToggle, isMobileMenu = false, cur
   const searchParams = useSearchParams();
   const user = useAuthStore((state) => state.user);
   const logout = useAuthStore((state) => state.logout);
+  // Req-5: per-role Recruitment TAB permissions (from /api/rbac/my-permissions)
+  const rbacPermissions = useAuthStore((state) => state.permissions);
+  const permissionsLoaded = useAuthStore((state) => state.permissionsLoaded);
   const userRole = navRoleOrLeastPrivilege(user?.role);
   const tenantSlug = useCompanyContextStore(s => s.tenant?.slug) || '';
   const tenantId = useCompanyContextStore(s => s.tenant?.id) || '';
@@ -84,6 +88,7 @@ export default function Sidebar({ collapsed, onToggle, isMobileMenu = false, cur
   }, [userRole]);
 
   const filteredSections = useMemo(() => {
+    const tabAccessInput = { permissions: rbacPermissions, user, permissionsLoaded };
     return navSections
       .filter((section) => isNavSectionEnabled(userRole, tenantSlug, section.key, enabledModules[tenantSlug]))
       .map((section) => ({
@@ -99,6 +104,16 @@ export default function Sidebar({ collapsed, onToggle, isMobileMenu = false, cur
               // are server-scoped to the logged-in panelist.
               const itemPath = (item.href || '').split('?')[0];
               if (!(itemPath === '/my-interviews' && user?.isInterviewer === true)) {
+                return false;
+              }
+            }
+            // 1b. Req-5: per-role Recruitment TAB check. When the user's roles
+            // have explicit tab permission rows (STRICT mode), a recruitment
+            // item is visible only if its tab checkbox is granted. Legacy
+            // roles (no tab rows) keep the module-level behavior above.
+            if (item.moduleKey === 'recruitment') {
+              const tabKey = matchRecruitmentTabHref(item.href);
+              if (tabKey && !canAccessRecruitmentTab(tabKey, tabAccessInput, true)) {
                 return false;
               }
             }
@@ -124,7 +139,7 @@ export default function Sidebar({ collapsed, onToggle, isMobileMenu = false, cur
         ),
       }))
       .filter((section) => section.items.length > 0);
-  }, [userRole, tenantSlug, effectiveRoles, enabledModules, user]);
+  }, [userRole, tenantSlug, effectiveRoles, enabledModules, user, rbacPermissions, permissionsLoaded]);
 
   // Filter pinned items based on role (same logic as above)
   const visiblePinnedItems = useMemo(() => {

@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import {
   FiPlus, FiX, FiCheck, FiXCircle, FiAlertCircle, FiEdit2, FiTrash2,
   FiArrowLeft, FiRotateCcw, FiClock, FiSearch, FiBriefcase, FiCalendar,
-  FiFileText, FiUsers, FiUser, FiDollarSign, FiLayers, FiExternalLink, FiCheckCircle, FiHome, FiVolume2, FiClipboard, FiAlertTriangle,
+  FiFileText, FiUsers, FiUser, FiDollarSign, FiLayers, FiExternalLink, FiCheckCircle, FiHome, FiVolume2, FiClipboard, FiAlertTriangle, FiUpload,
 } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 import { useAuthStore } from '@/store/authStore';
@@ -20,6 +20,10 @@ interface Requisition {
   id: string; requisitionId: string; positionType: string; numberOfOpenings: number; employmentType: string; priority: string; approvalStatus: string; status: string; skillsRequired: string | null; experienceRequired: string | null; qualification: string | null; salaryBudget: string | null; expectedJoiningDate: string | null; interviewPlan?: string | null; companyId?: string; hiringManagerId?: string; positionTitle?: string;
   grade?: string | null;
   rejectionReason?: string | null;
+  // Req-4: the actual requesting user's name (resolved server-side from
+  // hiringManagerId) and the job posting created from this requisition.
+  managerName?: string | null;
+  jobPostingId?: string | null;
   department?: { id?: string; name: string } | null; designation?: { id?: string; title: string } | null;
   branch?: { id: string; name: string; city?: string | null } | null;
   shift?: { id: string; name: string; startTime: string; endTime: string } | null;
@@ -27,6 +31,11 @@ interface Requisition {
 
 interface ApprovalHistoryEntry {
   id: string; action: string; module: string; details: string; createdAt: string;
+  // Req-1 enriched fields (resolved server-side): stable event label, actor
+  // display name and the reason/note where one was recorded.
+  label?: string;
+  actorName?: string;
+  note?: string;
   user?: { name?: string; email?: string } | null;
 }
 
@@ -83,8 +92,29 @@ function getApprovalBadge(status: string) {
   return map[status] || 'inline-flex items-center rounded-md bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600';
 }
 
-function getPriorityBadge(priority: string) {
-  const map: Record<string, string> = {
+// Req-2: a requisition is "Ready for Job Creation" only when it completed its
+// whole approval chain (budget_approved) and no job posting exists yet — the
+// label always reflects the REAL workflow state, never a guess.
+function isReadyForJobCreation(r: Pick<Requisition, 'approvalStatus' | 'status' | 'jobPostingId'>): boolean {
+  return r.approvalStatus === 'budget_approved' && r.status === 'approved' && !r.jobPostingId;
+}
+const READY_BADGE_CLS = 'inline-flex items-center gap-1 rounded-md bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-800 ring-1 ring-inset ring-emerald-200 whitespace-nowrap';
+
+// Req-1: icon per history event type (pure presentation — the EVENTS
+// themselves come from the audit trail, never from this map).
+function historyEventIcon(action: string): { icon: React.ReactNode; cls: string } {
+  if (action === 'REQUISITION_APPROVED' || action === 'REQUISITION_TIER_APPROVED') return { icon: <FiCheckCircle className="h-3.5 w-3.5" />, cls: 'bg-green-100 text-green-700' };
+  if (action === 'REQUISITION_REJECTED') return { icon: <FiXCircle className="h-3.5 w-3.5" />, cls: 'bg-red-100 text-red-700' };
+  if (action === 'REQUISITION_RETURNED') return { icon: <FiRotateCcw className="h-3.5 w-3.5" />, cls: 'bg-amber-100 text-amber-700' };
+  if (action === 'REQUISITION_RESUBMITTED' || action === 'REQUISITION_SUBMITTED') return { icon: <FiUpload className="h-3.5 w-3.5" />, cls: 'bg-blue-100 text-blue-700' };
+  if (action === 'REQUISITION_JOB_POSTING_CREATED') return { icon: <FiBriefcase className="h-3.5 w-3.5" />, cls: 'bg-emerald-100 text-emerald-700' };
+  if (action === 'REQUISITION_EDITED' || action === 'UPDATE_REQUISITION') return { icon: <FiEdit2 className="h-3.5 w-3.5" />, cls: 'bg-slate-100 text-slate-600' };
+  if (action === 'DELETE_REQUISITION') return { icon: <FiTrash2 className="h-3.5 w-3.5" />, cls: 'bg-red-100 text-red-700' };
+  if (action === 'CREATE_REQUISITION_DRAFT') return { icon: <FiFileText className="h-3.5 w-3.5" />, cls: 'bg-slate-100 text-slate-600' };
+  return { icon: <FiClock className="h-3.5 w-3.5" />, cls: 'bg-slate-100 text-slate-600' };
+}
+
+function getPriorityBadge(priority: string) {  const map: Record<string, string> = {
     low: 'inline-flex items-center rounded-md bg-green-100 px-2.5 py-1 text-xs font-semibold text-green-700',
     medium: 'inline-flex items-center rounded-md bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-700',
     high: 'inline-flex items-center rounded-md bg-red-100 px-2.5 py-1 text-xs font-semibold text-red-700',
@@ -613,7 +643,9 @@ function RequisitionsInner() {
 
   const handleCreateJobPosting = async (r: Requisition) => {
     if (!isHr) { toast.error('Only HR can create job postings'); return; }
-    if (r.approvalStatus !== 'budget_approved') { toast.error('Requisition must be fully approved'); return; }
+    // Req-2: only a requisition that finished its approval chain AND has no
+    // job posting yet is eligible (badge and action share the same rule).
+    if (!isReadyForJobCreation(r)) { toast.error('Requisition must be fully approved and not already converted to a job posting'); return; }
     // Route to the NEW simplified create-job wizard in Recruitment. The wizard
     // reads ?fromRequisition=<id>, loads the requisition and auto-fills the
     // form (title, department, openings, type, experience, salary, skills).
@@ -660,7 +692,7 @@ function RequisitionsInner() {
       );
     }
 
-    if (isHr && r.approvalStatus === 'budget_approved') {
+    if (isHr && isReadyForJobCreation(r)) {
       buttons.push(
         <button key="create_job" onClick={() => handleCreateJobPosting(r)} className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-600 px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700">
           <FiPlus className="h-4 w-4" />Create Job Posting
@@ -756,7 +788,7 @@ function RequisitionsInner() {
       return actions;
     }
 
-    if (isHr && r.approvalStatus === 'budget_approved') {
+    if (isHr && isReadyForJobCreation(r)) {
       actions.push(
         <button key="create_job" onClick={() => handleCreateJobPosting(r)} className="inline-flex items-center gap-2 rounded-lg bg-green-600 px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-green-700">
           <FiPlus className="h-4 w-4" />Create Job Posting
@@ -1132,10 +1164,10 @@ function RequisitionsInner() {
                 const selected = selectedRequisition?.id === r.id;
                 return <div role="button" tabIndex={0} key={r.id} onClick={() => handleView(r.id)} onKeyDown={(e) => { if (e.key === 'Enter') handleView(r.id); }} className={`grid min-h-[46px] w-full cursor-pointer ${activeTab === 'approvals' ? 'grid-cols-[100px_minmax(0,1fr)_40px_80px_140px_170px]' : 'grid-cols-[100px_minmax(0,1fr)_40px_80px_140px]'} items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-left transition ${selected ? 'border-green-500 bg-green-50/60 shadow-sm' : 'border-thb-border bg-white hover:border-green-300 hover:bg-slate-50'}`}>
                   <span className="break-all text-xs font-bold text-slate-900" title={r.requisitionId || '—'}>{r.requisitionId || '—'}</span>
-                  <span className="min-w-0" title={`${r.designation?.title || r.positionTitle || 'Position not specified'} — ${r.department?.name || 'Department not specified'}`}><span className="block break-words text-xs font-bold text-slate-900">{r.designation?.title || r.positionTitle || 'Position not specified'}</span><span className="block break-words text-xs text-slate-500">{r.department?.name || 'Department not specified'}</span></span>
+                  <span className="min-w-0" title={`${r.designation?.title || r.positionTitle || 'Position not specified'} — ${r.department?.name || 'Department not specified'}`}><span className="block break-words text-xs font-bold text-slate-900">{r.designation?.title || r.positionTitle || 'Position not specified'}</span><span className="block break-words text-xs text-slate-500">{r.department?.name || 'Department not specified'}</span><span className="block break-words text-[10px] font-medium text-slate-400">Requested by: <span className="text-slate-600">{r.managerName || '—'}</span></span></span>
                   <span className="text-center text-xs font-bold tabular-nums text-slate-900">{r.numberOfOpenings}</span>
                   <span className="flex justify-center"><span className={`${getPriorityBadge(r.priority)} justify-center`}><span className="capitalize">{r.priority}</span></span></span>
-                  <span className="flex flex-col items-center justify-center gap-0.5"><span className={`${getApprovalBadge(r.approvalStatus)} justify-center whitespace-nowrap`}>{getApprovalLabel(r.approvalStatus)}</span>{r.approvalStatus === 'returned' && r.rejectionReason && <span className="max-w-[135px] truncate text-[10px] font-medium text-red-600" title={r.rejectionReason}>Returned: {r.rejectionReason}</span>}</span>
+                  <span className="flex flex-col items-center justify-center gap-0.5"><span className={`${getApprovalBadge(r.approvalStatus)} justify-center whitespace-nowrap`}>{getApprovalLabel(r.approvalStatus)}</span>{r.approvalStatus === 'returned' && r.rejectionReason && <span className="max-w-[135px] truncate text-[10px] font-medium text-red-600" title={r.rejectionReason}>Returned: {r.rejectionReason}</span>}{isReadyForJobCreation(r) && <span className={READY_BADGE_CLS}>Ready for Job Creation</span>}</span>
                   {activeTab === 'approvals' && <div className="flex flex-wrap items-center justify-center gap-1" onClick={(e) => e.stopPropagation()}>{getApprovalButtons(r)}</div>}
                 </div>;
               })}
@@ -1172,10 +1204,16 @@ function RequisitionsInner() {
                     <div className="min-w-0">
                       <p className="text-xs font-bold text-slate-900">{r.requisitionId || 'REQUISITION'}</p>
                       <h2 className="break-words text-2xl font-bold tracking-tight text-slate-900">{r.designation?.title || r.positionTitle || 'Position not specified'}</h2>
-                      <p className="mt-px text-xs text-slate-500">{r.department?.name || 'Department not specified'}</p>
+                      {/* Req-4: Department + Requested By — the saved department
+                          and the actual requesting user, exactly as stored. */}
+                      <p className="mt-px text-xs text-slate-500"><span className="font-semibold text-slate-600">Department:</span> {r.department?.name || 'Department not specified'}</p>
+                      <p className="mt-px text-xs text-slate-500"><span className="font-semibold text-slate-600">Requested by:</span> {r.managerName || '—'}</p>
                     </div>
                   </div>
-                  <span className="shrink-0"><span className="inline-flex items-center rounded-md bg-red-100 px-2 py-0.5 text-xs font-bold text-red-600"><span className="capitalize">{r.priority}</span> Priority</span></span>
+                  <div className="flex shrink-0 flex-col items-end gap-1.5">
+                    <span><span className="inline-flex items-center rounded-md bg-red-100 px-2 py-0.5 text-xs font-bold text-red-600"><span className="capitalize">{r.priority}</span> Priority</span></span>
+                    {isReadyForJobCreation(r) && <span className={READY_BADGE_CLS}><FiBriefcase className="h-3 w-3" />Ready for Job Creation</span>}
+                  </div>
                 </div>
 
                 {/* Return reason banner: the requester must see WHY the
@@ -1251,8 +1289,35 @@ function RequisitionsInner() {
                   </div>
                 )}
 
-                {/* Approval history */}
-                {approvalHistory.length > 0 && !showFullDetails && <details className="group mt-2.5 rounded-lg border border-thb-border bg-slate-50"><summary className="flex cursor-pointer list-none items-center justify-between px-2.5 py-1.5 text-xs font-semibold text-slate-700"><span>Approval history ({approvalHistory.length})</span><span className="text-slate-400 transition group-open:rotate-90">›</span></summary><div className="space-y-1.5 border-t border-thb-border p-2">{approvalHistory.map((h) => <div key={h.id} className="rounded-md border border-slate-100 bg-white p-2 text-xs"><p className="text-slate-700">{h.details}</p><p className="mt-px text-slate-400">{new Date(h.createdAt).toLocaleString('en-IN')}</p></div>)}</div></details>}
+                {/* Req-1: Requisition history / audit log — real recorded events
+                    only (AuditLog): created, submitted, resubmitted, tier
+                    approvals, approved, rejected, returned (with reason),
+                    edited, and the job-posting conversion. Each entry shows
+                    the action label, the person who performed it, the
+                    date/time and the reason/note. */}
+                {approvalHistory.length > 0 && (
+                  <details className="group mt-2.5 rounded-lg border border-thb-border bg-slate-50" open>
+                    <summary className="flex cursor-pointer list-none items-center justify-between px-2.5 py-1.5 text-xs font-semibold text-slate-700">
+                      <span>Requisition History ({approvalHistory.length})</span>
+                      <span className="text-slate-400 transition group-open:rotate-90">›</span>
+                    </summary>
+                    <div className="space-y-1.5 border-t border-thb-border p-2">
+                      {approvalHistory.map((h) => {
+                        const ev = historyEventIcon(h.action);
+                        return (
+                          <div key={h.id} className="flex items-start gap-2 rounded-md border border-slate-100 bg-white p-2 text-xs">
+                            <span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${ev.cls}`}>{ev.icon}</span>
+                            <div className="min-w-0 flex-1">
+                              <p className="font-semibold text-slate-800">{h.label || h.details}</p>
+                              {h.note && <p className="mt-0.5 break-words text-slate-600">Reason/Note: {h.note}</p>}
+                              <p className="mt-0.5 text-slate-400">By <span className="font-medium text-slate-500">{h.actorName || h.user?.name || h.user?.email || 'System'}</span> · {new Date(h.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</p>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </details>
+                )}
 
                 {/* Actions */}
                 <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2.5">
@@ -1287,6 +1352,7 @@ function RequisitionsInner() {
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 <div><span className="text-xs font-medium text-thb-text-secondary">Req ID</span><p className="text-sm font-medium text-thb-text-primary mt-0.5">{item.requisitionId || '—'}</p></div>
                 <div><span className="text-xs font-medium text-thb-text-secondary">Department</span><p className="text-sm font-medium text-thb-text-primary mt-0.5">{item.department?.name || '—'}</p></div>
+                <div><span className="text-xs font-medium text-thb-text-secondary">Requested By</span><p className="text-sm font-medium text-thb-text-primary mt-0.5">{item.managerName || '—'}</p></div>
                 <div><span className="text-xs font-medium text-thb-text-secondary">Designation</span><p className="text-sm font-medium text-thb-text-primary mt-0.5">{item.designation?.title || '—'}</p></div>
                 <div><span className="text-xs font-medium text-thb-text-secondary">Position Type</span><p className="text-sm font-medium text-thb-text-primary mt-0.5 capitalize">{item.positionType || '—'}</p></div>
                 <div><span className="text-xs font-medium text-thb-text-secondary">Openings</span><p className="text-sm font-medium text-thb-text-primary mt-0.5">{item.numberOfOpenings}</p></div>
@@ -1307,7 +1373,7 @@ function RequisitionsInner() {
                     {approvalHistory.map((h) => (
                       <div key={h.id} className="text-xs flex items-start gap-2 p-2 rounded-lg bg-slate-50">
                         <span className="text-thb-text-muted whitespace-nowrap">{new Date(h.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</span>
-                        <span className="text-thb-text-secondary flex-1">{h.details}</span>
+                        <span className="text-thb-text-secondary flex-1"><span className="font-semibold text-thb-text-primary">{h.label || h.details}</span>{h.actorName ? ` — ${h.actorName}` : ''}{h.note ? ` — ${h.note}` : ''}</span>
                       </div>
                     ))}
                   </div>

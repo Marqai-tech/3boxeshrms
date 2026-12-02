@@ -156,6 +156,55 @@ function parseSalaryBudget(raw: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+// ─── Per-requisition history (audit trail) ───
+// The history is the generic AuditLog filtered to module 'requisitions' +
+// rows whose details mention the requisition's business id (REQ-xxxx). Every
+// workflow action writes a DISTINCT action name (POST create/draft, PATCH
+// submit/resubmit/approve/reject/return/edit, DELETE, and the job-posting
+// conversion from /api/recruitment) so the panel shows real events with the
+// actor (resolved below) and the AuditLog createdAt timestamp. Nothing here
+// is hardcoded or mocked — entries only exist if the server recorded them.
+const REQUISITION_EVENT_LABELS: Record<string, string> = {
+  CREATE_REQUISITION: 'Requisition created & submitted for review',
+  CREATE_REQUISITION_DRAFT: 'Requisition saved as draft',
+  REQUISITION_SUBMITTED: 'Submitted for review',
+  REQUISITION_RESUBMITTED: 'Resubmitted after changes',
+  REQUISITION_TIER_APPROVED: 'Approved (tier)',
+  REQUISITION_APPROVED: 'Approved',
+  REQUISITION_REJECTED: 'Rejected',
+  REQUISITION_RETURNED: 'Returned for changes',
+  REQUISITION_EDITED: 'Requisition edited',
+  REQUISITION_JOB_POSTING_CREATED: 'Job posting created from requisition',
+  UPDATE_REQUISITION: 'Requisition edited',
+  DELETE_REQUISITION: 'Requisition deleted',
+  REQUISITION_APPROVAL: 'Approval action',
+};
+
+function humanizeAuditAction(action: string): string {
+  return String(action || '').toLowerCase().replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+// Details are free text ("SUBMIT requisition REQ-0001 — submit: reason") —
+// extract the human note (reason/comments) for the history panel. Legacy
+// formats and plain text both degrade gracefully.
+function parseRequisitionHistoryNote(details: unknown): string {
+  const raw = typeof details === 'string' ? details : '';
+  if (!raw) return '';
+  if (raw.trim().startsWith('{')) {
+    try {
+      const obj = JSON.parse(raw) as Record<string, unknown>;
+      return String(obj?.note || obj?.reason || obj?.comments || '');
+    } catch { /* fall through to text parsing */ }
+  }
+  const m = raw.match(/^([A-Za-z_ ]+)\s+requisition\s+\S+\s*(?:—|-|:)?\s*(.*)$/);
+  if (m && m[2]) {
+    const tail = m[2].trim();
+    // The tail often just repeats the action name (e.g. "submit") — drop it.
+    if (tail && !/^[a-z_]+$/i.test(tail)) return tail;
+  }
+  return '';
+}
+
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -216,16 +265,45 @@ export async function GET(
         const sh = (await db.$queryRawUnsafe(`SELECT "id", "name", "startTime", "endTime" FROM "Shift" WHERE "id" = $1 LIMIT 1`, shiftIdVal) as any[])[0];
         if (sh) (requisition as any).shift = sh;
       }
+      // Requested By (Req-4): resolve the hiring manager's display name for
+      // the detail header — same annotation the list GET performs.
+      const mgrIdVal = (requisition as any).hiringManagerId;
+      if (mgrIdVal) {
+        const mgr = (await db.$queryRawUnsafe(`SELECT "name" FROM "User" WHERE "id" = $1 LIMIT 1`, mgrIdVal) as any[])[0];
+        if (mgr) (requisition as any).managerName = mgr.name || null;
+      }
     } catch { /* best-effort annotation */ }
 
-    // Task 164: also fetch approval history from AuditLog
+    // Task 164 + Req-1: fetch the per-requisition history from AuditLog and
+    // ENRICH it — stable event label, actor display name (User lookup) and
+    // the reason/note where one was recorded. The UI history panel renders
+    // exactly these entries; nothing is hardcoded.
     let approvalHistory: any[] = [];
     try {
-      approvalHistory = await db.auditLog.findMany({
+      const rows = await db.auditLog.findMany({
         where: { module: 'requisitions', details: { contains: requisition.requisitionId || '' } },
         orderBy: { createdAt: 'desc' },
-        take: 20,
+        take: 50,
+      }).catch(async () => {
+        return await db.$queryRawUnsafe(
+          `SELECT * FROM "AuditLog" WHERE "module" = 'requisitions' AND "details" LIKE $1 ORDER BY "createdAt" DESC LIMIT 50`,
+          `%${requisition.requisitionId || ''}%`,
+        ) as any[];
       }) as any[];
+      const actorIds = Array.from(new Set(rows.map((r: any) => r.userId).filter(Boolean))) as string[];
+      const actorRows = actorIds.length > 0
+        ? await db.user.findMany({ where: { id: { in: actorIds } }, select: { id: true, name: true, email: true } }).catch(() => [])
+        : [];
+      const actorNameById = new Map<string, string>(actorRows.map((u: any) => [u.id, u.name || u.email || 'Unknown user']));
+      approvalHistory = rows.map((r: any) => ({
+        id: r.id,
+        action: r.action,
+        label: REQUISITION_EVENT_LABELS[r.action] || humanizeAuditAction(r.action),
+        actorName: (r.userId && actorNameById.get(r.userId)) || 'System',
+        createdAt: r.createdAt,
+        note: parseRequisitionHistoryNote(r.details),
+        details: r.details,
+      }));
     } catch {}
 
     // NEW-8/NEW-9: expose the next pending approval tier + whether the current
@@ -614,13 +692,35 @@ export async function PATCH(
     });
 
     // ─── Audit log + approval history ───
-    const actionLabel = action ? ` — ${action}${comments ? `: ${comments}` : ''}` : '';
+    // One DISTINCT event per workflow action so the per-requisition history
+    // shows exactly what happened (submitted / resubmitted / tier approved /
+    // fully approved / rejected / returned / edited) with the actor
+    // (AuditLog.userId → User) and timestamp (AuditLog.createdAt), plus the
+    // mandatory reason where one was required.
+    const prevApprovalStatus = existing.approvalStatus;
+    let auditAction = 'UPDATE_REQUISITION';
+    let auditNote = '';
+    if (action === 'submit') {
+      auditAction = prevApprovalStatus === 'returned' ? 'REQUISITION_RESUBMITTED' : 'REQUISITION_SUBMITTED';
+    } else if (action === 'approve' || action === 'hr_approve' || action === 'finance_approve') {
+      auditAction = updateData.approvalStatus === 'budget_approved' ? 'REQUISITION_APPROVED' : 'REQUISITION_TIER_APPROVED';
+      const doneTier = updateData.approvalStatus ? (STATUS_TO_TIER_INDEX[String(updateData.approvalStatus)] ?? 0) : 0;
+      auditNote = doneTier > 0 ? `Tier ${doneTier} of ${effectiveTotalTiers} approved` : '';
+    } else if (action === 'reject' || action === 'hr_reject' || action === 'finance_reject') {
+      auditAction = 'REQUISITION_REJECTED';
+      auditNote = String(updateData.rejectionReason || comments || '');
+    } else if (action === 'return') {
+      auditAction = 'REQUISITION_RETURNED';
+      auditNote = String(updateData.rejectionReason || comments || '');
+    } else if (Object.keys(updateData).length > 0) {
+      auditAction = 'REQUISITION_EDITED';
+    }
     await db.auditLog.create({
       data: {
         userId: decoded.userId as string,
-        action: action ? 'REQUISITION_APPROVAL' : 'UPDATE_REQUISITION',
+        action: auditAction,
         module: 'requisitions',
-        details: `${action ? action.toUpperCase() : 'Updated'} requisition ${existing.requisitionId}${actionLabel}`,
+        details: `${REQUISITION_EVENT_LABELS[auditAction] || humanizeAuditAction(auditAction)} — requisition ${existing.requisitionId}${auditNote ? ` — ${auditNote}` : ''}`,
       },
     }).catch(() => null);
 

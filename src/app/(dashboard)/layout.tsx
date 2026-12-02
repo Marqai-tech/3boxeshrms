@@ -18,12 +18,13 @@ import OnboardingWalkthrough from '@/components/OnboardingWalkthrough';
 import SafeRender from '@/components/SafeRender';
 import { useSessionTimeout } from '@/hooks/useSessionTimeout';
 import { canRoleAccessModule, canSeeAllEmployees, homeHrefForRole, isSelfServicePathAllowed, isSelfServiceRole, LEGACY_ROLE_MAP, navRoleOrLeastPrivilege } from '@/lib/roleAccess';
+import { canAccessRecruitmentTab, matchRecruitmentTab, RECRUITMENT_TABS } from '@/lib/recruitment-tabs';
 import toast from 'react-hot-toast';
 import { loggedInPhotoUrl } from '@/lib/profile-photo';
 import {
   FiUsers, FiBriefcase, FiClock, FiMenu,
   FiCpu, FiGrid, FiBell, FiUser,
-  FiCalendar, FiMoreHorizontal,
+  FiCalendar, FiMoreHorizontal, FiShield,
 } from 'react-icons/fi';
 
 // PICKER_ROUTES now imported from navData
@@ -183,6 +184,31 @@ export default function DashboardLayout({
     }
   }, [user?.role, pathname, searchParams, router, isLoading]);
 
+  // ─── Req-5: direct-URL guard for Recruitment tabs ───
+  // Hiding a sidebar link is not sufficient: entering a restricted tab URL
+  // directly must be denied too. The same tab matcher drives the sidebar and
+  // this guard, so both always agree. While permissions are still loading we
+  // hold the decision (avoids false denies on first paint).
+  const rbacPermissions = useAuthStore((s) => s.permissions);
+  const permissionsLoaded = useAuthStore((s) => s.permissionsLoaded);
+  const [recruitmentTabDenied, setRecruitmentTabDenied] = useState<string | null>(null);
+  useEffect(() => {
+    if (isLoading || !user?.role || !pathname) return;
+    const search = searchParams?.toString() || '';
+    const tabKey = matchRecruitmentTab(pathname, search);
+    if (!tabKey) {
+      setRecruitmentTabDenied(null);
+      return;
+    }
+    const legacyAllowed = canRoleAccessModule(userRole, 'recruitment');
+    const allowed = canAccessRecruitmentTab(
+      tabKey,
+      { permissions: rbacPermissions, user, permissionsLoaded },
+      legacyAllowed,
+    );
+    setRecruitmentTabDenied(allowed ? null : tabKey);
+  }, [user, userRole, pathname, searchParams, rbacPermissions, permissionsLoaded, isLoading]);
+
   // ─── Chunk-loading error auto-recovery ───
   // When Vercel deploys a new build, old browser tabs try to load JavaScript
   // chunks that no longer exist → "Failed to load chunk" error.
@@ -265,6 +291,34 @@ export default function DashboardLayout({
   }
 
   if (!isAuthenticated) return null;
+
+  // ─── Req-5: direct-URL denial for restricted Recruitment tabs ───
+  // A restricted tab renders an explicit Access Restricted panel (never a
+  // silent blank page). Sidebar-hidden + URL-denied are enforced together.
+  if (recruitmentTabDenied) {
+    const deniedLabel = RECRUITMENT_TABS.find((t) => t.key === recruitmentTabDenied)?.label || 'this Recruitment tab';
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-thb-background px-4">
+        <div className="max-w-md w-full rounded-2xl border border-slate-200 bg-white shadow-lg p-8 text-center">
+          <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-red-50 text-red-500">
+            <FiShield className="h-7 w-7" />
+          </span>
+          <h1 className="mt-4 text-xl font-bold text-slate-900">Access Restricted</h1>
+          <p className="mt-2 text-sm text-slate-600">
+            Your role does not have the <span className="font-semibold text-slate-900">{deniedLabel}</span> Recruitment tab enabled.
+            Ask an administrator to grant it under Role &amp; Permissions → Recruitment Tabs if you need access.
+          </p>
+          <button
+            type="button"
+            onClick={() => router.push('/dashboard')}
+            className="mt-6 inline-flex items-center justify-center rounded-lg bg-green-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-green-700"
+          >
+            Back to Dashboard
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   const getInitials = (name: string) => name.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2);
   const photoUrl = loggedInPhotoUrl(user);

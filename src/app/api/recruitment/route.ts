@@ -6,7 +6,13 @@ import { isTestPlatformHost } from '@/lib/tenant-filter';
 import { validateEmail, validatePhone } from '@/lib/validators';
 import { isSuperAdminWithoutScope } from '@/lib/superAdminGuard';
 import { resolveRecruitmentConfig } from '@/lib/recruitment-workflow';
-import { ensureJobApprovalColumns, submitJobForApproval } from '@/lib/job-approval';
+import { ensureJobApprovalColumns, releaseLegacyPendingApprovals } from '@/lib/job-approval';
+
+// Release postings stranded by the removed job-posting approval flow once per
+// process (idempotent SQL — a no-op when no rows are stuck in pending_approval).
+function releaseStrandedPendingPostings(db: Record<string, any>): void {
+  releaseLegacyPendingApprovals(db).catch(() => null);
+}
 
 function corsHeaders() {
   return {
@@ -95,6 +101,7 @@ export async function GET(request: Request) {
       where: { status: 'open', closingDate: { lte: new Date() }, ...tenantWhere(decodedRec, request) },
       data: { status: 'closed' },
     }).catch(() => null);
+    releaseStrandedPendingPostings(db);
 
     const { searchParams } = new URL(request.url);
     const page = parseInt(searchParams.get('page') || '1');
@@ -528,12 +535,14 @@ export async function POST(request: Request) {
       // ── Inheritance: requisition is the source of truth ──
       if (reqRow.departmentId) departmentId = reqRow.departmentId; // department auto-map
       if (!title && reqRow.positionTitle) title = reqRow.positionTitle;
+      if (!position && reqRow.positionTitle) position = reqRow.positionTitle;
       if (!description && (reqRow.reason || reqRow.positionTitle)) description = reqRow.reason || `Open position: ${reqRow.positionTitle}`;
       if (!experience && reqRow.experienceRequired) experience = reqRow.experienceRequired;
       if (!requirements && reqRow.skillsRequired) requirements = reqRow.skillsRequired;
       if (!salary && reqRow.salaryBudget != null && reqRow.salaryBudget !== '') salary = String(reqRow.salaryBudget);
       if (!vacancies && reqRow.numberOfOpenings) vacancies = reqRow.numberOfOpenings;
       if (!type && reqRow.employmentType) type = reqRow.employmentType;
+      if (!closingDate && reqRow.expectedJoiningDate) closingDate = reqRow.expectedJoiningDate;
       if (!interviewPlan && reqRow.interviewPlan) interviewPlan = reqRow.interviewPlan;
     }
 
@@ -581,21 +590,16 @@ export async function POST(request: Request) {
       await db.$executeRawUnsafe(`ALTER TABLE "JobPosting" ADD COLUMN IF NOT EXISTS "hiringTeam" TEXT`);
     } catch { /* already exists */ }
     await ensureJobApprovalColumns(db);
+    // Release postings stranded by the REMOVED job-posting approval flow —
+    // a posting created from an approved requisition uses the requisition's
+    // approval as its authorization and no longer waits on a second sign-off.
+    await releaseLegacyPendingApprovals(db);
 
-    // ─── Dynamic job approval flow ───
-    // Jobs go through the tenant-configured approval chain (Recruitment →
-    // Workflow Configuration → Job Approval) before going live. Drafts ('on_hold') skip
-    // approval until they are activated (setting status to 'open' from the
-    // list or the form re-routes them into the approval chain).
+    // ─── Job-posting approval flow REMOVED (2026-12) ───
+    // Postings publish directly at the requested status ('open' or the
+    // on_hold draft). The requisition→posting gate above (budget_approved)
+    // remains the single authorization point for requisition-driven posts.
     const requestedStatus = typeof status === 'string' && status ? status : 'open';
-    let jobConfig: import('@/lib/recruitment-workflow').JobApprovalWorkflowConfig | null = null;
-    try {
-      jobConfig = await (async () => {
-        const mod = await import('@/lib/recruitment-workflow');
-        return await mod.resolveJobApprovalConfig(db, decodedRec.tenantId as string, null);
-      })();
-    } catch { jobConfig = null; }
-    const approvalApplies = !!jobConfig && jobConfig.enabled !== false && Array.isArray(jobConfig.tiers) && jobConfig.tiers.length > 0 && requestedStatus !== 'on_hold';
 
     const jobPosting = await db.jobPosting.create({
       data: {
@@ -612,9 +616,9 @@ export async function POST(request: Request) {
         vacancies: vacancies || 1,
         interviewPlan: normalizedInterviewPlan,
         hiringTeam: hiringTeam ? (typeof hiringTeam === 'string' ? hiringTeam : JSON.stringify(hiringTeam)) : null,
-        status: approvalApplies ? 'pending_approval' : requestedStatus,
-        jobApprovalStatus: approvalApplies ? 'pending' : null,
-        jobApprovalChain: approvalApplies ? JSON.stringify(jobConfig!.tiers.map((t, i) => ({ ...t, tier: i + 1 }))) : null,
+        status: requestedStatus,
+        jobApprovalStatus: null,
+        jobApprovalChain: null,
       },
       include: {
         department: {
@@ -622,16 +626,6 @@ export async function POST(request: Request) {
         },
       },
     });
-
-    // Notify Tier 1 approvers that a job is waiting for them
-    if (approvalApplies && jobConfig) {
-      await submitJobForApproval(
-        db,
-        decodedRec.tenantId as string,
-        { id: (jobPosting as any).id, title, departmentId },
-        jobConfig,
-      ).catch(() => null);
-    }
 
     // Link the approved requisition back to the new posting (non-fatal).
     // status → 'in_progress' marks it as converted so the "From Requisition"
@@ -642,6 +636,20 @@ export async function POST(request: Request) {
           `UPDATE "Requisition" SET "jobPostingId" = $1, "status" = 'in_progress', "updatedAt" = NOW() WHERE "id" = $2`,
           (jobPosting as any).id, requisitionId,
         );
+      } catch { /* non-fatal */ }
+      // Requisition history: record the conversion as a real event so the
+      // per-requisition history panel shows "Job posting created" with the
+      // actor and timestamp (module 'requisitions' + requisitionId in details
+      // keeps the existing history query compatible).
+      try {
+        await db.auditLog.create({
+          data: {
+            userId: decoded.userId as string,
+            action: 'REQUISITION_JOB_POSTING_CREATED',
+            module: 'requisitions',
+            details: `Job posting "${title}" created from requisition ${reqRow?.requisitionId || requisitionId}`,
+          },
+        });
       } catch { /* non-fatal */ }
     }
 
@@ -670,7 +678,7 @@ export async function POST(request: Request) {
         userId: decoded.userId as string,
         action: 'CREATE_JOB_POSTING',
         module: 'recruitment',
-        details: `Created job posting: ${title}`,
+        details: `Created job posting: ${title}${reqRow?.requisitionId ? ` (from requisition ${reqRow.requisitionId})` : ''}`,
       },
     }).catch(() => null);
 

@@ -239,10 +239,13 @@ export const DEFAULT_REQUISITION_CONFIG: RequisitionWorkflowConfig = {
   allowManagerSubmit: false,
 };
 
-// Default job approval chain: HR first, then a Tenant/Admin check — mirrors
-// the two-level requisition flow but with business-appropriate approvers.
+// Default job approval chain — DISABLED (2026-12): job postings no longer go
+// through a second approval. A posting created from an approved requisition
+// uses the requisition's approval as its authorization; manual postings are
+// published directly by HR. Kept for backwards compatibility with the
+// workflow-config reader, but `enabled: false` so nothing routes into it.
 export const DEFAULT_JOB_CONFIG: JobApprovalWorkflowConfig = {
-  enabled: true,
+  enabled: false,
   tiers: [
     { tier: 1, approverType: 'hr_admin', label: 'HR Approval' },
     { tier: 2, approverType: 'tenant_admin', label: 'Admin Approval' },

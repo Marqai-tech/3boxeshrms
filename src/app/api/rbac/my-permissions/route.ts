@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getDb, getPlatformDb } from '@/lib/tenant-db';
 import { resolveAuthenticatedUser } from '@/lib/auth-resolve';
+import { ensureRecruitmentTabPermissions, resolveUserRecruitmentTabAccess } from '@/lib/recruitment-tabs';
 
 function corsHeaders() {
   return {
@@ -179,6 +180,32 @@ export async function GET(request: Request) {
           }
           permissionsMap[moduleKey][action] = true;
         }
+      }
+    }
+
+    // ─── Req-5: per-role Recruitment TAB permissions ───
+    // Make sure the tab permission rows exist (grandfathering admin/HR roles)
+    // and resolve STRICT mode: when any of the user's roles has explicit tab
+    // rows, only the CHECKED tabs are accessible — surfaced to the client via
+    // `_strictTabs` plus one boolean per `tab:<key>` action under 'recruitment'.
+    await ensureRecruitmentTabPermissions(db);
+    const tabRoleIds: string[] = roleAssignments.map((a) => a.role.id);
+    // Include the legacy system role id when the user fell back to it above.
+    if (roleAssignments.length === 0 && roles.length > 0) {
+      try {
+        const legacyRoleRow = await db.role.findFirst({
+          where: { key: user.role, OR: [{ tenantId: user.tenantId }, { tenantId: null }] },
+          select: { id: true },
+        }).catch(() => null);
+        if (legacyRoleRow?.id) tabRoleIds.push(legacyRoleRow.id);
+      } catch { /* best-effort */ }
+    }
+    const tabAccess = await resolveUserRecruitmentTabAccess(db, tabRoleIds);
+    if (tabAccess.strict) {
+      if (!permissionsMap['recruitment']) permissionsMap['recruitment'] = {};
+      permissionsMap['recruitment']['_strictTabs'] = true;
+      for (const tabAction of tabAccess.grantedActions) {
+        permissionsMap['recruitment'][tabAction] = true;
       }
     }
 

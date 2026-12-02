@@ -26,6 +26,7 @@ import {
 export type { JobApprovalWorkflowConfig };
 
 let columnsEnsured = false;
+let legacyReleased = false;
 
 /** Runtime additive-column guard (Postgres only — cheap IF NOT EXISTS). */
 export async function ensureJobApprovalColumns(db: Record<string, any>): Promise<void> {
@@ -44,6 +45,30 @@ export async function ensureJobApprovalColumns(db: Record<string, any>): Promise
     }
   }
   columnsEnsured = true;
+}
+
+/**
+ * One-time release of postings stranded by the REMOVED job-posting approval
+ * flow (2026-12: job postings created from an approved requisition no longer
+ * go through a second approval — the requisition's approval is their
+ * authorization). Rows stuck in 'pending_approval' would otherwise sit in a
+ * queue that no longer exists, so they are released as live/open postings.
+ * Cheap and idempotent: a no-op when no rows match.
+ */
+export async function releaseLegacyPendingApprovals(db: Record<string, any>): Promise<void> {
+  if (legacyReleased) return;
+  legacyReleased = true;
+  try {
+    await db.$executeRawUnsafe(
+      `UPDATE "JobPosting"
+          SET "status" = 'open',
+              "jobApprovalStatus" = 'approved',
+              "jobApprovedAt" = COALESCE("jobApprovedAt", NOW())
+        WHERE "status" = 'pending_approval'`,
+    );
+  } catch {
+    /* non-fatal — columns may not exist on an old tenant */
+  }
 }
 
 /** Resolve the job's hiring manager (first hiring_manager in the team JSON). */

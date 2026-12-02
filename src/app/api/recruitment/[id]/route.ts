@@ -3,8 +3,7 @@ import { getDb, getPlatformDb } from '@/lib/tenant-db';
 import { verifyToken, getTokenFromHeaders } from '@/lib/auth';
 import { isTestPlatformHost } from '@/lib/tenant-filter';
 import { sendConfiguredEmail } from '@/lib/configured-email';
-import { resolveJobApprovalConfig } from '@/lib/recruitment-workflow';
-import { ensureJobApprovalColumns, submitJobForApproval } from '@/lib/job-approval';
+import { releaseLegacyPendingApprovals } from '@/lib/job-approval';
 
 function corsHeaders() {
   return {
@@ -224,47 +223,15 @@ export async function PUT(
       updateData.hiringTeam = hiringTeam ? (typeof hiringTeam === 'string' ? hiringTeam : JSON.stringify(hiringTeam)) : null;
     }
 
-    // ─── Edit lock (mirrors the requisition rule) ───
-    // Once a posting is submitted it is FROZEN: only drafts ('on_hold') and
-    // postings RETURNED for correction may be edited. Everything else
-    // (pending / tier states / approved / rejected) is locked — edit access
-    // returns only when an approver returns the posting for correction.
-    const jasLock = String(existing.jobApprovalStatus || '');
-    const isEditableJob = String(existing.status) === 'on_hold' || jasLock === 'returned';
-    if (!isEditableJob) {
-      return NextResponse.json(
-        { error: 'This job posting was submitted for approval and is locked — it can be edited only after it is returned for correction.' },
-        { status: 403, headers: corsHeaders() }
-      );
-    }
+    // ─── Edit lock REMOVED (2026-12) ───
+    // The lock existed only for the job-posting approval flow, which has been
+    // removed: a posting created from an approved requisition is authorized by
+    // that requisition's approval, and HR edits publish directly. All postings
+    // are editable by authorized roles again (same rule as requisitions).
 
-    // ─── Approval routing on save ───
-    // Saving an edit to a returned posting (or publishing a draft as open)
-    // routes it through the tenant-configured approval chain: status →
-    // 'pending_approval', the configured chain is re-frozen and Tier 1 is
-    // notified. The requester sees this as "Resubmit for Approval" when the
-    // posting was returned for correction. Saving back to 'on_hold' and
-    // closing/filling transitions skip the chain.
-    let resubmittedForApproval = false;
-    const effectiveStatus = updateData.status !== undefined ? String(updateData.status) : existing.status;
-    const holdsAsDraft = effectiveStatus === 'on_hold';
-    const leavesPipeline = ['closed', 'filled'].includes(effectiveStatus);
-    if (!holdsAsDraft && !leavesPipeline && jasLock !== 'approved') {
-      await ensureJobApprovalColumns(db);
-      const jobConfig = await resolveJobApprovalConfig(db, decodedRec.tenantId as string, null).catch(() => null);
-      const approvalApplies = !!jobConfig && jobConfig.enabled !== false && Array.isArray(jobConfig.tiers) && jobConfig.tiers.length > 0;
-      if (approvalApplies && jobConfig) {
-        const approvalData = await submitJobForApproval(
-          db,
-          decodedRec.tenantId as string,
-          { id: existing.id, title: String(updateData.title ?? existing.title), departmentId: (updateData.departmentId as string | undefined) ?? existing.departmentId },
-          jobConfig,
-        );
-        Object.assign(updateData, approvalData);
-        updateData.status = 'pending_approval';
-        resubmittedForApproval = true;
-      }
-    }
+    // ─── Approval routing on save REMOVED ───
+    // Saving an edit no longer re-enters any approval chain — the update is
+    // applied exactly as submitted (draft stays draft, open publishes).
 
     // Runtime column safety: hiringTeam is a new additive column; create it
     // if the tenant DB hasn't been schema-synced yet (P2022 guard).
@@ -285,16 +252,14 @@ export async function PUT(
     await db.auditLog.create({
       data: {
         userId: decoded.userId as string,
-        action: resubmittedForApproval ? 'RESUBMIT_JOB_POSTING' : 'UPDATE_JOB_POSTING',
+        action: 'UPDATE_JOB_POSTING',
         module: 'recruitment',
-        details: resubmittedForApproval
-          ? `Job posting "${jobPosting.title}" resubmitted for approval after edits`
-          : `Updated job posting: ${jobPosting.title}`,
+        details: `Updated job posting: ${jobPosting.title}`,
       },
     }).catch(() => null);
 
     return NextResponse.json(
-      { jobPosting, resubmitted: resubmittedForApproval },
+      { jobPosting, resubmitted: false },
       { headers: corsHeaders() }
     );
   } catch (error) {
@@ -341,24 +306,10 @@ export async function PATCH(
       const updateData: Record<string, unknown> = {};
       if (status !== undefined) updateData.status = status;
 
-      // ─── Dynamic job approval guard ───
-      // Setting a job to 'open' (publishing / activating a draft / re-submitting
-      // a rejected posting) must go through the tenant-configured approval
-      // chain unless the posting already completed it.
-      if (status === 'open' && (jobPosting as any).jobApprovalStatus !== 'approved') {
-        await ensureJobApprovalColumns(db);
-        const jobConfig = await resolveJobApprovalConfig(db, decodedRec.tenantId as string, null).catch(() => null);
-        const approvalApplies = !!jobConfig && jobConfig.enabled !== false && Array.isArray(jobConfig.tiers) && jobConfig.tiers.length > 0;
-        if (approvalApplies) {
-          const approvalData = await submitJobForApproval(
-            db,
-            decodedRec.tenantId as string,
-            { id: jobPosting.id, title: jobPosting.title, departmentId: jobPosting.departmentId },
-            jobConfig!,
-          );
-          Object.assign(updateData, approvalData);
-        }
-      }
+      // Publishing ('open') is direct now — the job-posting approval flow was
+      // removed (2026-12). The requisition→posting gate (budget_approved) in
+      // the POST handler remains the only approval-related check.
+      releaseLegacyPendingApprovals(db).catch(() => null);
 
       const updated = await db.jobPosting.update({
         where: { id },

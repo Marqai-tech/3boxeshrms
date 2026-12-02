@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getDb, getPlatformDb } from '@/lib/tenant-db';
 import { resolveAuthenticatedUser } from '@/lib/auth-resolve';
+import { ensureRecruitmentTabPermissions } from '@/lib/recruitment-tabs';
 
 function corsHeaders() {
   return {
@@ -49,7 +50,12 @@ export async function GET(
       );
     }
 
-    // Get role permissions with module info
+    // Get role permissions with module info.
+    // Req-5: make sure the per-tab Recruitment permissions exist (and the
+    // admin/HR roles are grandfathered) BEFORE reading, so the matrix always
+    // shows the Recruitment Tabs checkboxes. Idempotent + best-effort.
+    await ensureRecruitmentTabPermissions(db);
+
     const rolePermissions = await db.rolePermission.findMany({
       where: { roleId },
       include: {
@@ -253,7 +259,10 @@ export async function PUT(
       );
     }
 
-    // Use a transaction to atomically replace all permissions
+    // Use a transaction to atomically replace all permissions.
+    // Req-5: ensure the tab permission rows exist first so an administrator
+    // saving Recruitment Tab checkboxes (tab:* permissions) always validates.
+    await ensureRecruitmentTabPermissions(db);
     await db.$transaction(async (tx) => {
       // Delete all existing role permissions
       await tx.rolePermission.deleteMany({

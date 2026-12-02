@@ -39,7 +39,7 @@ const TABS: { key: WfType; label: string; hint: string }[] = [
   { key: 'preboarding', label: 'Preboarding Stages', hint: 'Offer acceptance → Day 1 stage machine' },
   { key: 'onboarding', label: 'Onboarding Checklist', hint: 'Tasks auto-generated when a candidate converts' },
   { key: 'requisition', label: 'Requisition Approval', hint: 'Configurable approval chain (Manager → HR → Finance → …)' },
-  { key: 'job', label: 'Job Approval', hint: 'Approval chain a job posting must clear before it goes live' },
+  { key: 'job', label: 'Job Approval', hint: 'Removed — job postings publish directly; requisition approval is their authorization' },
   { key: 'offer', label: 'Offer Approvals & Rules', hint: 'Dynamic offer approval levels + offer rules — change anytime' },
   { key: 'interview-panel', label: 'Interview Panel', hint: 'Mark employees as interviewers — they see the "My Interviews" tab' },
 ];
@@ -789,75 +789,22 @@ export default function WorkflowConfigPage() {
             </div>
           )}
 
-          {/* ═══════════ JOB APPROVAL ═══════════ */}
-          {activeTab === 'job' && jobCfg && (
+          {/* ═══════════ JOB APPROVAL — REMOVED ═══════════ */}
+          {activeTab === 'job' && (
             <div className="space-y-4">
               <div className="thb-card p-5">
-                <div className="flex items-center justify-between mb-1">
-                  <h2 className="text-sm font-bold text-thb-text-primary">Job Posting Approval Chain</h2>
-                  <button onClick={() => reset('job')} className="text-[11px] text-thb-text-muted hover:text-red-500 flex items-center gap-1"><FiRotateCcw className="w-3 h-3" /> Reset to defaults</button>
-                </div>
-                <p className="text-[11px] text-thb-text-muted mb-4">
-                  Define who must approve a job posting before it goes live. Tier 1 approves → Tier 2 approves → … → the posting is published. Add, remove, reorder and relabel tiers any time — the chain applies to every job submitted afterwards.
+                <h2 className="text-sm font-bold text-thb-text-primary mb-1">Job Posting Approval Chain — Removed</h2>
+                <p className="text-[11px] leading-5 text-thb-text-muted mb-3">
+                  The separate job-posting approval flow was removed (2026-12). A job posting created from an
+                  approved requisition uses the requisition&apos;s approval as its authorization — no second sign-off
+                  is requested. Manual postings created by HR publish directly at the chosen status (draft or live).
                 </p>
-                <label className="flex items-center gap-2 text-xs text-thb-text-secondary cursor-pointer mb-4">
-                  <input
-                    type="checkbox"
-                    checked={jobCfg.enabled !== false}
-                    onChange={(e) => setJobCfg({ ...jobCfg, enabled: e.target.checked })}
-                    className="accent-emerald-600"
-                  />
-                  Require approval before a job posting can be published
-                </label>
-                <div className="space-y-2">
-                  {jobCfg.tiers.map((t, i) => (
-                    <div key={i} className="flex flex-wrap items-center gap-2 rounded-lg border border-thb-border bg-white px-3 py-2">
-                      <span className="text-[11px] font-bold text-thb-text-muted w-12">Tier {i + 1}</span>
-                      <select
-                        value={t.approverType}
-                        onChange={(e) => { const next = [...jobCfg.tiers]; next[i] = { ...t, approverType: e.target.value }; setJobCfg({ ...jobCfg, tiers: next }); }}
-                        className="px-2.5 py-1.5 border border-thb-border rounded-lg text-xs bg-white"
-                        title="Who approves at this tier"
-                      >
-                        {APPROVER_TYPES.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}
-                      </select>
-                      {t.approverType === 'specific_user' && (
-                        <select
-                          value={t.approverUserId || ''}
-                          onChange={(e) => { const next = [...jobCfg.tiers]; next[i] = { ...t, approverUserId: e.target.value || null }; setJobCfg({ ...jobCfg, tiers: next }); }}
-                          className="px-2.5 py-1.5 border border-thb-border rounded-lg text-xs bg-white"
-                        >
-                          <option value="">Select approver…</option>
-                          {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-                        </select>
-                      )}
-                      <input
-                        value={t.label || ''}
-                        onChange={(e) => { const next = [...jobCfg.tiers]; next[i] = { ...t, label: e.target.value }; setJobCfg({ ...jobCfg, tiers: next }); }}
-                        placeholder="Label (e.g. HR Approval)"
-                        className="flex-1 min-w-[140px] px-2.5 py-1.5 border border-thb-border rounded-lg text-xs bg-white"
-                      />
-                      <div className="flex items-center gap-1 ml-auto">
-                        <button onClick={() => setJobCfg({ ...jobCfg, tiers: move(jobCfg.tiers, i, -1) })} className="p-1.5 rounded hover:bg-slate-200 text-thb-text-muted" title="Move up"><FiArrowUp className="w-3.5 h-3.5" /></button>
-                        <button onClick={() => setJobCfg({ ...jobCfg, tiers: move(jobCfg.tiers, i, 1) })} className="p-1.5 rounded hover:bg-slate-200 text-thb-text-muted" title="Move down"><FiArrowDown className="w-3.5 h-3.5" /></button>
-                        <button
-                          onClick={() => { if (jobCfg.tiers.length > 1) setJobCfg({ ...jobCfg, tiers: jobCfg.tiers.filter((_, j) => j !== i) }); }}
-                          disabled={jobCfg.tiers.length <= 1}
-                          className="p-1.5 rounded hover:bg-red-50 text-red-400 disabled:opacity-40 disabled:hover:bg-transparent"
-                          title="Remove tier"
-                        ><FiTrash2 className="w-3.5 h-3.5" /></button>
-                      </div>
-                    </div>
-                  ))}
-                  <button
-                    onClick={() => setJobCfg({ ...jobCfg, tiers: [...jobCfg.tiers, { tier: jobCfg.tiers.length + 1, approverType: 'hr_admin', approverUserId: null, label: '' }] })}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-thb-border text-xs text-thb-text-secondary hover:bg-slate-100"
-                  >
-                    <FiPlus className="w-3.5 h-3.5" /> Add approval tier
-                  </button>
+                <div className="rounded-lg border border-emerald-100 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+                  The only approval that still gates job creation is the <b>Requisition Approval Chain</b> —
+                  configure it under the <b>Requisition Approval</b> tab. A requisition must be fully approved
+                  (&quot;Ready for Job Creation&quot;) before a posting can be created from it.
                 </div>
               </div>
-              <SaveBar onSave={() => save('job')} saving={saving} />
             </div>
           )}
 

@@ -39,14 +39,13 @@ import {
   FiUserCheck,
   FiXCircle,
   FiClock,
-  FiAlertTriangle,
-  FiRotateCcw,
   FiCheck,
 } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 import { validateEmail, validatePhone, phoneInputFilter } from '@/lib/validators';
 import { useAuthStore } from '@/store/authStore';
 import { useCompanyContextStore } from '@/store/companyContextStore';
+import { canAccessRecruitmentTab } from '@/lib/recruitment-tabs';
 import {
   maskCandidateFields,
   buildPiiMaskTooltip,
@@ -155,25 +154,10 @@ function getJobStatusBadge(status: string) {
   return { className: map[status] || 'thb-badge thb-badge-info', label: labels[status] || status };
 }
 
-/* Approval badge for a job posting — mirrors the requisition approval
- * vocabulary: pending → tier_<n>_approved → approved | rejected | returned. */
-function getJobApprovalBadge(job: { status?: string | null; jobApprovalStatus?: string | null }) {
-  const s = String(job.jobApprovalStatus || '');
-  const tierMatch = s.match(/^tier_(\d+)_approved$/);
-  if (job.status !== 'pending_approval' && !['pending', 'returned', 'rejected', 'approved'].includes(s) && !tierMatch) return null;
-  if (s === 'returned') return { className: 'thb-badge thb-badge-error', label: 'Returned' };
-  if (s === 'rejected') return { className: 'thb-badge thb-badge-error', label: 'Rejected' };
-  if (s === 'approved') return { className: 'thb-badge thb-badge-success', label: 'Approved' };
-  if (tierMatch) return { className: 'thb-badge thb-badge-info', label: `Tier ${tierMatch[1]} approved` };
-  return { className: 'thb-badge thb-badge-warning', label: 'Pending Approval' };
-}
-
-/* Edit lock (mirrors the requisition rule): once a posting is submitted for
- * approval it is frozen — it can only be edited when the approver RETURNS it
- * for correction (or while it is still a draft saved as on_hold). */
-function canEditJob(job: { status?: string | null; jobApprovalStatus?: string | null }) {
-  return job.status === 'on_hold' || job.jobApprovalStatus === 'returned';
-}
+/* Job-posting approval flow REMOVED (2026-12): postings created from an
+ * approved requisition are authorized by that requisition, and HR publishes
+ * postings directly. The old approval badge helpers and edit locks are gone —
+ * rows render the plain posting status badge. */
 
 function getAppStatusBadge(status: string) {
   const map: Record<string, string> = {
@@ -1165,7 +1149,7 @@ function ApprovedRequisitionsPanel({ requisitions, loading, onConvert, onRefresh
                     <h3 className="truncate text-sm font-bold text-thb-text-primary">{role}</h3>
                     <p className="truncate text-xs text-thb-text-muted">{req.department?.name || 'Department'}{req.designation?.title ? ` · ${req.designation.title}` : ''}</p>
                   </div>
-                  <span className="shrink-0 rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-200">Approved</span>
+                  <span className="shrink-0 rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-200">Ready for Job Creation</span>
                 </div>
                 <div className="flex flex-wrap gap-1.5 text-[10px] font-semibold">
                   <span className="rounded-full bg-slate-100 px-2 py-1 text-slate-700">{req.numberOfOpenings} opening(s)</span>
@@ -1224,22 +1208,24 @@ export default function RecruitmentPage() {
   // - If ?single=X is set → render ONLY that tab.
   // - Else (Recruitment sidebar, default) → render jobs + analytics (candidates is hidden,
   //   it's now reached via the dedicated "Find Candidates" sidebar item).
+  // Req-5: tabs the user's role has no Recruitment-tab checkbox for are hidden
+  // here too (jobs → create_jobs, candidates → find_candidates, analytics →
+  // recruitment_dashboard), matching the sidebar and the URL guard.
+  const tabPermissions = useAuthStore((state) => state.permissions);
+  const permissionsLoaded = useAuthStore((state) => state.permissionsLoaded);
   const visibleTabs: Array<{ key: 'jobs' | 'candidates' | 'analytics'; label: string; icon: typeof FiBriefcase }> = useMemo(() => {
-    if (urlSingle === 'jobs') {
-      return [{ key: 'jobs', label: 'Jobs', icon: FiBriefcase }];
-    }
-    if (urlSingle === 'candidates') {
-      return [{ key: 'candidates', label: 'Candidates', icon: FiUsers }];
-    }
-    if (urlSingle === 'analytics') {
-      return [{ key: 'analytics', label: 'Analytics', icon: FiBarChart2 }];
-    }
+    const tabAllowed = (tabKey: string) => canAccessRecruitmentTab(tabKey, { permissions: tabPermissions, user, permissionsLoaded }, true);
+    const base: Array<{ key: 'jobs' | 'candidates' | 'analytics'; label: string; icon: typeof FiBriefcase }> = [];
+    if (urlSingle === 'jobs') return [{ key: 'jobs', label: 'Jobs', icon: FiBriefcase }];
+    if (urlSingle === 'candidates') return [{ key: 'candidates', label: 'Candidates', icon: FiUsers }];
+    if (urlSingle === 'analytics') return [{ key: 'analytics', label: 'Analytics', icon: FiBarChart2 }];
     // Default (Recruitment sidebar item): jobs + analytics only (no candidates)
-    return [
-      { key: 'jobs', label: 'Jobs', icon: FiBriefcase },
-      { key: 'analytics', label: 'Analytics', icon: FiBarChart2 },
-    ];
-  }, [urlSingle]);
+    if (tabAllowed('create_jobs')) base.push({ key: 'jobs', label: 'Jobs', icon: FiBriefcase });
+    if (tabAllowed('find_candidates')) base.push({ key: 'candidates', label: 'Candidates', icon: FiUsers });
+    if (tabAllowed('recruitment_dashboard')) base.push({ key: 'analytics', label: 'Analytics', icon: FiBarChart2 });
+    if (base.length === 0) base.push({ key: 'analytics', label: 'Analytics', icon: FiBarChart2 });
+    return base;
+  }, [urlSingle, tabPermissions, user, permissionsLoaded]);
   const [jobPostings, setJobPostings] = useState<JobPosting[]>([]);
   const [applications, setApplications] = useState<JobApplication[]>([]);
   const [loading, setLoading] = useState(true);
@@ -1280,16 +1266,7 @@ export default function RecruitmentPage() {
   const [skillInput, setSkillInput] = useState('');
   // Full-screen candidate-view preview opened from step 4 ("Apply Now (Preview)").
   const [showJobPreview, setShowJobPreview] = useState(false);
-  // ─── Job posting approval (mirrors the requisition approval flow) ───
-  // GET /api/recruitment/job-approval returns the approver queue with a
-  // per-row canApprove flag; it drives the inline Approve / Reject /
-  // Return for Changes buttons on pending postings.
-  const [jobApprovalQueue, setJobApprovalQueue] = useState<Array<{ id: string; canApprove: boolean; jobApprovalStatus: string; currentTier: { label?: string; approverType?: string; index: number; total: number } | null }>>([]);
-  const [jobActionBusy, setJobActionBusy] = useState(false);
-  // Approval context of the posting open in the edit form — when it was
-  // returned for correction the form shows the reason banner and
-  // "Resubmit for Approval" (same UX as the requisition return flow).
-  const [editingJobApproval, setEditingJobApproval] = useState<{ status: string | null; remarks: string | null }>({ status: null, remarks: null });
+  // (Job-posting approval queue removed — postings publish directly.)
 
   const parseSkillsFromRequirements = (requirements: string): { skills: string[]; rest: string } => {
     const lines = String(requirements || '').split('\n');
@@ -1634,11 +1611,6 @@ export default function RecruitmentPage() {
       if (jobsRes.status === 'fulfilled' && jobsRes.value.ok) {
         const data = await jobsRes.value.json();
         setJobPostings(data.jobPostings || []);
-        // Approver queue for job postings (who can Approve / Reject / Return).
-        fetch('/api/recruitment/job-approval', { headers })
-          .then(r => (r.ok ? r.json() : null))
-          .then(j => setJobApprovalQueue(Array.isArray(j?.pending) ? j.pending : []))
-          .catch(() => setJobApprovalQueue([]));
         // NOTE: departments are NOT derived from job postings here — the
         // department dropdowns (Create Job wizard + page filter) load from
         // company master data in the dedicated effect below, exactly like
@@ -1805,17 +1777,9 @@ export default function RecruitmentPage() {
 
   /* Open Job Form - Edit */
   const handleOpenEditJobForm = (job: JobPosting) => {
-    // Edit lock (mirrors requisitions): submitted postings are frozen until
-    // an approver returns them for correction; drafts (on_hold) stay editable.
-    if (!canEditJob(job)) {
-      toast.error('This posting was submitted for approval and is locked — it can be edited only after it is returned for correction.');
-      return;
-    }
+    // (Edit lock removed with the job-posting approval flow — all postings
+    // are editable by authorized roles again.)
     setEditingJobId(job.id);
-    // Resubmission context: if the posting was returned for correction, the
-    // form shows the approver's reason banner and "Resubmit for Approval" —
-    // same UX as the requisition return flow.
-    setEditingJobApproval({ status: job.jobApprovalStatus || null, remarks: job.jobApprovalRemarks || null });
     // "Key Skills:" chips were stored as the first requirements line — parse
     // them back into the chip editor and keep the remainder as requirements.
     const parsedSkills = parseSkillsFromRequirements(job.requirements || '');
@@ -1909,7 +1873,6 @@ export default function RecruitmentPage() {
     setJobSkills([]);
     setSkillInput('');
     setShowJobPreview(false);
-    setEditingJobApproval({ status: null, remarks: null });
   };
 
   const goToNextJobStep = () => {
@@ -1956,12 +1919,7 @@ export default function RecruitmentPage() {
           body: JSON.stringify(payload),
         });
         if (!res.ok) { const d = await res.json(); throw new Error(d.error || 'Failed'); }
-        const saved = await res.json().catch(() => null);
-        // Editing a returned/rejected/pending posting resubmits it into the
-        // approval chain (API guard) — surface that to the requester.
-        toast.success(saved?.resubmitted
-          ? 'Job posting resubmitted for approval'
-          : (statusOverride === 'on_hold' ? 'Job saved for later' : 'Job posting updated successfully'));
+        toast.success(statusOverride === 'on_hold' ? 'Job saved for later' : 'Job posting updated successfully');
       } else {
         const res = await fetch('/api/recruitment', {
           method: 'POST',
@@ -1999,42 +1957,9 @@ export default function RecruitmentPage() {
     }
   };
 
-  /* Approve / Reject / Return a job posting at its current approval tier —
-   * same interaction as the requisition approval actions (prompt for the
-   * mandatory reason on reject/return). */
-  const handleJobApprovalAction = async (jobId: string, action: 'approve' | 'reject' | 'return') => {
-    let remarks = '';
-    if (action === 'reject') {
-      remarks = window.prompt('Rejection reason (required):') || '';
-      if (!remarks.trim()) { toast.error('Rejection reason is required'); return; }
-    } else if (action === 'return') {
-      remarks = window.prompt('Reason for returning (required):') || '';
-      if (!remarks.trim()) { toast.error('Reason is required'); return; }
-    }
-    try {
-      setJobActionBusy(true);
-      const res = await fetch('/api/recruitment/job-approval', {
-        method: 'POST',
-        headers: getAuthHeaders(),
-        body: JSON.stringify({ jobId, action, remarks: remarks.trim() || undefined }),
-      });
-      if (!res.ok) { const d = await res.json(); throw new Error(d.error || 'Failed'); }
-      const approvalToasts: Record<string, string> = {
-        approve: 'Job posting approved',
-        reject: 'Job posting rejected',
-        return: 'Job posting returned to the requester with your reason',
-      };
-      toast.success(approvalToasts[action] || `Job posting ${action}`);
-      fetchData();
-    } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : 'Action failed');
-    } finally {
-      setJobActionBusy(false);
-    }
-  };
-
-  /* Row-level approval lookup: can the signed-in user act on this posting? */
-  const jobApprovalRow = (jobId: string) => jobApprovalQueue.find(x => x.id === jobId) || null;
+  /* (Job-posting approve/reject/return handlers removed with the approval
+   * flow — postings publish directly; the requisition approval is the only
+   * authorization step.) */
 
   /* Open Application Form */
   const handleOpenApplyForm = (jobId: string) => {
@@ -2309,9 +2234,9 @@ export default function RecruitmentPage() {
             <div className="flex items-start justify-between gap-4">
               <div>
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <h2 className="text-2xl font-bold tracking-tight text-slate-950">{editingJobId ? (editingJobApproval.status === 'returned' ? 'Resubmit Job Posting' : 'Edit Job Posting') : 'Create Job Posting'}</h2>
+                  <h2 className="text-2xl font-bold tracking-tight text-slate-950">{editingJobId ? 'Edit Job Posting' : 'Create Job Posting'}</h2>
                   {editingJobId && (
-                    <span className="inline-flex h-6 items-center gap-1 rounded-md bg-green-100 px-2 text-xs font-bold text-green-700"><FiFileText className="h-3 w-3" />{editingJobApproval.status === 'returned' ? 'Resubmission' : 'Editing'}</span>
+                    <span className="inline-flex h-6 items-center gap-1 rounded-md bg-green-100 px-2 text-xs font-bold text-green-700"><FiFileText className="h-3 w-3" />Editing</span>
                   )}
                 </div>
                 <p className="mt-1 text-sm text-slate-500">Complete the posting details and review exactly what candidates will see.</p>
@@ -2320,20 +2245,6 @@ export default function RecruitmentPage() {
                 <FiX className="w-5 h-5" />
               </button>
             </div>
-            {/* Return reason banner: when an approver returned this posting the
-                requester must see WHY before they fix and resubmit — mirrors the
-                requisition return flow. */}
-            {editingJobId && editingJobApproval.status === 'returned' && (
-              <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 shadow-sm">
-                <div className="flex items-start gap-2">
-                  <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-red-100 text-red-600"><FiAlertTriangle className="h-3.5 w-3.5" /></span>
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-red-700">This job posting was returned for correction — please update it and resubmit.</p>
-                    <p className="mt-0.5 break-words text-xs text-red-600"><span className="font-semibold">Approver’s reason:</span> {editingJobApproval.remarks || 'No reason was provided.'}</p>
-                  </div>
-                </div>
-              </div>
-            )}
             {jobRequisitionId && !editingJobId && (
               <div className="mt-3 flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
                 <FiCheckCircle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -2436,7 +2347,7 @@ export default function RecruitmentPage() {
             <button onClick={handleCancelJobForm} className="px-4 py-2.5 rounded-lg border border-thb-border text-sm font-medium text-thb-text-secondary hover:bg-slate-50 transition-colors">Cancel</button>
             {jobFormStep > 1 && <button type="button" onClick={() => setJobFormStep((step) => Math.max(1, step - 1))} className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">Back</button>}
             <button type="button" onClick={() => handleSaveJob('on_hold')} disabled={submittingJob} className="rounded-lg border border-emerald-300 px-4 py-2.5 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50">Save as Draft</button>
-            {jobFormStep < 5 ? <button type="button" onClick={goToNextJobStep} className="rounded-lg bg-emerald-600 px-6 py-2.5 text-sm font-bold text-white shadow-sm shadow-emerald-500/25 hover:bg-emerald-700">Continue</button> : <button type="button" onClick={() => handleSaveJob()} disabled={submittingJob} className="rounded-lg bg-emerald-600 px-6 py-2.5 text-sm font-bold text-white shadow-sm shadow-emerald-500/25 hover:bg-emerald-700 disabled:opacity-50">{submittingJob ? 'Publishing...' : editingJobId ? (editingJobApproval.status === 'returned' ? 'Resubmit for Approval' : 'Update & Publish') : 'Publish Job'}</button>}
+            {jobFormStep < 5 ? <button type="button" onClick={goToNextJobStep} className="rounded-lg bg-emerald-600 px-6 py-2.5 text-sm font-bold text-white shadow-sm shadow-emerald-500/25 hover:bg-emerald-700">Continue</button> : <button type="button" onClick={() => handleSaveJob()} disabled={submittingJob} className="rounded-lg bg-emerald-600 px-6 py-2.5 text-sm font-bold text-white shadow-sm shadow-emerald-500/25 hover:bg-emerald-700 disabled:opacity-50">{submittingJob ? 'Publishing...' : editingJobId ? 'Update & Publish' : 'Publish Job'}</button>}
           </div>
         </div>
       )}
@@ -2760,15 +2671,7 @@ export default function RecruitmentPage() {
                                           <FiMapPin className="w-2.5 h-2.5" />{job.location}
                                         </span>
                                       )}
-                                      {job.status === 'pending_approval' && (
-                                        <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
-                                          <FiClock className="w-2.5 h-2.5" />Awaiting approval
-                                        </span>
-                                      )}
                                     </div>
-                                    {job.jobApprovalStatus === 'returned' && job.jobApprovalRemarks && (
-                                      <span className="mt-1 block max-w-[280px] truncate text-[10px] font-medium text-red-600" title={job.jobApprovalRemarks}>Returned: {job.jobApprovalRemarks}</span>
-                                    )}
                                   </div>
                                 </td>
                                 <td className="px-5 py-4">
@@ -2786,28 +2689,10 @@ export default function RecruitmentPage() {
                                   <span className="text-sm text-thb-text-secondary">{formatDate(job.postedDate)}</span>
                                 </td>
                                 <td className="px-5 py-4">
-                                  {(() => {
-                                    const approvalBadge = getJobApprovalBadge(job);
-                                    return approvalBadge
-                                      ? <span className={approvalBadge.className} title={job.jobApprovalRemarks || undefined}>{approvalBadge.label}</span>
-                                      : <span className={badge.className}>{badge.label}</span>;
-                                  })()}
+                                  <span className={badge.className}>{badge.label}</span>
                                 </td>
                                 <td className="px-5 py-4">
                                   <div className="flex items-center justify-end gap-1">
-                                    {jobApprovalRow(job.id)?.canApprove && job.status === 'pending_approval' && (
-                                      <>
-                                        <button onClick={(e) => { e.stopPropagation(); handleJobApprovalAction(job.id, 'approve'); }} disabled={jobActionBusy} className="p-2 rounded-lg text-emerald-600 hover:bg-emerald-50 transition-colors disabled:opacity-50" title="Approve (current tier)">
-                                          <FiCheck className="w-4 h-4" />
-                                        </button>
-                                        <button onClick={(e) => { e.stopPropagation(); handleJobApprovalAction(job.id, 'reject'); }} disabled={jobActionBusy} className="p-2 rounded-lg text-red-600 hover:bg-red-50 transition-colors disabled:opacity-50" title="Reject">
-                                          <FiXCircle className="w-4 h-4" />
-                                        </button>
-                                        <button onClick={(e) => { e.stopPropagation(); handleJobApprovalAction(job.id, 'return'); }} disabled={jobActionBusy} className="p-2 rounded-lg text-amber-600 hover:bg-amber-50 transition-colors disabled:opacity-50" title="Return for Changes">
-                                          <FiRotateCcw className="w-4 h-4" />
-                                        </button>
-                                      </>
-                                    )}
                                     <Link
                                       href={`/recruitment/${job.id}`}
                                       className="p-2 rounded-lg text-thb-text-muted hover:text-teal-600 hover:bg-teal-50 transition-colors"
@@ -2817,15 +2702,9 @@ export default function RecruitmentPage() {
                                     </Link>
                                     {isAdmin && (
                                       <>
-                                        {canEditJob(job) ? (
-                                          <button onClick={() => handleOpenEditJobForm(job)} className="p-2 rounded-lg text-thb-text-muted hover:text-amber-600 hover:bg-amber-50 transition-colors" title="Edit">
-                                            <FiEdit2 className="w-4 h-4" />
-                                          </button>
-                                        ) : (
-                                          <span className="p-2 rounded-lg text-thb-text-muted/40 cursor-not-allowed" title="Locked — this posting was submitted for approval. Only returned postings (or drafts) can be edited.">
-                                            <FiLock className="w-4 h-4" />
-                                          </span>
-                                        )}
+                                        <button onClick={() => handleOpenEditJobForm(job)} className="p-2 rounded-lg text-thb-text-muted hover:text-amber-600 hover:bg-amber-50 transition-colors" title="Edit">
+                                          <FiEdit2 className="w-4 h-4" />
+                                        </button>
                                         <button onClick={() => setDeleteConfirmId(job.id)} className="p-2 rounded-lg text-thb-text-muted hover:text-red-600 hover:bg-red-50 transition-colors" title="Delete">
                                           <FiTrash2 className="w-4 h-4" />
                                         </button>
