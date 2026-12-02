@@ -70,19 +70,18 @@ export async function POST(req: NextRequest) {
       }, { headers: corsHeaders() });
     }
 
-    // Detect if this is an HR/admin query (e.g., "who took leave", "list of employees on leave")
-    const isAdminQuery = ADMIN_ROLES.includes(auth.role) && (
-      /who.*(took|on|has).*leave/i.test(message) ||
-      /list.*of.*employee/i.test(message) ||
-      /team.*leave/i.test(message) ||
-      /leave.*report/i.test(message) ||
-      /employee.*on.*leave/i.test(message) ||
-      /show.*all.*leave/i.test(message)
-    );
+    // Only admin/HR roles can access team-wide leave data.
+    // Employees asking these questions are told it's only available to HR.
+    const isAdmin = ADMIN_ROLES.includes(auth.role);
 
-    // Fetch leave context (include team data for HR/admin queries)
+    // SECURITY: Team leave data is ONLY included for admin/HR roles.
+    // Employees NEVER see other employees' leave records — regardless of
+    // what they ask. This prevents data leakage across the organisation.
+    const includeTeamData = isAdmin;
+
+    // Fetch leave context (team data only for admins/HR)
     const leaveData = await fetchLeaveContext(db, empCtx, {
-      includeTeamData: isAdminQuery || ADMIN_ROLES.includes(auth.role),
+      includeTeamData,
     });
 
     // Build the RAG context text
@@ -96,12 +95,14 @@ CRITICAL RULES:
 2. If the information is not in the context, say "I could not find that information in your leave configuration. Please contact HR for assistance."
 3. Respect multi-tenant isolation — never reference policies from other companies.
 4. For questions about leave balances, use the EXACT numbers from the context (Entitled, Used, Pending, Available).
-5. For questions about who took leave (HR/admin queries), use the Team Leave Summary section.
+5. For questions about who took leave (HR/admin queries), use the Team Leave Summary section IF it is present in the context.
 6. Be concise and helpful. Use bullet points for lists.
 7. If the employee asks about a leave type not listed in their applicable types, explain that it may not be mapped to them and suggest contacting HR.
 8. Do NOT perform calculations or validations — those are done by the HRMS backend. If asked "can I apply for X days", explain the policy rules but advise them to use the Apply Leave page which validates automatically.
 
-${empCtx.role === 'employee' ? `You are assisting an EMPLOYEE. Focus on their personal leave types, balances, and policies.` : `You are assisting an HR/ADMIN user. You can see team-wide leave data. Help them understand leave patterns, answer policy questions, and provide summaries.`}
+${isAdmin
+  ? `You are assisting an HR/ADMIN user. You can see team-wide leave data in the Team Leave Summary section. Help them understand leave patterns, answer policy questions, and provide summaries of who took leave.`
+  : `You are assisting an EMPLOYEE. You can ONLY see YOUR OWN leave types, balances, and policies. You do NOT have access to other employees' leave records. If the user asks "who took leave" or "team leave summary" or any question about OTHER employees' leave, respond: "This information is only available to HR and admin users. Please contact HR for team leave reports." Never share or reference any other employee's leave data.`}
 
 === HRMS CONTEXT (Live Data) ===
 ${contextText}
