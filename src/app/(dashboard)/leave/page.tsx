@@ -591,6 +591,8 @@ function LeaveStatusTable({
   const [acceptingId, setAcceptingId] = useState<string | null>(null);
   const [suggestFor, setSuggestFor] = useState<LeaveRequest | null>(null);
   const [cancelReqFor, setCancelReqFor] = useState<LeaveRequest | null>(null);
+  const [empPage, setEmpPage] = useState(1);
+  const EMP_PAGE_SIZE = 10;
 
   const counts = useMemo(() => {
     const c: Record<string, number> = { all: requests.length, pending: 0, approved: 0, rejected: 0, cancelled: 0, on_hold: 0, cancel_requested: 0 };
@@ -604,6 +606,9 @@ function LeaveStatusTable({
   const filtered = useMemo(() => (filterStatus === 'all' ? requests : requests.filter(r => r.status === filterStatus))
     .slice().sort((a, b) => new Date(b.createdAt || b.startDate).getTime() - new Date(a.createdAt || a.startDate).getTime()),
     [requests, filterStatus]);
+
+  const empTotalPages = Math.ceil(filtered.length / EMP_PAGE_SIZE);
+  const empPaginated = filtered.slice((empPage - 1) * EMP_PAGE_SIZE, empPage * EMP_PAGE_SIZE);
 
   const handleCancel = async (id: string) => {
     if (!confirm('Cancel this leave request? This cannot be undone.')) return;
@@ -711,13 +716,13 @@ function LeaveStatusTable({
                 <td className="px-3 py-3.5"><div className="h-5 w-16 bg-slate-200 rounded-full" /></td>
                 <td className="px-3 py-3.5"><div className="h-3 w-10 bg-slate-200 rounded ml-auto" /></td>
               </tr>
-            )) : filtered.length === 0 ? (
+            )) : empPaginated.length === 0 ? (
               <tr><td colSpan={7} className="px-4 py-12 text-center">
                 <FiCheck className="w-9 h-9 text-emerald-400 mx-auto mb-2" />
                 <p className="text-slate-500 font-medium">No {filterStatus !== 'all' ? filterStatus : ''} requests</p>
                 <p className="text-xs text-slate-400 mt-1">Apply for leave to get started.</p>
               </td></tr>
-            ) : filtered.map(lr => {
+            ) : empPaginated.map(lr => {
               const pill = getStatusPill(lr.status);
               const theme = getLeaveTheme(lr.leaveType?.code, lr.leaveType?.name);
               const hs = new Set(holidays.map(h => new Date(h.date).toISOString().split('T')[0]));
@@ -815,7 +820,19 @@ function LeaveStatusTable({
         </table>
       </div>
 
-      {/* Employee hold-response dialogs */}
+      {/* Employee table pagination */}
+      {empTotalPages > 1 && (
+        <div className="px-4 py-2.5 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+          <span>Showing {(empPage - 1) * EMP_PAGE_SIZE + 1}–{(empPage - 1) * EMP_PAGE_SIZE + empPaginated.length} of {filtered.length}</span>
+          <div className="flex items-center gap-1">
+            <button onClick={() => setEmpPage(1)} disabled={empPage === 1} className="px-2 py-1 rounded border border-slate-200 text-[10px] font-bold disabled:opacity-40 hover:bg-slate-50">First</button>
+            <button onClick={() => setEmpPage(p => Math.max(1, p - 1))} disabled={empPage === 1} className="px-2 py-1 rounded border border-slate-200 text-[10px] font-bold disabled:opacity-40 hover:bg-slate-50">‹ Prev</button>
+            <span className="px-2 font-bold text-slate-700">{empPage} / {empTotalPages}</span>
+            <button onClick={() => setEmpPage(p => Math.min(empTotalPages, p + 1))} disabled={empPage === empTotalPages} className="px-2 py-1 rounded border border-slate-200 text-[10px] font-bold disabled:opacity-40 hover:bg-slate-50">Next ›</button>
+            <button onClick={() => setEmpPage(empTotalPages)} disabled={empPage === empTotalPages} className="px-2 py-1 rounded border border-slate-200 text-[10px] font-bold disabled:opacity-40 hover:bg-slate-50">Last</button>
+          </div>
+        </div>
+      )}
       {suggestFor && <SuggestDatesModal req={suggestFor} onClose={() => setSuggestFor(null)} onDone={onCancelled} />}
       {cancelReqFor && <CancelRequestModal req={cancelReqFor} onClose={() => setCancelReqFor(null)} onDone={onCancelled} />}
     </div>
@@ -2091,6 +2108,8 @@ function TeamLeavesTable({ leaveRequests, leaveTypes }: { leaveRequests: any[]; 
   const [statusFilter, setStatusFilter] = useState<'all' | 'approved' | 'pending' | 'rejected' | 'cancelled'>('all');
   const [typeFilter, setTypeFilter] = useState('');
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 10;
 
   const counts = {
     all: leaveRequests.length,
@@ -2100,7 +2119,14 @@ function TeamLeavesTable({ leaveRequests, leaveTypes }: { leaveRequests: any[]; 
     cancelled: leaveRequests.filter(l => l.status === 'cancelled' || l.status === 'withdrawn').length,
   };
 
-  const filtered = leaveRequests.filter(l => {
+  // Sort newest first by createdAt
+  const sorted = [...leaveRequests].sort((a, b) => {
+    const da = new Date(a.createdAt || a.startDate || 0).getTime();
+    const db = new Date(b.createdAt || b.startDate || 0).getTime();
+    return db - da;
+  });
+
+  const filtered = sorted.filter(l => {
     if (statusFilter === 'all') {} else if (statusFilter === 'cancelled') { if (l.status !== 'cancelled' && l.status !== 'withdrawn') return false; }
     else if (l.status !== statusFilter) return false;
     if (typeFilter && l.leaveTypeId !== typeFilter) return false;
@@ -2113,6 +2139,9 @@ function TeamLeavesTable({ leaveRequests, leaveTypes }: { leaveRequests: any[]; 
     }
     return true;
   });
+
+  const totalPages = Math.ceil(filtered.length / PAGE_SIZE);
+  const paginated = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   const statusPill = (status: string) => {
     const map: Record<string, { bg: string; text: string; label: string }> = {
@@ -2185,9 +2214,9 @@ function TeamLeavesTable({ leaveRequests, leaveTypes }: { leaveRequests: any[]; 
             </tr>
           </thead>
           <tbody>
-            {filtered.length === 0 ? (
+            {paginated.length === 0 ? (
               <tr><td colSpan={8} className="px-4 py-10 text-center text-slate-400 text-sm">No leave requests found.</td></tr>
-            ) : filtered.map(l => (
+            ) : paginated.map(l => (
               <tr key={l.id} className="border-b border-slate-100 hover:bg-slate-50/40">
                 {/* Employee */}
                 <td className="px-4 py-3 whitespace-nowrap">
@@ -2224,9 +2253,18 @@ function TeamLeavesTable({ leaveRequests, leaveTypes }: { leaveRequests: any[]; 
         </table>
       </div>
 
-      {/* Footer count */}
-      <div className="px-5 py-2.5 border-t border-slate-100 text-[11px] text-slate-500">
-        Showing {filtered.length} of {leaveRequests.length} leave requests
+      {/* Pagination footer */}
+      <div className="px-5 py-2.5 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+        <span>Showing {paginated.length > 0 ? (page - 1) * PAGE_SIZE + 1 : 0}–{(page - 1) * PAGE_SIZE + paginated.length} of {filtered.length} leave requests</span>
+        {totalPages > 1 && (
+          <div className="flex items-center gap-1">
+            <button onClick={() => setPage(1)} disabled={page === 1} className="px-2 py-1 rounded border border-slate-200 text-[10px] font-bold disabled:opacity-40 hover:bg-slate-50">First</button>
+            <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1} className="px-2 py-1 rounded border border-slate-200 text-[10px] font-bold disabled:opacity-40 hover:bg-slate-50">‹ Prev</button>
+            <span className="px-2 font-bold text-slate-700">{page} / {totalPages}</span>
+            <button onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages} className="px-2 py-1 rounded border border-slate-200 text-[10px] font-bold disabled:opacity-40 hover:bg-slate-50">Next ›</button>
+            <button onClick={() => setPage(totalPages)} disabled={page === totalPages} className="px-2 py-1 rounded border border-slate-200 text-[10px] font-bold disabled:opacity-40 hover:bg-slate-50">Last</button>
+          </div>
+        )}
       </div>
     </div>
   );
