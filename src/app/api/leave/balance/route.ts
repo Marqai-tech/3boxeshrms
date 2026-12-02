@@ -200,6 +200,47 @@ export async function GET(request: Request) {
 
     const targetEmployee = await db.employee.findUnique({ where: { id: employeeId }, select: { id: true, companyId: true, employeeStatus: true, dateOfJoining: true, gender: true, employeeType: true, branchId: true, departmentId: true } });
     const isProbation = isProbationEmployee(targetEmployee?.employeeStatus, targetEmployee?.dateOfJoining);
+
+    // ─── BUG FIX (2026-12-01): Fetch the employee's directly-assigned policies
+    // (Employee.leavePolicyId / leavePolicyIds) so we can resolve leave types
+    // from them. This is the SAME source that /api/leave-types, the leave POST
+    // handler, and /api/leave/reports/balance all check — but this per-employee
+    // balance API was never updated. When an admin assigns a policy to an
+    // employee via the Leave Setup → Bulk Policy Mapping page (which sets
+    // Employee.leavePolicyId), and there are no LeaveTypePolicyMapping rows,
+    // this API returned empty → the HR Apply Leave page showed "No leave
+    // balances found for this employee" even though the employee HAD a policy.
+    let empDirectPolicyLtIds = new Set<string>();
+    try {
+      if (employeeId) {
+        const empRows: any[] = await db.$queryRawUnsafe(
+          `SELECT "leavePolicyIds", "leavePolicyId" FROM "Employee" WHERE "id" = $1`,
+          employeeId
+        );
+        if (empRows.length > 0) {
+          const safeJsonArray = (v: any): string[] => {
+            try { const a = typeof v === 'string' ? JSON.parse(v) : v; return Array.isArray(a) ? a : (v ? [v] : []); } catch { return v ? [v] : []; }
+          };
+          const empPolicyIds = safeJsonArray(empRows[0].leavePolicyIds || empRows[0].leavePolicyId);
+          for (const pid of empPolicyIds) {
+            try {
+              const polRows: any[] = await db.$queryRawUnsafe(
+                `SELECT id, title, status, "leaveTypeIds" FROM "Policy" WHERE "id" = $1`,
+                pid
+              );
+              if (polRows.length > 0 && polRows[0].status === 'active') {
+                for (const ltId of safeJsonArray(polRows[0].leaveTypeIds)) {
+                  empDirectPolicyLtIds.add(ltId);
+                }
+              }
+            } catch {}
+          }
+        }
+      }
+    } catch (e) {
+      console.warn('[leave/balance] Employee.leavePolicyId resolution failed (non-fatal):', e);
+    }
+
     const balances = await db.leaveBalance.findMany({
       where: { employeeId, year },
       include: {
@@ -434,6 +475,14 @@ export async function GET(request: Request) {
           for (const id of safeJsonArray(p.leaveTypeIds)) policyLtIds.add(id);
         }
 
+        // BUG FIX (2026-12-01): Also include leave types from the employee's
+        // DIRECTLY-ASSIGNED policies (Employee.leavePolicyId / leavePolicyIds).
+        // These were resolved earlier (empDirectPolicyLtIds) and represent
+        // policies explicitly mapped to this employee via the Bulk Policy
+        // Mapping page — they should ALWAYS be honoured regardless of the
+        // policy's "Applies to" scope filters.
+        for (const id of empDirectPolicyLtIds) policyLtIds.add(id);
+
         if (policyLtIds.size > 0) {
           // Fetch only the leave types that are in the employee's policies
           const ltIdArr = Array.from(policyLtIds);
@@ -454,6 +503,34 @@ export async function GET(request: Request) {
     }
 
     const existingLeaveTypeIds = new Set(result.map((b: any) => b.leaveTypeId));
+
+    // BUG FIX (2026-12-01): Merge in any leave types from the employee's
+    // DIRECTLY-ASSIGNED policies (Employee.leavePolicyId) that weren't already
+    // picked up by mapping enforcement or the scope-based policy fallback.
+    // This ensures directly-assigned policy leave types appear even when some
+    // leave types were found via mappings (the final fallback above only runs
+    // when NOTHING was found).
+    if (empDirectPolicyLtIds.size > 0) {
+      const existingActiveIds = new Set(activeLeaveTypes.map((lt: any) => lt.id));
+      const missingDirectIds = Array.from(empDirectPolicyLtIds).filter(id => !existingActiveIds.has(id) && !existingLeaveTypeIds.has(id));
+      if (missingDirectIds.length > 0) {
+        try {
+          const placeholders = missingDirectIds.map((_, i) => `$${i + 1}`).join(',');
+          const directTypes: any[] = await db.$queryRawUnsafe(
+            `SELECT id, name, code, "defaultDays", "probationRestricted" FROM "LeaveType"
+             WHERE id IN (${placeholders}) AND status = 'active'
+             ORDER BY "displayOrder" ASC NULLS LAST, name ASC`,
+            ...missingDirectIds
+          );
+          if (directTypes.length > 0) {
+            activeLeaveTypes = [...activeLeaveTypes, ...directTypes] as typeof activeLeaveTypes;
+          }
+        } catch (e) {
+          console.warn('[leave/balance] merge of directly-assigned policy leave types failed (non-fatal):', e);
+        }
+      }
+    }
+
     for (const leaveType of activeLeaveTypes) {
       if (existingLeaveTypeIds.has(leaveType.id)) continue;
       result.push({
