@@ -379,12 +379,12 @@ async function main() {
 
   // ── 8. SHIFTS ──
   const shifts = await Promise.all([
-    prisma.shift.create({ data: { name: 'General Shift', code: 'GS', startTime: '09:00', endTime: '18:00', companyId: tcg.id, status: 'active', graceMinutes: 15, isNight: false } }),
-    prisma.shift.create({ data: { name: 'Morning Shift', code: 'MS', startTime: '06:00', endTime: '14:00', companyId: tcg.id, status: 'active', graceMinutes: 10, isNight: false } }),
-    prisma.shift.create({ data: { name: 'Factory Shift A', code: 'FA', startTime: '07:00', endTime: '15:00', companyId: mpi.id, status: 'active', graceMinutes: 10, isNight: false } }),
-    prisma.shift.create({ data: { name: 'Factory Shift B', code: 'FB', startTime: '15:00', endTime: '23:00', companyId: mpi.id, status: 'active', graceMinutes: 10, isNight: true } }),
-    prisma.shift.create({ data: { name: 'Night Shift', code: 'NS', startTime: '22:00', endTime: '06:00', companyId: mpi.id, status: 'active', graceMinutes: 10, isNight: true } }),
-    prisma.shift.create({ data: { name: 'Lab Shift', code: 'LS', startTime: '08:00', endTime: '16:30', companyId: hfs.id, status: 'active', graceMinutes: 15, isNight: false } }),
+    prisma.shift.create({ data: { name: 'General Shift', code: 'GS', startTime: '09:00', endTime: '18:00', companyId: tcg.id, status: 'active', graceTime: 15, crossMidnight: false } }),
+    prisma.shift.create({ data: { name: 'Morning Shift', code: 'MS', startTime: '06:00', endTime: '14:00', companyId: tcg.id, status: 'active', graceTime: 10, crossMidnight: false } }),
+    prisma.shift.create({ data: { name: 'Factory Shift A', code: 'FA', startTime: '07:00', endTime: '15:00', companyId: mpi.id, status: 'active', graceTime: 10, crossMidnight: false } }),
+    prisma.shift.create({ data: { name: 'Factory Shift B', code: 'FB', startTime: '15:00', endTime: '23:00', companyId: mpi.id, status: 'active', graceTime: 10, crossMidnight: true } }),
+    prisma.shift.create({ data: { name: 'Night Shift', code: 'NS', startTime: '22:00', endTime: '06:00', companyId: mpi.id, status: 'active', graceTime: 10, crossMidnight: true } }),
+    prisma.shift.create({ data: { name: 'Lab Shift', code: 'LS', startTime: '08:00', endTime: '16:30', companyId: hfs.id, status: 'active', graceTime: 15, crossMidnight: false } }),
   ]);
   console.log(`  ✓ Created ${shifts.length} shifts`);
 
@@ -405,7 +405,7 @@ async function main() {
   for (const company of [tcg, mpi, hfs]) {
     for (const h of HOLIDAYS_DATA) {
       await prisma.holiday.create({
-        data: { name: h.name, date: h.date, type: h.type, companyId: company.id, status: 'active' },
+        data: { name: h.name, date: h.date, type: h.type, companyId: company.id },
       });
     }
   }

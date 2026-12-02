@@ -18,7 +18,8 @@
     "db:seed:all": "npx tsx prisma/seed.ts && npx tsx prisma/seed-payroll.ts",
     "db:reset": "prisma migrate reset --force",
     "db:setup": "prisma db push && npx tsx prisma/seed.ts && npx tsx prisma/seed-payroll.ts",
-    "db:setup:demo": "prisma db push && npx tsx prisma/seed-demo.ts"
+    "db:setup:demo": "prisma db push && npx tsx prisma/seed-demo.ts",
+    "test": "node --test src/lib/attendance-policy-wizard/model.test.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.7.1",

@@ -6773,6 +6773,49 @@ model AttendancePolicyRule {
   @@index([branchId])
 }
 
+// ── Attendance Policy Rules wizard (new policy-rules screen) ──
+// One row per immutable policy version: every save creates a new row with a
+// bumped version string; earlier versions are kept for audit and never
+// overwritten. companyId is a plain string (no FK) so no existing model is
+// touched; step configurations are stored as JSON strings, matching the
+// AttendanceWorkflowConfig house pattern.
+model AttendancePolicyVersion {
+  id            String   @id @default(cuid())
+  companyId     String
+
+  // Step 1 — Policy Information
+  policyCode    String   @default("") // e.g. APR-001 (auto-assigned when blank)
+  version       String   @default("v1") // v1, v2, ... immutable per row
+  name          String
+  policyStatus  String   @default("Active") // Active | Inactive
+  versionStatus String   @default("Active") // Active | Scheduled (future change)
+  effectiveFrom DateTime?
+  effectiveTo   DateTime? // null = open-ended
+  description   String?
+  documentName  String? // document metadata only (name + size)
+  documentSize  Int?
+
+  // Step 2 — applicability scope (JSON: companyId, locationId, employmentType,
+  // departmentId, gradeCategory, shiftId, employeeExceptionId; null = all/none)
+  scopeJson        String @default("{}")
+
+  // Steps 3-7 — configuration JSON per wizard step
+  graceLateJson    String @default("{}")
+  workingHoursJson String @default("{}")
+  overtimeJson     String @default("{}")
+  weekendJson      String @default("{}")
+  autoPresentJson  String @default("{}")
+
+  priority  Int      @default(0) // higher = more specific (resolution order)
+  status    String   @default("active") // active | inactive
+  createdBy String? // acting user id/email
+  createdAt DateTime @default(now())
+
+  @@unique([companyId, policyCode, version])
+  @@index([companyId, createdAt])
+  @@index([companyId, status])
+}
+
 // ── Leave Encashment Request (REQ-LVE-07) ──
 model LeaveEncashmentRequest {
   id          String   @id @default(cuid())
