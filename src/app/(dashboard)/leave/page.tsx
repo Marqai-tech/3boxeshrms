@@ -170,11 +170,11 @@ function LeavePageContent() {
   const selectedCompanyId = useCompanyContextStore(s => s.selectedCompanyId);
   const ownCompany = useCompanyContextStore(s => s.ownCompany);
 
-  // ─── Proxy status: non-managers see the Team tab ONLY if they are an
-  // active proxy (proxy delegation is enabled, within date range, AND
-  // the activation condition is met — approver on leave or SLA exceeded).
-  // When the proxy delegation is disabled, the proxy person loses the
-  // Team tab immediately. ───
+  // ─── Proxy status: fetched for ALL users (not just non-managers) so we
+  // can show WHY the Team tab is visible and detect when a manager is also
+  // an active proxy. Non-managers see the Team tab ONLY when this returns
+  // isActive: true. When the proxy delegation is disabled, the proxy person
+  // loses the Team tab immediately (on next fetch / page focus). ───
   const [proxyStatus, setProxyStatus] = useState<{
     isActive: boolean;
     delegations: Array<{
@@ -186,10 +186,11 @@ function LeavePageContent() {
     }>;
   }>({ isActive: false, delegations: [] });
 
+  // Fetch proxy status — runs for all users. Also re-fetches when the page
+  // regains focus (so toggling the proxy in another tab is reflected immediately).
   useEffect(() => {
-    if (isManager) return; // Managers/admins don't need the proxy check
     let cancelled = false;
-    (async () => {
+    const fetchProxyStatus = async () => {
       try {
         const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
         const r = await fetch('/api/leave/my-proxy-status', {
@@ -199,15 +200,27 @@ function LeavePageContent() {
         const d = await r.json();
         if (!cancelled) setProxyStatus(d);
       } catch { /* non-fatal */ }
-    })();
-    return () => { cancelled = true; };
-  }, [isManager]);
+    };
+    fetchProxyStatus();
+    // Re-fetch when the page regains focus (user switched back from the
+    // approval-workflows tab where they may have toggled the proxy)
+    const onFocus = () => fetchProxyStatus();
+    window.addEventListener('focus', onFocus);
+    return () => { cancelled = true; window.removeEventListener('focus', onFocus); };
+  }, []);
 
   // The Team tab is visible to managers/admins OR active proxies.
   // When proxyStatus.isActive is false (delegation disabled / expired /
   // approver not on leave / SLA not exceeded), the proxy person does NOT
-  // see the Team tab.
+  // see the Team tab. Managers always see it (for their own team).
   const canSeeTeamTab = isManager || proxyStatus.isActive;
+
+  // Determine WHY the Team tab is visible (for the indicator badge)
+  const teamTabReason: string | null = isManager
+    ? 'Manager'
+    : proxyStatus.isActive
+      ? `Proxy for ${proxyStatus.delegations.map(d => d.approverName).join(', ')}`
+      : null;
 
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
   const [allLeaveRequests, setAllLeaveRequests] = useState<LeaveRequest[]>([]); // team-wide (manager/admin)
@@ -509,6 +522,11 @@ function LeavePageContent() {
             </button>
             <button onClick={() => setActiveTab('team')} className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${activeTab === 'team' ? 'border-emerald-500 text-emerald-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
               <FiUsers className="w-4 h-4" /> Team {pendingCount > 0 && <span className="ml-1 px-1.5 py-0.5 bg-amber-100 text-amber-700 rounded-full text-[10px] font-bold">{pendingCount}</span>}
+              {teamTabReason && (
+                <span className={`ml-1 px-1.5 py-0.5 rounded-full text-[9px] font-semibold ${teamTabReason === 'Manager' ? 'bg-blue-50 text-blue-600 border border-blue-200' : 'bg-teal-50 text-teal-600 border border-teal-200'}`}>
+                  {teamTabReason}
+                </span>
+              )}
             </button>
             {isAdmin && (
               <button onClick={() => setActiveTab('admin')} className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${activeTab === 'admin' ? 'border-emerald-500 text-emerald-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
