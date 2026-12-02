@@ -499,23 +499,6 @@ function EmployeeView({
 }) {
   return (
     <>
-      {/* 5 balance cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3.5">
-        {loading && cardBalances.length === 0 ? (
-          Array.from({ length: 5 }).map((_, i) => <BalanceCardSkeleton key={i} />)
-        ) : cardBalances.length === 0 ? (
-          <div className="col-span-2 sm:col-span-3 xl:col-span-5 bg-white rounded-xl border border-slate-200 p-8 text-center">
-            <FiInbox className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-            <p className="text-sm font-medium text-slate-600">No leave balances configured</p>
-            <p className="text-xs text-slate-400 mt-1">Your leave balances will appear here once set up.</p>
-          </div>
-        ) : (
-          cardBalances.map(b => (
-            <BalanceCard key={b.id} balance={b} blocked={blocked} pending={pendingDaysFor(b.leaveType.id)} onApply={onApply} />
-          ))
-        )}
-      </div>
-
       {/* Two-column layout: left = tracker + table; right = summary + team + holidays */}
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)] gap-4 items-start">
         {/* Left column */}
