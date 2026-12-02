@@ -190,6 +190,55 @@ export async function PATCH(
     // Sanitize free-text comments to strip HTML/script content before persisting.
     const comments = sanitizeMultiLineText(body.comments, 2000);
 
+    // ─── PM026: Route to proxy action ───
+    // The ProxyManagementTab "Route" button sends { action: 'route_to_proxy',
+    // currentApproverId: proxyUserId } to re-assign a pending request to a
+    // specific proxy. This must be handled BEFORE the status validation below
+    // (which would reject it with "Valid status is required").
+    if (body.action === 'route_to_proxy' && body.currentApproverId) {
+      try {
+        // Verify the leave request exists and is pending
+        const lrRows: any[] = await db.$queryRawUnsafe(
+          `SELECT id, status, "currentApproverId" FROM "LeaveRequest" WHERE "id" = $1 LIMIT 1`,
+          id,
+        );
+        if (!lrRows[0]) {
+          return NextResponse.json({ error: 'Leave request not found' }, { status: 404, headers: corsHeaders() });
+        }
+        if (lrRows[0].status !== 'pending') {
+          return NextResponse.json({ error: 'Can only route pending requests' }, { status: 400, headers: corsHeaders() });
+        }
+        // Update the currentApproverId to the specified proxy userId
+        await db.$executeRawUnsafe(
+          `UPDATE "LeaveRequest" SET "currentApproverId" = $1, "currentApproverAssignedAt" = NOW(), "updatedAt" = NOW() WHERE "id" = $2`,
+          body.currentApproverId, id,
+        ).catch(async () => {
+          // currentApproverAssignedAt column might not exist — try without it
+          await db.$executeRawUnsafe(
+            `UPDATE "LeaveRequest" SET "currentApproverId" = $1, "updatedAt" = NOW() WHERE "id" = $2`,
+            body.currentApproverId, id,
+          );
+        });
+        // Audit log the routing
+        try {
+          await safeAuditLog(db, {
+            userId: scope.userId,
+            action: 'PROXY_ROUTE_REQUEST',
+            module: 'leave',
+            details: `Routed leave request ${id} to proxy user ${body.currentApproverId}`,
+          });
+        } catch {}
+        return NextResponse.json({
+          success: true,
+          message: 'Leave request routed to proxy',
+          currentApproverId: body.currentApproverId,
+        }, { headers: corsHeaders() });
+      } catch (routeErr: any) {
+        console.error('[leave PATCH route_to_proxy] Error:', routeErr);
+        return NextResponse.json({ error: 'Failed to route request' }, { status: 500, headers: corsHeaders() });
+      }
+    }
+
     // QA Spec Section 5: 'on_hold' is a new status. The approver puts the
     // request on hold with proposed dates (body.proposedHoldDates) and an
     // optional comment. The employee is notified and can accept or withdraw.

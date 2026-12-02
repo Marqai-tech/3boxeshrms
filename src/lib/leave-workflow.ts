@@ -176,11 +176,43 @@ export async function loadWorkflowConfig(
  *   - activationCondition is 'always' or 'on_leave' (with approver actually on leave)
  * Returns the proxy's userId, or null if no active proxy.
  */
-async function resolveProxyForApprover(
+/**
+ * Resolved proxy info — includes the proxy's userId plus all scope/limit
+ * fields needed by canUserApproveCurrentTier() to enforce:
+ *   - PM020: block self-approval (proxy is the leave requester)
+ *   - PM021: enforce scope (leaveTypeIds, branchIds, departmentIds, maxLeaveDays)
+ *   - PM025/PM028: enforce SLA + date-range expiry
+ *   - PM030: check proxy account is still active
+ */
+interface ResolvedProxy {
+  userId: string;
+  proxyEmployeeId: string;
+  maxLeaveDays: number;       // 0 = unlimited
+  leaveTypeIds: string[];     // empty = all leave types
+  branchIds: string[];        // empty = all branches
+  departmentIds: string[];    // empty = all departments
+  slaHours: number;           // 0 = no SLA limit
+  delegationId: string;
+}
+
+/**
+ * Resolve the active proxy for a given approver (by userId).
+ * Returns the proxy's userId + full scope info, or null if no active proxy.
+ *
+ * Enforces:
+ *   - PM015/PM030: proxy Employee.status must be 'active' (skip inactive proxies)
+ *   - PM016: tenantId filter (if provided)
+ *   - PM018/PM028: date-range enforcement (start ≤ today ≤ end)
+ *   - PM022: isEnabled must be true
+ *
+ * Returns the FIRST matching active proxy (there should typically be only one
+ * per approver at a time; if multiple exist, the first by startDate wins).
+ */
+async function resolveProxyForApproverDetailed(
   db: PrismaClient,
   approverUserId: string,
   tenantId?: string,
-): Promise<string | null> {
+): Promise<ResolvedProxy | null> {
   try {
     // Resolve the approver's Employee ID from their User ID
     const approverEmp = await db.employee.findFirst({
@@ -191,56 +223,89 @@ async function resolveProxyForApprover(
 
     const today = new Date().toISOString().slice(0, 10);
 
-    // Query LeaveProxyDelegation for active proxy assignments
+    // Query LeaveProxyDelegation for active proxy assignments — fetch ALL
+    // scope fields so the caller can enforce PM021 (scope) and maxLeaveDays.
+    // Include tenantId in the WHERE clause for PM016 (cross-tenant block).
     const proxyRows: any[] = await db.$queryRawUnsafe(
-      `SELECT "proxyId", "activationCondition", "isEnabled", "startDate", "endDate"
+      `SELECT id, "proxyId", "activationCondition", "isEnabled", "startDate", "endDate",
+              "maxLeaveDays", "leaveTypeIds", "branchIds", "departmentIds", "slaHours"
        FROM "LeaveProxyDelegation"
-       WHERE "approverId" = $1 AND "isEnabled" = true`,
-      approverEmp.id,
+       WHERE "approverId" = $1 AND "isEnabled" = true
+       ${tenantId ? `AND "tenantId" = $2` : ''}
+       ORDER BY "startDate" ASC
+       LIMIT 1`,
+      ...(tenantId ? [approverEmp.id, tenantId] : [approverEmp.id]),
     ).catch(() => []);
 
     if (!proxyRows || proxyRows.length === 0) return null;
 
-    for (const row of proxyRows) {
-      // Check date range
-      const start = row.startDate ? String(row.startDate).slice(0, 10) : null;
-      const end = row.endDate ? String(row.endDate).slice(0, 10) : null;
-      if (start && today < start) continue;
-      if (end && today > end) continue;
+    const row = proxyRows[0];
 
-      // Check activation condition
-      const cond = (row.activationCondition || 'always').toLowerCase();
-      if (cond === 'always') {
-        // Proxy is always active — resolve proxy's userId
-      } else if (cond === 'on_leave') {
-        // Only active if the original approver is currently on leave
-        const onLeaveRows: any[] = await db.$queryRawUnsafe(
-          `SELECT 1 FROM "LeaveRequest" lr
-           JOIN "Employee" e ON e.id = lr."employeeId"
-           WHERE e.id = $1 AND lr.status = 'approved'
-             AND lr."startDate" <= CURRENT_DATE AND lr."endDate" >= CURRENT_DATE
-           LIMIT 1`,
-          approverEmp.id,
-        ).catch(() => []);
-        if (onLeaveRows.length === 0) continue; // Approver not on leave — skip this proxy
-      } else if (cond === 'sla_timeout') {
-        // SLA timeout — skip for now (requires a timer/cron to activate)
-        // Treat as 'always' for immediate functionality
-      }
+    // Check date range (PM018/PM028)
+    const start = row.startDate ? String(row.startDate).slice(0, 10) : null;
+    const end = row.endDate ? String(row.endDate).slice(0, 10) : null;
+    if (start && today < start) return null; // Before activation — not active yet
+    if (end && today > end) return null;     // After expiry — inactive
 
-      // Resolve proxy's userId from their Employee ID
-      const proxyEmp = await db.employee.findUnique({
-        where: { id: row.proxyId },
-        select: { userId: true },
-      }).catch(() => null);
-      if (proxyEmp?.userId) {
-        return proxyEmp.userId;
-      }
+    // Check activation condition
+    const cond = (row.activationCondition || 'always').toLowerCase();
+    if (cond === 'on_leave') {
+      // Only active if the original approver is currently on approved leave
+      const onLeaveRows: any[] = await db.$queryRawUnsafe(
+        `SELECT 1 FROM "LeaveRequest" lr
+         JOIN "Employee" e ON e.id = lr."employeeId"
+         WHERE e.id = $1 AND lr.status = 'approved'
+           AND lr."startDate" <= CURRENT_DATE AND lr."endDate" >= CURRENT_DATE
+         LIMIT 1`,
+        approverEmp.id,
+      ).catch(() => []);
+      if (onLeaveRows.length === 0) return null; // Approver not on leave
     }
-    return null;
+    // 'sla_timeout' and 'always' → proxy is active immediately
+
+    // Resolve proxy's userId from their Employee ID
+    // PM015/PM030: check the proxy employee is still active
+    const proxyEmp = await db.employee.findUnique({
+      where: { id: row.proxyId },
+      select: { userId: true, status: true },
+    }).catch(() => null);
+    if (!proxyEmp?.userId) return null;
+    // PM015/PM030: skip if the proxy's employee record is inactive/deleted
+    if (proxyEmp.status && proxyEmp.status !== 'active' && proxyEmp.status !== 'on_leave') {
+      return null;
+    }
+
+    // Parse JSON array fields safely
+    const parseJsonArr = (v: any): string[] => {
+      try { const a = typeof v === 'string' ? JSON.parse(v) : v; return Array.isArray(a) ? a.map(String) : []; } catch { return []; }
+    };
+
+    return {
+      userId: proxyEmp.userId,
+      proxyEmployeeId: row.proxyId,
+      maxLeaveDays: Number(row.maxLeaveDays) || 0,
+      leaveTypeIds: parseJsonArr(row.leaveTypeIds),
+      branchIds: parseJsonArr(row.branchIds),
+      departmentIds: parseJsonArr(row.departmentIds),
+      slaHours: Number(row.slaHours) || 0,
+      delegationId: String(row.id),
+    };
   } catch {
     return null;
   }
+}
+
+/**
+ * Backward-compatible wrapper: returns just the proxy's userId (or null).
+ * Kept for callers that only need the userId (resolveApproverForTier).
+ */
+async function resolveProxyForApprover(
+  db: PrismaClient,
+  approverUserId: string,
+  tenantId?: string,
+): Promise<string | null> {
+  const proxy = await resolveProxyForApproverDetailed(db, approverUserId, tenantId);
+  return proxy?.userId ?? null;
 }
 
 /**
@@ -739,6 +804,40 @@ export async function advanceLeaveWorkflow(
   const nextApproverId = await resolveApproverForTier(db, employeeId, tenantId, nextTier);
   const nextStage = `tier_${nextTier.tier}_review`;
 
+  // ─── PM029: Alert HR when no next approver can be resolved ───
+  // The DEF-04 fallback in resolveApproverForTier already tries the reporting
+  // manager and first active admin, so nextApproverId should rarely be null.
+  // But if it IS null (e.g. no manager + no active admins), we must not
+  // silently lose the request. Alert all HR/admin users in the tenant.
+  if (!nextApproverId) {
+    try {
+      const hrUsers: any[] = await db.user.findMany({
+        where: {
+          tenantId,
+          role: { in: ['admin', 'tenant_admin', 'super_admin', 'ceo', 'hr_admin'] },
+          status: 'active',
+        },
+        select: { id: true },
+      });
+      for (const hr of hrUsers) {
+        try {
+          await db.notification.create({
+            data: {
+              userId: hr.id,
+              type: 'leave_escalation_alert' as any,
+              title: 'No approver resolved — action required',
+              message: `Leave request ${leaveRequestId} could not be escalated to tier ${nextTier.tier} (${nextTier.approverType}). No eligible approver was found. Please assign an approver manually.`,
+              actionUrl: `/leave`,
+            },
+          }).catch(() => {});
+        } catch {}
+      }
+      console.warn(`[LeaveWorkflow] PM029: No approver resolved for leave ${leaveRequestId} tier ${nextTier.tier}. Alerted ${hrUsers.length} HR user(s).`);
+    } catch (e) {
+      console.warn('[LeaveWorkflow] PM029 HR alert failed (non-fatal):', e);
+    }
+  }
+
   await db.$executeRawUnsafe(
     `UPDATE "LeaveRequest"
        SET "workflowStage" = $1,
@@ -854,11 +953,86 @@ export async function canUserApproveCurrentTier(
 
     // BUG FIX (Proxy Management): Check if this user is an active proxy for
     // the current approver. If a proxy delegation exists where this user is
-    // the proxy and the current approver is the original, allow approval.
+    // the proxy and the current approver is the original, allow approval —
+    // BUT enforce all proxy QA requirements:
+    //   PM020: Block if the proxy IS the leave requester (self-approval)
+    //   PM021: Enforce scope (leaveTypeIds, branchIds, departmentIds)
+    //   PM021: Enforce maxLeaveDays (0=unlimited, positive=limit)
+    //   PM025: Block after SLA expiry (if slaHours > 0 and time exceeded)
+    //   PM030: Proxy account must still be active (checked in resolver)
     if (currentApproverId) {
-      const proxyUserId = await resolveProxyForApprover(db, currentApproverId, tenantId);
-      if (proxyUserId && proxyUserId === userId) {
-        return true; // This user is the active proxy — allow approval
+      const proxyInfo = await resolveProxyForApproverDetailed(db, currentApproverId, tenantId);
+      if (proxyInfo && proxyInfo.userId === userId) {
+        // PM020: Block self-approval — proxy cannot approve their own leave
+        const employeeId = rows[0].employeeid || rows[0].employeeId;
+        if (employeeId) {
+          const leaveOwnerRows: any[] = await db.$queryRawUnsafe(
+            `SELECT "userId" FROM "Employee" WHERE "id" = $1 LIMIT 1`,
+            employeeId,
+          ).catch(() => []);
+          const leaveOwnerUserId = leaveOwnerRows[0]?.userid || leaveOwnerRows[0]?.userId;
+          if (leaveOwnerUserId && leaveOwnerUserId === userId) {
+            return false; // PM020: proxy is the leave requester — block self-approval
+          }
+        }
+
+        // PM021: Enforce leaveTypeIds scope (if the delegation restricts types)
+        if (proxyInfo.leaveTypeIds.length > 0) {
+          const lrRows: any[] = await db.$queryRawUnsafe(
+            `SELECT "leaveTypeId" FROM "LeaveRequest" WHERE "id" = $1 LIMIT 1`,
+            leaveRequestId,
+          ).catch(() => []);
+          const reqLeaveTypeId = lrRows[0]?.leavetypeid || lrRows[0]?.leaveTypeId;
+          if (reqLeaveTypeId && !proxyInfo.leaveTypeIds.includes(reqLeaveTypeId)) {
+            return false; // PM021: this leave type is outside the proxy's scope
+          }
+        }
+
+        // PM021: Enforce branchIds / departmentIds scope (if set)
+        if ((proxyInfo.branchIds.length > 0 || proxyInfo.departmentIds.length > 0) && employeeId) {
+          const empScopeRows: any[] = await db.$queryRawUnsafe(
+            `SELECT "branchId", "departmentId" FROM "Employee" WHERE "id" = $1 LIMIT 1`,
+            employeeId,
+          ).catch(() => []);
+          const empBranchId = empScopeRows[0]?.branchid || empScopeRows[0]?.branchId;
+          const empDeptId = empScopeRows[0]?.departmentid || empScopeRows[0]?.departmentId;
+          if (proxyInfo.branchIds.length > 0 && empBranchId && !proxyInfo.branchIds.includes(empBranchId)) {
+            return false; // PM021: employee's branch outside proxy scope
+          }
+          if (proxyInfo.departmentIds.length > 0 && empDeptId && !proxyInfo.departmentIds.includes(empDeptId)) {
+            return false; // PM021: employee's department outside proxy scope
+          }
+        }
+
+        // PM021: Enforce maxLeaveDays (0 = unlimited, positive = max)
+        if (proxyInfo.maxLeaveDays > 0) {
+          const daysRows: any[] = await db.$queryRawUnsafe(
+            `SELECT "chargeableDays" FROM "LeaveRequest" WHERE "id" = $1 LIMIT 1`,
+            leaveRequestId,
+          ).catch(() => []);
+          const chargeableDays = Number(daysRows[0]?.chargeabledays || daysRows[0]?.chargeableDays || 0);
+          if (chargeableDays > proxyInfo.maxLeaveDays) {
+            return false; // PM021/PM008: over-limit — proxy cannot approve, must escalate
+          }
+        }
+
+        // PM025: Enforce SLA expiry (if slaHours > 0)
+        if (proxyInfo.slaHours > 0) {
+          const slaRows: any[] = await db.$queryRawUnsafe(
+            `SELECT "createdAt", "currentApproverAssignedAt" FROM "LeaveRequest" WHERE "id" = $1 LIMIT 1`,
+            leaveRequestId,
+          ).catch(() => []);
+          const assignedAt = slaRows[0]?.currentapproverassignedat || slaRows[0]?.currentApproverAssignedAt || slaRows[0]?.createdat || slaRows[0]?.createdAt;
+          if (assignedAt) {
+            const assignedTime = new Date(assignedAt).getTime();
+            const elapsedHours = (Date.now() - assignedTime) / (1000 * 60 * 60);
+            if (elapsedHours > proxyInfo.slaHours) {
+              return false; // PM025: SLA expired — proxy can no longer approve
+            }
+          }
+        }
+
+        return true; // All proxy checks passed — allow approval
       }
     }
 

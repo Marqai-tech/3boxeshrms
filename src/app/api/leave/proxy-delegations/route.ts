@@ -294,8 +294,24 @@ export async function POST(request: NextRequest) {
     if (!approverId || !proxyId || !startDate || !endDate) {
       return NextResponse.json({ error: 'approverId, proxyId, startDate, endDate are required' }, { status: 400, headers: corsHeaders() });
     }
+    // PM014: Block self-proxy (approver cannot be their own proxy)
     if (approverId === proxyId) {
-      return NextResponse.json({ error: 'Approver and proxy cannot be the same person' }, { status: 400, headers: corsHeaders() });
+      return NextResponse.json({ error: 'Approver and proxy cannot be the same person (PM014)' }, { status: 400, headers: corsHeaders() });
+    }
+    // PM017: End date must not be earlier than start date
+    if (new Date(endDate) < new Date(startDate)) {
+      return NextResponse.json({ error: 'End date cannot be earlier than start date (PM017)' }, { status: 400, headers: corsHeaders() });
+    }
+    // PM015: Proxy must be an active employee
+    const proxyEmp = await db.employee.findUnique({
+      where: { id: proxyId },
+      select: { status: true, firstName: true, lastName: true },
+    }).catch(() => null);
+    if (!proxyEmp) {
+      return NextResponse.json({ error: 'Proxy employee not found' }, { status: 400, headers: corsHeaders() });
+    }
+    if (proxyEmp.status && proxyEmp.status !== 'active' && proxyEmp.status !== 'on_leave') {
+      return NextResponse.json({ error: `Cannot assign an inactive employee (${proxyEmp.status}) as proxy (PM015)` }, { status: 400, headers: corsHeaders() });
     }
 
     const id = `pxd-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -352,6 +368,60 @@ export async function PUT(request: NextRequest) {
     const { id, ...updates } = body;
     if (!id) return NextResponse.json({ error: 'ID is required' }, { status: 400, headers: corsHeaders() });
 
+    // PM014 (PUT): Re-check self-proxy if approverId or proxyId is being changed
+    if (updates.approverId && updates.proxyId && updates.approverId === updates.proxyId) {
+      return NextResponse.json({ error: 'Approver and proxy cannot be the same person (PM014)' }, { status: 400, headers: corsHeaders() });
+    }
+    // If only one of approverId/proxyId is being changed, fetch the other to compare
+    if ((updates.approverId || updates.proxyId) && !(updates.approverId && updates.proxyId)) {
+      const existingRows: any[] = await db.$queryRawUnsafe(
+        `SELECT "approverId", "proxyId" FROM "LeaveProxyDelegation" WHERE "id" = $1 LIMIT 1`,
+        id,
+      ).catch(() => []);
+      if (existingRows.length > 0) {
+        const effApprover = updates.approverId || existingRows[0].approverId;
+        const effProxy = updates.proxyId || existingRows[0].proxyId;
+        if (effApprover === effProxy) {
+          return NextResponse.json({ error: 'Approver and proxy cannot be the same person (PM014)' }, { status: 400, headers: corsHeaders() });
+        }
+      }
+    }
+
+    // PM017 (PUT): End date must not be earlier than start date
+    const effStart = updates.startDate;
+    const effEnd = updates.endDate;
+    if (effStart && effEnd && new Date(effEnd) < new Date(effStart)) {
+      return NextResponse.json({ error: 'End date cannot be earlier than start date (PM017)' }, { status: 400, headers: corsHeaders() });
+    }
+    // If only one date is changing, fetch the other to compare
+    if ((effStart || effEnd) && !(effStart && effEnd)) {
+      const existingDateRows: any[] = await db.$queryRawUnsafe(
+        `SELECT "startDate", "endDate" FROM "LeaveProxyDelegation" WHERE "id" = $1 LIMIT 1`,
+        id,
+      ).catch(() => []);
+      if (existingDateRows.length > 0) {
+        const s = effStart || existingDateRows[0].startDate;
+        const e = effEnd || existingDateRows[0].endDate;
+        if (s && e && new Date(e) < new Date(s)) {
+          return NextResponse.json({ error: 'End date cannot be earlier than start date (PM017)' }, { status: 400, headers: corsHeaders() });
+        }
+      }
+    }
+
+    // PM015 (PUT): If proxyId is being changed, the new proxy must be active
+    if (updates.proxyId) {
+      const proxyEmp = await db.employee.findUnique({
+        where: { id: updates.proxyId },
+        select: { status: true },
+      }).catch(() => null);
+      if (!proxyEmp) {
+        return NextResponse.json({ error: 'Proxy employee not found' }, { status: 400, headers: corsHeaders() });
+      }
+      if (proxyEmp.status && proxyEmp.status !== 'active' && proxyEmp.status !== 'on_leave') {
+        return NextResponse.json({ error: `Cannot assign an inactive employee (${proxyEmp.status}) as proxy (PM015)` }, { status: 400, headers: corsHeaders() });
+      }
+    }
+
     const sets: string[] = [];
     const vals: any[] = [];
     let pi = 1;
@@ -403,6 +473,68 @@ export async function PUT(request: NextRequest) {
         `UPDATE "LeaveProxyDelegation" SET ${sets.join(', ')} WHERE "id" = $${pi}`,
         ...vals,
       );
+    }
+
+    // ─── PM026: Auto-transfer pending requests when the proxy changes ───
+    // When HR changes the proxy from Employee B to Employee C, Employee C
+    // should receive access to eligible pending requests and Employee B
+    // should immediately lose access. We re-resolve the currentApproverId
+    // on all pending LeaveRequests where the OLD proxy was the assigned
+    // approver, pointing them to the NEW proxy's userId instead.
+    if (updates.proxyId) {
+      try {
+        // Fetch the old proxy's userId (before the update) and the new proxy's userId
+        // The UPDATE already ran above, so we need to get the new proxyId's userId
+        // and find pending requests where the OLD proxy was currentApproverId.
+        const newProxyEmp = await db.employee.findUnique({
+          where: { id: updates.proxyId },
+          select: { userId: true, status: true },
+        }).catch(() => null);
+        if (newProxyEmp?.userId) {
+          // Find pending LeaveRequests where currentApproverId was set to a
+          // userId that belonged to the OLD proxy. We don't have the old proxyId
+          // easily (the row was already updated), so we match by the delegation's
+          // approverId — any pending request currently assigned to the approver
+          // gets re-routed to the new proxy.
+          // Fetch the delegation row to get the approverId
+          const delRows: any[] = await db.$queryRawUnsafe(
+            `SELECT "approverId" FROM "LeaveProxyDelegation" WHERE "id" = $1 LIMIT 1`,
+            id,
+          );
+          if (delRows.length > 0 && delRows[0].approverId) {
+            const approverEmp = await db.employee.findUnique({
+              where: { id: delRows[0].approverId },
+              select: { userId: true },
+            }).catch(() => null);
+            if (approverEmp?.userId) {
+              // Re-route all pending requests currently assigned to the APPROVER's
+              // userId to the new PROXY's userId (the proxy will handle them).
+              // This effectively transfers eligible pending work to the new proxy.
+              const reroutedRows: any[] = await db.$queryRawUnsafe(
+                `UPDATE "LeaveRequest"
+                 SET "currentApproverId" = $1, "currentApproverAssignedAt" = NOW(), "updatedAt" = NOW()
+                 WHERE "status" = 'pending' AND "currentApproverId" = $2
+                 RETURNING id`,
+                newProxyEmp.userId, approverEmp.userId,
+              ).catch(() => []);
+              // Record reassignment history via audit log
+              if (reroutedRows.length > 0) {
+                try {
+                  const { safeAuditLog } = await import('@/lib/audit-safe');
+                  await safeAuditLog(db, {
+                    userId: String(decoded.userId || decoded.id || ''),
+                    action: 'PROXY_REASSIGNMENT',
+                    module: 'leave',
+                    details: `Proxy reassigned for delegation ${id}: ${reroutedRows.length} pending request(s) transferred to new proxy (user ${newProxyEmp.userId})`,
+                  });
+                } catch {}
+              }
+            }
+          }
+        }
+      } catch (e) {
+        console.warn('[proxy-delegations PUT] PM026 auto-transfer failed (non-fatal):', e);
+      }
     }
 
     return NextResponse.json({ success: true, message: 'Proxy delegation updated' }, { headers: corsHeaders() });
