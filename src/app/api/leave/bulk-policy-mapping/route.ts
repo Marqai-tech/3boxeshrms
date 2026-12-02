@@ -382,27 +382,48 @@ export async function POST(req: NextRequest) {
     if (polRow.status !== 'active') return fail('Policy is inactive', 400);
 
     // ─── 2. Validate employees belong to the same company ───
+    // Also fetch leavePolicyIds (JSON array) for multi-policy alreadyOnIt check.
     const placeholders = employeeIds.map((_, i) => `$${i + 2}`).join(', ');
-    const validEmps = await db.$queryRawUnsafe<Array<{ id: string; leavePolicyId: string | null }>>(
-      `SELECT id, "leavePolicyId" FROM "Employee" WHERE "companyId" = $1 AND id IN (${placeholders})`,
+    const validEmps = await db.$queryRawUnsafe<Array<{ id: string; leavePolicyId: string | null; leavePolicyIds: string | null }>>(
+      `SELECT id, "leavePolicyId", "leavePolicyIds"::text AS "leavePolicyIds" FROM "Employee" WHERE "companyId" = $1 AND id IN (${placeholders})`,
       companyId, ...employeeIds,
     );
-    const validIds = new Set((validEmps as Array<{ id: string; leavePolicyId: string | null }>).map(v => v.id));
+    const validIds = new Set((validEmps as Array<{ id: string }>).map(v => v.id));
     const invalidCount = employeeIds.filter(id => !validIds.has(id)).length;
 
     // ─── BUG-101 FIX: Compute alreadyOnIt / movedFromOther BEFORE updating ───
-    // Previously these were hardcoded to 0, so the result screen always showed
-    // "New mappings: N" (where N = applied count) even when all employees were
-    // already on the policy. Now we check each valid employee's current
-    // leavePolicyId to classify them correctly.
-    const targetPolicyId = policyIds[0];
+    // For multi-policy mapping: an employee is "already on it" if their
+    // current leavePolicyIds (JSON array) contains ALL the selected policy IDs.
+    // They're "new" if they have none of them. "Switched" if they have some
+    // but not all (partial overlap).
+    const targetPolicySet = new Set(policyIds);
     let alreadyOnIt = 0;
     let movedFromOther = 0;
     let newMappings = 0;
-    for (const v of validEmps as Array<{ id: string; leavePolicyId: string | null }>) {
-      if (v.leavePolicyId === targetPolicyId) alreadyOnIt++;
-      else if (v.leavePolicyId) movedFromOther++;
-      else newMappings++;
+    for (const v of validEmps as Array<{ id: string; leavePolicyId: string | null; leavePolicyIds: string | null }>) {
+      // Parse the employee's current leavePolicyIds JSON array
+      let empPolicyIds: string[] = [];
+      try {
+        const raw = v.leavePolicyIds;
+        if (raw) {
+          const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+          empPolicyIds = Array.isArray(parsed) ? parsed.map(String) : [];
+        }
+      } catch { /* ignore */ }
+      // Also include the singular leavePolicyId if set and not already in the array
+      if (v.leavePolicyId && !empPolicyIds.includes(v.leavePolicyId)) {
+        empPolicyIds.push(v.leavePolicyId);
+      }
+      const empPolicySet = new Set(empPolicyIds);
+      // Check how many of the selected policies the employee already has
+      const overlap = policyIds.filter(pid => empPolicySet.has(pid));
+      if (overlap.length === policyIds.length) {
+        alreadyOnIt++; // employee already has ALL selected policies
+      } else if (overlap.length === 0) {
+        newMappings++; // employee has NONE of the selected policies
+      } else {
+        movedFromOther++; // employee has SOME but not all (partial)
+      }
     }
 
     // BUG-101 FIX: If NOTHING will change (0 new + 0 switched), return early
@@ -411,8 +432,8 @@ export async function POST(req: NextRequest) {
       return ok({
         success: true,
         noOp: true,
-        message: `All ${alreadyOnIt} selected employee(s) are already on "${polRow.title}". No changes were made.`,
-        policy: { id: targetPolicyId, name: polRow.title, ruleCode: '—', leaveTypeId: '' },
+        message: `All ${alreadyOnIt} selected employee(s) already have all ${policyIds.length} selected polic${policyIds.length === 1 ? 'y' : 'ies'}. No changes were made.`,
+        policy: { id: policyIds[0], name: polRow.title, ruleCode: '—', leaveTypeId: '' },
         applied: 0,
         alreadyOnIt,
         movedFromOther: 0,
@@ -454,15 +475,26 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // ─── BUG-103 FIX: Compute the ACTUAL total count of employees on this
-    // policy across the company (not just the ones in this request). ───
+    // ─── BUG-103 FIX: Compute the ACTUAL total count of employees on any of
+    // the selected policies across the company (not just this request). ───
+    // For multi-policy, count employees whose leavePolicyId is in the selected set.
     let totalMappedNow = 0;
     try {
-      const countRows = await db.$queryRawUnsafe<Array<{ cnt: number }>>(
-        `SELECT COUNT(*)::int AS cnt FROM "Employee" WHERE "companyId" = $1 AND "leavePolicyId" = $2 AND status = 'active'`,
-        companyId, targetPolicyId,
-      );
-      totalMappedNow = countRows[0]?.cnt || 0;
+      if (policyIds.length === 1) {
+        const countRows = await db.$queryRawUnsafe<Array<{ cnt: number }>>(
+          `SELECT COUNT(*)::int AS cnt FROM "Employee" WHERE "companyId" = $1 AND "leavePolicyId" = $2 AND status = 'active'`,
+          companyId, policyIds[0],
+        );
+        totalMappedNow = countRows[0]?.cnt || 0;
+      } else {
+        // Multi-policy: count employees whose leavePolicyId matches ANY selected policy
+        const phArr = policyIds.map((_, i) => `$${i + 2}`).join(',');
+        const countRows = await db.$queryRawUnsafe<Array<{ cnt: number }>>(
+          `SELECT COUNT(DISTINCT id)::int AS cnt FROM "Employee" WHERE "companyId" = $1 AND "leavePolicyId" IN (${phArr}) AND status = 'active'`,
+          companyId, ...policyIds,
+        );
+        totalMappedNow = countRows[0]?.cnt || 0;
+      }
     } catch {
       totalMappedNow = applied + alreadyOnIt; // fallback
     }
@@ -473,13 +505,13 @@ export async function POST(req: NextRequest) {
         userId: scope.userId,
         action: 'BULK_POLICY_MAPPING',
         module: 'leave',
-        details: `Assigned policy "${polRow.title}" (${targetPolicyId}) to ${applied} employee(s) (${newMappings} new, ${movedFromOther} switched, ${alreadyOnIt} already on it)`,
+        details: `Assigned ${policyIds.length} polic${policyIds.length === 1 ? 'y' : 'ies'} to ${applied} employee(s) (${newMappings} new, ${movedFromOther} switched, ${alreadyOnIt} already on it)`,
       });
     } catch {}
 
     return ok({
       success: true,
-      policy: { id: targetPolicyId, name: polRow.title, ruleCode: '—', leaveTypeId: '' },
+      policy: { id: policyIds[0], name: polRow.title, ruleCode: '—', leaveTypeId: '' },
       applied,
       alreadyOnIt,
       movedFromOther,

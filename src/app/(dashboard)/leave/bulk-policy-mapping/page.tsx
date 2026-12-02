@@ -412,7 +412,7 @@ export default function BulkPolicyMappingPage() {
     // BUG-101 FIX: Block the apply when there's nothing to apply (0 new + 0 switched).
     // The backend also returns a noOp response, but blocking here gives instant feedback.
     if (stats.newMap === 0 && stats.switched === 0) {
-      toast(`All ${stats.already} selected employee${stats.already === 1 ? '' : 's'} ${stats.already === 1 ? 'is' : 'are'} already on ${selectedPolicies[0].name} — nothing to apply.`, { icon: 'ℹ️' });
+      toast(`All ${stats.already} selected employee${stats.already === 1 ? '' : 's'} ${stats.already === 1 ? 'is' : 'are'} already on the selected polic${selectedPolicies.length === 1 ? 'y' : 'ies'} — nothing to apply.`, { icon: 'ℹ️' });
       return;
     }
     setApplying(true);
@@ -431,7 +431,8 @@ export default function BulkPolicyMappingPage() {
         toast(j.message || 'No changes were made — all employees were already on this policy.', { icon: 'ℹ️' });
       } else {
         const count = j.applied || 0;
-        toast.success(`Mapped ${count} ${count === 1 ? 'employee' : 'employees'} to ${j.policy.name}`);
+        const policyLabel = selectedPolicies.length === 1 ? selectedPolicies[0].name : `${selectedPolicies.length} policies`;
+        toast.success(`Mapped ${count} ${count === 1 ? 'employee' : 'employees'} to ${policyLabel}`);
       }
       // refresh mapped counts on cards
       loadPolicies();
@@ -544,10 +545,11 @@ export default function BulkPolicyMappingPage() {
 
   const stats = useMemo(() => {
     if (selectedPolicies.length === 0) return { newMap: 0, switched: 0, already: 0 };
+    const selectedPolicyIds = new Set(selectedPolicies.map(p => p.id));
     let newMap = 0, switched = 0, already = 0;
     for (const e of selectedEmployees) {
       if (!e.currentPolicy) newMap++;
-      else if (e.currentPolicy.id === selectedPolicies[0].id) already++;
+      else if (selectedPolicyIds.has(e.currentPolicy.id)) already++;
       else switched++;
     }
     return { newMap, switched, already };
@@ -579,15 +581,19 @@ export default function BulkPolicyMappingPage() {
         <p className="text-sm text-slate-500 mt-1">Confirm the mapping below. Applying updates each selected employee&apos;s leave policy instantly.</p>
 
         <div className="grid md:grid-cols-3 gap-4 mt-6">
-          {/* Policy summary */}
+          {/* Policy summary — lists ALL selected policies */}
           <div className="md:col-span-1 rounded-xl border border-slate-200 bg-white p-5">
-            <p className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase">Mapping to</p>
-            <p className="text-lg font-bold text-slate-900 mt-2">{selectedPolicies[0].name}</p>
-            <span className="inline-flex items-center gap-1 mt-2 px-2 py-0.5 rounded-md bg-slate-50 border border-slate-200 text-[11px] font-medium text-slate-600">{selectedPolicies[0].ruleCode}</span>
-            <div className="mt-4 space-y-1.5 text-sm text-slate-600">
-              <p><span className="font-semibold text-slate-900">{selectedPolicies[0].daysPerYear}</span> days / year</p>
-              <p>Carry forward: <span className="font-medium">{selectedPolicies[0].carryForward ? 'Yes' : 'No'}</span></p>
-              <p>Meant for: <span className="font-medium">{selectedPolicies[0].meantFor}</span></p>
+            <p className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase">Mapping to ({selectedPolicies.length} polic{selectedPolicies.length === 1 ? 'y' : 'ies'})</p>
+            <div className="mt-2 space-y-3">
+              {selectedPolicies.map(sp => (
+                <div key={sp.id}>
+                  <p className="text-sm font-bold text-slate-900">{sp.name}</p>
+                  <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-md bg-slate-50 border border-slate-200 text-[11px] font-medium text-slate-600">{sp.ruleCode}</span>
+                  <div className="mt-1.5 text-xs text-slate-500">
+                    <span className="font-semibold text-slate-700">{sp.daysPerYear}</span> days/yr · {sp.meantFor}
+                  </div>
+                </div>
+              ))}
             </div>
             <div className="mt-4 pt-4 border-t border-slate-100 space-y-1.5 text-sm">
               <p className="flex justify-between"><span className="text-slate-500">New mappings</span><span className="font-semibold text-emerald-600">{stats.newMap}</span></p>
@@ -604,8 +610,9 @@ export default function BulkPolicyMappingPage() {
             </div>
             <div className="max-h-96 overflow-y-auto divide-y divide-slate-50">
               {selectedEmployees.map(e => {
-                const onIt = e.currentPolicy?.id === selectedPolicies[0].id;
-                const switched = e.currentPolicy && e.currentPolicy.id !== selectedPolicies[0].id;
+                const selectedPolicyIds = new Set(selectedPolicies.map(p => p.id));
+                const onIt = e.currentPolicy && selectedPolicyIds.has(e.currentPolicy.id);
+                const switched = e.currentPolicy && !selectedPolicyIds.has(e.currentPolicy.id);
                 return (
                   <div key={e.id} className="flex items-center gap-3 px-5 py-3">
                     <span className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 ${avatarColor(e.id)}`}>{initials(e.name)}</span>
@@ -618,7 +625,7 @@ export default function BulkPolicyMappingPage() {
                       <span className="flex items-center gap-1 text-[11px] text-slate-500 shrink-0">
                         <span className="max-w-32 truncate">{e.currentPolicy?.ruleCode || e.currentPolicy?.name}</span>
                         <FiArrowRight className="w-3 h-3 text-emerald-500" />
-                        <span className="max-w-32 truncate font-medium text-slate-700">{selectedPolicies[0].ruleCode}</span>
+                        <span className="max-w-32 truncate font-medium text-slate-700">{selectedPolicies.length} polic{selectedPolicies.length === 1 ? 'y' : 'ies'}</span>
                       </span>
                     )}
                     {!e.currentPolicy && <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-50 text-slate-500 border border-slate-200 shrink-0">New mapping</span>}
@@ -629,10 +636,10 @@ export default function BulkPolicyMappingPage() {
           </div>
         </div>
 
-        {selectedPolicies[0].isOpenEnded && (
+        {selectedPolicies.some(sp => sp.isOpenEnded) && (
           <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
             <FiInfo className="w-4 h-4 mt-0.5 shrink-0" />
-            <p>This policy currently has no explicit employee list (it applies to everyone who matches its rules). Applying will restrict it to the selected employees {selectedPolicies[0].mappedCount > 0 ? `plus the ${selectedPolicies[0].mappedCount} already mapped` : ''}.</p>
+            <p>One or more selected policies currently have no explicit employee list (they apply to everyone who matches their rules). Applying will restrict them to the selected employees.</p>
           </div>
         )}
 
@@ -682,8 +689,8 @@ export default function BulkPolicyMappingPage() {
         <h1 className="text-2xl font-bold text-slate-900 mt-5">{isNoOp ? 'No changes made' : 'Mapping applied'}</h1>
         <p className="text-sm text-slate-500 mt-1">
           {isNoOp
-            ? `All ${result.alreadyOnIt} selected employee${result.alreadyOnIt === 1 ? '' : 's'} ${result.alreadyOnIt === 1 ? 'was' : 'were'} already on ${result.policy?.name || 'this policy'}.`
-            : <>Mapped <span className="font-semibold text-slate-700">{result.applied}</span> employee{result.applied === 1 ? '' : 's'} to <span className="font-semibold text-slate-700">{result.policy?.name}</span>.</>}
+            ? `All ${result.alreadyOnIt} selected employee${result.alreadyOnIt === 1 ? '' : 's'} ${result.alreadyOnIt === 1 ? 'was' : 'were'} already on the selected polic${selectedPolicies.length === 1 ? 'y' : 'ies'}.`
+            : <>Mapped <span className="font-semibold text-slate-700">{result.applied}</span> employee{result.applied === 1 ? '' : 's'} to {selectedPolicies.length === 1 ? <span className="font-semibold text-slate-700">{selectedPolicies[0].name}</span> : <span className="font-semibold text-slate-700">{selectedPolicies.length} policies</span>}.</>}
         </p>
         <div className="grid grid-cols-3 gap-3 mt-8">
           <div className="rounded-xl border border-slate-200 bg-white p-4">
@@ -720,13 +727,13 @@ export default function BulkPolicyMappingPage() {
         <h1 className="text-2xl font-bold text-slate-900">Bulk policy mapping</h1>
         <p className="text-sm text-slate-500 mt-1">Assign one leave policy to many employees at once — pick from the list, drag them in, or upload a sheet.</p>
 
-        {/* Sub-stepper with chosen policy chip */}
+        {/* Sub-stepper with chosen policy chip — shows ALL selected policies */}
         <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-3 flex flex-wrap items-center gap-x-6 gap-y-3">
-          <button onClick={() => setStep(1)} className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100">
-            <FiCheck className="w-3.5 h-3.5" />
-            <span>Choose policy:</span>
-            <span className="font-semibold">{selectedPolicies[0].name}</span>
-            <span className="px-1.5 py-0.5 rounded bg-white/80 border border-emerald-200 text-[10px] font-semibold text-emerald-700">{selectedPolicies[0].ruleCode}</span>
+          <button onClick={() => setStep(1)} className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100 max-w-full">
+            <FiCheck className="w-3.5 h-3.5 shrink-0" />
+            <span className="shrink-0">Policies:</span>
+            <span className="font-semibold truncate max-w-64">{selectedPolicies.map(p => p.name).join(', ')}</span>
+            <span className="px-1.5 py-0.5 rounded bg-white/80 border border-emerald-200 text-[10px] font-semibold text-emerald-700 shrink-0">{selectedPolicies.length} selected</span>
           </button>
           <span className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900">
             <span className="w-5 h-5 rounded-full bg-emerald-600 text-white text-[11px] font-bold flex items-center justify-center">2</span>
@@ -827,7 +834,8 @@ export default function BulkPolicyMappingPage() {
                       <tbody className="divide-y divide-slate-50">
                         {filteredEmployees.map(e => {
                           const checked = selectedIds.has(e.id);
-                          const onIt = e.currentPolicy?.id === selectedPolicies[0].id;
+                          const selectedPolicyIds = new Set(selectedPolicies.map(p => p.id));
+                          const onIt = e.currentPolicy ? selectedPolicyIds.has(e.currentPolicy.id) : false;
                           return (
                             <tr
                               key={e.id}
@@ -925,13 +933,17 @@ export default function BulkPolicyMappingPage() {
             />
           </div>
 
-          {/* Right: mapping panel */}
+          {/* Right: mapping panel — lists ALL selected policies */}
           <div className="w-full xl:w-80 shrink-0 rounded-xl border border-slate-200 bg-white p-5 xl:sticky xl:top-4">
-            <p className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase">Mapping to</p>
-            <div className="flex items-center gap-2 mt-2 flex-wrap">
-              <span className="w-2.5 h-2.5 rounded-full" style={{ background: selectedGroup?.color || '#10b981' }} />
-              <p className="text-base font-bold text-slate-900">{selectedPolicies[0].name}</p>
-              <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-semibold text-emerald-700">{selectedPolicies[0].ruleCode}</span>
+            <p className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase">Mapping to ({selectedPolicies.length} polic{selectedPolicies.length === 1 ? 'y' : 'ies'})</p>
+            <div className="mt-2 space-y-2">
+              {selectedPolicies.map((sp, idx) => (
+                <div key={sp.id} className="flex items-center gap-2 flex-wrap">
+                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: selectedGroup?.color || '#10b981' }} />
+                  <p className="text-sm font-bold text-slate-900 truncate flex-1">{sp.name}</p>
+                  <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-semibold text-emerald-700 shrink-0">{sp.ruleCode}</span>
+                </div>
+              ))}
             </div>
 
             <div className="border-t border-slate-100 my-4" />
@@ -957,7 +969,8 @@ export default function BulkPolicyMappingPage() {
             <div className="max-h-64 overflow-y-auto space-y-2.5 -mx-1 px-1">
               {selectedEmployees.length === 0 && <p className="text-xs text-slate-400 py-3 text-center">No employees selected yet — tick rows on the left.</p>}
               {selectedEmployees.map(e => {
-                const onIt = e.currentPolicy?.id === selectedPolicies[0].id;
+                const selectedPolicyIds = new Set(selectedPolicies.map(p => p.id));
+                const onIt = e.currentPolicy ? selectedPolicyIds.has(e.currentPolicy.id) : false;
                 const other = e.currentPolicy && !onIt;
                 return (
                   <div key={e.id} className="flex items-center gap-2.5">
@@ -981,8 +994,8 @@ export default function BulkPolicyMappingPage() {
           <button onClick={() => setStep(1)} className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 px-3 py-2 rounded-lg hover:bg-slate-50">
             <FiChevronLeft className="w-4 h-4" /> Back
           </button>
-          <p className="hidden sm:block text-sm text-slate-500 truncate">
-            <span className="font-semibold text-slate-700">{selectedIds.size}</span> selected for {selectedPolicies[0].name}
+          <p className="hidden sm:block text-sm text-slate-500 truncate max-w-xs">
+            <span className="font-semibold text-slate-700">{selectedIds.size}</span> selected for {selectedPolicies.length} polic{selectedPolicies.length === 1 ? 'y' : 'ies'}
           </p>
           <button
             onClick={goStep3}
@@ -1055,18 +1068,14 @@ export default function BulkPolicyMappingPage() {
               <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
                 {g.policies.map(p => {
                   const selected = selectedPolicies.some(sp => sp.id === p.id);
-                  // BUG-102 FIX: Single-policy selection (radio-button behavior).
-                  // Selecting a new policy replaces the previous selection
-                  // instead of adding to a multi-select list. Previously the
-                  // chip showed "+1" but the second policy was silently ignored
-                  // everywhere (mapping panel, review, result, POST handler all
-                  // used selectedPolicies[0]). Now there is never an unexplained
-                  // "+1" — only one policy can be selected at a time.
+                  // Multi-policy selection: toggle add/remove. All selected
+                  // policies are mapped to the selected employees and shown
+                  // in the MAPPING TO panel, review, and result screens.
                   const togglePolicy = () => {
                     setSelectedPolicies(prev => {
                       const exists = prev.some(sp => sp.id === p.id);
-                      if (exists) return []; // deselect
-                      return [p]; // replace — single selection only
+                      if (exists) return prev.filter(sp => sp.id !== p.id);
+                      return [...prev, p];
                     });
                     setSelectedGroup(g);
                   };
@@ -1112,8 +1121,8 @@ export default function BulkPolicyMappingPage() {
         </button>
         <div className="flex items-center gap-3">
           {selectedPolicies.length > 0 && (
-            <span className="hidden sm:block text-sm text-slate-500">
-              <span className="font-semibold text-slate-700">{selectedPolicies[0].name}</span> selected
+            <span className="hidden sm:block text-sm text-slate-500 max-w-md truncate">
+              <span className="font-semibold text-slate-700">{selectedPolicies.map(p => p.name).join(', ')}</span> selected
             </span>
           )}
           <button
@@ -1121,7 +1130,7 @@ export default function BulkPolicyMappingPage() {
             disabled={selectedPolicies.length === 0}
             className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            {selectedPolicies.length > 0 ? `Continue with ${selectedPolicies[0].name}` : 'Select a policy to continue'} <FiChevronRight className="w-4 h-4" />
+            {selectedPolicies.length > 0 ? `Continue with ${selectedPolicies.length} polic${selectedPolicies.length === 1 ? 'y' : 'ies'}` : 'Select a policy to continue'} <FiChevronRight className="w-4 h-4" />
           </button>
         </div>
       </div>
