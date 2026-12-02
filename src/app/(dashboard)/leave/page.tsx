@@ -3,10 +3,10 @@
 import { useEffect, useState, useCallback, useMemo, Suspense, Fragment, type ReactNode } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
-  FiCalendar, FiPlus, FiCheck, FiX, FiClock, FiGrid, FiUserCheck, FiUserPlus,
+  FiCalendar, FiPlus, FiCheck, FiX, FiClock, FiGrid, FiUserCheck,
   FiChevronRight, FiChevronLeft, FiDownload, FiUsers, FiSettings, FiBarChart2,
   FiFileText, FiRefreshCw, FiAlertCircle, FiLayers, FiActivity, FiBriefcase,
-  FiInfo, FiUpload, FiInbox, FiLoader, FiChevronDown, FiPauseCircle, FiPlay,
+  FiInfo, FiInbox, FiLoader, FiChevronDown, FiPauseCircle, FiPlay,
 } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 import { useAuthStore } from '@/store/authStore';
@@ -1926,13 +1926,6 @@ function HRView({ loading, leaveRequests, leaveTypes, onLeaveTodayCount }: { loa
     { label: 'Profiles not linked', value: 0, tone: 'neutral' as const, icon: <FiUsers className="w-4 h-4" />, foot: 'New joiners · no policy' },
   ];
 
-  const quickActions = [
-    { icon: <FiUserPlus className="w-4 h-4" />, t: 'Apply on behalf', s: 'HR applies leave for an employee', msg: 'Opening HR Leave Activities › Apply on behalf', href: '/leave/apply-by-hr' },
-    { icon: <FiCalendar className="w-4 h-4" />, t: 'Post NPD bulk leave', s: 'Dept · sub-dept · location', msg: 'Opening Non-Production Day posting', href: '/leave/apply-by-hr' },
-    { icon: <FiUpload className="w-4 h-4" />, t: 'Upload opening balance', s: 'Excel · row-wise errors', msg: 'Opening Upload Employee Leave Balance', href: '/leave/adjustments/request' },
-    { icon: <FiDownload className="w-4 h-4" />, t: 'Leave reports', s: 'Balance · Taken · LOP · CF', msg: 'Opening Leave Reports', href: '/leave/reports' },
-  ];
-
   // Leave taken by type bar chart
   const byType = useMemo(() => {
     const map = new Map<string, number>();
@@ -1995,20 +1988,6 @@ function HRView({ loading, leaveRequests, leaveTypes, onLeaveTodayCount }: { loa
       {/* 4 KPI cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         {kpis.map(k => <KpiCard key={k.label} {...k} />)}
-      </div>
-
-      {/* Quick actions */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        {quickActions.map(q => (
-          <button key={q.t} onClick={() => router.push(q.href)} className="flex items-center gap-3 text-left bg-white border border-slate-200 rounded-xl shadow-sm p-3.5 hover:border-blue-400 hover:shadow-md hover:ring-2 hover:ring-blue-100 transition-all">
-            <span className="w-[38px] h-[38px] flex-none rounded-lg bg-blue-50 text-blue-600 inline-grid place-content-center">{q.icon}</span>
-            <div className="min-w-0 flex-1">
-              <p className="text-[13px] font-bold text-slate-800 truncate">{q.t}</p>
-              <p className="text-[11.5px] text-slate-500 truncate">{q.s}</p>
-            </div>
-            <FiChevronRight className="w-4 h-4 text-slate-400 flex-shrink-0" />
-          </button>
-        ))}
       </div>
 
       {/* Two-column: left = dept overview + leave-by-type; right = setup + jobs + activity */}
