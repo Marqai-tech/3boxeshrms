@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { FiArrowLeft, FiBriefcase, FiCalendar, FiCheckCircle, FiEye, FiEyeOff, FiFileText, FiLayers, FiLock, FiMail, FiMapPin, FiShield, FiUser } from 'react-icons/fi';
+import { FiArrowLeft, FiBriefcase, FiCalendar, FiCheckCircle, FiEye, FiEyeOff, FiFileText, FiGrid, FiLayers, FiLock, FiMail, FiMapPin, FiShield, FiUser } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 
 /* Inline validation helpers — fields look calm/green until there is a REAL
@@ -158,6 +158,9 @@ export default function CandidateRegisterPage() {
         <div className="relative mx-auto flex max-w-6xl items-center gap-4">
           <div className="flex items-center gap-2.5"><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-emerald-400 to-emerald-600 text-xs font-black tracking-[-0.15em] text-white">•••</span><span className="text-xl font-bold tracking-tight">3Boxes <span className="text-emerald-300">HRMS</span></span></div>
           <span className="h-6 w-px bg-white/40" /><span className="text-lg text-white/90">Careers</span>
+          <Link href="/login" className="ml-auto flex items-center gap-1.5 rounded-lg border border-white/25 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/10 sm:px-4 sm:py-2 sm:text-sm" title="Go to the HR / Admin portal">
+            <FiGrid className="h-4 w-4" /> HRMS Portal
+          </Link>
         </div>
       </header>
 
@@ -202,7 +205,11 @@ export default function CandidateRegisterPage() {
               <label className="block"><span className="mb-2 block text-sm font-semibold text-slate-700">Verification code</span><input autoFocus required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={otp} onChange={event => setOtp(event.target.value.replace(/\D/g, '').slice(0, 6))} className="w-full rounded-xl border border-slate-300 px-4 py-4 text-center text-2xl font-bold tracking-[0.5em] outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15" placeholder="000000" /></label><div className="flex gap-2 rounded-xl border border-emerald-100 bg-emerald-50 p-4 text-sm text-emerald-800"><FiCheckCircle className="mt-0.5 shrink-0" />Your account will be activated only after this code is verified. The code expires in 15 minutes.</div><button disabled={submitting || otp.length !== 6} className="w-full rounded-xl bg-emerald-600 py-4 text-lg font-bold text-white hover:bg-emerald-700 disabled:opacity-60">{submitting ? 'Verifying…' : 'Verify & Continue Application'}</button><div className="flex items-center justify-between text-sm"><button type="button" onClick={() => { setStep('details'); setOtp(''); }} className="text-slate-600 hover:text-slate-900">Change email</button><button type="button" disabled={submitting || cooldown > 0} onClick={() => void requestVerification()} className="font-semibold text-emerald-700 disabled:text-slate-400">{cooldown > 0 ? `Resend available in ${cooldown}s` : 'Resend code'}</button></div></form>}
           </section>
         </div>
-        <Link href="/careers" className="mx-auto mt-1 flex w-fit items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900"><FiArrowLeft /> Back to jobs</Link>
+        <div className="mx-auto mt-1 flex w-fit flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs font-semibold">
+          <Link href="/careers" className="flex items-center gap-1.5 text-slate-600 hover:text-slate-900"><FiArrowLeft /> Back to jobs</Link>
+          <span className="h-3 w-px bg-slate-300" />
+          <Link href="/login" className="flex items-center gap-1.5 text-slate-600 hover:text-teal-700"><FiGrid /> Go to HRMS Portal</Link>
+        </div>
       </div>
     </main>
   );

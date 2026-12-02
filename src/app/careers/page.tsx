@@ -9,7 +9,7 @@ import {
   FiMail, FiPhone, FiUser, FiDollarSign, FiFileText,
   FiHeart, FiShare2, FiChevronRight, FiExternalLink,
   FiGrid, FiZap, FiAward, FiTarget, FiLayers,
-  FiShield, FiCpu, FiUnlock, FiAlertCircle,
+  FiShield, FiCpu, FiUnlock, FiAlertCircle, FiLogOut,
 } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 
@@ -723,17 +723,27 @@ export default function CareersPage() {
           </nav>
           <div className="flex items-center gap-2">
             {loggedInCandidateEmail ? (
-              <div className="hidden sm:flex items-center gap-2 px-4 py-2">
-                <div className="w-8 h-8 rounded-full bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white text-sm font-bold">
-                  {loggedInCandidateEmail.charAt(0).toUpperCase()}
+              <>
+                <div className="hidden sm:flex items-center gap-2 px-4 py-2">
+                  <div className="w-8 h-8 rounded-full bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white text-sm font-bold">
+                    {loggedInCandidateEmail.charAt(0).toUpperCase()}
+                  </div>
+                  <div className="text-sm">
+                    <div className="font-semibold text-slate-900">{loggedInCandidateEmail}</div>
+                    <Link href="/candidate-portal/dashboard" className="text-xs text-emerald-600 hover:text-emerald-700">
+                      Go to Dashboard →
+                    </Link>
+                  </div>
                 </div>
-                <div className="text-sm">
-                  <div className="font-semibold text-slate-900">{loggedInCandidateEmail}</div>
-                  <Link href="/candidate-portal/dashboard" className="text-xs text-emerald-600 hover:text-emerald-700">
-                    Go to Dashboard →
-                  </Link>
-                </div>
-              </div>
+                <button
+                  onClick={handleLogoutCandidate}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-600"
+                  title="Sign out of the candidate portal"
+                >
+                  <FiLogOut className="w-4 h-4" />
+                  <span className="hidden sm:inline">Logout</span>
+                </button>
+              </>
             ) : (
               <Link
                 href="/candidate-portal/login"
