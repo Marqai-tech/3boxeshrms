@@ -235,7 +235,24 @@ export default function ApplyLeaveByHRPage() {
           const empPolData = await empPolRes.json();
           const empPol = empPolData.data?.employee || {};
           const raw = empPol.leavePolicyIds || empPol.leavePolicyId;
-          localEmpPolicyIds = typeof raw === 'string' ? JSON.parse(raw) : (Array.isArray(raw) ? raw : (raw ? [raw] : []));
+          // BUG FIX (2026-12-02): handle both JSON array and plain UUID.
+          // Previously JSON.parse(uuid) threw SyntaxError → catch swallowed it →
+          // localEmpPolicyIds stayed [] → HR thought policy was missing.
+          if (raw) {
+            if (typeof raw === 'string') {
+              try {
+                const parsed = JSON.parse(raw);
+                localEmpPolicyIds = Array.isArray(parsed) ? parsed : [parsed];
+              } catch {
+                // Not valid JSON — treat as a plain policy ID
+                localEmpPolicyIds = [raw];
+              }
+            } else if (Array.isArray(raw)) {
+              localEmpPolicyIds = raw;
+            } else {
+              localEmpPolicyIds = [raw];
+            }
+          }
         }
       } catch { /* non-fatal */ }
 

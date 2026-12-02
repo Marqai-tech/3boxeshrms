@@ -493,7 +493,7 @@ function LeavePageContent() {
               onClick={() => router.push('/leave/reports')}
               className="inline-flex items-center gap-1.5 h-[38px] px-4 rounded-[9px] border border-slate-200 bg-white text-slate-700 text-[13.5px] font-semibold hover:bg-slate-50"
             >
-              <FiDownload className="w-4 h-4" /> Reports
+              <FiFileText className="w-4 h-4" /> Leave Reports
             </button>
           )}
           {canSeeTeamTab && (
@@ -1968,19 +1968,88 @@ function HRView({ loading, leaveRequests, leaveTypes, onLeaveTodayCount }: { loa
       };
     }), [leaveRequests]);
 
-  const setupItems = [
-    { step: 'Leave Policy', detail: `${leaveTypes.length} leave types · mapped to policies`, state: 'done' as const, screen: '—' },
-    { step: 'Leave Master', detail: `${leaveTypes.length} leave types configured`, state: leaveTypes.length > 0 ? 'done' as const : 'todo' as const, screen: '—' },
-    { step: 'Leave Rules', detail: 'Per-type policy rules & limits', state: 'warn' as const, screen: '—' },
-    { step: 'Employee Leave Profile', detail: `${teamSize} employees linked`, state: 'warn' as const, screen: '—' },
-    { step: 'Upload Opening Balance', detail: 'Year-start balance upload', state: 'todo' as const, screen: '—' },
-    { step: 'Verify sample employee', detail: 'End-to-end leave test', state: 'todo' as const, screen: '—' },
-  ];
+  // ─── Fetch actual backend configuration status for the checklist ───
+  // The checklist status is now based on real data, not hardcoded values.
+  const [configStatus, setConfigStatus] = useState<{
+    policiesCount: number;
+    rulesCount: number;
+    mappingsCount: number;
+    employeesWithPolicy: number;
+    balanceRecords: number;
+    leaveRequestsCount: number;
+  }>({ policiesCount: 0, rulesCount: 0, mappingsCount: 0, employeesWithPolicy: 0, balanceRecords: 0, leaveRequestsCount: 0 });
 
-  const scheduledJobs = [
-    { name: 'Monthly CL / SL credit', when: `01-${now.toLocaleDateString('en-US', { month: 'short' })}-${now.getFullYear()}`, detail: 'CL 0.583 (WC) · 0.5 (BC) per month for new joiners' },
-    { name: 'EL accrual run', when: `30-${now.toLocaleDateString('en-US', { month: 'short' })}-${now.getFullYear()}`, detail: 'WC 20 : 1.75 · BC 20 : 1.5 · Trainee 20 : 1' },
-    { name: 'Year-end lapse & CF', when: `31-Dec-${now.getFullYear()}`, detail: 'CL carry forward only in first year · EL pro-rata incl. LWP' },
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
+        const headers = { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+        const [polRes, ruleRes, mapRes, balRes, lrRes] = await Promise.all([
+          fetch('/api/policies?category=leave&limit=100', { headers }).catch(() => null),
+          fetch('/api/leave-policy-rules?limit=100', { headers }).catch(() => null),
+          fetch('/api/leave-type-policy-mappings?includeInactive=1', { headers }).catch(() => null),
+          fetch('/api/leave/balance?limit=200', { headers }).catch(() => null),
+          fetch('/api/leave?limit=100', { headers }).catch(() => null),
+        ]);
+        const polData = polRes?.ok ? await polRes.json() : {};
+        const ruleData = ruleRes?.ok ? await ruleRes.json() : {};
+        const mapData = mapRes?.ok ? await mapRes.json() : {};
+        const balData = balRes?.ok ? await balRes.json() : {};
+        const lrData = lrRes?.ok ? await lrRes.json() : {};
+        if (cancelled) return;
+        setConfigStatus({
+          policiesCount: (polData.data || polData.policies || []).filter((p: any) => p.status === 'active').length,
+          rulesCount: (ruleData.data || []).filter((r: any) => r.status === 'active').length,
+          mappingsCount: (mapData.data || []).filter((m: any) => m.status === 'active').length,
+          employeesWithPolicy: (balData.balances || []).filter((b: any) => b.total > 0).length,
+          balanceRecords: (balData.balances || []).length,
+          leaveRequestsCount: (lrData.leaveRequests || []).length,
+        });
+      } catch { /* non-fatal */ }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  // ─── Module Set-up checklist (corrected sequence) ───
+  // Status is computed from actual backend configuration data.
+  const setupItems = [
+    {
+      step: '1. Leave Types Creation',
+      detail: `${leaveTypes.length} leave type(s) configured`,
+      state: leaveTypes.length > 0 ? 'done' as const : 'todo' as const,
+      screen: '/leave/setup',
+    },
+    {
+      step: '2. Leave Policy Creation',
+      detail: `${configStatus.policiesCount} active leave polic${configStatus.policiesCount === 1 ? 'y' : 'ies'}`,
+      state: configStatus.policiesCount > 0 ? 'done' as const : 'todo' as const,
+      screen: '/leave/setup',
+    },
+    {
+      step: '3. Leave Rules Configuration',
+      detail: `${configStatus.rulesCount} active rule(s) · ${configStatus.mappingsCount} type-policy mapping(s)`,
+      state: configStatus.rulesCount > 0 ? 'done' as const : configStatus.policiesCount > 0 ? 'warn' as const : 'todo' as const,
+      screen: '/leave/setup',
+    },
+    {
+      step: '4. Employee Policy Assignment',
+      detail: `${configStatus.employeesWithPolicy} employee(s) with assigned policy · via Bulk Policy Mapping or individual profile`,
+      state: configStatus.employeesWithPolicy > 0 ? 'done' as const : configStatus.rulesCount > 0 ? 'warn' as const : 'todo' as const,
+      screen: '/leave/bulk-policy-mapping',
+    },
+    {
+      step: '5. Upload Opening Balance',
+      detail: `${configStatus.balanceRecords} balance record(s) for ${new Date().getFullYear()}`,
+      state: configStatus.balanceRecords > 0 ? 'done' as const : configStatus.employeesWithPolicy > 0 ? 'warn' as const : 'todo' as const,
+      screen: '/leave/adjustments',
+    },
+    {
+      step: '6. Verify Sample Employee',
+      detail: `${configStatus.leaveRequestsCount} leave request(s) on record — test end-to-end flow`,
+      state: configStatus.leaveRequestsCount > 0 ? 'done' as const : configStatus.employeesWithPolicy > 0 ? 'warn' as const : 'todo' as const,
+      screen: '/leave',
+    },
   ];
 
   return (
@@ -2067,11 +2136,11 @@ function HRView({ loading, leaveRequests, leaveTypes, onLeaveTodayCount }: { loa
 
         {/* Right column */}
         <div className="flex flex-col gap-4">
-          {/* Module set-up checklist */}
+          {/* Module set-up checklist — corrected sequence, no Scheduled Jobs */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-100">
               <h3 className="text-[15px] font-bold text-slate-900">Module set-up</h3>
-              <p className="text-xs text-slate-500 mt-0.5">Part A · one-time, in this order</p>
+              <p className="text-xs text-slate-500 mt-0.5">One-time configuration, in this order</p>
             </div>
             <div className="px-5 py-2">
               <ol>
@@ -2088,33 +2157,18 @@ function HRView({ loading, leaveRequests, leaveTypes, onLeaveTodayCount }: { loa
                         <p className="text-[13px] font-semibold text-slate-800">{s.step}</p>
                         <p className="text-[11.5px] text-slate-500">{s.detail}</p>
                       </div>
-                      <code className="font-mono text-[10.5px] bg-slate-100 border border-slate-200 text-slate-500 rounded px-1.5 py-0.5 flex-none">{s.screen}</code>
+                      {s.state !== 'done' && s.screen && (
+                        <button
+                          onClick={() => router.push(s.screen)}
+                          className="text-[10.5px] font-semibold text-blue-600 hover:text-blue-700 hover:underline flex-none"
+                        >
+                          Configure →
+                        </button>
+                      )}
                     </li>
                   );
                 })}
               </ol>
-            </div>
-          </div>
-
-          {/* Scheduled jobs */}
-          <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-slate-100">
-              <h3 className="text-[15px] font-bold text-slate-900">Scheduled jobs</h3>
-              <p className="text-xs text-slate-500 mt-0.5">Part C · periodic</p>
-            </div>
-            <div className="px-5 py-2">
-              <ul>
-                {scheduledJobs.map(j => (
-                  <li key={j.name} className="flex items-start gap-2.5 py-2.5 border-t border-slate-100 first:border-t-0">
-                    <FiRefreshCw className="w-4 h-4 text-slate-400 mt-0.5 flex-shrink-0" />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-[13px] font-semibold text-slate-800">{j.name}</p>
-                      <p className="text-[11.5px] text-slate-500">{j.detail}</p>
-                    </div>
-                    <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 rounded-full px-2 py-0.5 flex-none whitespace-nowrap">{j.when}</span>
-                  </li>
-                ))}
-              </ul>
             </div>
           </div>
 

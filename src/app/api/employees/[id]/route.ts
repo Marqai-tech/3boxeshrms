@@ -710,10 +710,16 @@ export async function PUT(
       // form but not on the Employee model; writing them makes Prisma reject
       // the whole update with "Failed to update employee".
       if (leavePolicyId !== undefined) updateData.leavePolicyId = leavePolicyId || null;
-      // leavePolicyIds — multiple leave policies stored as JSON array in runtime column
-      if (body.leavePolicyIds !== undefined) {
+      // leavePolicyIds — multiple leave policies stored as JSON array in runtime column.
+      // BUG FIX (2026-12-02): Previously, when the employee form sent leavePolicyIds: ''
+      // (empty string, which it always does because the GET response doesn't include the
+      // plural column), this code would write null — wiping the policy assignment that
+      // was set via Bulk Policy Mapping. This caused HR to reassign policies daily.
+      // Now: only update leavePolicyIds when a NON-EMPTY value is sent. Empty string /
+      // null / undefined are treated as "no change" — the existing value is preserved.
+      if (body.leavePolicyIds !== undefined && body.leavePolicyIds !== '' && body.leavePolicyIds !== null) {
         try { await db.$executeRawUnsafe(`ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "leavePolicyIds" TEXT`); } catch {}
-        try { await db.$executeRawUnsafe(`UPDATE "Employee" SET "leavePolicyIds" = $1 WHERE "id" = $2`, body.leavePolicyIds || null, id); } catch (e) { console.warn('[emp PUT] leavePolicyIds update failed:', e); }
+        try { await db.$executeRawUnsafe(`UPDATE "Employee" SET "leavePolicyIds" = $1 WHERE "id" = $2`, body.leavePolicyIds, id); } catch (e) { console.warn('[emp PUT] leavePolicyIds update failed:', e); }
       }
       if (attendancePolicyId !== undefined) updateData.attendancePolicyId = attendancePolicyId || null;
       if (travelPolicyId !== undefined) updateData.travelPolicyId = travelPolicyId || null;
