@@ -170,6 +170,45 @@ function LeavePageContent() {
   const selectedCompanyId = useCompanyContextStore(s => s.selectedCompanyId);
   const ownCompany = useCompanyContextStore(s => s.ownCompany);
 
+  // ─── Proxy status: non-managers see the Team tab ONLY if they are an
+  // active proxy (proxy delegation is enabled, within date range, AND
+  // the activation condition is met — approver on leave or SLA exceeded).
+  // When the proxy delegation is disabled, the proxy person loses the
+  // Team tab immediately. ───
+  const [proxyStatus, setProxyStatus] = useState<{
+    isActive: boolean;
+    delegations: Array<{
+      delegationId: string;
+      approverName: string;
+      approverUserId: string;
+      activationReason: string;
+      pendingRequests: number;
+    }>;
+  }>({ isActive: false, delegations: [] });
+
+  useEffect(() => {
+    if (isManager) return; // Managers/admins don't need the proxy check
+    let cancelled = false;
+    (async () => {
+      try {
+        const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
+        const r = await fetch('/api/leave/my-proxy-status', {
+          headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        });
+        if (!r.ok || cancelled) return;
+        const d = await r.json();
+        if (!cancelled) setProxyStatus(d);
+      } catch { /* non-fatal */ }
+    })();
+    return () => { cancelled = true; };
+  }, [isManager]);
+
+  // The Team tab is visible to managers/admins OR active proxies.
+  // When proxyStatus.isActive is false (delegation disabled / expired /
+  // approver not on leave / SLA not exceeded), the proxy person does NOT
+  // see the Team tab.
+  const canSeeTeamTab = isManager || proxyStatus.isActive;
+
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
   const [allLeaveRequests, setAllLeaveRequests] = useState<LeaveRequest[]>([]); // team-wide (manager/admin)
   const [leaveBalances, setLeaveBalances] = useState<LeaveBalance[]>([]);
@@ -227,6 +266,31 @@ function LeavePageContent() {
         });
         setLeaveRequests(deduped);
         setAllLeaveRequests(deduped);
+      }
+      // ─── Fetch proxy pending requests: if the user is an active proxy,
+      // also fetch pending requests assigned to the approver they're
+      // proxying for. These appear in the Team tab so the proxy can
+      // approve/reject them. ───
+      if (proxyStatus.isActive) {
+        for (const del of proxyStatus.delegations) {
+          try {
+            // Fetch pending requests where currentApproverId = the approver's userId.
+            // We use the scope=all + status=pending + currentApproverId filter.
+            const proxyRes = await fetch(`/api/leave?status=pending&limit=50${sq ? `&${sq}` : ''}`, { headers }).catch(() => null);
+            if (proxyRes?.ok) {
+              const proxyData = await proxyRes.json();
+              const proxyPending = (proxyData.leaveRequests || []).filter(
+                (r: LeaveRequest) => r.currentApproverId === del.approverUserId
+              );
+              // Merge with existing allLeaveRequests (dedup by id)
+              setAllLeaveRequests(prev => {
+                const seen = new Set(prev.map(r => r.id));
+                const newOnes = proxyPending.filter((r: LeaveRequest) => !seen.has(r.id));
+                return [...prev, ...newOnes];
+              });
+            }
+          } catch { /* non-fatal */ }
+        }
       }
       // Fetch accurate count of employees on leave today (avoids truncation issues with limit=100)
       const onLeaveRes = await fetch(`/api/leave?onLeaveToday=1${sq ? `&${sq}` : ''}`, { headers }).catch(() => null);
@@ -419,7 +483,7 @@ function LeavePageContent() {
               <FiDownload className="w-4 h-4" /> Reports
             </button>
           )}
-          {isManager && (
+          {canSeeTeamTab && (
             <button
               onClick={goTeamLeaves}
               className="inline-flex items-center gap-1.5 h-[38px] px-4 rounded-[9px] border border-emerald-200 bg-emerald-50 text-emerald-700 text-[13.5px] font-semibold hover:bg-emerald-100"
@@ -436,8 +500,8 @@ function LeavePageContent() {
         </div>
       </div>
 
-      {/* Role-based tabs */}
-      {isManager && (
+      {/* Role-based tabs — Team tab visible to managers/admins OR active proxies */}
+      {canSeeTeamTab && (
         <div className="border-b border-slate-200">
           <div className="flex gap-1">
             <button onClick={() => setActiveTab('my')} className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${activeTab === 'my' ? 'border-emerald-500 text-emerald-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
@@ -472,8 +536,8 @@ function LeavePageContent() {
         />
       )}
 
-      {/* Team tab (Manager view) */}
-      {activeTab === 'team' && isManager && (
+      {/* Team tab (Manager / active proxy view) */}
+      {activeTab === 'team' && canSeeTeamTab && (
         <ManagerView
           loading={loading}
           leaveRequests={allLeaveRequests}
