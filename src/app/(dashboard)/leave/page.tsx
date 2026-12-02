@@ -180,6 +180,20 @@ function LeavePageContent() {
   const [activeTab, setActiveTab] = useState<'my' | 'team' | 'admin'>('my');
   const [teamCalendar, setTeamCalendar] = useState<{ team: any[]; leaves: any[]; byDate: Record<string, number[]> } | null>(null);
   const [onLeaveTodayCount, setOnLeaveTodayCount] = useState(0);
+  // Lifted state so the header "Team Leave" button can expand + scroll to the table
+  const [showTeamLeaves, setShowTeamLeaves] = useState(false);
+
+  // Switch to team tab, expand the team leaves table, and smooth-scroll to it
+  const goTeamLeaves = useCallback(() => {
+    setActiveTab('team');
+    setShowTeamLeaves(true);
+    // Wait for the tab + table to render before scrolling
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        document.getElementById('team-leaves-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    });
+  }, []);
   // BUG FIX: fetch policies so we can filter leave types to only those
   // assigned to the employee (not ALL active leave types)
   const [leavePolicies, setLeavePolicies] = useState<any[]>([]);
@@ -405,12 +419,12 @@ function LeavePageContent() {
               <FiDownload className="w-4 h-4" /> Reports
             </button>
           )}
-          {isAdmin && (
+          {isManager && (
             <button
-              onClick={() => router.push('/leave/apply-by-hr')}
-              className="inline-flex items-center gap-1.5 h-[38px] px-4 rounded-[9px] border border-slate-200 bg-white text-slate-700 text-[13.5px] font-semibold hover:bg-slate-50"
+              onClick={goTeamLeaves}
+              className="inline-flex items-center gap-1.5 h-[38px] px-4 rounded-[9px] border border-emerald-200 bg-emerald-50 text-emerald-700 text-[13.5px] font-semibold hover:bg-emerald-100"
             >
-              <FiCalendar className="w-4 h-4" /> NPD bulk leave
+              <FiUsers className="w-4 h-4" /> Team Leave
             </button>
           )}
           <button
@@ -468,6 +482,8 @@ function LeavePageContent() {
           teamCalendar={teamCalendar}
           onCancelled={fetchData}
           onLeaveTodayCount={onLeaveTodayCount}
+          showTeamLeaves={showTeamLeaves}
+          setShowTeamLeaves={setShowTeamLeaves}
         />
       )}
 
@@ -1362,8 +1378,9 @@ function formatCategory(employmentType: string) {
 /* ════════════════════════════════════════════════════════════════════
    MANAGER VIEW — 4 KPIs + approve table + 30-day team calendar
    ════════════════════════════════════════════════════════════════════ */
-function ManagerView({ loading, leaveRequests, leaveTypes, holidays, teamCalendar, onCancelled, onLeaveTodayCount }: {
+function ManagerView({ loading, leaveRequests, leaveTypes, holidays, teamCalendar, onCancelled, onLeaveTodayCount, showTeamLeaves, setShowTeamLeaves }: {
   loading: boolean; leaveRequests: LeaveRequest[]; leaveTypes: LeaveType[]; holidays: Holiday[]; teamCalendar: { team: any[]; leaves: any[]; byDate: Record<string, number[]> } | null; onCancelled: () => void; onLeaveTodayCount: number;
+  showTeamLeaves: boolean; setShowTeamLeaves: (v: boolean) => void;
 }) {
   const pendingApprovals = leaveRequests.filter(r => r.status === 'pending');
   const onLeaveToday = leaveRequests.filter(r => r.status === 'approved' && new Date(r.startDate) <= new Date() && new Date(r.endDate) >= new Date());
@@ -1402,7 +1419,12 @@ function ManagerView({ loading, leaveRequests, leaveTypes, holidays, teamCalenda
       <TeamActionsTable leaveRequests={leaveRequests} onCancelled={onCancelled} />
 
       {/* ─── Team Leaves button + collapsible table ─── */}
-      <TeamLeavesSection leaveRequests={leaveRequests} leaveTypes={leaveTypes} />
+      <TeamLeavesSection
+        leaveRequests={leaveRequests}
+        leaveTypes={leaveTypes}
+        showTable={showTeamLeaves}
+        setShowTable={setShowTeamLeaves}
+      />
 
       <TeamCalendarGrid teamCalendar={teamCalendar} holidays={holidays} leaveRequests={leaveRequests} />
     </div>
@@ -2078,14 +2100,29 @@ function timeAgo(date: Date) {
 }
 
 /* ── Team Leaves Section — button to toggle the table ── */
-function TeamLeavesSection({ leaveRequests, leaveTypes }: { leaveRequests: any[]; leaveTypes: LeaveType[] }) {
-  const [showTable, setShowTable] = useState(false);
+function TeamLeavesSection({ leaveRequests, leaveTypes, showTable, setShowTable }: {
+  leaveRequests: any[]; leaveTypes: LeaveType[]; showTable: boolean; setShowTable: (v: boolean) => void;
+}) {
+  // Smooth-scroll to this section's own header whenever the table is expanded
+  // from the inline toggle (keeps the experience consistent with the header
+  // "Team Leave" button which also triggers a smooth scroll).
+  const toggle = () => {
+    const next = !showTable;
+    setShowTable(next);
+    if (next) {
+      requestAnimationFrame(() => {
+        setTimeout(() => {
+          document.getElementById('team-leaves-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 50);
+      });
+    }
+  };
 
   return (
-    <div>
+    <div id="team-leaves-section" className="scroll-mt-24">
       {/* Toggle button */}
       <button
-        onClick={() => setShowTable(!showTable)}
+        onClick={toggle}
         className={`w-full h-10 px-4 rounded-xl border-2 border-dashed text-sm font-bold flex items-center justify-center gap-2 transition-colors ${showTable ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-slate-200 text-slate-500 hover:border-emerald-300 hover:text-emerald-600'}`}
       >
         <FiUsers className="w-4 h-4" />
