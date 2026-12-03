@@ -8,7 +8,7 @@ name: Deploy LIVE (3boxes-hrms) from main
 
 on:
   push:
-    branches: [ci/deploy-live]
+    branches: [main, ci/deploy-live]
   workflow_dispatch:
 
 jobs:
