@@ -375,7 +375,11 @@ export async function PATCH(
       // BUG_265 fix: 'on_hold' is now legal FROM 'on_hold' — HR can propose
       // (or update) dates directly on an already-held request without
       // releasing it first. Release stays an optional, separate action.
-      on_hold: ['pending', 'approved', 'on_hold'],
+      // BUG FIX (2026-12-03): 'cancel_requested' added — HR can propose
+      // alternative dates during a cancellation review instead of just
+      // approving/declining the cancellation. The proposed dates go through
+      // the approval workflow when the employee accepts them.
+      on_hold: ['pending', 'approved', 'on_hold', 'cancel_requested'],
       withdrawn: ['pending', 'on_hold'],
       cancel_requested: ['approved'],
       release_hold: ['on_hold'],
@@ -415,7 +419,7 @@ export async function PATCH(
       // ORIGINAL prevStatus from the existing hold JSON (never overwrite it
       // with 'on_hold') so Release/Accept still restore the right state.
       const existingHoldInfo = existingLeave.status === 'on_hold' ? await readHoldJson(db, id) : null;
-      const holdPrevStatus = existingHoldInfo?.prevStatus === 'approved' ? 'approved' : 'pending';
+      const holdPrevStatus = existingHoldInfo?.prevStatus === 'approved' ? 'approved' : (existingHoldInfo?.prevStatus === 'cancel_requested' ? 'cancel_requested' : 'pending');
 
       // BUG_261 fix: proposed dates are validated against the employee's
       // AVAILABLE balance (working days, holiday-aware). A proposal longer
@@ -582,11 +586,16 @@ export async function PATCH(
           // ({ tenantId, userId, title, message, ... }). The old (db, params)
           // form passed the Prisma client as params so tenantId/userId/title
           // were undefined — EVERY in-app leave notification silently failed.
+          // BUG FIX (2026-12-03): context-aware notification when the hold is
+          // from a cancellation review (prevStatus = cancel_requested).
+          const isCancellationHold = existingLeave.status === 'cancel_requested';
           await createNotification({
             tenantId: scope.tenantId || '',
             userId: leaveRequest.employee.userId,
-            title: 'Leave request put on hold',
-            message: `Your ${leaveRequest.leaveType?.name || 'leave'} request has been put on hold.${proposedTxt}${comments ? ` Reason: ${comments}` : ''}`,
+            title: isCancellationHold ? 'HR proposed alternative dates for your cancellation' : 'Leave request put on hold',
+            message: isCancellationHold
+              ? `HR reviewed your cancellation request for ${leaveRequest.leaveType?.name || 'leave'} and proposed alternative dates instead of cancelling.${proposedTxt}${comments ? ` Reason: ${comments}` : ''} Please review and accept or suggest different dates.`
+              : `Your ${leaveRequest.leaveType?.name || 'leave'} request has been put on hold.${proposedTxt}${comments ? ` Reason: ${comments}` : ''}`,
             type: 'warning',
             category: 'leave',
             link: '/leave',
@@ -617,7 +626,7 @@ export async function PATCH(
     // attendance re-synced). Employee + chain are notified.
     if (status === 'release_hold') {
       const hold = await readHoldJson(db, id);
-      const prevStatus = hold?.prevStatus === 'approved' ? 'approved' : 'pending';
+      const prevStatus = hold?.prevStatus === 'approved' ? 'approved' : (hold?.prevStatus === 'cancel_requested' ? 'cancel_requested' : 'pending');
       await ensureHoldColumns(db);
       await db.$executeRawUnsafe(
         `UPDATE "LeaveRequest" SET "proposedHoldDatesJson" = NULL WHERE "id" = $1`, id
@@ -686,7 +695,10 @@ export async function PATCH(
         return NextResponse.json({ error: `These dates were proposed by the ${proposedBy}. Only ${expectedBy === 'employee' ? 'the employee' : 'the approver'} can apply them.` }, { status: 400, headers: corsHeaders() });
       }
 
-      const prevStatus = hold.prevStatus === 'approved' ? 'approved' : 'pending';
+      // BUG FIX (2026-12-03): handle 'cancel_requested' as a prevStatus —
+      // when HR proposes dates during a cancellation review, the hold's
+      // prevStatus is 'cancel_requested', not 'approved' or 'pending'.
+      const prevStatus = hold.prevStatus === 'approved' ? 'approved' : (hold.prevStatus === 'cancel_requested' ? 'cancel_requested' : 'pending');
       const oldStart = existingLeave.startDate;
       const oldEnd = existingLeave.endDate;
       const datesChanged = String(oldStart).split('T')[0] !== String(hold.startDate).split('T')[0]
@@ -753,14 +765,27 @@ export async function PATCH(
       // the next approval). A leave that was PENDING before the hold stays
       // pending at its current tier — an explicit product-owner rule would
       // be needed to let an HR proposal count as approval.
-      const rerouteToWorkflow = prevStatus === 'approved' && datesChanged;
+      //
+      // BUG FIX (2026-12-03): When the hold was from a CANCELLATION review
+      // (prevStatus = 'cancel_requested') and the employee accepts the
+      // proposed dates, the cancellation is resolved by the date change —
+      // the new dates go through the approval workflow as 'pending' so HR
+      // can approve the revised leave. This ensures the date change is not
+      // processed without HR approval.
+      const rerouteToWorkflow = (prevStatus === 'approved' || prevStatus === 'cancel_requested') && datesChanged;
       const leaveRequest = await db.leaveRequest.update({
         where: { id },
         data: {
           startDate: new Date(hold.startDate),
           endDate: new Date(hold.endDate),
-          status: rerouteToWorkflow ? 'pending' : prevStatus,
-          ...(prevStatus === 'approved' && !rerouteToWorkflow ? { chargeableDays: newDays } : {}),
+          // When dates changed: re-enter workflow as 'pending' (HR must approve
+          // the new dates). When dates are the same and prevStatus was
+          // 'cancel_requested': the cancellation is resolved (employee accepts
+          // the original dates) → back to 'approved'.
+          status: rerouteToWorkflow ? 'pending' : (prevStatus === 'cancel_requested' ? 'approved' : prevStatus),
+          ...((prevStatus === 'approved' || prevStatus === 'cancel_requested') && !rerouteToWorkflow ? { chargeableDays: newDays } : {}),
+          // Clear the cancellation reason since the cancellation is resolved
+          ...(prevStatus === 'cancel_requested' && !rerouteToWorkflow ? { cancellationReason: null } : {}),
           comments: comments || existingLeave.comments,
         },
         include: { employee: { select: { firstName: true, lastName: true, userId: true, companyId: true } }, leaveType: { select: { name: true } } },
@@ -839,8 +864,12 @@ export async function PATCH(
       return NextResponse.json({
         success: true, leaveRequest,
         message: rerouteToWorkflow
-          ? `Dates updated — the request has re-entered the approval workflow (${status === 'accept_proposed_dates' ? 'accepted by employee' : 'applied by approver'})`
-          : `Dates updated — leave is ${prevStatus}${status === 'accept_proposed_dates' ? ' (accepted by employee)' : ' (applied by approver)'}`,
+          ? prevStatus === 'cancel_requested'
+            ? `Alternative dates accepted — the revised leave has been sent to HR for approval. The cancellation request is resolved.`
+            : `Dates updated — the request has re-entered the approval workflow (${status === 'accept_proposed_dates' ? 'accepted by employee' : 'applied by approver'})`
+          : prevStatus === 'cancel_requested'
+            ? `Dates accepted — the cancellation request is resolved. The leave remains approved with the original dates.`
+            : `Dates updated — leave is ${prevStatus}${status === 'accept_proposed_dates' ? ' (accepted by employee)' : ' (applied by approver)'}`,
       }, { headers: corsHeaders() });
     }
 
