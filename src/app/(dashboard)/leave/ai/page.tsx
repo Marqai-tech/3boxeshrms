@@ -186,7 +186,7 @@ export default function LeaveAIPage() {
               <FiMessageSquare className="w-5 h-5" />
             </div>
             <div>
-              <h1 className="text-lg font-bold text-slate-900">AI Leave Assistant</h1>
+              <h1 className="text-2xl font-semibold text-slate-900">AI Leave Assistant</h1>
               <p className="text-xs text-slate-500">
                 {isAdmin ? 'HR mode — you can ask about team leave and policies' : 'Employee mode — ask about your leave policies and balances'}
               </p>

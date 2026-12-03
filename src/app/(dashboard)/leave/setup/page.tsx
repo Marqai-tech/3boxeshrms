@@ -214,7 +214,7 @@ function Select({ value, onChange, options, placeholder, bad }: { value: string;
 }
 
 function FSec({ n, title, desc, children }: { n: number; title: string; desc?: string; children: React.ReactNode }) {
-  return <section className="bg-white border border-slate-100 rounded-2xl shadow-sm mb-4"><div className="px-5 py-3.5 border-b border-slate-100 flex items-center gap-2.5"><div className="w-6 h-6 rounded-md bg-blue-600 text-white flex items-center justify-center text-[11px] font-extrabold">{n}</div><div><h3 className="text-[14.5px] font-extrabold">{title}</h3>{desc && <p className="text-[12px] text-slate-500">{desc}</p>}</div></div><div className="px-5 pb-4">{children}</div></section>;
+  return <section className="bg-white border border-slate-100 rounded-2xl shadow-sm mb-4"><div className="px-5 py-3.5 border-b border-slate-100 flex items-center gap-2.5"><div className="w-6 h-6 rounded-md bg-blue-600 text-white flex items-center justify-center text-[11px] font-extrabold">{n}</div><div><h3 className="text-base font-medium">{title}</h3>{desc && <p className="text-[12px] text-slate-500">{desc}</p>}</div></div><div className="px-5 pb-4">{children}</div></section>;
 }
 
 function Q({ title, help, value, onChange, children }: { title: string; help?: string; value: boolean; onChange: (v: boolean) => void; children?: React.ReactNode }) {
@@ -296,7 +296,7 @@ export default function LeaveSetupPage() {
         <>
           {/* Page header */}
           <div className="flex items-end gap-4 flex-wrap">
-            <div><h1 className="text-2xl font-extrabold tracking-tight">Leave Setup</h1><p className="text-[13px] text-slate-500 mt-1 max-w-2xl">Set up leave in four steps, in this order. Each step uses what the previous step created — a leave reaches employees only after it is mapped to a policy.</p></div>
+            <div><h1 className="text-2xl font-semibold tracking-tight">Leave Setup</h1><p className="text-[13px] text-slate-500 mt-1 max-w-2xl">Set up leave in four steps, in this order. Each step uses what the previous step created — a leave reaches employees only after it is mapped to a policy.</p></div>
             <div className="ml-auto flex gap-2.5">
               <button onClick={fetchAll} className="h-8 px-3 text-[12px] font-semibold text-slate-500 hover:text-slate-700 flex items-center gap-1.5"><FiRefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh</button>
             </div>
@@ -315,7 +315,7 @@ export default function LeaveSetupPage() {
       ) : (
         <div className="flex items-end gap-4 flex-wrap">
           <button onClick={() => go(tab)} className="h-8 px-3 rounded-lg border border-slate-200 bg-white text-[12px] font-bold flex items-center gap-1.5 hover:bg-slate-50"><FiArrowLeft className="w-4 h-4" />Back</button>
-          <div><h1 className="text-2xl font-extrabold tracking-tight">{editId ? `Edit ${step.label}` : `Create ${step.label}`}</h1><p className="text-[13px] text-slate-500 mt-1">Step {step.n} of 3 · {step.desc}</p></div>
+          <div><h1 className="text-2xl font-semibold tracking-tight">{editId ? `Edit ${step.label}` : `Create ${step.label}`}</h1><p className="text-[13px] text-slate-500 mt-1">Step {step.n} of 3 · {step.desc}</p></div>
         </div>
       )}
 
@@ -369,7 +369,7 @@ function TypesList({ types, rules, loading, onCreate, onEdit }: { types: LType[]
   return (
     <div className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
       <div className="flex items-center gap-2.5 px-4 py-3.5 border-b border-slate-100 flex-wrap">
-        <h2 className="text-[15px] font-extrabold">Leave Types</h2><span className="text-[12px] text-slate-500">{types.length} types ({types.filter(t => t.status === 'active').length} active, {types.filter(t => t.status !== 'active').length} inactive)</span>
+        <h2 className="text-xl font-semibold">Leave Types</h2><span className="text-[12px] text-slate-500">{types.length} types ({types.filter(t => t.status === 'active').length} active, {types.filter(t => t.status !== 'active').length} inactive)</span>
         <span className="flex-1" />
         <SearchBox value={q} onChange={setQ} placeholder="Search name or code" />
         <select className="h-9 border border-slate-200 rounded-lg px-2.5 text-[12.5px] font-semibold text-slate-600 outline-none" value={cat} onChange={e => setCat(e.target.value)}>
@@ -414,7 +414,7 @@ function TypesList({ types, rules, loading, onCreate, onEdit }: { types: LType[]
 
       {t && (
         <Drawer onClose={() => setSel(null)}
-          head={<><CodeChip code={t.code} color={t.calendarColor} /><div><h3 className="text-lg font-extrabold">{t.name}</h3><div className="text-[12px] text-slate-500">Code {t.code}</div></div></>}
+          head={<><CodeChip code={t.code} color={t.calendarColor} /><div><h3 className="text-base font-medium">{t.name}</h3><div className="text-[12px] text-slate-500">Code {t.code}</div></div></>}
           foot={<><button className="h-9 px-3 rounded-lg border border-slate-200 text-[12px] font-bold" onClick={() => onEdit(t.id)}><FiEdit2 className="w-3.5 h-3.5 inline mr-1" />Edit leave type</button></>}>
           <div className="mb-5"><h4 className="text-[11px] font-extrabold uppercase tracking-wide text-slate-400 mb-2">Basic details</h4>
             <KV items={[['Leave name', t.name], ['Short code', t.code], ['Category', t.category || 'paid'], ['Entitled days/year', (t as any).defaultDays ? `${(t as any).defaultDays} days` : '— (no fixed balance)'], ['Smallest unit', (t.smallestUnit || 'full_day').replace('_', ' ')], ['Status', t.status], ['Description', t.description || '—', true]]} />
@@ -556,7 +556,7 @@ function PolicyList({ policies, types, rules, mappings, loading, onCreate, onEdi
   return (
     <div className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
       <div className="flex items-center gap-2.5 px-4 py-3.5 border-b border-slate-100">
-        <h2 className="text-[15px] font-extrabold">Leave Policies</h2><span className="text-[12px] text-slate-500">{policies.length} policies</span>
+        <h2 className="text-xl font-semibold">Leave Policies</h2><span className="text-[12px] text-slate-500">{policies.length} policies</span>
         <span className="flex-1" /><SearchBox value={q} onChange={setQ} placeholder="Search policy" />
         <button className="h-8 px-3 rounded-lg bg-blue-600 text-white text-[12px] font-bold flex items-center gap-1.5 hover:bg-blue-700" onClick={onCreate}><FiPlus className="w-3.5 h-3.5" />Create Policy</button>
       </div>
@@ -597,7 +597,7 @@ function PolicyList({ policies, types, rules, mappings, loading, onCreate, onEdi
         </table>
       </div>
       {/* Side panel with policy details — includes branch/dept/designation info */}
-      {p && <Drawer onClose={() => setSel(null)} head={<div><h3 className="text-lg font-extrabold">{p.title}</h3><div className="text-[12px] text-slate-500">{p.code || ''}</div></div>} foot={<button className="h-9 px-3 rounded-lg border border-slate-200 text-[12px] font-bold" onClick={() => onEdit(p.id)}><FiEdit2 className="w-3.5 h-3.5 inline mr-1" />Edit policy</button>}>
+      {p && <Drawer onClose={() => setSel(null)} head={<div><h3 className="text-base font-medium">{p.title}</h3><div className="text-[12px] text-slate-500">{p.code || ''}</div></div>} foot={<button className="h-9 px-3 rounded-lg border border-slate-200 text-[12px] font-bold" onClick={() => onEdit(p.id)}><FiEdit2 className="w-3.5 h-3.5 inline mr-1" />Edit policy</button>}>
         <KV items={[
           ['Policy name', p.title],
           ['Applies to', policyInfo(p.id).appliesTo],
@@ -629,7 +629,7 @@ function RulesList({ rules, types, loading, onCreate, onEdit }: { rules: LRule[]
   return (
     <div className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
       <div className="flex items-center gap-2.5 px-4 py-3.5 border-b border-slate-100">
-        <h2 className="text-[15px] font-extrabold">Leave Rules</h2><span className="text-[12px] text-slate-500">{rules.length} rules</span>
+        <h2 className="text-xl font-semibold">Leave Rules</h2><span className="text-[12px] text-slate-500">{rules.length} rules</span>
         <span className="flex-1" /><SearchBox value={q} onChange={setQ} placeholder="Search rule" />
         <select className="h-9 border border-slate-200 rounded-lg px-2.5 text-[12.5px] font-semibold text-slate-600 outline-none" value={tf} onChange={e => setTf(e.target.value)}>
           <option value="">All leave types</option>{types.map(t => <option key={t.id} value={t.id}>{t.code} – {t.name}</option>)}
@@ -687,7 +687,7 @@ function RulesList({ rules, types, loading, onCreate, onEdit }: { rules: LRule[]
           </tbody>
         </table>
       </div>
-      {r && t && <Drawer onClose={() => setSel(null)} head={<><CodeChip code={t.code} color={t.calendarColor} /><div><h3 className="text-lg font-extrabold">{r.name}</h3><div className="text-[12px] text-slate-500">Rule for {t.name}</div></div></>} foot={<button className="h-9 px-3 rounded-lg border border-slate-200 text-[12px] font-bold" onClick={() => onEdit(r.id)}><FiEdit2 className="w-3.5 h-3.5 inline mr-1" />Edit rule</button>}>
+      {r && t && <Drawer onClose={() => setSel(null)} head={<><CodeChip code={t.code} color={t.calendarColor} /><div><h3 className="text-base font-medium">{r.name}</h3><div className="text-[12px] text-slate-500">Rule for {t.name}</div></div></>} foot={<button className="h-9 px-3 rounded-lg border border-slate-200 text-[12px] font-bold" onClick={() => onEdit(r.id)}><FiEdit2 className="w-3.5 h-3.5 inline mr-1" />Edit rule</button>}>
         <div className="mb-5"><h4 className="text-[11px] font-extrabold uppercase tracking-wide text-slate-400 mb-2">Limits & notice</h4><KV items={[['Min days/request', r.minDaysPerRequest || r.minDays || 0.5], ['Max days/request', r.maxDaysPerRequest || r.maxDays || '—'], ['Advance notice', (r.advanceNoticeDays || r.noticeDays || 0) + ' days'], ['Half day', (r.halfDayAllowed || r.halfDay) ? 'Yes' : 'No'], ['Gender', r.gender || 'Both'], ['Status', r.status]]} /></div>
         <div className="mb-5"><h4 className="text-[11px] font-extrabold uppercase tracking-wide text-slate-400 mb-2">Carry forward & encashment</h4><KV items={[['Carry forward', (r.carryForwardToNextYear || r.carryForward) ? 'Yes' : 'No'], ['Status', r.status]]} /></div>
       </Drawer>}
@@ -741,7 +741,7 @@ function PolicyForm({ editId, policies, types, onCancel, onSaved, sq }: { editId
   const show = (k: string) => tried && errs[k];
   const inp = 'w-full h-10 border border-slate-200 rounded-lg px-3 text-[13px] outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100';
   const months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
-  const sec = (n: number, title: string, desc: string, id: string, children: React.ReactNode) => <section id={id} className="bg-white border border-slate-100 rounded-2xl shadow-sm mb-4"><div className="px-5 py-3.5 border-b border-slate-100 flex items-center gap-2.5"><div className="w-6 h-6 rounded-md bg-blue-600 text-white flex items-center justify-center text-[11px] font-extrabold">{n}</div><div><h3 className="text-[14.5px] font-extrabold">{title}</h3><p className="text-[12px] text-slate-500">{desc}</p></div></div><div className="px-5 pb-4">{children}</div></section>;
+  const sec = (n: number, title: string, desc: string, id: string, children: React.ReactNode) => <section id={id} className="bg-white border border-slate-100 rounded-2xl shadow-sm mb-4"><div className="px-5 py-3.5 border-b border-slate-100 flex items-center gap-2.5"><div className="w-6 h-6 rounded-md bg-blue-600 text-white flex items-center justify-center text-[11px] font-extrabold">{n}</div><div><h3 className="text-base font-medium">{title}</h3><p className="text-[12px] text-slate-500">{desc}</p></div></div><div className="px-5 pb-4">{children}</div></section>;
   const checks = (k: string, opts: string[], allLabel?: string) => {
     const isAll = allLabel && (f as any)[k].includes('All');
     const toggle = (o: string) => { const cur = (f as any)[k] as string[]; if (o === 'All') return set(k, isAll ? [] : ['All']); const base = cur.filter(v => v !== 'All'); set(k, base.includes(o) ? base.filter(v => v !== o) : [...base, o]); };
@@ -975,7 +975,7 @@ function RuleForm({ editId, rules, types, policies, onCancel, onSaved, sq }: { e
   const yn = (k: string) => <div className="inline-flex bg-slate-100 rounded-lg p-0.5 gap-0.5"><button type="button" className={'h-8 px-4 rounded-md text-[12.5px] font-bold ' + (f[k] ? 'bg-white text-emerald-600 shadow-sm' : 'text-slate-500')} onClick={() => set(k, true)}>Yes</button><button type="button" className={'h-8 px-4 rounded-md text-[12.5px] font-bold ' + (!f[k] ? 'bg-white text-red-600 shadow-sm' : 'text-slate-500')} onClick={() => set(k, false)}>No</button></div>;
   const seg = (k: string, opts: string[]) => <div className="inline-flex bg-slate-100 rounded-lg p-0.5 gap-0.5">{opts.map(o => <button key={o} type="button" className={'h-8 px-3.5 rounded-md text-[12.5px] font-bold ' + (f[k] === o.toLowerCase() || f[k] === o ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500')} onClick={() => set(k, o.toLowerCase())}>{o}</button>)}</div>;
   const fld = (label: string, req?: boolean, hint?: string, err?: string, full?: boolean, children: React.ReactNode) => <div className={'pt-3.5 min-w-0 ' + (full ? 'col-span-2' : '')}>{label && <label className="block text-[12.5px] font-bold text-slate-800 mb-1.5">{label}{req && <span className="text-red-500 ml-0.5">*</span>}</label>}{children}{err ? <div className="text-[11.5px] text-red-500 mt-1 font-semibold">{err}</div> : hint ? <div className="text-[11.5px] text-slate-500 mt-1">{hint}</div> : null}</div>;
-  const sec = (n: number, title: string, desc: string, id: string, children: React.ReactNode) => <section id={id} className="bg-white border border-slate-100 rounded-2xl shadow-sm mb-4"><div className="px-5 py-3.5 border-b border-slate-100 flex items-center gap-2.5"><div className="w-6 h-6 rounded-md bg-blue-600 text-white flex items-center justify-center text-[11px] font-extrabold">{n}</div><div><h3 className="text-[14.5px] font-extrabold">{title}</h3><p className="text-[12px] text-slate-500">{desc}</p></div></div><div className="px-5 pb-4">{children}</div></section>;
+  const sec = (n: number, title: string, desc: string, id: string, children: React.ReactNode) => <section id={id} className="bg-white border border-slate-100 rounded-2xl shadow-sm mb-4"><div className="px-5 py-3.5 border-b border-slate-100 flex items-center gap-2.5"><div className="w-6 h-6 rounded-md bg-blue-600 text-white flex items-center justify-center text-[11px] font-extrabold">{n}</div><div><h3 className="text-base font-medium">{title}</h3><p className="text-[12px] text-slate-500">{desc}</p></div></div><div className="px-5 pb-4">{children}</div></section>;
 
   // Live summary
   const summary: React.ReactNode[] = [];
@@ -1248,7 +1248,7 @@ function MappingOverview({ types, policies, rules, mappings, loading, onCreate, 
 
       <div className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
         <div className="flex items-center gap-2.5 px-4 py-3.5 border-b border-slate-100">
-          <h2 className="text-[15px] font-extrabold">Policy Mapping</h2><span className="text-[12px] text-slate-500">{mappings.length} mappings</span>
+          <h2 className="text-xl font-semibold">Policy Mapping</h2><span className="text-[12px] text-slate-500">{mappings.length} mappings</span>
           <span className="flex-1" />
           {/* BUG 246 FIX: Matrix tab removed — list view only. */}
           <select className="h-8 border border-slate-200 rounded-lg px-2.5 text-[12.5px] font-semibold text-slate-600 outline-none" value={pf} onChange={e => setPf(e.target.value)}>
@@ -1301,7 +1301,7 @@ function MappingOverview({ types, policies, rules, mappings, loading, onCreate, 
         <Drawer onClose={() => setSelRow(null)}
           head={<>
             {selected.type && <CodeChip code={selected.type.code} color={selected.type.calendarColor} />}
-            <div><h3 className="text-lg font-extrabold">{selected.type?.name || '—'}</h3><div className="text-[12px] text-slate-500">{selected.policy?.title || '—'} · {selected.rule?.name || '—'}</div></div>
+            <div><h3 className="text-base font-medium">{selected.type?.name || '—'}</h3><div className="text-[12px] text-slate-500">{selected.policy?.title || '—'} · {selected.rule?.name || '—'}</div></div>
           </>}
           foot={<>
             <button className="h-9 px-3 rounded-lg border border-slate-200 text-[12px] font-bold" onClick={() => { if (selected.policy?.id) onEdit(selected.policy.id); }}><FiEdit2 className="w-3.5 h-3.5 inline mr-1" />Edit mapping</button>
@@ -1524,7 +1524,7 @@ function MappingForm({ editPolicyId, types, policies, rules, mappings, onCancel,
 
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+            <h2 className="text-xl font-semibold text-slate-900 flex items-center gap-2">
               <FiGrid className="w-5 h-5 text-violet-500" /> {editPolicyId ? 'Edit Mapping' : 'Create Mapping'}
             </h2>
             <p className="text-xs text-slate-500 mt-1">Select a policy, then tick the leave types to include and pick the applicable rule for each.</p>
@@ -1536,7 +1536,7 @@ function MappingForm({ editPolicyId, types, policies, rules, mappings, onCancel,
         <div className="bg-slate-50/70 border border-slate-200 rounded-lg p-4">
           <div className="flex items-center gap-2 mb-3">
             <span className="w-6 h-6 rounded-full bg-violet-600 text-white text-xs font-bold flex items-center justify-center">1</span>
-            <h3 className="text-sm font-semibold text-slate-900">Select Policy <span className="text-red-500">*</span></h3>
+            <h3 className="text-base font-medium text-slate-900">Select Policy <span className="text-red-500">*</span></h3>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-3">
             <div>
@@ -1571,7 +1571,7 @@ function MappingForm({ editPolicyId, types, policies, rules, mappings, onCancel,
         <div className="bg-slate-50/70 border border-slate-200 rounded-lg p-4">
           <div className="flex items-center gap-2 mb-3">
             <span className="w-6 h-6 rounded-full bg-violet-600 text-white text-xs font-bold flex items-center justify-center">2</span>
-            <h3 className="text-sm font-semibold text-slate-900">Leave Types &amp; Rules</h3>
+            <h3 className="text-base font-medium text-slate-900">Leave Types &amp; Rules</h3>
             {validationErrors.rows && <span className="text-xs text-red-500 font-medium">— {validationErrors.rows}</span>}
           </div>
           {types.length === 0 ? (

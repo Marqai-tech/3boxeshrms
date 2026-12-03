@@ -490,7 +490,7 @@ function LeavePageContent() {
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div className="min-w-0">
           <p className="text-xs font-medium text-slate-400 mb-1.5">Home › Leave › Dashboard</p>
-          <h1 className="text-[27px] font-extrabold tracking-tight text-slate-900 leading-tight">
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-900 leading-tight">
             {activeTab === 'admin' ? 'Leave Administration' : activeTab === 'team' ? 'Team Leave Dashboard' : 'Leave Dashboard'}
           </h1>
           <p className="text-sm text-slate-500 mt-1.5">
@@ -816,7 +816,7 @@ function LeaveStatusTable({
     <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
       <div className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100">
         <div>
-          <h3 className="text-[15px] font-bold text-slate-900">Leave status</h3>
+          <h3 className="text-base font-medium text-slate-900">Leave status</h3>
           <p className="text-xs text-slate-500 mt-0.5">Your requests this year</p>
         </div>
         {/* Segmented filter with counts */}
@@ -1187,7 +1187,7 @@ function SuggestDatesModal({ req, onClose, onDone }: { req: LeaveRequest; onClos
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={onClose}>
       <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-5" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-1">
-          <h3 className="text-base font-extrabold text-slate-900">Suggest different dates</h3>
+          <h3 className="text-base font-medium text-slate-900">Suggest different dates</h3>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600"><FiX className="w-5 h-5" /></button>
         </div>
         <p className="text-xs text-slate-500 mb-4">
@@ -1242,7 +1242,7 @@ function CancelRequestModal({ req, onClose, onDone }: { req: LeaveRequest; onClo
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={onClose}>
       <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-5" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-1">
-          <h3 className="text-base font-extrabold text-slate-900">Request cancellation of approved leave</h3>
+          <h3 className="text-base font-medium text-slate-900">Request cancellation of approved leave</h3>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600"><FiX className="w-5 h-5" /></button>
         </div>
         <p className="text-xs text-slate-500 mb-4">
@@ -1331,7 +1331,7 @@ function CancelDaysModal({ req, onClose, onDone }: { req: LeaveRequest; onClose:
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={onClose}>
       <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-5" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-1">
-          <h3 className="text-base font-extrabold text-slate-900">Cancel specific days</h3>
+          <h3 className="text-base font-medium text-slate-900">Cancel specific days</h3>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600"><FiX className="w-5 h-5" /></button>
         </div>
         <p className="text-xs text-slate-500 mb-4">
@@ -1452,7 +1452,7 @@ function TeamActionsTable({ leaveRequests, onCancelled }: {
           {/* BUG_257 fix: the title now describes the content (holds, date
               proposals, release and cancellation sign-off) instead of the
               vague "Team actions". */}
-          <h3 className="text-[15px] font-bold text-slate-900">Hold &amp; Cancellation Requests</h3>
+          <h3 className="text-base font-medium text-slate-900">Hold &amp; Cancellation Requests</h3>
           <p className="text-xs text-slate-500 mt-0.5">Hold, propose new dates, release and approve cancellations</p>
         </div>
         <span className="text-[11px] font-semibold text-slate-400">{actionable.length} actionable</span>
@@ -1620,7 +1620,7 @@ function HoldDialog({ req, intent, onClose, onDone }: {
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={onClose}>
       <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-5" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-1">
-          <h3 className="text-base font-extrabold text-slate-900">
+          <h3 className="text-base font-medium text-slate-900">
             {intent === 'propose' ? 'Propose new dates' : 'Put leave on hold'}
           </h3>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600"><FiX className="w-5 h-5" /></button>
@@ -1714,7 +1714,7 @@ function MyLeaveSummaryPanel({ leaveRequests, employee, holidays }: { leaveReque
       {/* My leave summary */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-100">
-          <h3 className="text-[15px] font-bold text-slate-900">My leave summary</h3>
+          <h3 className="text-base font-medium text-slate-900">My leave summary</h3>
           <p className="text-xs text-slate-500 mt-0.5">{subtitleRange}</p>
         </div>
         <div className="px-4 pt-4 grid grid-cols-3 gap-2">
@@ -1740,7 +1740,7 @@ function MyLeaveSummaryPanel({ leaveRequests, employee, holidays }: { leaveReque
       {/* Team out this week */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-100">
-          <h3 className="text-[15px] font-bold text-slate-900">Team out this week</h3>
+          <h3 className="text-base font-medium text-slate-900">Team out this week</h3>
           <p className="text-xs text-slate-500 mt-0.5">{weekRangeSubtitle}</p>
         </div>
         <div className="px-5 py-2">
@@ -1779,7 +1779,7 @@ function MyLeaveSummaryPanel({ leaveRequests, employee, holidays }: { leaveReque
       {/* Upcoming holidays */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-100">
-          <h3 className="text-[15px] font-bold text-slate-900">Upcoming holidays</h3>
+          <h3 className="text-base font-medium text-slate-900">Upcoming holidays</h3>
         </div>
         <div className="px-5 py-2">
           {upcomingHolidays.length === 0 ? (
@@ -2000,7 +2000,7 @@ function ApproveLeavesTable({ pendingApprovals, holidays, onCancelled }: {
     <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
       <div className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100">
         <div>
-          <h3 className="text-[15px] font-bold text-slate-900">Approve Hold &amp; Cancellation Requests</h3>
+          <h3 className="text-base font-medium text-slate-900">Approve Hold &amp; Cancellation Requests</h3>
           <p className="text-xs text-slate-500 mt-0.5">Accept or reject leave requests · oldest first</p>
         </div>
         <div className="flex items-center gap-2">
@@ -2130,7 +2130,7 @@ function RejectModal({ req, onClose, onConfirm }: { req: LeaveRequest; onClose: 
   return (
     <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-[2px] z-50 flex items-center justify-center p-5" onMouseDown={e => e.target === e.currentTarget && onClose()}>
       <div className="bg-white rounded-2xl shadow-2xl p-5 w-full max-w-md">
-        <h3 className="text-base font-extrabold text-slate-900">Reject leave request</h3>
+        <h3 className="text-base font-medium text-slate-900">Reject leave request</h3>
         <p className="text-xs text-slate-500 mt-1">{fullName} · {req.leaveType?.name || 'Leave'} · {fmtRange(req.startDate, req.endDate)}</p>
         <label className="block text-xs font-semibold text-slate-700 mt-4 mb-1.5">Rejection reason <span className="text-red-500">*</span></label>
         <textarea
@@ -2205,7 +2205,7 @@ function PerDayApproveModal({ req, onClose, onCancelled }: { req: LeaveRequest; 
   return (
     <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-[2px] z-50 flex items-center justify-center p-5" onMouseDown={e => e.target === e.currentTarget && onClose()}>
       <div className="bg-white rounded-2xl shadow-2xl p-5 w-full max-w-lg max-h-[90vh] overflow-y-auto">
-        <h3 className="text-base font-extrabold text-slate-900">Approve per-day</h3>
+        <h3 className="text-base font-medium text-slate-900">Approve per-day</h3>
         <p className="text-xs text-slate-500 mt-1">{fullName} · {req.leaveType?.name || 'Leave'} · {fmtRange(req.startDate, req.endDate)}</p>
         <p className="text-[11px] text-slate-500 mt-1.5">Approve some days and reject others. The employee will see exactly which days were accepted.</p>
 
@@ -2318,7 +2318,7 @@ function TeamCalendarGrid({ teamCalendar, holidays, leaveRequests }: {
     <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
       <div className="px-5 py-3.5 flex items-center justify-between border-b border-slate-100 flex-wrap gap-2">
         <div>
-          <h3 className="text-[15px] font-bold text-slate-900">Team calendar</h3>
+          <h3 className="text-base font-medium text-slate-900">Team calendar</h3>
           <p className="text-xs text-slate-500 mt-0.5">{MONTH_NAMES[calDate.month]} {calDate.year} · {team.length} members</p>
         </div>
         <div className="inline-flex items-center gap-2">
@@ -2633,7 +2633,7 @@ function HRView({ loading, leaveRequests, leaveTypes, onLeaveTodayCount }: { loa
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
             <div className="px-5 py-3.5 flex items-center justify-between border-b border-slate-100 flex-wrap gap-2">
               <div>
-                <h3 className="text-[15px] font-bold text-slate-900">Department overview</h3>
+                <h3 className="text-base font-medium text-slate-900">Department overview</h3>
                 <p className="text-xs text-slate-500 mt-0.5">Today · {now.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}</p>
               </div>
               <button onClick={() => router.push('/leave/reports/balance')} className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50">
@@ -2678,7 +2678,7 @@ function HRView({ loading, leaveRequests, leaveTypes, onLeaveTodayCount }: { loa
           {/* Leave taken by type — horizontal bar chart */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-100">
-              <h3 className="text-[15px] font-bold text-slate-900">Leave taken by type</h3>
+              <h3 className="text-base font-medium text-slate-900">Leave taken by type</h3>
               <p className="text-xs text-slate-500 mt-0.5">Days · FY {now.getFullYear()} to date</p>
             </div>
             <div className="p-5 space-y-3">
@@ -2705,7 +2705,7 @@ function HRView({ loading, leaveRequests, leaveTypes, onLeaveTodayCount }: { loa
           {/* Module set-up checklist — corrected sequence, no Scheduled Jobs */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-100">
-              <h3 className="text-[15px] font-bold text-slate-900">Module set-up</h3>
+              <h3 className="text-base font-medium text-slate-900">Module set-up</h3>
               <p className="text-xs text-slate-500 mt-0.5">One-time configuration, in this order</p>
             </div>
             <div className="px-5 py-2">
@@ -2741,7 +2741,7 @@ function HRView({ loading, leaveRequests, leaveTypes, onLeaveTodayCount }: { loa
           {/* Recent activity */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-100">
-              <h3 className="text-[15px] font-bold text-slate-900">Recent activity</h3>
+              <h3 className="text-base font-medium text-slate-900">Recent activity</h3>
             </div>
             <div className="px-5 py-2">
               {activity.length === 0 ? (
@@ -2886,7 +2886,7 @@ function TeamLeavesTable({ leaveRequests, leaveTypes }: { leaveRequests: any[]; 
     <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
       {/* Header */}
       <div className="px-5 py-3.5 border-b border-slate-100">
-        <h3 className="text-sm font-bold text-slate-700 flex items-center gap-2"><FiUsers className="w-4 h-4 text-emerald-500" /> Team Leaves</h3>
+        <h3 className="text-base font-medium text-slate-700 flex items-center gap-2"><FiUsers className="w-4 h-4 text-emerald-500" /> Team Leaves</h3>
       </div>
 
       {/* Filters bar */}

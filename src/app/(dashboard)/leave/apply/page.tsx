@@ -1027,7 +1027,7 @@ function ApplyLeaveContent() {
             </button>
             <div className="min-w-0">
               <p className="text-xs font-medium text-slate-400 mb-0.5">Leave › Apply Leave</p>
-              <h2 className="text-lg font-extrabold text-slate-900 tracking-tight">Apply leave</h2>
+              <h2 className="text-xl font-semibold text-slate-900 tracking-tight">Apply leave</h2>
             </div>
           </div>
         </div>

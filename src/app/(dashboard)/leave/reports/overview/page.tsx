@@ -74,7 +74,7 @@ export default function LeaveOverviewReport() {
       <div className="flex items-center justify-between mb-6">
         <div className="flex items-center gap-3">
           <Link href="/leave/reports" className="text-slate-500 hover:text-slate-700"><FiArrowLeft className="w-5 h-5" /></Link>
-          <div><h1 className="text-xl font-bold text-slate-900">Leave Overview</h1><p className="text-sm text-slate-500">Year-to-date leave utilization across the organization</p></div>
+          <div><h1 className="text-2xl font-semibold text-slate-900">Leave Overview</h1><p className="text-sm text-slate-500">Year-to-date leave utilization across the organization</p></div>
         </div>
         <div className="flex items-center gap-2">
           <button onClick={fetchData} className="h-9 px-3 rounded-lg border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50 flex items-center gap-1.5"><FiRefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />Refresh</button>
@@ -110,22 +110,22 @@ export default function LeaveOverviewReport() {
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
             <div className="bg-white border border-slate-100 rounded-xl p-5 shadow-sm">
-              <h3 className="text-sm font-bold text-slate-700 mb-4">Monthly Leave Trend</h3>
+              <h3 className="text-base font-medium text-slate-700 mb-4">Monthly Leave Trend</h3>
               <div className="flex items-end gap-2 h-40">{months.map(m => { const val = monthlyTrend[m] || 0; const h = Math.max((val / maxMonthly) * 100, 2); return <div key={m} className="flex-1 flex flex-col items-center gap-1"><div className="w-full rounded-t" style={{ height: `${h}%`, minHeight: '2px', backgroundColor: val > 0 ? '#3b82f6' : '#e2e8f0' }} /><span className="text-[10px] text-slate-400">{m}</span></div>; })}</div>
             </div>
             <div className="bg-white border border-slate-100 rounded-xl p-5 shadow-sm">
-              <h3 className="text-sm font-bold text-slate-700 mb-4">Leave Type Distribution</h3>
+              <h3 className="text-base font-medium text-slate-700 mb-4">Leave Type Distribution</h3>
               <div className="space-y-3">{Object.entries(typeDist).sort((a: any, b: any) => b[1].days - a[1].days).map(([name, info]: any) => { const pct = Math.round((info.days / totalTypeUsage) * 100); return <div key={name} className="flex items-center gap-3"><span className="text-xs font-semibold text-slate-600 w-24 truncate">{name}</span><div className="flex-1 h-6 bg-slate-100 rounded-lg overflow-hidden"><div className="h-full bg-blue-500 rounded-lg flex items-center justify-end pr-2" style={{ width: `${Math.max(pct, 2)}%` }}><span className="text-[10px] font-bold text-white">{pct}%</span></div></div><span className="text-xs font-bold text-slate-500 w-12 text-right">{info.days}d</span></div>; })}{Object.keys(typeDist).length === 0 && <p className="text-sm text-slate-400">No leave usage data</p>}</div>
             </div>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div className="bg-white border border-slate-100 rounded-xl p-5 shadow-sm">
-              <h3 className="text-sm font-bold text-slate-700 mb-4">Top Leave Takers</h3>
+              <h3 className="text-base font-medium text-slate-700 mb-4">Top Leave Takers</h3>
               <table className="w-full"><thead><tr><th className="text-left text-xs font-bold text-slate-400 uppercase pb-2">Employee</th><th className="text-left text-xs font-bold text-slate-400 uppercase pb-2">Dept</th><th className="text-right text-xs font-bold text-slate-400 uppercase pb-2">Days</th></tr></thead><tbody>{topTakers.map((t: any, i: number) => <tr key={i} className="border-b border-slate-50"><td className="py-3 text-sm font-semibold text-slate-700">{t.name}</td><td className="py-3 text-sm text-slate-500">{t.dept}</td><td className="py-3 text-sm font-bold text-slate-900 text-right">{t.days}</td></tr>)}{topTakers.length === 0 && <tr><td colSpan={3} className="py-6 text-center text-sm text-slate-400">No data</td></tr>}</tbody></table>
             </div>
             <div className="bg-white border border-slate-100 rounded-xl p-5 shadow-sm">
-              <h3 className="text-sm font-bold text-slate-700 mb-4">Recent Leave Requests</h3>
+              <h3 className="text-base font-medium text-slate-700 mb-4">Recent Leave Requests</h3>
               <table className="w-full"><thead><tr><th className="text-left text-xs font-bold text-slate-400 uppercase pb-2">Employee</th><th className="text-left text-xs font-bold text-slate-400 uppercase pb-2">Type</th><th className="text-right text-xs font-bold text-slate-400 uppercase pb-2">Days</th><th className="text-right text-xs font-bold text-slate-400 uppercase pb-2">Status</th></tr></thead><tbody>{recentLeaves.map((l: any, i: number) => <tr key={i} className="border-b border-slate-50"><td className="py-2 text-xs font-semibold text-slate-700">{l.employeeName}</td><td className="py-2 text-xs text-slate-500">{l.leaveType}</td><td className="py-2 text-xs font-bold text-slate-900 text-right">{l.days}</td><td className="py-2 text-right"><span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${l.status === 'approved' ? 'bg-emerald-50 text-emerald-700' : l.status === 'pending' ? 'bg-amber-50 text-amber-700' : 'bg-rose-50 text-rose-700'}`}>{l.status}</span></td></tr>)}{recentLeaves.length === 0 && <tr><td colSpan={4} className="py-6 text-center text-sm text-slate-400">No leave requests</td></tr>}</tbody></table>
             </div>
           </div>

@@ -81,7 +81,7 @@ function Card({ title, icon, action, children, className = '' }: { title?: strin
     <div className={`bg-white rounded-xl border border-slate-200 shadow-sm ${className}`}>
       {title && (
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100">
-          <div className="flex items-center gap-2">{icon}<h3 className="text-sm font-semibold text-slate-800">{title}</h3></div>
+          <div className="flex items-center gap-2">{icon}<h3 className="text-base font-medium text-slate-800">{title}</h3></div>
           {action}
         </div>
       )}
@@ -163,7 +163,7 @@ function TeamLeaveCalendarContent() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-bold text-slate-800">Team Leave Calendar</h1>
+          <h1 className="text-2xl font-semibold text-slate-800">Team Leave Calendar</h1>
           <p className="text-xs text-slate-500 mt-0.5">See who's on leave before you apply</p>
         </div>
         <Link href="/leave?action=apply" className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors">

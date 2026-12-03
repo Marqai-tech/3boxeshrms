@@ -81,7 +81,7 @@ export default function AdjustmentsPage() {
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <div className="p-2.5 rounded-xl bg-violet-50"><FiLayers className="w-5 h-5 text-violet-600" /></div>
-          <div><h1 className="text-xl font-bold text-thb-text-primary">Leave Adjustments</h1><p className="text-sm text-thb-text-secondary">{adjustments.length} requests · Mode A (advance) + Mode B (transfer)</p></div>
+          <div><h1 className="text-2xl font-semibold text-thb-text-primary">Leave Adjustments</h1><p className="text-sm text-thb-text-secondary">{adjustments.length} requests · Mode A (advance) + Mode B (transfer)</p></div>
         </div>
         <button onClick={fetchAdjustments} className="inline-flex items-center gap-2 px-3 py-2 text-slate-600 rounded-lg text-sm"><FiRefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /> Refresh</button>
       </div>

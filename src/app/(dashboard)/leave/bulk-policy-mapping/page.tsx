@@ -561,7 +561,7 @@ export default function BulkPolicyMappingPage() {
       <div className="min-h-[60vh] flex items-center justify-center p-6">
         <div className="text-center max-w-sm">
           <div className="w-12 h-12 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center mx-auto mb-4"><FiAlertTriangle className="w-6 h-6" /></div>
-          <h2 className="text-lg font-semibold text-slate-900">Admin access required</h2>
+          <h2 className="text-xl font-semibold text-slate-900">Admin access required</h2>
           <p className="text-sm text-slate-500 mt-1">Bulk policy mapping is available to HR and admin roles only.</p>
         </div>
       </div>
@@ -577,7 +577,7 @@ export default function BulkPolicyMappingPage() {
         <nav className="flex items-center gap-1.5 text-xs text-slate-500 mb-3" aria-label="Breadcrumb">
           <span>Leave</span><FiChevronRight className="w-3 h-3" /><span>Policies</span><FiChevronRight className="w-3 h-3" /><span className="text-slate-900 font-medium">Bulk policy mapping</span>
         </nav>
-        <h1 className="text-2xl font-bold text-slate-900">Review &amp; apply</h1>
+        <h1 className="text-2xl font-semibold text-slate-900">Review &amp; apply</h1>
         <p className="text-sm text-slate-500 mt-1">Confirm the mapping below. Applying updates each selected employee&apos;s leave policy instantly.</p>
 
         <div className="grid md:grid-cols-3 gap-4 mt-6">
@@ -686,7 +686,7 @@ export default function BulkPolicyMappingPage() {
         <div className={`w-16 h-16 rounded-full flex items-center justify-center mx-auto ${isNoOp ? 'bg-amber-50 text-amber-600' : 'bg-emerald-50 text-emerald-600'}`}>
           {isNoOp ? <FiAlertTriangle className="w-9 h-9" /> : <FiCheckCircle className="w-9 h-9" />}
         </div>
-        <h1 className="text-2xl font-bold text-slate-900 mt-5">{isNoOp ? 'No changes made' : 'Mapping applied'}</h1>
+        <h1 className="text-2xl font-semibold text-slate-900 mt-5">{isNoOp ? 'No changes made' : 'Mapping applied'}</h1>
         <p className="text-sm text-slate-500 mt-1">
           {isNoOp
             ? `All ${result.alreadyOnIt} selected employee${result.alreadyOnIt === 1 ? '' : 's'} ${result.alreadyOnIt === 1 ? 'was' : 'were'} already on the selected polic${selectedPolicies.length === 1 ? 'y' : 'ies'}.`
@@ -724,7 +724,7 @@ export default function BulkPolicyMappingPage() {
         <nav className="flex items-center gap-1.5 text-xs text-slate-500 mb-3" aria-label="Breadcrumb">
           <span>Leave</span><FiChevronRight className="w-3 h-3" /><span>Policies</span><FiChevronRight className="w-3 h-3" /><span className="text-slate-900 font-medium">Bulk policy mapping</span>
         </nav>
-        <h1 className="text-2xl font-bold text-slate-900">Bulk policy mapping</h1>
+        <h1 className="text-2xl font-semibold text-slate-900">Bulk policy mapping</h1>
         <p className="text-sm text-slate-500 mt-1">Assign one leave policy to many employees at once — pick from the list, drag them in, or upload a sheet.</p>
 
         {/* Sub-stepper with chosen policy chip — shows ALL selected policies */}
@@ -1020,7 +1020,7 @@ export default function BulkPolicyMappingPage() {
 
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Bulk policy mapping</h1>
+          <h1 className="text-2xl font-semibold text-slate-900">Bulk policy mapping</h1>
           <p className="text-sm text-slate-500 mt-1">Assign one leave policy to many employees at once — pick from the list, drag them in, or upload a sheet.</p>
         </div>
         <button onClick={downloadTemplate} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">

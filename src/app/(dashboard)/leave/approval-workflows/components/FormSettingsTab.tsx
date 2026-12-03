@@ -72,7 +72,7 @@ export function FormSettingsTab({ registerRefresh, onLoadingChange }: FormSettin
   return (
     <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
       <div className="px-5 py-4 border-b border-slate-100">
-        <h2 className="text-lg font-bold text-slate-900">Application Form Settings</h2>
+        <h2 className="text-xl font-semibold text-slate-900">Application Form Settings</h2>
         <p className="text-sm text-slate-500 mt-1">
           Control which fields appear on the Apply Leave form for all employees. Configure once here — not per leave type.
           Each field has an <strong>Enabled</strong> toggle (show/hide on the form) and a <strong>Mandatory</strong> toggle (block submission if empty).

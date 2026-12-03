@@ -43,7 +43,7 @@ export default function LeaveConfigurationPage() {
       <div className="min-h-screen bg-gray-50 flex items-center justify-center p-6">
         <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-8 max-w-md text-center">
           <FiSettings className="w-12 h-12 mx-auto mb-4 text-red-300" />
-          <h2 className="text-lg font-semibold text-gray-900 mb-2">Access Restricted</h2>
+          <h2 className="text-xl font-semibold text-gray-900 mb-2">Access Restricted</h2>
           <p className="text-sm text-gray-500">Leave Configuration is only available to Admin roles.</p>
         </div>
       </div>
@@ -55,7 +55,7 @@ export default function LeaveConfigurationPage() {
       {/* Header */}
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Leave Configuration</h1>
+          <h1 className="text-2xl font-semibold text-slate-900">Leave Configuration</h1>
           <p className="text-sm text-slate-500 mt-1">Manage leave types, policies, and type-policy mappings.</p>
         </div>
         {/* BUG_140 FIX: show the selected company context so the admin knows which company the configuration applies to */}
@@ -232,7 +232,7 @@ function LeaveTypeForm({ editItem, onClose, onSaved }: { editItem: any | null; o
   return (
     <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
       <div className="flex items-center justify-between p-4 border-b border-slate-100">
-        <h3 className="text-sm font-bold text-slate-900">{editItem ? 'Edit Leave Type' : 'Add Leave Type'}</h3>
+        <h3 className="text-base font-medium text-slate-900">{editItem ? 'Edit Leave Type' : 'Add Leave Type'}</h3>
         <button onClick={onClose} className="p-1.5 text-gray-400 hover:text-gray-600 rounded"><FiX className="w-5 h-5" /></button>
       </div>
       <div className="p-5 space-y-4">
@@ -422,7 +422,7 @@ function PolicyForm({ editItem, onClose, onSaved }: { editItem: any | null; onCl
   return (
     <div className="bg-white rounded-xl border border-blue-200 shadow-sm overflow-hidden">
       <div className="flex items-center justify-between p-4 border-b border-blue-100 bg-blue-50/50">
-        <h3 className="text-sm font-bold text-slate-900">{editItem ? 'Edit Policy' : 'Add Leave Policy'}</h3>
+        <h3 className="text-base font-medium text-slate-900">{editItem ? 'Edit Policy' : 'Add Leave Policy'}</h3>
         <button onClick={onClose} className="p-1.5 text-gray-400 hover:text-gray-600 rounded"><FiX className="w-5 h-5" /></button>
       </div>
       <div className="p-5 space-y-4">
@@ -646,7 +646,7 @@ function MappingForm({ editItem, leaveTypes, policies, policyRules, onClose, onS
   return (
     <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
       <div className="flex items-center justify-between p-4 border-b border-slate-100">
-        <h3 className="text-sm font-bold text-slate-900">{editItem ? 'Edit Mapping' : 'Add Type–Policy Mapping'}</h3>
+        <h3 className="text-base font-medium text-slate-900">{editItem ? 'Edit Mapping' : 'Add Type–Policy Mapping'}</h3>
         <button onClick={onClose} className="p-1.5 text-gray-400 hover:text-gray-600 rounded"><FiX className="w-5 h-5" /></button>
       </div>
       <div className="p-5 space-y-4">

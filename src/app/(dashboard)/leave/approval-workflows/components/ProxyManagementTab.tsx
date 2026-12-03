@@ -153,7 +153,7 @@ export function ProxyManagementTab({ employees, leaveTypes, registerRefresh, onL
           <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
               <div>
-                <h2 className="text-lg font-bold text-slate-900">Proxy Delegations</h2>
+                <h2 className="text-xl font-semibold text-slate-900">Proxy Delegations</h2>
                 <p className="text-sm text-slate-500 mt-0.5">Delegate approval authority when the original approver is unavailable or misses SLA.</p>
               </div>
               <button onClick={() => { setEditingProxy(null); setShowProxyModal(true); }} className="h-9 px-4 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 flex items-center gap-1.5">
@@ -270,7 +270,7 @@ export function ProxyManagementTab({ employees, leaveTypes, registerRefresh, onL
             {/* BUG_012: Fixed header with overdue count badge */}
             <div className="px-5 py-4 border-b border-slate-100">
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold text-slate-700">Awaiting Action</h3>
+                <h3 className="text-base font-medium text-slate-700">Awaiting Action</h3>
                 {/* BUG_003: Show actual overdue count from leave requests */}
                 <span className="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-red-100 text-red-700">{overdueRequests.length} overdue</span>
               </div>

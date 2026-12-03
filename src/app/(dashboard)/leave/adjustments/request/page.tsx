@@ -81,7 +81,7 @@ export default function RequestAdjustmentPage() {
     <div className="space-y-6 max-w-2xl mx-auto">
       <div className="flex items-center gap-3">
         <button onClick={() => router.push('/leave/adjustments')} className="p-2 text-slate-400 hover:text-slate-600"><FiArrowLeft className="w-5 h-5" /></button>
-        <div><h1 className="text-xl font-bold text-thb-text-primary">Request Leave Adjustment</h1><p className="text-sm text-thb-text-secondary">Cover a balance shortfall by advancing next year or transferring from another type</p></div>
+        <div><h1 className="text-2xl font-semibold text-thb-text-primary">Request Leave Adjustment</h1><p className="text-sm text-thb-text-secondary">Cover a balance shortfall by advancing next year or transferring from another type</p></div>
       </div>
 
       <div className="thb-card p-5 space-y-4">

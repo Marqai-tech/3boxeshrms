@@ -323,7 +323,7 @@ export function WorkflowTab({ employees, leaveTypes, registerRefresh, onLoadingC
 
             {/* Approval Chain */}
             <div className="px-5 py-4 space-y-3">
-              <h3 className="text-sm font-bold text-slate-700 flex items-center gap-2"><FiUsers className="w-4 h-4 text-blue-500" /> Approval Chain</h3>
+              <h3 className="text-base font-medium text-slate-700 flex items-center gap-2"><FiUsers className="w-4 h-4 text-blue-500" /> Approval Chain</h3>
               {editConfig.tiers.map((tier, idx) => {
                 const ApproverIcon = ROLE_OPTIONS.find(a => a.value === tier.approverType)?.icon || FiUser;
                 return (
@@ -394,7 +394,7 @@ export function WorkflowTab({ employees, leaveTypes, registerRefresh, onLoadingC
 
             {/* Workflow Options */}
             <div className="px-5 py-4 border-t border-slate-100 space-y-2">
-              <h3 className="text-sm font-bold text-slate-700 flex items-center gap-2"><FiSettings className="w-4 h-4 text-violet-500" /> Workflow Options</h3>
+              <h3 className="text-base font-medium text-slate-700 flex items-center gap-2"><FiSettings className="w-4 h-4 text-violet-500" /> Workflow Options</h3>
               {[
                 { key: 'requireAllTiers', label: 'Require all tiers to approve', desc: 'Every tier must approve before the leave is finalized' },
                 { key: 'autoApproveShortLeave', label: 'Auto-approve short leave', desc: `Leaves ≤ ${editConfig.shortLeaveMaxDays} day(s) skip the approval chain` },

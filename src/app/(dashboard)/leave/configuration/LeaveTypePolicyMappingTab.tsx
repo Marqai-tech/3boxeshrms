@@ -255,7 +255,7 @@ export default function LeaveTypePolicyMappingTab() {
         {/* Card header with title + List/Matrix toggle + filter + Create button */}
         <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/50 flex items-center gap-3 flex-wrap">
           <div>
-            <h3 className="text-sm font-semibold text-slate-900">Policy Mapping</h3>
+            <h3 className="text-base font-medium text-slate-900">Policy Mapping</h3>
             <p className="text-xs text-slate-500">{filtered.length} {filtered.length === 1 ? 'mapping' : 'mappings'} · a policy decides who gets which leaves</p>
           </div>
           <div className="flex-1" />
@@ -616,7 +616,7 @@ function CreateMappingForm({ mode, editItem, leaveTypes, policyRules, policies, 
               <span className="text-slate-300">/</span>
               <span className="text-violet-600 font-medium">{mode === 'edit' ? 'Edit Mapping' : 'Create Mapping'}</span>
             </div>
-            <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
+            <h2 className="text-xl font-semibold text-slate-900 flex items-center gap-2">
               <FiLink2 className="w-5 h-5 text-violet-500" /> {mode === 'edit' ? 'Edit Mapping' : 'Create Mapping'}
             </h2>
             <p className="text-xs text-slate-500 mt-1">
@@ -635,7 +635,7 @@ function CreateMappingForm({ mode, editItem, leaveTypes, policyRules, policies, 
           <div className="bg-slate-50/70 border border-slate-200 rounded-lg p-4">
             <div className="flex items-center gap-2 mb-3">
               <span className="w-6 h-6 rounded-full bg-violet-600 text-white text-xs font-bold flex items-center justify-center">1</span>
-              <h3 className="text-sm font-semibold text-slate-900">Select Policy <span className="text-red-500">*</span></h3>
+              <h3 className="text-base font-medium text-slate-900">Select Policy <span className="text-red-500">*</span></h3>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
@@ -663,7 +663,7 @@ function CreateMappingForm({ mode, editItem, leaveTypes, policyRules, policies, 
         <div className="bg-slate-50/70 border border-slate-200 rounded-lg p-4">
           <div className="flex items-center gap-2 mb-3">
               <span className="w-6 h-6 rounded-full bg-violet-600 text-white text-xs font-bold flex items-center justify-center">{mode === 'edit' ? '2' : '2'}</span>
-            <h3 className="text-sm font-semibold text-slate-900">Leave Types &amp; Rules</h3>
+            <h3 className="text-base font-medium text-slate-900">Leave Types &amp; Rules</h3>
             <span className="text-xs text-slate-500">— {mode === 'edit' ? 'update the rule for this leave type' : 'tick the leave types to include under this policy'}</span>
           </div>
 

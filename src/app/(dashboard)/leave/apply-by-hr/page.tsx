@@ -518,7 +518,7 @@ export default function ApplyLeaveByHRPage() {
     <div className="space-y-6">
       {/* Header */}
       <div>
-        <h1 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
+        <h1 className="text-2xl font-semibold text-slate-800 flex items-center gap-2">
           <FiUsers className="w-6 h-6 text-blue-500" />
           Apply Leave by HR
         </h1>
@@ -538,7 +538,7 @@ export default function ApplyLeaveByHRPage() {
 
       {/* Employee Selection */}
       <div className="thb-card p-6">
-        <h2 className="text-lg font-semibold text-slate-800 mb-4 flex items-center gap-2">
+        <h2 className="text-xl font-semibold text-slate-800 mb-4 flex items-center gap-2">
           <FiUsers className="w-5 h-5 text-blue-500" />
           Select Employee
         </h2>
@@ -618,7 +618,7 @@ export default function ApplyLeaveByHRPage() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Main Form */}
           <div className="lg:col-span-2 thb-card p-6">
-            <h2 className="text-lg font-semibold text-slate-800 mb-4 flex items-center gap-2">
+            <h2 className="text-xl font-semibold text-slate-800 mb-4 flex items-center gap-2">
               <FiCalendar className="w-5 h-5 text-blue-500" />
               Apply Leave for {selectedEmployee.firstName}
             </h2>
@@ -831,7 +831,7 @@ export default function ApplyLeaveByHRPage() {
                 Unpaid leave types (LOP itself) show "—" since they ARE the LOP
                 bucket and have no entitlement to exceed. */}
             <div className="thb-card p-5">
-              <h3 className="text-sm font-semibold text-slate-800 mb-3 flex items-center gap-2">
+              <h3 className="text-base font-medium text-slate-800 mb-3 flex items-center gap-2">
                 <FiFileText className="w-4 h-4 text-blue-500" />
                 Leave Balance Details
               </h3>
@@ -908,7 +908,7 @@ export default function ApplyLeaveByHRPage() {
 
             {/* Recent Requests — uncommented so HR sees the employee's recent leave history */}
             <div className="thb-card p-5">
-              <h3 className="text-sm font-semibold text-slate-800 mb-3 flex items-center gap-2">
+              <h3 className="text-base font-medium text-slate-800 mb-3 flex items-center gap-2">
                 <FiClock className="w-4 h-4 text-slate-500" />
                 Recent Requests
               </h3>
@@ -935,7 +935,7 @@ export default function ApplyLeaveByHRPage() {
             </div>
             {/* Task 135 — Attendance & Regularizations */}
             {/* <div className="thb-card p-5">
-              <h3 className="text-sm font-semibold text-slate-800 mb-3 flex items-center gap-2">
+              <h3 className="text-base font-medium text-slate-800 mb-3 flex items-center gap-2">
                 <FiCalendar className="w-4 h-4 text-cyan-500" />
                 Attendance &amp; Regularizations
               </h3>

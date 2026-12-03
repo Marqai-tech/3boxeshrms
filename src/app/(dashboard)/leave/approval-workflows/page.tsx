@@ -148,7 +148,7 @@ export default function ApprovalWorkflowsPage() {
       {/* Header */}
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Leave Approval Workflows</h1>
+          <h1 className="text-2xl font-semibold text-slate-900">Leave Approval Workflows</h1>
           <p className="text-sm text-slate-500 mt-1">Configure multi-tier approval chains, SLAs, and workflow options for leave requests.</p>
         </div>
         <button

@@ -71,7 +71,7 @@ export default function HolidaysPage() {
             <FiCalendar className="w-5 h-5 text-green-600" />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-thb-text-primary">Holiday Calendar</h1>
+            <h1 className="text-2xl font-semibold text-thb-text-primary">Holiday Calendar</h1>
             <p className="text-sm text-thb-text-secondary">Company holidays for the year {selectedYear}</p>
           </div>
         </div>

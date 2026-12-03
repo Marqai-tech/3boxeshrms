@@ -233,7 +233,7 @@ function LeaveConfigurationContent() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h3 className="text-sm font-semibold text-thb-text-primary">Leave Configuration</h3>
+          <h3 className="text-base font-medium text-thb-text-primary">Leave Configuration</h3>
           <p className="text-xs text-thb-text-muted mt-0.5">
             Configure which leave types apply to which departments, branches, and employee roles.
           </p>

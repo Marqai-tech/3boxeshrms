@@ -368,7 +368,7 @@ function InlineRuleForm({ mode, editItem, policies, leaveTypes, departments, bra
   return (
     <div className="bg-white rounded-xl border border-blue-200 shadow-sm overflow-hidden">
       <div className="flex items-center justify-between p-4 border-b border-blue-100 bg-blue-50/50">
-        <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+        <h3 className="text-base font-medium text-slate-900 flex items-center gap-2">
           {mode === 'edit' ? <FiEdit2 className="w-4 h-4 text-blue-600" /> : <FiPlus className="w-4 h-4 text-blue-600" />}
           {mode === 'edit' ? 'Edit Rule' : 'Add Rule'}
         </h3>

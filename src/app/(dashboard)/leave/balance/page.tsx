@@ -137,7 +137,7 @@ export default function LeaveBalancePage() {
             <FiPieChart className="w-5 h-5 text-green-600" />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-thb-text-primary">My Leave Balance</h1>
+            <h1 className="text-2xl font-semibold text-thb-text-primary">My Leave Balance</h1>
             <p className="text-sm text-thb-text-secondary">Overview of your leave entitlements and usage</p>
           </div>
         </div>

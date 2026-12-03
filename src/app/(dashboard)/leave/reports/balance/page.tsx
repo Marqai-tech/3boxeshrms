@@ -192,7 +192,7 @@ export default function LeaveBalanceReport() {
               <FiArrowLeft className="w-5 h-5" />
             </Link>
             <div>
-              <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Leave Balance</h1>
+              <h1 className="text-2xl font-semibold text-slate-900 tracking-tight">Leave Balance</h1>
               <p className="text-sm text-slate-500 mt-0.5">Categorized leave analytics by employee, leave type</p>
             </div>
           </div>
@@ -481,7 +481,7 @@ export default function LeaveBalanceReport() {
         <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/40" onClick={() => setShowSchedule(false)}>
           <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-5" onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-bold text-slate-900">Schedule Balance Report</h3>
+              <h3 className="text-base font-medium text-slate-900">Schedule Balance Report</h3>
               <button onClick={() => setShowSchedule(false)} className="text-slate-400 hover:text-slate-600"><FiX className="w-5 h-5" /></button>
             </div>
             <div className="space-y-3.5">
