@@ -36,11 +36,13 @@ import {
   Layers,
   LayoutGrid,
   ListFilter,
+  MapPin,
   PanelRight,
   Search,
   Settings,
   ShieldCheck,
   Users,
+  Workflow,
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -76,7 +78,13 @@ const MOCK_DETAILS = [
   { label: "Shift Timings", value: "Morning Shift : 09:00-18:00" },
 ];
 
-const MOCK_TIMELINE = ["Submitted", "HR Approval", "Finance Approval", "Job Posting"];
+const MOCK_TIMELINE = ["Submitted", "HR Review", "Finance", "Job Posting"];
+
+/** Code-accurate chain — mirrors APPROVAL_CHAIN in src/lib/hrms/types.ts. */
+const MOCK_CHAIN = [
+  { label: "HR Review", approver: "HR Team" },
+  { label: "Finance", approver: "Finance Team" },
+];
 
 const MOCK_HISTORY = [
   { icon: BriefcaseBusiness, title: "Job posting created from requisition", actor: "Tenant Admin", at: "2 Dec 2026, 6:46 pm" },
@@ -798,14 +806,33 @@ function MockPipelineBoard() {
 // ─────────────────────────────────────────────────────────────────────────────────────────────
 
 function MockOpsConsole() {
-  type ConsoleTab = "requisitions" | TabKey;
+  type ConsoleTab = "requisitions" | "info" | "approval" | "history";
   const [tab, setTab] = React.useState<ConsoleTab>("requisitions");
   const tabs: { key: ConsoleTab; label: string }[] = [
     { key: "requisitions", label: "Requisitions" },
+    { key: "info", label: "Req Info" },
     { key: "approval", label: "Approval" },
     { key: "history", label: "History" },
   ];
   const railIcons = [LayoutGrid, ClipboardList, Users, History, Settings];
+  // User guide — what happens / how to approve / where history (matches real app flow)
+  const tips = [
+    {
+      icon: Workflow,
+      title: "What happens",
+      text: "Draft → Submit → HR Review → Finance → Approved → job posting goes live on the Jobs board.",
+    },
+    {
+      icon: ShieldCheck,
+      title: "How to approve",
+      text: "When it is your turn it lands in My Approval (sidebar) — add an optional note, press Approve or Reject.",
+    },
+    {
+      icon: History,
+      title: "Where history",
+      text: "The History tab logs every action with actor, note and time — also under My Approval → Recent decisions.",
+    },
+  ];
   return (
     <div className="flex h-screen flex-col bg-white text-slate-800">
       {/* command bar */}
@@ -879,6 +906,21 @@ function MockOpsConsole() {
               >
                 {t.label}
               </button>
+            ))}
+          </div>
+
+          {/* user guide tips — always visible */}
+          <div className="grid grid-cols-1 gap-2 border-b border-emerald-100 bg-emerald-50/50 px-4 py-2.5 sm:grid-cols-3">
+            {tips.map((t) => (
+              <div key={t.title} className="flex min-w-0 items-start gap-2">
+                <span className="mt-0.5 flex h-5 w-5 flex-none items-center justify-center rounded-md bg-emerald-600 text-white">
+                  <t.icon className="h-3 w-3" aria-hidden />
+                </span>
+                <p className="min-w-0 text-[9.5px] leading-relaxed text-slate-600">
+                  <b className="font-extrabold text-emerald-800">{t.title}: </b>
+                  {t.text}
+                </p>
+              </div>
             ))}
           </div>
 
@@ -962,35 +1004,182 @@ function MockOpsConsole() {
               </div>
             ) : null}
 
-            {tab === "approval" ? (
-              <div className="px-4 py-4">
-                <p className="font-mono text-[10px] font-bold tracking-wider text-emerald-600">{MOCK_REQ.reqNumber}</p>
-                <h2 className="mt-0.5 text-[15px] font-extrabold text-slate-900">{MOCK_REQ.title}</h2>
-                {/* horizontal stepper */}
-                <div className="mt-5 flex items-start">
-                  {MOCK_TIMELINE.map((step, i) => (
-                    <React.Fragment key={step}>
-                      <div className="flex min-w-0 flex-1 flex-col items-center text-center">
-                        <span
-                          className={cn(
-                            "flex h-8 w-8 items-center justify-center rounded-full text-[11px] font-extrabold ring-2",
-                            i < MOCK_TIMELINE.length - 1
-                              ? "bg-emerald-600 text-white ring-emerald-100"
-                              : "bg-white text-emerald-600 ring-emerald-300",
-                          )}
-                        >
-                          {i < MOCK_TIMELINE.length - 1 ? <Check className="h-4 w-4" aria-hidden /> : i + 1}
+            {tab === "info" ? (
+              <div className="flex flex-col gap-4 px-4 py-4">
+                {/* identity header */}
+                <div className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-emerald-100 bg-emerald-50/40 px-4 py-3">
+                  <div className="min-w-0">
+                    <p className="font-mono text-[10px] font-bold tracking-wider text-emerald-600">{MOCK_REQ.reqNumber}</p>
+                    <h2 className="mt-0.5 text-[16px] font-extrabold tracking-[-0.01em] text-slate-900">{MOCK_REQ.title}</h2>
+                    <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Building2 className="h-3.5 w-3.5" aria-hidden />
+                        {MOCK_REQ.department}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-100 text-[8.5px] font-extrabold text-emerald-700">
+                          {MOCK_REQ.requestedByInitials}
                         </span>
-                        <p className="mt-1.5 text-[10.5px] font-extrabold text-slate-700">{step}</p>
-                        <p className="text-[9px] font-semibold text-slate-400">{i < MOCK_TIMELINE.length - 1 ? "Done" : "Current"}</p>
-                      </div>
-                      {i < MOCK_TIMELINE.length - 1 ? (
-                        <div className="mt-4 h-0.5 w-8 flex-none rounded bg-emerald-300 sm:w-14" aria-hidden />
-                      ) : null}
-                    </React.Fragment>
+                        Requested by <b className="font-bold text-slate-700">{MOCK_REQ.requestedBy}</b>
+                      </span>
+                    </p>
+                  </div>
+                  <div className="flex flex-none flex-col items-end gap-1.5">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-extrabold text-emerald-700 ring-1 ring-emerald-200">
+                      <CheckCircle2 className="h-3 w-3" aria-hidden />
+                      {MOCK_REQ.status}
+                    </span>
+                    <span className="inline-flex items-center rounded-full bg-amber-50 px-3 py-1 text-[11px] font-extrabold text-amber-700 ring-1 ring-amber-200">
+                      {MOCK_REQ.priority}
+                    </span>
+                  </div>
+                </div>
+
+                {/* stat tiles */}
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {MOCK_STATS.map((s) => (
+                    <div key={s.label} className="rounded-lg border border-emerald-100 px-3 py-2">
+                      <s.icon className="h-3.5 w-3.5 text-emerald-600" aria-hidden />
+                      <p className="mt-1 text-[9px] font-bold uppercase tracking-wide text-slate-400">{s.label}</p>
+                      <p className="text-[12px] font-extrabold text-slate-800">{s.value}</p>
+                    </div>
                   ))}
                 </div>
-                <p className="mt-5 rounded-lg border border-emerald-100 bg-emerald-50/60 px-4 py-2.5 text-[11px] font-semibold text-slate-500">
+
+                {/* status actions — code-accurate for the Approved state */}
+                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-emerald-100 px-4 py-3">
+                  <button
+                    type="button"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-[11.5px] font-extrabold text-white shadow-sm"
+                  >
+                    <BriefcaseBusiness className="h-3.5 w-3.5" aria-hidden />
+                    Create Job Posting
+                  </button>
+                  <button
+                    type="button"
+                    className="inline-flex h-8 items-center rounded-lg border border-slate-300 bg-white px-3.5 text-[11.5px] font-extrabold text-slate-700"
+                  >
+                    Hide Full Details
+                  </button>
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700">
+                    <MapPin className="h-3.5 w-3.5" aria-hidden />
+                    Job posting created ✓ — live on the Jobs board
+                  </span>
+                </div>
+
+                {/* full details */}
+                <div className="overflow-hidden rounded-lg border border-emerald-100">
+                  {MOCK_DETAILS.map((d, i) => (
+                    <div
+                      key={d.label}
+                      className={cn("flex flex-wrap gap-x-4 gap-y-0.5 px-4 py-2.5", i > 0 && "border-t border-emerald-50")}
+                    >
+                      <span className="w-36 flex-none text-[11px] font-bold text-slate-500">{d.label}</span>
+                      <span className="min-w-0 flex-1 break-words text-[12px] font-semibold text-slate-800">{d.value}</span>
+                    </div>
+                  ))}
+                </div>
+
+                {/* skills */}
+                <div>
+                  <h3 className="text-[10.5px] font-extrabold uppercase tracking-[0.07em] text-slate-400">Required Skills</h3>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {MOCK_REQ.skills.map((s) => (
+                      <span key={s} className="rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800">
+                        {s}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                <p className="rounded-lg border border-emerald-100 bg-emerald-50/60 px-4 py-2.5 text-[10.5px] font-semibold text-slate-500">
+                  Tip: drafts can be edited freely — once submitted, details are locked and changes happen only through the approval decisions.
+                </p>
+              </div>
+            ) : null}
+
+            {tab === "approval" ? (
+              <div className="flex flex-col gap-4 px-4 py-4">
+                <p className="font-mono text-[10px] font-bold tracking-wider text-emerald-600">{MOCK_REQ.reqNumber}</p>
+                <h2 className="mt-0.5 text-[15px] font-extrabold text-slate-900">{MOCK_REQ.title}</h2>
+
+                {/* code-accurate chain: Submitted → APPROVAL_CHAIN[0] → APPROVAL_CHAIN[1] → Job Posting */}
+                <ol className="flex flex-col">
+                  {[
+                    { label: "Submitted", approver: "Requested by " + MOCK_REQ.requestedBy, done: true, note: "Left the draft stage" },
+                    { label: MOCK_CHAIN[0].label, approver: "Approver: " + MOCK_CHAIN[0].approver, done: true, note: "Approved (tier) — Tenant Admin" },
+                    { label: MOCK_CHAIN[1].label, approver: "Approver: " + MOCK_CHAIN[1].approver, done: true, note: "Approved — Finance Admin" },
+                    { label: "Job Posting", approver: "Unlocked by final approval", done: true, note: "Created by Tenant Admin" },
+                  ].map((step, i, arr) => (
+                    <li key={step.label} className="relative flex gap-3 pb-4 last:pb-0">
+                      {i < arr.length - 1 ? (
+                        <span className="absolute left-[11px] top-6 h-full w-px bg-emerald-200" aria-hidden />
+                      ) : null}
+                      <span
+                        className={cn(
+                          "relative z-10 flex h-6 w-6 flex-none items-center justify-center rounded-full text-[10px] font-extrabold ring-2",
+                          step.done ? "bg-emerald-600 text-white ring-emerald-100" : "bg-white text-emerald-600 ring-emerald-300",
+                        )}
+                      >
+                        {step.done ? <Check className="h-3 w-3" aria-hidden /> : i + 1}
+                      </span>
+                      <div className="min-w-0 pt-0.5">
+                        <p className="text-[12.5px] font-extrabold text-slate-800">{step.label}</p>
+                        <p className="text-[10px] font-semibold text-slate-500">{step.approver}</p>
+                        <p className="text-[9.5px] text-slate-400">{step.note}</p>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+
+                {/* decision bar — what the approver sees when it is their turn */}
+                <div className="rounded-lg border border-amber-200 bg-amber-50/80 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="flex items-center gap-1.5 text-[11px] font-extrabold text-amber-800">
+                      <ShieldCheck className="h-3.5 w-3.5" aria-hidden />
+                      Your approval is required — {MOCK_CHAIN[0].label}
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        className="inline-flex h-7 items-center rounded-lg bg-rose-600 px-3 text-[11px] font-extrabold text-white"
+                      >
+                        Reject
+                      </button>
+                      <button
+                        type="button"
+                        className="inline-flex h-7 items-center rounded-lg bg-emerald-600 px-3 text-[11px] font-extrabold text-white"
+                      >
+                        Approve
+                      </button>
+                    </div>
+                  </div>
+                  <input
+                    aria-label="Approval note (optional)"
+                    placeholder="Add a note (optional)…"
+                    className="mt-2 h-8 w-full rounded-md border border-slate-300 bg-white px-2.5 text-[11px] font-medium text-slate-700 outline-none placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15"
+                  />
+                  <p className="mt-2 text-[9.5px] leading-relaxed text-amber-700/80">
+                    This bar appears on the requisition and inside My Approval when the current step&apos;s approver role matches yours (you approve for HR Team and Finance Team).
+                  </p>
+                </div>
+
+                {/* status playbook — every state and its next action (from the code) */}
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {[
+                    { title: "Draft", text: "Submit for Approval sends it to HR Review. Delete Draft removes it permanently." },
+                    { title: "Waiting", text: "Waiting on HR Team / Finance Team — it appears in their My Approval queue, nothing for you to do." },
+                    { title: "Final approval", text: "Approving the last step marks it Approved and unlocks Create Job Posting." },
+                    { title: "Rejected", text: "Requisition stops — the reviewer&apos;s note is recorded in History for reference." },
+                  ].map((c) => (
+                    <div key={c.title} className="rounded-lg border border-emerald-100 px-3 py-2.5">
+                      <p className="text-[10.5px] font-extrabold text-emerald-800">{c.title}</p>
+                      <p className="mt-0.5 text-[10px] leading-relaxed text-slate-600">{c.text}</p>
+                    </div>
+                  ))}
+                </div>
+
+                <p className="rounded-lg border border-emerald-100 bg-emerald-50/60 px-4 py-2.5 text-[11px] font-semibold text-slate-500">
                   {ACTIONS_TEXT}
                 </p>
               </div>
@@ -1011,6 +1200,9 @@ function MockOpsConsole() {
                     </div>
                   </div>
                 ))}
+                <p className="mt-auto border-t border-emerald-100 bg-emerald-50/40 px-4 py-2.5 text-[9.5px] leading-relaxed text-slate-500">
+                  Recorded automatically — created, submitted, approved, rejected, job posting created — each with actor, optional note and timestamp.
+                </p>
               </div>
             ) : null}
           </div>
@@ -1265,7 +1457,7 @@ const MOCKS: { id: string; name: string; structure: string; Component: React.Com
   { id: "gradient-hero", name: "1 · Gradient Hero", structure: "Gradient hero band + glass KPIs + overlapping tab card", Component: MockGradientHero },
   { id: "split-workspace", name: "2 · Split Workspace", structure: "Master list pane + detail pane, segmented tabs", Component: MockSplitWorkspace },
   { id: "pipeline-board", name: "3 · Pipeline Board", structure: "Kanban columns per status + docked drawer tabs", Component: MockPipelineBoard },
-  { id: "ops-console", name: "4 · Ops Console", structure: "Green & white 3-pane: icon rail + dense table + activity feed", Component: MockOpsConsole },
+  { id: "ops-console", name: "4 · Ops Console", structure: "Green & white console: guide tips + Req Info screen + code-accurate approval + audit feed", Component: MockOpsConsole },
   { id: "document-dossier", name: "5 · Document Dossier", structure: "Paper sheet + folder tabs + meta rail ledger", Component: MockDocumentDossier },
 ];
 
