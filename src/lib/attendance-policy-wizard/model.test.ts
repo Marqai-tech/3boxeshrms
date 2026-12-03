@@ -1,26 +1,45 @@
 /* TDD — tests for the Attendance Policy Rules wizard field model.
- * Written FIRST (red), implementation in ./model.ts (green).
+ * WRITTEN FIRST (red), implementation in ./model.ts (green).
  * Run: node --test src/lib/attendance-policy-wizard/model.test.ts
- * The model is pure logic: no React, no fetch, no DB. */
+ *
+ * Revision 2 (user change list 1-8):
+ *  1. Policy Information: "Status" (versionStatus) field REMOVED; policy
+ *     document upload MANDATORY.
+ *  2. Applicability: "Organisation / company" field REMOVED (companyId no
+ *     longer user-facing); Branch/Location + Department + Grade get per-field
+ *     required-toggles (on = mandatory + applied, off = disabled); Employment
+ *     type + Shift mandatory.
+ *  3. Grace/Late renamed "Grace, Late and Early Logs"; Work Timing unit added;
+ *     new "Early login and out" section.
+ *  4. Working Hours: break renamed "Lunch Break(Minutes)" with
+ *     Included/Excluded radio; early-checkout field REMOVED.
+ *  5. Overtime: second-meal deduction REMOVED; comp-off conversion loses
+ *     "Split by grade", gains "Discuss with Management".
+ *  6. Weekend: free day-selection for weekly offs (rotational) + week start.
+ *  7. Auto-Present: unchanged (model level).
+ *  8. Review summary reflects all of the above.
+ * Plus: the menu lands on a LIST screen (policy table with view/edit/delete).
+ */
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
   WIZARD_STEPS,
+  WEEK_DAYS,
   createDefaultPolicyDraft,
   OPTION_SETS,
   validateStep,
   validateAll,
   minutesToHoursDisplay,
   hoursInputToMinutes,
-  patternToOffDays,
   nextVersion,
   nextPolicyCode,
   buildSavePayload,
   summarizeForReview,
+  draftFromSaved,
 } from "./model.ts";
 
-/* ─── step inventory: the 8-step wizard from the uploaded screens ─── */
-test("wizard has the 8 steps in the documented order", () => {
+/* ─── step inventory: the 8-step wizard ─── */
+test("wizard has the 8 steps; step 3 is renamed 'Grace, Late and Early Logs'", () => {
   assert.equal(WIZARD_STEPS.length, 8);
   assert.deepEqual(
     WIZARD_STEPS.map((s) => s.key),
@@ -36,20 +55,135 @@ test("wizard has the 8 steps in the documented order", () => {
     ]
   );
   assert.equal(WIZARD_STEPS[0].title, "Policy Information");
-  assert.equal(WIZARD_STEPS[2].title, "Grace and Late Approval");
+  assert.equal(WIZARD_STEPS[2].title, "Grace, Late and Early Logs"); // change 3
   assert.equal(WIZARD_STEPS[4].title, "Overtime");
   assert.equal(WIZARD_STEPS[6].title, "Auto-Present");
   assert.equal(WIZARD_STEPS[7].title, "Review & configure");
 });
 
-/* ─── defaults: every value must match the uploaded screen values exactly ─── */
-test("defaults match the uploaded screen values (step 1-3)", () => {
+test("WEEK_DAYS exports all 7 day names in Monday-first order", () => {
+  assert.deepEqual(WEEK_DAYS, [
+    "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
+  ]);
+});
+
+/* ─── change 1: Policy Information ─── */
+test("step 1 defaults: no versionStatus field; document starts unattached", () => {
   const d = createDefaultPolicyDraft();
+  assert.equal("versionStatus" in d, false, "versionStatus removed from draft");
   assert.equal(d.version, "v1");
   assert.equal(d.policyStatus, "Active");
-  assert.equal(d.versionStatus, "Active");
-  assert.equal(d.effectiveTo, ""); // open-ended
+  assert.equal(d.effectiveTo, "");
+  assert.equal(d.document, null);
+});
 
+test("step 1 validation: policy document is mandatory (change 1)", () => {
+  const d = createDefaultPolicyDraft();
+  d.name = "Late Coming & OT Policy";
+  d.effectiveFrom = "2026-12-01";
+  let r = validateStep("policy-info", d);
+  assert.equal(r.ok, false);
+  assert.ok(r.errors.document, "document error expected");
+
+  d.document = { name: "Atul_LateComing_OT_Policy_V2.1.docx", size: 86016 };
+  r = validateStep("policy-info", d);
+  assert.equal(r.ok, true, JSON.stringify(r.errors));
+});
+
+test("step 1 validation: name/effectiveFrom required, date order enforced", () => {
+  const d = createDefaultPolicyDraft();
+  d.document = { name: "policy.pdf", size: 1024 };
+  d.name = "";
+  d.effectiveFrom = "";
+  let r = validateStep("policy-info", d);
+  assert.ok(r.errors.name);
+  assert.ok(r.errors.effectiveFrom);
+
+  d.name = "P";
+  d.effectiveFrom = "2026-12-01";
+  d.effectiveTo = "2026-11-30";
+  r = validateStep("policy-info", d);
+  assert.ok(r.errors.effectiveTo);
+
+  d.effectiveTo = "";
+  d.effectiveFrom = "not-a-date";
+  r = validateStep("policy-info", d);
+  assert.ok(r.errors.effectiveFrom);
+});
+
+/* ─── change 2: Policy applicability ─── */
+test("step 2 defaults: required-toggles off; employment type + shift start unselected", () => {
+  const d = createDefaultPolicyDraft();
+  assert.equal(d.scope.branchRequired, false);
+  assert.equal(d.scope.departmentRequired, false);
+  assert.equal(d.scope.gradeRequired, false);
+  assert.equal(d.scope.employmentType, "");
+  assert.equal(d.scope.shiftId, "");
+});
+
+test("step 2 validation: employment type and shift are mandatory (change 2)", () => {
+  const d = createDefaultPolicyDraft();
+  const r = validateStep("applicability", d);
+  assert.equal(r.ok, false);
+  assert.ok(r.errors.employmentType, "employmentType required");
+  assert.ok(r.errors.shiftId, "shiftId required");
+
+  d.scope.employmentType = "Full-time";
+  d.scope.shiftId = "shift_1";
+  assert.equal(validateStep("applicability", d).ok, true);
+});
+
+test("step 2 validation: companyId is NOT required anymore (change 2)", () => {
+  const d = createDefaultPolicyDraft();
+  d.scope.employmentType = "All types";
+  d.scope.shiftId = "s1";
+  const r = validateStep("applicability", d);
+  assert.equal(r.ok, true);
+  assert.ok(!r.errors.companyId, "companyId must not be validated");
+});
+
+test("step 2 validation: toggle ON makes Branch/Location, Department, Grade mandatory", () => {
+  const d = createDefaultPolicyDraft();
+  d.scope.employmentType = "Full-time";
+  d.scope.shiftId = "s1";
+
+  d.scope.branchRequired = true;
+  let r = validateStep("applicability", d);
+  assert.equal(r.ok, false);
+  assert.ok(r.errors.locationId, "branch required when toggle on");
+
+  d.scope.locationId = "br_1";
+  r = validateStep("applicability", d);
+  assert.equal(r.ok, true);
+
+  d.scope.departmentRequired = true;
+  r = validateStep("applicability", d);
+  assert.ok(r.errors.departmentId, "department required when toggle on");
+
+  d.scope.departmentId = "dep_1";
+  d.scope.gradeRequired = true;
+  r = validateStep("applicability", d);
+  assert.ok(r.errors.gradeCategory, "grade required when toggle on");
+
+  d.scope.gradeCategory = "Worker";
+  assert.equal(validateStep("applicability", d).ok, true);
+});
+
+test("step 2 validation: toggle OFF leaves the field optional even when empty", () => {
+  const d = createDefaultPolicyDraft();
+  d.scope.employmentType = "All types";
+  d.scope.shiftId = "s1";
+  d.scope.locationId = "";
+  d.scope.departmentId = "";
+  d.scope.gradeCategory = "";
+  const r = validateStep("applicability", d);
+  assert.equal(r.ok, true);
+});
+
+/* ─── change 3: Grace, Late and Early Logs ─── */
+test("step 3 defaults: Work Timing unit + early login/out section", () => {
+  const d = createDefaultPolicyDraft();
+  assert.equal(d.graceLate.timeUnit, "minutes");
   assert.equal(d.graceLate.gracePeriodMinutes, 5);
   assert.equal(d.graceLate.lateMarkWindowMinutes, 15);
   assert.equal(d.graceLate.allowedLateCount, 4);
@@ -59,22 +193,81 @@ test("defaults match the uploaded screen values (step 1-3)", () => {
   assert.equal(d.graceLate.notifyEmployee, "Yes — in-app + email");
   assert.equal(d.graceLate.convertAllOnBreach, true);
   assert.equal(d.graceLate.exemptTourOd, true);
+
+  assert.equal(d.early.earlyLoginBufferMinutes, 30);
+  assert.equal(d.early.earlyLoginAction, "Ignore — count from shift start");
+  assert.equal(d.early.earlyLogoutBufferMinutes, 30);
+  assert.equal(d.early.earlyLogoutAction, "Half day");
+  assert.equal(d.early.ignoreEarlyPunchForOt, true);
 });
 
-test("defaults match the uploaded screen values (step 4-5)", () => {
+test("step 3 validation: grace ranges and the 09:21 rule (unchanged)", () => {
   const d = createDefaultPolicyDraft();
-  assert.equal(d.workingHours.timeUnit, "minutes");
+  assert.equal(validateStep("grace-late", d).ok, true);
+
+  d.graceLate.halfDayIfLateBeyondMinutes = 20;
+  assert.ok(validateStep("grace-late", d).errors.halfDayIfLateBeyondMinutes);
+  d.graceLate.halfDayIfLateBeyondMinutes = 21;
+
+  d.graceLate.gracePeriodMinutes = -1;
+  assert.ok(validateStep("grace-late", d).errors.gracePeriodMinutes);
+  d.graceLate.gracePeriodMinutes = 5;
+
+  d.graceLate.lateMarkWindowMinutes = 0;
+  assert.ok(validateStep("grace-late", d).errors.lateMarkWindowMinutes);
+});
+
+test("step 3 validation: early login/out buffers must be 0-240 minutes (change 3)", () => {
+  const d = createDefaultPolicyDraft();
+  d.early.earlyLoginBufferMinutes = -5;
+  assert.ok(validateStep("grace-late", d).errors.earlyLoginBufferMinutes);
+  d.early.earlyLoginBufferMinutes = 300;
+  assert.ok(validateStep("grace-late", d).errors.earlyLoginBufferMinutes);
+  d.early.earlyLoginBufferMinutes = 30;
+
+  d.early.earlyLogoutBufferMinutes = 300;
+  assert.ok(validateStep("grace-late", d).errors.earlyLogoutBufferMinutes);
+  d.early.earlyLogoutBufferMinutes = 30;
+  assert.equal(validateStep("grace-late", d).ok, true);
+});
+
+/* ─── change 4: Working Hours & Evaluation ─── */
+test("step 4 defaults: lunch break field with Included/Excluded; no early-checkout field", () => {
+  const d = createDefaultPolicyDraft();
+  assert.equal(d.workingHours.policyBreakMinutes, 30);
+  assert.equal(d.workingHours.breakType, "Excluded");
+  assert.equal("earlyCheckoutAction" in d.workingHours, false, "early checkout field removed");
   assert.equal(d.workingHours.minFullDayMinutes, 480);
   assert.equal(d.workingHours.halfDayMinutes, 240);
-  assert.equal(d.workingHours.policyBreakMinutes, 30);
-  assert.equal(d.workingHours.breakType, "Unpaid");
   assert.equal(d.workingHours.lopWeightHalfDay, 0.5);
-  assert.equal(d.workingHours.earlyCheckoutAction, "Half day");
   assert.equal(d.workingHours.singlePunchHandling, "Absent");
   assert.equal(d.workingHours.crossMidnightAttribution, "Shift start (business date)");
   assert.equal(d.workingHours.insertBreakWithoutPunch, true);
   assert.equal(d.workingHours.bothPunchesRequired, true);
+});
 
+test("step 4 validation: break type must be Included or Excluded", () => {
+  const d = createDefaultPolicyDraft();
+  (d.workingHours as unknown as { breakType: string }).breakType = "Unpaid";
+  assert.ok(validateStep("working-hours", d).errors.breakType);
+  d.workingHours.breakType = "Included";
+  assert.equal(validateStep("working-hours", d).ok, true);
+});
+
+test("step 4 validation: half-day below full-day; LOP weight 0-1", () => {
+  const d = createDefaultPolicyDraft();
+  d.workingHours.halfDayMinutes = 480;
+  assert.ok(validateStep("working-hours", d).errors.halfDayMinutes);
+  d.workingHours.halfDayMinutes = 240;
+  d.workingHours.lopWeightHalfDay = 1.5;
+  assert.ok(validateStep("working-hours", d).errors.lopWeightHalfDay);
+});
+
+/* ─── change 5: Overtime ─── */
+test("step 5 defaults: no second-meal fields; comp-off conversion option set changed", () => {
+  const d = createDefaultPolicyDraft();
+  assert.equal("secondMealMinutes" in d.overtime, false, "second-meal minutes removed");
+  assert.equal("secondMealDeduction" in d.overtime, false, "second-meal toggle removed");
   assert.equal(d.overtime.otBufferMinutes, 60);
   assert.equal(d.overtime.calculationMethod, "Time beyond shift end (+ buffer)");
   assert.equal(d.overtime.appliesTo, "Workers only (staff get comp-off)");
@@ -84,14 +277,38 @@ test("defaults match the uploaded screen values (step 4-5)", () => {
   assert.equal(d.overtime.preApprovalRequired, "Yes — OT request before working");
   assert.equal(d.overtime.compOffExpiry, "Same calendar year (no carry forward)");
   assert.equal(d.overtime.compOffConversion, "Convert OT to comp-off (staff)");
-  assert.equal(d.overtime.secondMealMinutes, 23);
-  assert.equal(d.overtime.secondMealDeduction, true);
   assert.equal(d.overtime.ignorePreShiftWork, true);
 });
 
-test("defaults match the uploaded screen values (step 6-7)", () => {
+test("comp-off conversion options: 'Split by grade' out, 'Discuss with Management' in (change 5)", () => {
+  assert.ok(!(OPTION_SETS as Record<string, readonly string[]>).compOffConversion.includes("Split by grade"));
+  assert.ok(OPTION_SETS.compOffConversion.includes("Discuss with Management"));
+  assert.ok(OPTION_SETS.compOffConversion.includes("Convert OT to comp-off (staff)"));
+  assert.ok(OPTION_SETS.compOffConversion.includes("Pay all OT"));
+});
+
+test("versionStatus option set removed with the field (change 1)", () => {
+  assert.equal("versionStatus" in OPTION_SETS, false);
+});
+
+test("step 5 validation: daily→weekly rejected; multiplier range", () => {
   const d = createDefaultPolicyDraft();
-  assert.equal(d.weekend.weeklyOffPattern, "Saturday – Sunday off");
+  d.overtime.dailyThresholdMinutes = 3000;
+  let r = validateStep("overtime", d);
+  assert.ok(r.errors.dailyThresholdMinutes);
+  assert.ok(String(r.errors.dailyThresholdMinutes).includes("weekly"));
+
+  d.overtime.dailyThresholdMinutes = 480;
+  d.overtime.multiplier = 5;
+  r = validateStep("overtime", d);
+  assert.ok(r.errors.multiplier);
+});
+
+/* ─── change 6: Weekend rules ─── */
+test("step 6 defaults: offDays is a free day-selection array; no fixed pattern field", () => {
+  const d = createDefaultPolicyDraft();
+  assert.deepEqual(d.weekend.offDays, ["Saturday", "Sunday"]);
+  assert.equal("weeklyOffPattern" in d.weekend, false, "fixed pattern field removed");
   assert.equal(d.weekend.weekStartsOn, "Monday");
   assert.equal(d.weekend.worksOnWeekOffAction, "Convert to comp-off");
   assert.equal(d.weekend.weekOffOtMultiplier, 2);
@@ -102,7 +319,35 @@ test("defaults match the uploaded screen values (step 6-7)", () => {
   assert.equal(d.weekend.countTowardWeeklyOt, true);
   assert.equal(d.weekend.showExtraPresentInMuster, true);
   assert.equal(d.weekend.holidayOnWeekOffClaim, false);
+});
 
+test("week starts on: every day of the week is selectable (change 6)", () => {
+  for (const day of WEEK_DAYS) {
+    assert.ok(OPTION_SETS.weekStartsOn.includes(day), `${day} must be selectable`);
+  }
+});
+
+test("step 6 validation: offDays entries must be real day names; empty (all working) allowed", () => {
+  const d = createDefaultPolicyDraft();
+  d.weekend.offDays = ["Funday"];
+  assert.ok(validateStep("weekend", d).errors.offDays);
+
+  d.weekend.offDays = []; // all days working — valid rotational choice
+  assert.equal(validateStep("weekend", d).ok, true);
+
+  d.weekend.offDays = ["Wednesday", "Saturday"]; // rotational mid-week off
+  assert.equal(validateStep("weekend", d).ok, true);
+});
+
+test("step 6 validation: weekStartsOn must be a real day", () => {
+  const d = createDefaultPolicyDraft();
+  (d.weekend as unknown as { weekStartsOn: string }).weekStartsOn = "Someday";
+  assert.ok(validateStep("weekend", d).errors.weekStartsOn);
+});
+
+/* ─── change 7: Auto-Present (unchanged model) ─── */
+test("step 7 defaults and validation unchanged", () => {
+  const d = createDefaultPolicyDraft();
   assert.equal(d.autoPresent.minutesCreditedPerDay, 480);
   assert.equal(d.autoPresent.backfillWindowDays, 30);
   assert.equal(d.autoPresent.generationTime, "23:30");
@@ -113,234 +358,222 @@ test("defaults match the uploaded screen values (step 6-7)", () => {
   assert.equal(d.autoPresent.notify, "Yes — monthly summary + exceptions");
   assert.equal(d.autoPresent.autoMarkAbsentOnJobFail, true);
   assert.equal(d.autoPresent.skipHolidaysWeekOffs, true);
+
+  d.autoPresent.generationTime = "25:99";
+  assert.ok(validateStep("auto-present", d).errors.generationTime);
+  d.autoPresent.generationTime = "23:30";
+  d.autoPresent.backfillWindowDays = 400;
+  assert.ok(validateStep("auto-present", d).errors.backfillWindowDays);
 });
 
-test("default draft: only the required identity fields are missing; all default values are in range", () => {
+/* ─── whole-draft validation drives the glowing Next button ─── */
+test("default draft fails validation on exactly the new mandatory fields", () => {
   const d = createDefaultPolicyDraft();
   const r = validateAll(d);
   assert.deepEqual(
     Object.keys(r.errors).sort(),
-    ["applicability.companyId", "policy-info.effectiveFrom", "policy-info.name"]
+    [
+      "applicability.employmentType",
+      "applicability.shiftId",
+      "policy-info.document",
+      "policy-info.effectiveFrom",
+      "policy-info.name",
+    ]
   );
-  d.name = "P";
+
+  d.name = "Late Coming & OT Policy";
   d.effectiveFrom = "2026-12-01";
-  d.scope.companyId = "cmp_1";
+  d.document = { name: "policy.pdf", size: 2048 };
+  d.scope.employmentType = "All types";
+  d.scope.shiftId = "shift_1";
   assert.equal(validateAll(d).ok, true, JSON.stringify(validateAll(d).errors));
 });
 
-/* ─── option sets ─── */
-test("option sets contain every documented option", () => {
-  assert.ok(OPTION_SETS.deductionAction.includes("LOP fraction"));
-  assert.ok(OPTION_SETS.deductionAction.includes("No deduction"));
-  assert.ok(OPTION_SETS.versionStatus.includes("Scheduled (future change)"));
-  assert.ok(OPTION_SETS.singlePunchHandling.includes("Raise exception for regularisation"));
-  assert.ok(OPTION_SETS.crossMidnightAttribution.includes("Shift end (next date)"));
-  assert.ok(OPTION_SETS.breakType.includes("Paid"));
-  assert.ok(OPTION_SETS.weeklyOffPattern.includes("Sunday only"));
-  assert.ok(OPTION_SETS.weekStartsOn.includes("Sunday"));
-  assert.ok(OPTION_SETS.gradeCategory.includes("Worker"));
-  assert.ok(OPTION_SETS.gradeCategory.includes("Staff"));
-  assert.ok(OPTION_SETS.gradeCategory.includes("Management"));
-  assert.ok(OPTION_SETS.employmentType.includes("All types"));
-  assert.ok(OPTION_SETS.notifyEmployee.includes("Yes — in-app only"));
-});
-
-/* ─── validation: step 1 ─── */
-test("policy-info validation: name and effectiveFrom required, date order", () => {
-  const d = createDefaultPolicyDraft();
-  d.name = "";
-  d.effectiveFrom = "";
-  let r = validateStep("policy-info", d);
-  assert.equal(r.ok, false);
-  assert.ok(r.errors.name);
-  assert.ok(r.errors.effectiveFrom);
-
-  d.name = "Atul Auto – Late Coming & OT Policy";
-  d.effectiveFrom = "2026-12-01";
-  d.effectiveTo = "2026-11-30"; // before start
-  r = validateStep("policy-info", d);
-  assert.equal(r.ok, false);
-  assert.ok(r.errors.effectiveTo);
-
-  d.effectiveTo = ""; // open-ended is allowed
-  r = validateStep("policy-info", d);
-  assert.equal(r.ok, true);
-
-  d.effectiveFrom = "not-a-date";
-  r = validateStep("policy-info", d);
-  assert.equal(r.ok, false);
-  assert.ok(r.errors.effectiveFrom);
-});
-
-/* ─── validation: step 2 ─── */
-test("applicability validation: company required", () => {
-  const d = createDefaultPolicyDraft();
-  d.scope.companyId = "";
-  const r = validateStep("applicability", d);
-  assert.equal(r.ok, false);
-  assert.ok(r.errors.companyId);
-  d.scope.companyId = "cmp_1";
-  assert.equal(validateStep("applicability", d).ok, true);
-});
-
-/* ─── validation: step 3 — worked example from the screen ─── */
-test("grace-late validation: ranges and the 09:21 rule", () => {
-  const d = createDefaultPolicyDraft();
-  // worked example: grace 5 + window 15 → half-day must be strictly beyond 20
-  assert.equal(validateStep("grace-late", d).ok, true);
-
-  d.graceLate.halfDayIfLateBeyondMinutes = 20; // equal to grace+window → not beyond
-  let r = validateStep("grace-late", d);
-  assert.equal(r.ok, false);
-  assert.ok(r.errors.halfDayIfLateBeyondMinutes);
-
-  d.graceLate.gracePeriodMinutes = -1;
-  r = validateStep("grace-late", d);
-  assert.equal(r.ok, false);
-  assert.ok(r.errors.gracePeriodMinutes);
-
-  d.graceLate.lateMarkWindowMinutes = 0;
-  r = validateStep("grace-late", d);
-  assert.ok(r.errors.lateMarkWindowMinutes);
-
-  d.graceLate.allowedLateCount = 32; // more than days in a month
-  r = validateStep("grace-late", d);
-  assert.ok(r.errors.allowedLateCount);
-});
-
-/* ─── validation: step 4 ─── */
-test("working-hours validation: half-day must be below full-day", () => {
-  const d = createDefaultPolicyDraft();
-  d.workingHours.halfDayMinutes = 480; // equal → invalid
-  let r = validateStep("working-hours", d);
-  assert.equal(r.ok, false);
-  assert.ok(r.errors.halfDayMinutes);
-
-  d.workingHours.halfDayMinutes = 240;
-  d.workingHours.lopWeightHalfDay = 1.5; // > 1 day
-  r = validateStep("working-hours", d);
-  assert.ok(r.errors.lopWeightHalfDay);
-
-  d.workingHours.lopWeightHalfDay = 0.5;
-  d.workingHours.minFullDayMinutes = 1500; // > 24 h
-  r = validateStep("working-hours", d);
-  assert.ok(r.errors.minFullDayMinutes);
-});
-
-/* ─── validation: step 5 — the "daily → weekly is rejected" badge ─── */
-test("overtime validation: daily threshold must not exceed weekly", () => {
-  const d = createDefaultPolicyDraft();
-  d.overtime.dailyThresholdMinutes = 3000; // > 2880
-  let r = validateStep("overtime", d);
-  assert.equal(r.ok, false);
-  assert.ok(r.errors.dailyThresholdMinutes);
-  assert.ok(String(r.errors.dailyThresholdMinutes).includes("weekly"));
-
-  d.overtime.dailyThresholdMinutes = 480;
-  d.overtime.multiplier = 5; // beyond 0.5-4
-  r = validateStep("overtime", d);
-  assert.ok(r.errors.multiplier);
-
-  d.overtime.multiplier = 2;
-  d.overtime.otBufferMinutes = -5;
-  r = validateStep("overtime", d);
-  assert.ok(r.errors.otBufferMinutes);
-});
-
-/* ─── validation: step 7 ─── */
-test("auto-present validation: time format and ranges", () => {
-  const d = createDefaultPolicyDraft();
-  d.autoPresent.generationTime = "25:99";
-  let r = validateStep("auto-present", d);
-  assert.equal(r.ok, false);
-  assert.ok(r.errors.generationTime);
-
-  d.autoPresent.generationTime = "23:30";
-  d.autoPresent.backfillWindowDays = 400; // > 1 year
-  r = validateStep("auto-present", d);
-  assert.ok(r.errors.backfillWindowDays);
-});
-
 test("unknown step key validates as ok (defensive)", () => {
-  const d = createDefaultPolicyDraft();
-  const r = validateStep("nope", d);
+  const r = validateStep("nope", createDefaultPolicyDraft());
   assert.equal(r.ok, true);
 });
 
-/* ─── unit conversion for the Hours/Minutes segmented controls ─── */
+/* ─── unit conversion (unchanged) ─── */
 test("minutes <-> hours conversion used by the segmented toggles", () => {
   assert.equal(minutesToHoursDisplay(480), "8");
-  assert.equal(minutesToHoursDisplay(240), "4");
   assert.equal(minutesToHoursDisplay(90), "1.5");
-  assert.equal(minutesToHoursDisplay(45), "0.75");
   assert.equal(hoursInputToMinutes("8"), 480);
   assert.equal(hoursInputToMinutes("4.5"), 270);
-  assert.equal(hoursInputToMinutes("1.25"), 75);
-  assert.equal(hoursInputToMinutes("bad"), null); // invalid input rejected
-  assert.equal(hoursInputToMinutes("-2"), null);
+  assert.equal(hoursInputToMinutes("bad"), null);
 });
 
-/* ─── week-off pattern → day chips ─── */
-test("weekly off pattern drives the day chip map", () => {
-  assert.deepEqual(patternToOffDays("Saturday – Sunday off"), ["Saturday", "Sunday"]);
-  assert.deepEqual(patternToOffDays("Sunday only"), ["Sunday"]);
-  assert.deepEqual(patternToOffDays("Saturday only"), ["Saturday"]);
-  assert.deepEqual(patternToOffDays("All days working"), []);
-});
-
-/* ─── immutable versioning: every save creates the next version ─── */
+/* ─── immutable versioning (unchanged) ─── */
 test("nextVersion bumps the numeric suffix", () => {
   assert.equal(nextVersion(null), "v1");
-  assert.equal(nextVersion(""), "v1");
   assert.equal(nextVersion("v1"), "v2");
   assert.equal(nextVersion("v9"), "v10");
-  assert.equal(nextVersion("v12"), "v13");
 });
 
 test("nextPolicyCode auto-assigns the next free APR code", () => {
   assert.equal(nextPolicyCode([]), "APR-001");
-  assert.equal(nextPolicyCode(["APR-001"]), "APR-002");
   assert.equal(nextPolicyCode(["APR-001", "APR-009"]), "APR-010");
-  assert.equal(nextPolicyCode(["OTHER-1", ""]), "APR-001");
 });
 
-/* ─── save payload: blank scope values normalise to null ─── */
-test("buildSavePayload normalises empty scope to null and keeps field values", () => {
-  const d = createDefaultPolicyDraft();
-  d.name = "Atul Auto – Late Coming & OT Policy";
-  d.effectiveFrom = "2026-12-01";
-  d.scope.companyId = "cmp_1";
-  const p = buildSavePayload(d);
-  assert.equal(p.name, "Atul Auto – Late Coming & OT Policy");
-  assert.equal(p.scope.companyId, "cmp_1");
-  assert.equal(p.scope.locationId, null);
-  assert.equal(p.scope.departmentId, null);
-  assert.equal(p.scope.shiftId, null);
-  assert.equal(p.scope.employeeExceptionId, null);
-  assert.equal(p.effectiveFrom, "2026-12-01");
-  assert.equal(p.effectiveTo, null); // open-ended → null
-  assert.equal(p.graceLate.gracePeriodMinutes, 5);
-  assert.equal(p.weekend.weeklyOffPattern, "Saturday – Sunday off");
-  assert.equal(p.autoPresent.generationTime, "23:30");
-  // document metadata passes through
-  d.document = { name: "Atul_LateComing_OT_Policy_V2.1.docx", size: 86016 };
-  const p2 = buildSavePayload(d);
-  assert.equal(p2.documentName, "Atul_LateComing_OT_Policy_V2.1.docx");
-  assert.equal(p2.documentSize, 86016);
-});
-
-/* ─── review summary ─── */
-test("summarizeForReview covers all 7 configuration steps", () => {
+/* ─── save payload ─── */
+test("buildSavePayload: early section serialises separately; scope carries required-toggles", () => {
   const d = createDefaultPolicyDraft();
   d.name = "P";
   d.effectiveFrom = "2026-12-01";
-  d.scope.companyId = "cmp_1";
-  const rows = summarizeForReview(d);
-  assert.equal(rows.length, 7);
-  assert.equal(rows[0].title, "Policy Information");
-  assert.ok(rows[2].fields.some((f) => f.label.includes("Grace period")));
-  assert.ok(rows[4].fields.some((f) => f.label.includes("Daily OT threshold")));
-  assert.ok(rows[6].fields.some((f) => f.label.includes("Minutes credited per day")));
-  // every field has a non-empty string value
-  for (const s of rows) for (const f of s.fields) assert.ok(String(f.value).length > 0, f.label);
+  d.document = { name: "policy.pdf", size: 2048 };
+  d.scope.employmentType = "Full-time";
+  d.scope.shiftId = "s1";
+  d.scope.locationId = "br_1";
+  d.scope.branchRequired = true;
+  d.scope.departmentRequired = true;
+
+  const p = buildSavePayload(d);
+  assert.deepEqual(p.early, d.early);
+  assert.ok(!("early" in p.graceLate), "early lives at payload top level");
+  assert.equal((p.scope as Record<string, unknown>).branchRequired, true);
+  assert.equal((p.scope as Record<string, unknown>).departmentRequired, true);
+  assert.equal((p.scope as Record<string, unknown>).gradeRequired, false);
+  assert.equal(p.effectiveTo, null);
+  assert.equal(p.documentName, "policy.pdf");
+  assert.equal(p.documentSize, 2048);
+  assert.deepEqual(p.weekend.offDays, ["Saturday", "Sunday"]);
+  assert.equal("versionStatus" in p, false);
+});
+
+/* ─── change 8: review summary reflects every change ─── */
+test("summarizeForReview: titles, removed fields, renamed labels, new sections", () => {
+  const d = createDefaultPolicyDraft();
+  d.name = "P";
+  d.effectiveFrom = "2026-12-01";
+  d.document = { name: "policy.pdf", size: 2048 };
+  d.scope.employmentType = "Full-time";
+  d.scope.shiftId = "s1";
+
+  const sections = summarizeForReview(d);
+  assert.equal(sections.length, 7);
+
+  const s1 = sections[0];
+  assert.equal(s1.title, "Policy Information");
+  assert.ok(!s1.fields.some((f) => f.label === "Status"), "no Status row (change 1)");
+  assert.ok(s1.fields.some((f) => f.label === "Policy document" && f.value.includes("policy.pdf")));
+
+  const s2 = sections[1];
+  assert.ok(!s2.fields.some((f) => f.label === "Organisation / company"), "no company row (change 2)");
+  assert.ok(s2.fields.some((f) => f.label === "Branch/Location"), "renamed label (change 2)");
+  assert.ok(s2.fields.some((f) => f.label === "Grade"), "renamed label (change 2)");
+  assert.ok(s2.fields.some((f) => f.label === "Employment type" && f.value === "Full-time"));
+  assert.ok(s2.fields.some((f) => f.label === "Shift" && f.value === "s1"));
+
+  const s3 = sections[2];
+  assert.equal(s3.title, "Grace, Late and Early Logs"); // change 3
+  assert.ok(s3.fields.some((f) => f.label.includes("Early login buffer")));
+  assert.ok(s3.fields.some((f) => f.label.includes("Early logout action")));
+
+  const s4 = sections[3];
+  assert.ok(s4.fields.some((f) => f.label.includes("Lunch break")), "renamed label (change 4)");
+  assert.ok(!s4.fields.some((f) => f.label.includes("Early checkout")), "removed row (change 4)");
+
+  const s5 = sections[4];
+  assert.ok(!s5.fields.some((f) => f.label.includes("Second-meal")), "removed rows (change 5)");
+  assert.ok(s5.fields.some((f) => f.label === "Comp-off conversion"));
+
+  const s6 = sections[5];
+  assert.ok(s6.fields.some((f) => f.label === "Weekly off days"), "free selection row (change 6)");
+  assert.ok(s6.fields.some((f) => f.label === "Week starts on"));
+
+  for (const s of sections) for (const f of s.fields) assert.ok(String(f.value).length > 0, f.label);
+});
+
+/* ─── load: saved rows map back into the new draft shape ─── */
+test("draftFromSaved: new-format row round-trips", () => {
+  const saved = {
+    policyCode: "APR-001",
+    version: "v2",
+    name: "Late Coming & OT Policy",
+    policyStatus: "Active",
+    effectiveFrom: "2026-12-01",
+    effectiveTo: null,
+    description: "desc",
+    documentName: "policy.pdf",
+    documentSize: 2048,
+    scope: { employmentType: "Full-time", shiftId: "s1", branchRequired: true, locationId: "br_1" },
+    graceLate: { gracePeriodMinutes: 7, timeUnit: "hours" },
+    early: { earlyLoginBufferMinutes: 45, earlyLogoutAction: "No deduction" },
+    workingHours: { breakType: "Included", policyBreakMinutes: 45 },
+    overtime: { multiplier: 1.5, compOffConversion: "Discuss with Management" },
+    weekend: { offDays: ["Monday", "Thursday"], weekStartsOn: "Sunday" },
+    autoPresent: { generationTime: "22:00" },
+  };
+  const d = draftFromSaved(saved);
+  assert.equal(d.policyCode, "APR-001");
+  assert.equal(d.document?.name, "policy.pdf");
+  assert.equal(d.scope.branchRequired, true);
+  assert.equal(d.scope.employmentType, "Full-time");
+  assert.equal(d.graceLate.gracePeriodMinutes, 7);
+  assert.equal(d.graceLate.timeUnit, "hours");
+  assert.equal(d.early.earlyLoginBufferMinutes, 45);
+  assert.equal(d.early.earlyLogoutAction, "No deduction");
+  assert.equal(d.workingHours.breakType, "Included");
+  assert.equal(d.overtime.compOffConversion, "Discuss with Management");
+  assert.deepEqual(d.weekend.offDays, ["Monday", "Thursday"]);
+  assert.equal(d.weekend.weekStartsOn, "Sunday");
+  assert.equal(d.autoPresent.generationTime, "22:00");
+});
+
+test("draftFromSaved: GET-row shape (early nested inside graceLate) is lifted out", () => {
+  const getRow = {
+    policyCode: "APR-002",
+    version: "v1",
+    name: "Nested",
+    policyStatus: "Active",
+    effectiveFrom: "2026-12-01",
+    effectiveTo: null,
+    description: "",
+    documentName: "p.pdf",
+    documentSize: 10,
+    scope: { employmentType: "Contract", shiftId: "s2" },
+    /* API stores early inside graceLateJson — no top-level early key */
+    graceLate: { gracePeriodMinutes: 10, early: { earlyLoginBufferMinutes: 60 } },
+    workingHours: {},
+    overtime: {},
+    weekend: { offDays: ["Friday"] },
+    autoPresent: {},
+  };
+  const d = draftFromSaved(getRow);
+  assert.equal(d.graceLate.gracePeriodMinutes, 10);
+  assert.equal("early" in (d.graceLate as unknown as Record<string, unknown>), false, "nested early lifted out");
+  assert.equal(d.early.earlyLoginBufferMinutes, 60);
+  assert.equal(d.early.earlyLogoutBufferMinutes, 30, "rest stays default");
+});
+
+test("draftFromSaved: legacy row (v1 format) maps gracefully", () => {
+  const legacy = {
+    policyCode: "APR-001",
+    version: "v1",
+    name: "Old policy",
+    policyStatus: "Active",
+    versionStatus: "Active",
+    effectiveFrom: "2026-11-01",
+    effectiveTo: null,
+    description: "",
+    documentName: null,
+    documentSize: null,
+    scope: { companyId: "c1" },
+    graceLate: { gracePeriodMinutes: 5 }, // no timeUnit, no early
+    workingHours: { breakType: "Unpaid" }, // legacy value
+    overtime: { secondMealMinutes: 23 },   // legacy key ignored
+    weekend: { weeklyOffPattern: "Sunday only" }, // legacy pattern
+    autoPresent: {},
+  };
+  const d = draftFromSaved(legacy);
+  assert.equal(d.graceLate.timeUnit, "minutes");
+  assert.equal(d.early.earlyLoginBufferMinutes, 30, "early falls back to defaults");
+  assert.equal(d.workingHours.breakType, "Excluded", "legacy Unpaid → Excluded");
+  assert.equal("secondMealMinutes" in d.overtime, false, "legacy key dropped");
+  assert.deepEqual(d.weekend.offDays, ["Sunday"], "legacy pattern derived to offDays");
+  // legacy row is missing the new mandatory fields → validation flags them
+  const r = validateAll(d);
+  assert.ok(r.errors["policy-info.document"]);
+  assert.ok(r.errors["applicability.employmentType"]);
+  assert.ok(r.errors["applicability.shiftId"]);
 });

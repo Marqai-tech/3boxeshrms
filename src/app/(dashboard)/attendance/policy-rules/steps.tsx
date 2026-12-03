@@ -1,13 +1,13 @@
 'use client';
 
 /* The 8 wizard step bodies — fields, defaults, helper texts, option sets and
- * toggle descriptions cloned from the uploaded screen specification.
+ * toggle descriptions cloned from the uploaded screen specification, then
+ * revised per the user's change list 1-8 (see model.ts Revision 2).
  * All field values live in the tested PolicyDraft model; this file is layout
  * plus event wiring only. */
 
 import {
   OPTION_SETS,
-  patternToOffDays,
   minutesToHoursDisplay,
   hoursInputToMinutes,
   summarizeForReview,
@@ -15,11 +15,10 @@ import {
 } from '@/lib/attendance-policy-wizard/model';
 import {
   Card, Field, TextInput, TextArea, NumberInput, SelectInput, Segmented,
-  ToggleRow, DayChips, DocumentField,
+  ToggleRow, DayToggleChips, DocumentField, FieldLabelToggle,
 } from './fields';
 
 export interface ScopeOptions {
-  companies: { value: string; label: string }[];
   locations: { value: string; label: string }[];
   departments: { value: string; label: string }[];
   shifts: { value: string; label: string }[];
@@ -75,7 +74,7 @@ function UnitNumberField({
   );
 }
 
-/* ─────────────── Step 1 — Policy Information ─────────────── */
+/* ─────────────── Step 1 — Policy Information (change 1) ─────────────── */
 export function StepPolicyInfo(p: StepProps) {
   const { draft, set, errors } = p;
   return (
@@ -130,17 +129,6 @@ export function StepPolicyInfo(p: StepProps) {
             error={!!errors.effectiveTo}
           />
         </Field>
-        <Field
-          label="Status"
-          required
-          helper="Future-dated versions do not change current calculations."
-        >
-          <SelectInput
-            value={draft.versionStatus}
-            onChange={(v) => set('versionStatus', v)}
-            options={opts(OPTION_SETS.versionStatus)}
-          />
-        </Field>
       </div>
       <div className="mt-4">
         <Field label="Description">
@@ -152,7 +140,8 @@ export function StepPolicyInfo(p: StepProps) {
         </Field>
       </div>
       <div className="mt-4">
-        <Field label="Policy document" helper="Attach the full policy document instead of typing it into the description.">
+        {/* change 1: document upload is mandatory */}
+        <Field label="Policy document" required error={errors.document} helper="Attach the full policy document (PDF / Word) — required before continuing.">
           <DocumentField
             document={draft.document}
             onPick={(f) => set('document', { name: f.name, size: f.size })}
@@ -164,57 +153,98 @@ export function StepPolicyInfo(p: StepProps) {
   );
 }
 
-/* ─────────────── Step 2 — Policy applicability ─────────────── */
+/* ─────────────── Step 2 — Policy applicability (change 2) ─────────────── */
 export function StepApplicability(p: StepProps) {
   const { draft, set, errors, scope } = p;
   return (
     <Card
       title="Policy applicability"
-      description="Choose who this policy applies to. Leave a scope empty to mean “all”. The most specific matching scope is applied to an employee."
+      description="Choose who this policy applies to. A toggle-on field is mandatory, applied in the policy rules and used to validate employee behaviour; a toggle-off field is disabled. The most specific matching scope is applied to an employee."
       badge="most-specific scope wins"
     >
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Field label="Organisation / company" required error={errors.companyId}>
-          <SelectInput
-            value={draft.scope.companyId}
-            onChange={(v) => set('scope.companyId', v)}
-            options={scope.companies}
-            error={!!errors.companyId}
+        {/* change 2: Organisation / company field removed (resolved server-side) */}
+        {/* change 2: renamed + required-toggle */}
+        <div>
+          <FieldLabelToggle
+            label="Branch/Location"
+            checked={draft.scope.branchRequired}
+            onChange={() => set('scope.branchRequired', !draft.scope.branchRequired)}
           />
-        </Field>
-        <Field label="Location / plant">
           <SelectInput
             value={draft.scope.locationId}
             onChange={(v) => set('scope.locationId', v)}
             options={scope.locations}
+            disabled={!draft.scope.branchRequired}
+            error={!!errors.locationId}
           />
-        </Field>
-        <Field label="Employment type">
+          {errors.locationId ? (
+            <p className="text-xs text-red-600 mt-1">{errors.locationId}</p>
+          ) : (
+            <p className="text-xs text-slate-400 mt-1">
+              {draft.scope.branchRequired ? 'Applied in rule validation.' : 'Disabled — all branches.'}
+            </p>
+          )}
+        </div>
+        <Field label="Employment type" required error={errors.employmentType} helper="Mandatory — applied in rule validation.">
           <SelectInput
             value={draft.scope.employmentType}
             onChange={(v) => set('scope.employmentType', v)}
             options={opts(OPTION_SETS.employmentType)}
+            error={!!errors.employmentType}
           />
         </Field>
-        <Field label="Department">
+        {/* change 2: required-toggle */}
+        <div>
+          <FieldLabelToggle
+            label="Department"
+            checked={draft.scope.departmentRequired}
+            onChange={() => set('scope.departmentRequired', !draft.scope.departmentRequired)}
+          />
           <SelectInput
             value={draft.scope.departmentId}
             onChange={(v) => set('scope.departmentId', v)}
             options={scope.departments}
+            disabled={!draft.scope.departmentRequired}
+            error={!!errors.departmentId}
           />
-        </Field>
-        <Field label="Grade / category" helper="Decides the OT vs comp-off split.">
+          {errors.departmentId ? (
+            <p className="text-xs text-red-600 mt-1">{errors.departmentId}</p>
+          ) : (
+            <p className="text-xs text-slate-400 mt-1">
+              {draft.scope.departmentRequired ? 'Applied in rule validation.' : 'Disabled — all departments.'}
+            </p>
+          )}
+        </div>
+        {/* change 2: renamed + required-toggle */}
+        <div>
+          <FieldLabelToggle
+            label="Grade"
+            checked={draft.scope.gradeRequired}
+            onChange={() => set('scope.gradeRequired', !draft.scope.gradeRequired)}
+          />
           <SelectInput
             value={draft.scope.gradeCategory}
             onChange={(v) => set('scope.gradeCategory', v)}
             options={opts(OPTION_SETS.gradeCategory)}
+            disabled={!draft.scope.gradeRequired}
+            error={!!errors.gradeCategory}
           />
-        </Field>
-        <Field label="Shift" helper="Shift-level grace is set in step 3.">
+          {errors.gradeCategory ? (
+            <p className="text-xs text-red-600 mt-1">{errors.gradeCategory}</p>
+          ) : (
+            <p className="text-xs text-slate-400 mt-1">
+              {draft.scope.gradeRequired ? 'Applied in rule validation.' : 'Disabled — all grades.'}
+            </p>
+          )}
+        </div>
+        {/* change 2: mandatory */}
+        <Field label="Shift" required error={errors.shiftId} helper="Mandatory — applied in rule validation.">
           <SelectInput
             value={draft.scope.shiftId}
             onChange={(v) => set('scope.shiftId', v)}
             options={scope.shifts}
+            error={!!errors.shiftId}
           />
         </Field>
         <Field
@@ -232,41 +262,42 @@ export function StepApplicability(p: StepProps) {
   );
 }
 
-/* ─────────────── Step 3 — Grace and Late Approval ─────────────── */
+/* ─────────────── Step 3 — Grace, Late and Early Logs (change 3) ─────────────── */
 export function StepGraceLate(p: StepProps) {
   const { draft, set, errors } = p;
+  const unit = draft.graceLate.timeUnit;
+  const ul = (m: string) => (unit === 'hours' ? m + ' (hours)' : m + ' (minutes)');
   return (
     <Card
-      title="Grace and Late Approval"
-      description="Shift start time is 09:00 with 5 minutes grace period. 09:05 is normal, 09:06-09:20 is a late mark allowed 4 times/month. 5th late converts the previous 4 plus the new one to half day. 09:21 onward is half day."
+      title="Grace, Late and Early Logs"
+      description="Shift start time is 09:00 with 5 minutes grace period. 09:05 is normal, 09:06-09:20 is a late mark allowed 4 times/month. 5th late converts the previous 4 plus the new one to half day. 09:21 onward is half day. Early logins and early logouts are validated in the section below."
     >
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Field
-          label="Grace period (minutes)"
-          required
-          error={errors.gracePeriodMinutes}
-          helper="Normal to show = shift start + grace."
-        >
-          <NumberInput
-            value={String(draft.graceLate.gracePeriodMinutes ?? '')}
-            parse={num}
-            onCommit={(n) => set('graceLate.gracePeriodMinutes', n)}
-            error={!!errors.gracePeriodMinutes}
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        {/* change 3: Work Timing segmented control, as in Working Hours */}
+        <Field label="Work Timing">
+          <Segmented
+            value={unit}
+            onChange={(v) => set('graceLate.timeUnit', v)}
+            options={[
+              { value: 'hours', label: 'Hours' },
+              { value: 'minutes', label: 'Minutes' },
+            ]}
           />
         </Field>
-        <Field
-          label="Late mark window (minutes after start)"
+        <UnitNumberField
+          stepProps={p}
+          path="graceLate.gracePeriodMinutes"
+          unit={unit}
+          label={ul('Grace period')}
           required
-          error={errors.lateMarkWindowMinutes}
-          helper="09:05 to 09:20 is a late mark."
-        >
-          <NumberInput
-            value={String(draft.graceLate.lateMarkWindowMinutes ?? '')}
-            parse={num}
-            onCommit={(n) => set('graceLate.lateMarkWindowMinutes', n)}
-            error={!!errors.lateMarkWindowMinutes}
-          />
-        </Field>
+        />
+        <UnitNumberField
+          stepProps={p}
+          path="graceLate.lateMarkWindowMinutes"
+          unit={unit}
+          label={ul('Late mark window after start')}
+          required
+        />
         <Field
           label="Allowed late count"
           required
@@ -287,18 +318,13 @@ export function StepGraceLate(p: StepProps) {
             options={opts(OPTION_SETS.deductionAction)}
           />
         </Field>
-        <Field
-          label="Half-day if late beyond (minutes)"
-          error={errors.halfDayIfLateBeyondMinutes}
+        <UnitNumberField
+          stepProps={p}
+          path="graceLate.halfDayIfLateBeyondMinutes"
+          unit={unit}
+          label={ul('Half-day if late beyond')}
           helper="09:21 is treated as half day."
-        >
-          <NumberInput
-            value={String(draft.graceLate.halfDayIfLateBeyondMinutes ?? '')}
-            parse={num}
-            onCommit={(n) => set('graceLate.halfDayIfLateBeyondMinutes', n)}
-            error={!!errors.halfDayIfLateBeyondMinutes}
-          />
-        </Field>
+        />
         <Field label="Special approval outcome">
           <SelectInput
             value={draft.graceLate.specialApprovalOutcome}
@@ -328,18 +354,67 @@ export function StepGraceLate(p: StepProps) {
           onChange={() => set('graceLate.exemptTourOd', !draft.graceLate.exemptTourOd)}
         />
       </div>
+
+      {/* change 3 — Early login and out section */}
+      <div className="mt-6 pt-6 border-t border-slate-200">
+        <h3 className="text-sm font-semibold text-slate-800 mb-1">Early login and out</h3>
+        <p className="text-xs text-slate-500 mb-4">
+          Validation for punches earlier than the shift window: how early logins are counted, and
+          what happens when an employee logs out before the policy out time.
+        </p>
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <UnitNumberField
+            stepProps={p}
+            path="early.earlyLoginBufferMinutes"
+            unit={unit}
+            label={ul('Early login buffer')}
+            required
+            helper="Punches this early before shift start are early logins."
+          />
+          <Field label="Early login action" required>
+            <SelectInput
+              value={draft.early.earlyLoginAction}
+              onChange={(v) => set('early.earlyLoginAction', v)}
+              options={opts(OPTION_SETS.earlyLoginAction)}
+            />
+          </Field>
+          <UnitNumberField
+            stepProps={p}
+            path="early.earlyLogoutBufferMinutes"
+            unit={unit}
+            label={ul('Early logout buffer')}
+            required
+            helper="Logging out earlier than policy out time minus this buffer."
+          />
+          <Field label="Early logout action" required>
+            <SelectInput
+              value={draft.early.earlyLogoutAction}
+              onChange={(v) => set('early.earlyLogoutAction', v)}
+              options={opts(OPTION_SETS.earlyLogoutAction)}
+            />
+          </Field>
+        </div>
+        <div className="mt-4">
+          <ToggleRow
+            label="Ignore early punches for overtime"
+            description="Work done before shift start never counts as overtime (early time is validated here, not paid)."
+            checked={draft.early.ignoreEarlyPunchForOt}
+            onChange={() => set('early.ignoreEarlyPunchForOt', !draft.early.ignoreEarlyPunchForOt)}
+          />
+        </div>
+      </div>
     </Card>
   );
 }
 
-/* ─────────────── Step 4 — Working hours and Evaluation ─────────────── */
+/* ─────────────── Step 4 — Working hours and Evaluation (change 4) ─────────────── */
 export function StepWorkingHours(p: StepProps) {
-  const { draft, set, errors } = p;
+  const { draft, set } = p;
   const unit = draft.workingHours.timeUnit;
   return (
     <Card
       title="Working Hours & Evaluation"
-      description="This step defines full-day/half-day thresholds, policy break treatment, and attendance punch evaluation."
+      description="This step defines full-day/half-day thresholds, lunch break treatment, and attendance punch evaluation."
     >
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <Field label="Work Timing">
@@ -356,26 +431,28 @@ export function StepWorkingHours(p: StepProps) {
           stepProps={p}
           path="workingHours.minFullDayMinutes"
           unit={unit}
-          label={unit === 'hours' ? 'Minimum full-day (hours)' : 'Minimum full-day minutes'}
+          label={unit === 'hours' ? 'Minimum full-day (hours)' : 'Minimum full-day (minutes)'}
           required
         />
         <UnitNumberField
           stepProps={p}
           path="workingHours.halfDayMinutes"
           unit={unit}
-          label={unit === 'hours' ? 'Half-day threshold (hours)' : 'Half-day threshold minutes'}
+          label={unit === 'hours' ? 'Half-day threshold (hours)' : 'Half-day threshold (minutes)'}
           required
         />
         <div>
-          <Field label="Policy break (minutes, unpaid)">
+          {/* change 4: renamed to Lunch Break(Minutes) */}
+          <Field label="Lunch Break(Minutes)" required helper="Fixed daily lunch break duration.">
             <NumberInput
               value={String(draft.workingHours.policyBreakMinutes ?? '')}
               parse={num}
               onCommit={(n) => set('workingHours.policyBreakMinutes', n)}
             />
           </Field>
+          {/* change 4: Included / Excluded radio — is the break part of working hours */}
           <div className="flex items-center gap-4 mt-2">
-            {(['Paid', 'Unpaid'] as const).map((t) => (
+            {(['Included', 'Excluded'] as const).map((t) => (
               <label key={t} className="flex items-center gap-1.5 text-sm text-slate-600">
                 <input
                   type="radio"
@@ -388,24 +465,23 @@ export function StepWorkingHours(p: StepProps) {
               </label>
             ))}
           </div>
+          <p className="text-xs text-slate-400 mt-1">
+            {draft.workingHours.breakType === 'Included'
+              ? 'Lunch break counts inside the working hours.'
+              : 'Lunch break is deducted from the worked time.'}
+          </p>
         </div>
       </div>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
-        <Field label="LOP weight for half day" error={errors.lopWeightHalfDay} helper="0.5 = half a lost-pay day per half-day mark.">
+        <Field label="LOP weight for half day" error={p.errors.lopWeightHalfDay} helper="0.5 = half a lost-pay day per half-day mark.">
           <NumberInput
             value={String(draft.workingHours.lopWeightHalfDay ?? '')}
             parse={num}
             onCommit={(n) => set('workingHours.lopWeightHalfDay', n)}
-            error={!!errors.lopWeightHalfDay}
+            error={!!p.errors.lopWeightHalfDay}
           />
         </Field>
-        <Field label="Early checkout before policy out time">
-          <SelectInput
-            value={draft.workingHours.earlyCheckoutAction}
-            onChange={(v) => set('workingHours.earlyCheckoutAction', v)}
-            options={opts(OPTION_SETS.earlyCheckoutAction)}
-          />
-        </Field>
+        {/* change 4: early-checkout field removed — lives in step 3's Early login and out */}
         <Field label="Single punch handling">
           <SelectInput
             value={draft.workingHours.singlePunchHandling}
@@ -423,8 +499,8 @@ export function StepWorkingHours(p: StepProps) {
       </div>
       <div className="mt-4 space-y-3">
         <ToggleRow
-          label="Insert policy break when no break punch exists"
-          description="Employees who never punch a break still get the configured unpaid break deducted."
+          label="Insert lunch break when no break punch exists"
+          description="Employees who never punch a break still get the configured lunch break applied."
           checked={draft.workingHours.insertBreakWithoutPunch}
           onChange={() => set('workingHours.insertBreakWithoutPunch', !draft.workingHours.insertBreakWithoutPunch)}
         />
@@ -439,7 +515,7 @@ export function StepWorkingHours(p: StepProps) {
   );
 }
 
-/* ─────────────── Step 5 — Overtime ─────────────── */
+/* ─────────────── Step 5 — Overtime (change 5) ─────────────── */
 export function StepOvertime(p: StepProps) {
   const { draft, set, errors } = p;
   const unit = draft.overtime.timeUnit;
@@ -517,6 +593,7 @@ export function StepOvertime(p: StepProps) {
             options={opts(OPTION_SETS.compOffExpiry)}
           />
         </Field>
+        {/* change 5: "Split by grade" removed, "Discuss with Management" added (option set) */}
         <Field label="Comp-off conversion">
           <SelectInput
             value={draft.overtime.compOffConversion}
@@ -524,21 +601,9 @@ export function StepOvertime(p: StepProps) {
             options={opts(OPTION_SETS.compOffConversion)}
           />
         </Field>
-        <Field label="Second-meal deduction (minutes)" helper="Deducted when OT exceeds 4 hours.">
-          <NumberInput
-            value={String(draft.overtime.secondMealMinutes ?? '')}
-            parse={num}
-            onCommit={(n) => set('overtime.secondMealMinutes', n)}
-          />
-        </Field>
       </div>
       <div className="mt-4 space-y-3">
-        <ToggleRow
-          label="Apply second-meal deduction when OT exceeds 4 hours"
-          description="If more than 4 hours of OT is worked, actual OT counts 30 minutes less."
-          checked={draft.overtime.secondMealDeduction}
-          onChange={() => set('overtime.secondMealDeduction', !draft.overtime.secondMealDeduction)}
-        />
+        {/* change 5: second-meal deduction field + toggle removed */}
         <ToggleRow
           label="Ignore pre-shift work for overtime"
           description="A punch before shift time counts from shift time only."
@@ -550,31 +615,28 @@ export function StepOvertime(p: StepProps) {
   );
 }
 
-/* ─────────────── Step 6 — Weekend Rules ─────────────── */
+/* ─────────────── Step 6 — Weekend Rules (change 6) ─────────────── */
 export function StepWeekendRules(p: StepProps) {
   const { draft, set, errors } = p;
-  const offDays = patternToOffDays(draft.weekend.weeklyOffPattern);
+  const toggleDay = (day: string) => {
+    const cur = draft.weekend.offDays;
+    set(
+      'weekend.offDays',
+      cur.includes(day) ? cur.filter((x: string) => x !== day) : [...cur, day]
+    );
+  };
   return (
     <Card
       title="Weekend Rules"
-      description="Define the weekly off pattern of the shift calendar, what happens when an employee works on a week-off, and how week-off work is paid or converted."
+      description="Define the weekly off days of the shift calendar, what happens when an employee works on a week-off, and how week-off work is paid or converted. Weekly offs are freely selectable for rotational week-off companies."
     >
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <Field
-          label="Weekly off pattern"
-          required
-          helper="Drives which days are treated as week-off for this scope."
-        >
-          <SelectInput
-            value={draft.weekend.weeklyOffPattern}
-            onChange={(v) => set('weekend.weeklyOffPattern', v)}
-            options={opts(OPTION_SETS.weeklyOffPattern)}
-          />
-        </Field>
+        {/* change 6: week start is fully customisable */}
         <Field
           label="Week starts on"
           required
-          helper="Used for weekly OT accumulation and week-off counting."
+          error={errors.weekStartsOn}
+          helper="Used for weekly OT accumulation and week-off counting — any day can start the week."
         >
           <SelectInput
             value={draft.weekend.weekStartsOn}
@@ -584,8 +646,18 @@ export function StepWeekendRules(p: StepProps) {
         </Field>
       </div>
       <div className="mt-6">
-        <h3 className="text-sm font-semibold text-slate-700 mb-3">Week-off map for this policy</h3>
-        <DayChips offDays={offDays} />
+        <h3 className="text-sm font-semibold text-slate-700 mb-1">Weekly off pattern</h3>
+        <p className="text-xs text-slate-500 mb-3">
+          Click any day to toggle it between Weekly off and Working — pick any combination for
+          rotational week-offs. No selection means all days working.
+        </p>
+        {/* change 6: free day selection replaces the fixed pattern dropdown */}
+        <DayToggleChips offDays={draft.weekend.offDays} onToggle={toggleDay} />
+        <p className="text-xs text-slate-400 mt-2">
+          {draft.weekend.offDays.length === 0
+            ? 'All days working (no weekly off).'
+            : `${draft.weekend.offDays.length} weekly off day${draft.weekend.offDays.length > 1 ? 's' : ''}: ${draft.weekend.offDays.join(', ')}.`}
+        </p>
       </div>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4">
         <Field label="If an employee works on a week-off" required>
@@ -662,7 +734,7 @@ export function StepWeekendRules(p: StepProps) {
   );
 }
 
-/* ─────────────── Step 7 — Auto-Present ─────────────── */
+/* ─────────────── Step 7 — Auto-Present (change 7: unchanged fields) ─────────────── */
 export function StepAutoPresent(p: StepProps) {
   const { draft, set, errors } = p;
   return (
@@ -759,14 +831,14 @@ export function StepAutoPresent(p: StepProps) {
   );
 }
 
-/* ─────────────── Step 8 — Review & configure ─────────────── */
+/* ─────────────── Step 8 — Review & configure (change 8: follows all changes) ─────────────── */
 export function StepReview({ draft }: StepProps) {
   const sections = summarizeForReview(draft);
   return (
     <div className="space-y-4">
       <Card
         title="Review & configure"
-        description="Check every rule before saving. Saving creates a new immutable version — earlier versions are kept for audit and never overwritten."
+        description="Check every rule before saving. Saving creates a new immutable version — earlier versions are kept for audit and never overwritten, and the saved policy appears in the policy list."
       >
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
           <div>

@@ -1,16 +1,30 @@
 /* Attendance Policy Rules wizard — pure field model (no React / no fetch / no DB).
  * Field labels, defaults, option sets and validation rules are cloned from the
- * uploaded screen specification (attedence policy rules.docx, screens 2-8).
+ * uploaded screen specification, then revised per the user's change list 1-8.
  * TDD: see ./model.test.ts — every default and rule below is asserted there.
  *
  * Design facts encoded here:
- *  - 8-step wizard: Policy Information, Policy Applicability, Grace and Late
- *    Approval, Working hours and Evaluation, Overtime, Weekend rules,
+ *  - The menu opens a LIST screen (saved policy versions with view/edit/delete);
+ *    "+ Add Policy" starts the 8-step wizard.
+ *  - 8-step wizard: Policy Information, Policy Applicability, Grace Late and
+ *    Early Logs, Working hours and Evaluation, Overtime, Weekend rules,
  *    Auto-Present, Review & configure.
  *  - Every save creates a new immutable version (version bump, nothing overwritten).
- *  - Scope: most-specific scope wins; empty scope value = "all".
+ *  - Scope: most-specific scope wins; toggle-on scope fields are mandatory and
+ *    applied in rule validation, toggle-off fields are disabled.
  *  - Time fields are stored in MINUTES; the Hours/Minutes segmented controls are
  *    display units only (see minutesToHoursDisplay / hoursInputToMinutes).
+ *
+ * Revision 2 (changes 1-8):
+ *   1. versionStatus ("Status") removed; policy document mandatory.
+ *   2. company field removed; Branch/Location + Department + Grade have
+ *      per-field required-toggles; Employment type + Shift mandatory.
+ *   3. step renamed "Grace, Late and Early Logs" + Work Timing unit + new
+ *      "Early login and out" section.
+ *   4. "Lunch Break(Minutes)" with Included/Excluded; early-checkout removed
+ *      (its behaviour lives in the Early login and out section).
+ *   5. second-meal deduction removed; comp-off conversion options updated.
+ *   6. weekly offs are a free day-selection (rotational); week start is any day.
  */
 
 export type TimeUnit = "minutes" | "hours";
@@ -20,6 +34,10 @@ export interface PolicyDocumentMeta {
   size: number;
 }
 
+export const WEEK_DAYS = [
+  "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
+] as const;
+
 export interface PolicyDraft {
   /* step 1 — Policy Information */
   policyCode: string;
@@ -28,23 +46,29 @@ export interface PolicyDraft {
   policyStatus: string; // OPTION_SETS.policyStatus
   effectiveFrom: string; // YYYY-MM-DD, required
   effectiveTo: string; // YYYY-MM-DD, '' = open-ended
-  versionStatus: string; // OPTION_SETS.versionStatus
   description: string;
-  document: PolicyDocumentMeta | null;
+  document: PolicyDocumentMeta | null; // change 1: mandatory
 
-  /* step 2 — Policy Applicability (empty string = all / none) */
+  /* step 2 — Policy Applicability
+   * companyId is resolved server-side (change 2 removed the field).
+   * branchRequired/departmentRequired/gradeRequired: toggle ON = the paired
+   * field is mandatory AND applied in rule validation; OFF = field disabled. */
   scope: {
-    companyId: string;
+    companyId: string; // internal only — sent in payload, server may fill
     locationId: string;
     employmentType: string;
     departmentId: string;
     gradeCategory: string;
     shiftId: string;
     employeeExceptionId: string;
+    branchRequired: boolean;
+    departmentRequired: boolean;
+    gradeRequired: boolean;
   };
 
-  /* step 3 — Grace and Late Approval */
+  /* step 3 — Grace, Late and Early Logs */
   graceLate: {
+    timeUnit: TimeUnit; // change 3: "Work Timing" segmented control
     gracePeriodMinutes: number;
     lateMarkWindowMinutes: number;
     allowedLateCount: number;
@@ -56,22 +80,30 @@ export interface PolicyDraft {
     exemptTourOd: boolean;
   };
 
+  /* change 3 — "Early login and out" section (stored inside graceLateJson) */
+  early: {
+    earlyLoginBufferMinutes: number; // punches earlier than this are early-logins
+    earlyLoginAction: string;
+    earlyLogoutBufferMinutes: number; // leaving earlier than policy out − buffer
+    earlyLogoutAction: string;
+    ignoreEarlyPunchForOt: boolean;
+  };
+
   /* step 4 — Working hours and Evaluation */
   workingHours: {
     timeUnit: TimeUnit;
     minFullDayMinutes: number;
     halfDayMinutes: number;
-    policyBreakMinutes: number;
-    breakType: string;
+    policyBreakMinutes: number; // change 4: "Lunch Break(Minutes)"
+    breakType: string; // Included | Excluded (change 4)
     lopWeightHalfDay: number;
-    earlyCheckoutAction: string;
     singlePunchHandling: string;
     crossMidnightAttribution: string;
     insertBreakWithoutPunch: boolean;
     bothPunchesRequired: boolean;
   };
 
-  /* step 5 — Overtime */
+  /* step 5 — Overtime (change 5: second-meal fields removed) */
   overtime: {
     timeUnit: TimeUnit;
     otBufferMinutes: number;
@@ -83,15 +115,13 @@ export interface PolicyDraft {
     preApprovalRequired: string;
     compOffExpiry: string;
     compOffConversion: string;
-    secondMealMinutes: number;
-    secondMealDeduction: boolean;
     ignorePreShiftWork: boolean;
   };
 
-  /* step 6 — Weekend Rules */
+  /* step 6 — Weekend rules (change 6: free day selection) */
   weekend: {
-    weeklyOffPattern: string;
-    weekStartsOn: string;
+    offDays: string[]; // any subset of WEEK_DAYS; empty = all days working
+    weekStartsOn: string; // any of WEEK_DAYS
     worksOnWeekOffAction: string;
     weekOffOtMultiplier: number;
     minMinutesForWeekOffWork: number;
@@ -126,7 +156,7 @@ export interface WizardStep {
 export const WIZARD_STEPS: WizardStep[] = [
   { key: "policy-info", title: "Policy Information" },
   { key: "applicability", title: "Policy applicability" },
-  { key: "grace-late", title: "Grace and Late Approval" },
+  { key: "grace-late", title: "Grace, Late and Early Logs" }, // change 3
   { key: "working-hours", title: "Working hours and Evaluation" },
   { key: "overtime", title: "Overtime" },
   { key: "weekend", title: "Weekend rules" },
@@ -136,14 +166,25 @@ export const WIZARD_STEPS: WizardStep[] = [
 
 export const OPTION_SETS = {
   policyStatus: ["Active", "Inactive"],
-  versionStatus: ["Active", "Scheduled (future change)"],
   employmentType: ["All types", "Full-time", "Part-time", "Contract", "Internship", "Consultant"],
   gradeCategory: ["All grades", "Worker", "Staff", "Management"],
   deductionAction: ["Half day", "LOP fraction", "No deduction"],
   specialApprovalOutcome: ["Cover all late marks as full day", "Leave as late marks"],
   notifyEmployee: ["Yes — in-app + email", "Yes — in-app only", "No"],
-  breakType: ["Unpaid", "Paid"],
-  earlyCheckoutAction: ["Half day", "No deduction"],
+  /* change 3 — early login and out */
+  earlyLoginAction: [
+    "Ignore — count from shift start",
+    "Count actual time (early OT)",
+    "Raise exception for regularisation",
+  ],
+  earlyLogoutAction: [
+    "Half day",
+    "LOP fraction",
+    "No deduction",
+    "Raise exception for regularisation",
+  ],
+  /* change 4 — lunch break included/excluded */
+  breakType: ["Included", "Excluded"],
   singlePunchHandling: ["Absent", "Raise exception for regularisation"],
   crossMidnightAttribution: ["Shift start (business date)", "Shift end (next date)"],
   otCalculationMethod: [
@@ -154,14 +195,19 @@ export const OPTION_SETS = {
   otAppliesTo: ["Workers only (staff get comp-off)", "All employees"],
   preApprovalRequired: ["Yes — OT request before working", "No — approval after working"],
   compOffExpiry: ["Same calendar year (no carry forward)", "90 days", "180 days", "Carry forward to next year"],
-  compOffConversion: ["Convert OT to comp-off (staff)", "Pay all OT", "Split by grade"],
+  /* change 5 — "Split by grade" out, "Discuss with Management" in */
+  compOffConversion: [
+    "Convert OT to comp-off (staff)",
+    "Pay all OT",
+    "Discuss with Management",
+  ],
   lateMarksAutoPresent: ["Exempt from late marks", "Count late marks"],
   overtimeAutoPresent: ["No overtime", "Count overtime"],
   onLeaveTour: ["Leave entry wins over auto-present", "Auto-present wins"],
   regularisationWindowDays: ["3", "5", "7", "10", "15"],
   notifyAutoPresent: ["Yes — monthly summary + exceptions", "Yes — every entry", "No"],
-  weeklyOffPattern: ["Saturday – Sunday off", "Sunday only", "Saturday only", "All days working"],
-  weekStartsOn: ["Monday", "Sunday", "Saturday"],
+  /* change 6 — week start is freely selectable */
+  weekStartsOn: [...WEEK_DAYS],
   worksOnWeekOffAction: ["Convert to comp-off", "Pay as overtime", "Extra pay day", "Comp-off + overtime"],
   compOffValidity: ["Same calendar year (no carry forward)", "90 days", "180 days"],
   weekOffWorkApproval: ["Manager approval before work", "No approval needed", "Auto-approve"],
@@ -175,7 +221,6 @@ export function createDefaultPolicyDraft(): PolicyDraft {
     policyStatus: "Active",
     effectiveFrom: "",
     effectiveTo: "",
-    versionStatus: "Active",
     description: "",
     document: null,
 
@@ -187,9 +232,13 @@ export function createDefaultPolicyDraft(): PolicyDraft {
       gradeCategory: "",
       shiftId: "",
       employeeExceptionId: "",
+      branchRequired: false,
+      departmentRequired: false,
+      gradeRequired: false,
     },
 
     graceLate: {
+      timeUnit: "minutes",
       gracePeriodMinutes: 5,
       lateMarkWindowMinutes: 15,
       allowedLateCount: 4,
@@ -201,14 +250,21 @@ export function createDefaultPolicyDraft(): PolicyDraft {
       exemptTourOd: true,
     },
 
+    early: {
+      earlyLoginBufferMinutes: 30,
+      earlyLoginAction: "Ignore — count from shift start",
+      earlyLogoutBufferMinutes: 30,
+      earlyLogoutAction: "Half day",
+      ignoreEarlyPunchForOt: true,
+    },
+
     workingHours: {
       timeUnit: "minutes",
       minFullDayMinutes: 480,
       halfDayMinutes: 240,
       policyBreakMinutes: 30,
-      breakType: "Unpaid",
+      breakType: "Excluded",
       lopWeightHalfDay: 0.5,
-      earlyCheckoutAction: "Half day",
       singlePunchHandling: "Absent",
       crossMidnightAttribution: "Shift start (business date)",
       insertBreakWithoutPunch: true,
@@ -226,13 +282,11 @@ export function createDefaultPolicyDraft(): PolicyDraft {
       preApprovalRequired: "Yes — OT request before working",
       compOffExpiry: "Same calendar year (no carry forward)",
       compOffConversion: "Convert OT to comp-off (staff)",
-      secondMealMinutes: 23,
-      secondMealDeduction: true,
       ignorePreShiftWork: true,
     },
 
     weekend: {
-      weeklyOffPattern: "Saturday – Sunday off",
+      offDays: ["Saturday", "Sunday"],
       weekStartsOn: "Monday",
       worksOnWeekOffAction: "Convert to comp-off",
       weekOffOtMultiplier: 2,
@@ -288,6 +342,7 @@ export function validateStep(stepKey: string, d: PolicyDraft): StepValidation {
     if (!d.name.trim()) fail("name", "Policy name is required");
     if (!d.effectiveFrom) fail("effectiveFrom", "Effective from is required");
     else if (!isValidDate(d.effectiveFrom)) fail("effectiveFrom", "Enter a valid date");
+    if (!d.document) fail("document", "Policy document is required (PDF / Word)"); // change 1
     if (d.effectiveTo) {
       if (!isValidDate(d.effectiveTo)) fail("effectiveTo", "Enter a valid date");
       else if (d.effectiveFrom && isValidDate(d.effectiveFrom) && d.effectiveTo < d.effectiveFrom) {
@@ -297,7 +352,19 @@ export function validateStep(stepKey: string, d: PolicyDraft): StepValidation {
   }
 
   if (stepKey === "applicability") {
-    if (!d.scope.companyId.trim()) fail("companyId", "Organisation / company is required");
+    // change 2: employment type + shift mandatory
+    if (!d.scope.employmentType.trim()) fail("employmentType", "Employment type is required");
+    if (!d.scope.shiftId.trim()) fail("shiftId", "Shift is required");
+    // change 2: toggle-on scope fields are mandatory; toggle-off are optional
+    if (d.scope.branchRequired && !d.scope.locationId.trim()) {
+      fail("locationId", "Branch/Location is required when the toggle is on");
+    }
+    if (d.scope.departmentRequired && !d.scope.departmentId.trim()) {
+      fail("departmentId", "Department is required when the toggle is on");
+    }
+    if (d.scope.gradeRequired && !d.scope.gradeCategory.trim()) {
+      fail("gradeCategory", "Grade is required when the toggle is on");
+    }
   }
 
   if (stepKey === "grace-late") {
@@ -320,6 +387,14 @@ export function validateStep(stepKey: string, d: PolicyDraft): StepValidation {
         "Half-day threshold must be beyond grace + late mark window (e.g. 5 + 15 → 21)"
       );
     }
+    // change 3 — early login and out buffers
+    const e = d.early;
+    if (intFail(e.earlyLoginBufferMinutes) || e.earlyLoginBufferMinutes < 0 || e.earlyLoginBufferMinutes > 240) {
+      fail("earlyLoginBufferMinutes", "Early login buffer must be between 0 and 240 minutes");
+    }
+    if (intFail(e.earlyLogoutBufferMinutes) || e.earlyLogoutBufferMinutes < 0 || e.earlyLogoutBufferMinutes > 240) {
+      fail("earlyLogoutBufferMinutes", "Early logout buffer must be between 0 and 240 minutes");
+    }
   }
 
   if (stepKey === "working-hours") {
@@ -331,7 +406,10 @@ export function validateStep(stepKey: string, d: PolicyDraft): StepValidation {
       fail("halfDayMinutes", "Half-day threshold must be below the full-day minimum");
     }
     if (intFail(w.policyBreakMinutes) || w.policyBreakMinutes < 0 || w.policyBreakMinutes > 240) {
-      fail("policyBreakMinutes", "Policy break must be between 0 and 240 minutes");
+      fail("policyBreakMinutes", "Lunch break must be between 0 and 240 minutes");
+    }
+    if (w.breakType !== "Included" && w.breakType !== "Excluded") {
+      fail("breakType", "Lunch break must be Included or Excluded"); // change 4
     }
     if (intFail(w.lopWeightHalfDay) || w.lopWeightHalfDay <= 0 || w.lopWeightHalfDay > 1) {
       fail("lopWeightHalfDay", "LOP weight for half day must be between 0 and 1");
@@ -360,9 +438,6 @@ export function validateStep(stepKey: string, d: PolicyDraft): StepValidation {
     if (intFail(o.multiplier) || o.multiplier < 0.5 || o.multiplier > 4) {
       fail("multiplier", "Overtime multiplier must be between 0.5 and 4");
     }
-    if (intFail(o.secondMealMinutes) || o.secondMealMinutes < 0 || o.secondMealMinutes > 120) {
-      fail("secondMealMinutes", "Second-meal deduction must be between 0 and 120 minutes");
-    }
   }
 
   if (stepKey === "weekend") {
@@ -375,6 +450,13 @@ export function validateStep(stepKey: string, d: PolicyDraft): StepValidation {
     }
     if (intFail(w.compOffCreditFullDay) || w.compOffCreditFullDay < 0.5 || w.compOffCreditFullDay > 2) {
       fail("compOffCreditFullDay", "Comp-off credit must be between 0.5 and 2");
+    }
+    // change 6 — free day selection: entries must be real days, any count (incl. 0)
+    if (!Array.isArray(w.offDays) || w.offDays.some((day) => !WEEK_DAYS.includes(day as never))) {
+      fail("offDays", "Weekly off days must be selected from the days of the week");
+    }
+    if (!WEEK_DAYS.includes(w.weekStartsOn as never)) {
+      fail("weekStartsOn", "Week starts on must be a day of the week"); // change 6
     }
   }
 
@@ -419,18 +501,6 @@ export function hoursInputToMinutes(input: string): number | null {
   return Math.round(h * 60);
 }
 
-/* ─── Weekend pattern → day chip map ─── */
-
-export function patternToOffDays(pattern: string): string[] {
-  switch (pattern) {
-    case "Saturday – Sunday off": return ["Saturday", "Sunday"];
-    case "Sunday only": return ["Sunday"];
-    case "Saturday only": return ["Saturday"];
-    case "All days working": return [];
-    default: return [];
-  }
-}
-
 /* ─── immutable versioning ─── */
 
 export function nextVersion(latestVersion: string | null | undefined): string {
@@ -458,14 +528,14 @@ export interface PolicySavePayload {
   version: string;
   name: string;
   policyStatus: string;
-  versionStatus: string;
   effectiveFrom: string | null;
   effectiveTo: string | null;
   description: string;
   documentName: string | null;
   documentSize: number | null;
-  scope: Record<string, string | null>;
+  scope: Record<string, unknown>;
   graceLate: PolicyDraft["graceLate"];
+  early: PolicyDraft["early"];
   workingHours: PolicyDraft["workingHours"];
   overtime: PolicyDraft["overtime"];
   weekend: PolicyDraft["weekend"];
@@ -481,7 +551,6 @@ export function buildSavePayload(d: PolicyDraft): PolicySavePayload {
     version: d.version,
     name: d.name,
     policyStatus: d.policyStatus,
-    versionStatus: d.versionStatus,
     effectiveFrom: NULL_IF_EMPTY(d.effectiveFrom),
     effectiveTo: NULL_IF_EMPTY(d.effectiveTo),
     description: d.description,
@@ -490,21 +559,25 @@ export function buildSavePayload(d: PolicyDraft): PolicySavePayload {
     scope: {
       companyId: NULL_IF_EMPTY(d.scope.companyId),
       locationId: NULL_IF_EMPTY(d.scope.locationId),
-      employmentType: NULL_IF_EMPTY(d.scope.employmentType) === "All types" ? null : NULL_IF_EMPTY(d.scope.employmentType),
+      employmentType: NULL_IF_EMPTY(d.scope.employmentType),
       departmentId: NULL_IF_EMPTY(d.scope.departmentId),
-      gradeCategory: NULL_IF_EMPTY(d.scope.gradeCategory) === "All grades" ? null : NULL_IF_EMPTY(d.scope.gradeCategory),
+      gradeCategory: NULL_IF_EMPTY(d.scope.gradeCategory),
       shiftId: NULL_IF_EMPTY(d.scope.shiftId),
       employeeExceptionId: NULL_IF_EMPTY(d.scope.employeeExceptionId),
+      branchRequired: d.scope.branchRequired,
+      departmentRequired: d.scope.departmentRequired,
+      gradeRequired: d.scope.gradeRequired,
     },
     graceLate: { ...d.graceLate },
+    early: { ...d.early },
     workingHours: { ...d.workingHours },
     overtime: { ...d.overtime },
-    weekend: { ...d.weekend },
+    weekend: { ...d.weekend, offDays: [...d.weekend.offDays] },
     autoPresent: { ...d.autoPresent },
   };
 }
 
-/* ─── review summary (step 8) ─── */
+/* ─── review summary (step 8 — change 8: reflects every revision) ─── */
 
 export interface ReviewRow { label: string; value: string }
 export interface ReviewSection { title: string; fields: ReviewRow[] }
@@ -513,6 +586,10 @@ const onOff = (b: boolean): string => (b ? "On" : "Off");
 
 export function summarizeForReview(d: PolicyDraft): ReviewSection[] {
   const scopeAll = (v: string, allLabel: string): string => (v && v.trim() ? v : allLabel);
+  const scopeRow = (v: string, required: boolean, allLabel: string): string => {
+    if (v && v.trim()) return v + (required ? " (applied in rule validation)" : "");
+    return required ? "—" : allLabel;
+  };
   return [
     {
       title: "Policy Information",
@@ -523,25 +600,23 @@ export function summarizeForReview(d: PolicyDraft): ReviewSection[] {
         { label: "Policy status", value: d.policyStatus },
         { label: "Effective from", value: d.effectiveFrom || "—" },
         { label: "Effective to", value: d.effectiveTo || "Open-ended" },
-        { label: "Status", value: d.versionStatus },
         { label: "Description", value: d.description.trim() ? d.description.trim() : "—" },
-        { label: "Policy document", value: d.document ? `${d.document.name} · ${d.document.size} bytes` : "Not attached" },
+        { label: "Policy document", value: d.document ? `${d.document.name} · ${d.document.size} bytes` : "—" },
       ],
     },
     {
       title: "Policy applicability",
       fields: [
-        { label: "Organisation / company", value: scopeAll(d.scope.companyId, "—") },
-        { label: "Location / plant", value: scopeAll(d.scope.locationId, "All locations") },
-        { label: "Employment type", value: scopeAll(d.scope.employmentType, "All types") },
-        { label: "Department", value: scopeAll(d.scope.departmentId, "All departments") },
-        { label: "Grade / category", value: scopeAll(d.scope.gradeCategory, "All grades") },
-        { label: "Shift", value: scopeAll(d.scope.shiftId, "All shifts") },
+        { label: "Branch/Location", value: scopeRow(d.scope.locationId, d.scope.branchRequired, "All branches") },
+        { label: "Employment type", value: scopeAll(d.scope.employmentType, "—") },
+        { label: "Department", value: scopeRow(d.scope.departmentId, d.scope.departmentRequired, "All departments") },
+        { label: "Grade", value: scopeRow(d.scope.gradeCategory, d.scope.gradeRequired, "All grades") },
+        { label: "Shift", value: scopeAll(d.scope.shiftId, "—") },
         { label: "Employee exception", value: scopeAll(d.scope.employeeExceptionId, "None — apply to the scope above") },
       ],
     },
     {
-      title: "Grace and Late Approval",
+      title: "Grace, Late and Early Logs",
       fields: [
         { label: "Grace period (minutes)", value: String(d.graceLate.gracePeriodMinutes) },
         { label: "Late mark window (minutes after start)", value: String(d.graceLate.lateMarkWindowMinutes) },
@@ -552,6 +627,11 @@ export function summarizeForReview(d: PolicyDraft): ReviewSection[] {
         { label: "Notify employee with affected dates", value: d.graceLate.notifyEmployee },
         { label: "Convert all late marks in the window on breach", value: onOff(d.graceLate.convertAllOnBreach) },
         { label: "Exempt Tour / OD entries from late marks", value: onOff(d.graceLate.exemptTourOd) },
+        { label: "Early login buffer (minutes)", value: String(d.early.earlyLoginBufferMinutes) },
+        { label: "Early login action", value: d.early.earlyLoginAction },
+        { label: "Early logout buffer (minutes)", value: String(d.early.earlyLogoutBufferMinutes) },
+        { label: "Early logout action", value: d.early.earlyLogoutAction },
+        { label: "Ignore early punches for overtime", value: onOff(d.early.ignoreEarlyPunchForOt) },
       ],
     },
     {
@@ -559,13 +639,12 @@ export function summarizeForReview(d: PolicyDraft): ReviewSection[] {
       fields: [
         { label: "Minimum full-day (minutes)", value: String(d.workingHours.minFullDayMinutes) },
         { label: "Half-day threshold (minutes)", value: String(d.workingHours.halfDayMinutes) },
-        { label: "Policy break (minutes)", value: String(d.workingHours.policyBreakMinutes) },
-        { label: "Break type", value: d.workingHours.breakType },
+        { label: "Lunch break (minutes)", value: String(d.workingHours.policyBreakMinutes) },
+        { label: "Lunch break", value: d.workingHours.breakType === "Included" ? "Included in working hours" : "Excluded from working hours" },
         { label: "LOP weight for half day", value: String(d.workingHours.lopWeightHalfDay) },
-        { label: "Early checkout before policy out time", value: d.workingHours.earlyCheckoutAction },
         { label: "Single punch handling", value: d.workingHours.singlePunchHandling },
         { label: "Cross-midnight attribution", value: d.workingHours.crossMidnightAttribution },
-        { label: "Insert policy break when no break punch exists", value: onOff(d.workingHours.insertBreakWithoutPunch) },
+        { label: "Insert lunch break when no break punch exists", value: onOff(d.workingHours.insertBreakWithoutPunch) },
         { label: "Both punches required for the attendance mark", value: onOff(d.workingHours.bothPunchesRequired) },
       ],
     },
@@ -581,15 +660,13 @@ export function summarizeForReview(d: PolicyDraft): ReviewSection[] {
         { label: "Pre-approval required", value: d.overtime.preApprovalRequired },
         { label: "Comp-off expiry", value: d.overtime.compOffExpiry },
         { label: "Comp-off conversion", value: d.overtime.compOffConversion },
-        { label: "Second-meal deduction (minutes)", value: String(d.overtime.secondMealMinutes) },
-        { label: "Apply second-meal deduction when OT exceeds 4 hours", value: onOff(d.overtime.secondMealDeduction) },
         { label: "Ignore pre-shift work for overtime", value: onOff(d.overtime.ignorePreShiftWork) },
       ],
     },
     {
       title: "Weekend rules",
       fields: [
-        { label: "Weekly off pattern", value: d.weekend.weeklyOffPattern },
+        { label: "Weekly off days", value: d.weekend.offDays.length ? d.weekend.offDays.join(", ") : "All days working" },
         { label: "Week starts on", value: d.weekend.weekStartsOn },
         { label: "If an employee works on a week-off", value: d.weekend.worksOnWeekOffAction },
         { label: "Week-off OT multiplier", value: String(d.weekend.weekOffOtMultiplier) },
@@ -622,6 +699,17 @@ export function summarizeForReview(d: PolicyDraft): ReviewSection[] {
 
 /* ─── load: map a saved version row back into an editable draft ─── */
 
+/* legacy v1 rows stored a fixed pattern string; map it to the free day list */
+function legacyPatternToOffDays(pattern: unknown): string[] | null {
+  switch (String(pattern ?? "")) {
+    case "Saturday – Sunday off": return ["Saturday", "Sunday"];
+    case "Sunday only": return ["Sunday"];
+    case "Saturday only": return ["Saturday"];
+    case "All days working": return [];
+    default: return null;
+  }
+}
+
 export function draftFromSaved(row: Record<string, unknown>): PolicyDraft {
   const d = createDefaultPolicyDraft();
   const str = (v: unknown): string => (v === null || v === undefined ? "" : String(v));
@@ -629,7 +717,6 @@ export function draftFromSaved(row: Record<string, unknown>): PolicyDraft {
   d.version = str(row.version) || "v1";
   d.name = str(row.name);
   d.policyStatus = str(row.policyStatus) || "Active";
-  d.versionStatus = str(row.versionStatus) || "Active";
   d.effectiveFrom = str(row.effectiveFrom).slice(0, 10);
   d.effectiveTo = str(row.effectiveTo).slice(0, 10);
   d.description = str(row.description);
@@ -643,14 +730,43 @@ export function draftFromSaved(row: Record<string, unknown>): PolicyDraft {
   d.scope.gradeCategory = str(scope.gradeCategory);
   d.scope.shiftId = str(scope.shiftId);
   d.scope.employeeExceptionId = str(scope.employeeExceptionId);
+  d.scope.branchRequired = scope.branchRequired === true;
+  d.scope.departmentRequired = scope.departmentRequired === true;
+  d.scope.gradeRequired = scope.gradeRequired === true;
 
   const merge = (target: Record<string, unknown>, src: unknown) => {
     if (src && typeof src === "object") Object.assign(target, src);
   };
   merge(d.graceLate as unknown as Record<string, unknown>, row.graceLate);
+  merge(d.early as unknown as Record<string, unknown>, row.early);
+  /* the API stores the early section INSIDE graceLateJson; rows read back
+   * from GET therefore carry it nested — lift it into d.early. */
+  const glRecord = d.graceLate as unknown as Record<string, unknown>;
+  if (!row.early && glRecord.early && typeof glRecord.early === "object") {
+    Object.assign(d.early, glRecord.early);
+  }
+  delete glRecord.early;
   merge(d.workingHours as unknown as Record<string, unknown>, row.workingHours);
   merge(d.overtime as unknown as Record<string, unknown>, row.overtime);
-  merge(d.weekend as unknown as Record<string, unknown>, row.weekend);
   merge(d.autoPresent as unknown as Record<string, unknown>, row.autoPresent);
+
+  const weekend = (row.weekend ?? {}) as Record<string, unknown>;
+  merge(d.weekend as unknown as Record<string, unknown>, weekend);
+  if (Array.isArray(weekend.offDays)) {
+    d.weekend.offDays = (weekend.offDays as unknown[]).map(String).filter((day) =>
+      (WEEK_DAYS as readonly string[]).includes(day)
+    );
+  } else {
+    const legacy = legacyPatternToOffDays(weekend.weeklyOffPattern);
+    if (legacy) d.weekend.offDays = legacy;
+  }
+
+  // change 4: legacy break values map onto the new Included/Excluded semantics
+  if (d.workingHours.breakType === "Unpaid" || d.workingHours.breakType === "Paid") {
+    d.workingHours.breakType = d.workingHours.breakType === "Paid" ? "Included" : "Excluded";
+  }
+  // change 5: dropped fields must not survive a legacy merge
+  delete (d.overtime as unknown as Record<string, unknown>).secondMealMinutes;
+  delete (d.overtime as unknown as Record<string, unknown>).secondMealDeduction;
   return d;
 }

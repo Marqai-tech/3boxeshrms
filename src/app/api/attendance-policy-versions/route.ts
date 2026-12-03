@@ -21,7 +21,7 @@ import {
 function corsHeaders() {
   return {
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
   };
 }
@@ -113,13 +113,24 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Resolve company scope
+    // Resolve company scope. Change 2 removed the company field from the
+    // wizard UI, so resolution order is: explicit payload → switcher filter
+    // → the acting user's tenant's first company (single-company tenants and
+    // the local demo preview both land there).
     let companyId = typeof body.companyId === 'string' && body.companyId.trim() ? body.companyId.trim() : '';
     if (!companyId) {
       const companyFilter = await getCompanyFilter(req);
       if (companyFilter && 'companyId' in companyFilter && companyFilter.companyId) {
         companyId = String(companyFilter.companyId);
       }
+    }
+    if (!companyId && auth.tenantId) {
+      const company = await db.company.findFirst({
+        where: { companyGroup: { tenantId: auth.tenantId } },
+        orderBy: { createdAt: 'asc' },
+        select: { id: true },
+      });
+      companyId = company?.id ?? '';
     }
     if (!companyId) {
       return NextResponse.json({ error: 'companyId is required' }, { status: 400, headers: corsHeaders() });
@@ -159,14 +170,18 @@ export async function POST(req: NextRequest) {
         version,
         name: String(body.name ?? '').trim(),
         policyStatus: String(body.policyStatus ?? 'Active'),
-        versionStatus: String(body.versionStatus ?? 'Active'),
+        // change 1: versionStatus field removed from the wizard — the column
+        // keeps its 'Active' default for schema compatibility.
+        versionStatus: 'Active',
         effectiveFrom: toDate(body.effectiveFrom),
         effectiveTo: toDate(body.effectiveTo),
         description: typeof body.description === 'string' ? body.description : null,
         documentName: typeof body.documentName === 'string' ? body.documentName : null,
         documentSize: typeof body.documentSize === 'number' ? body.documentSize : null,
         scopeJson: JSON.stringify(body.scope ?? {}),
-        graceLateJson: JSON.stringify(body.graceLate ?? {}),
+        // change 3: the early login/out section is stored inside graceLateJson
+        // (no DB migration needed; draftFromSaved lifts it back out).
+        graceLateJson: JSON.stringify({ ...(body.graceLate as object | undefined ?? {}), early: body.early ?? {} }),
         workingHoursJson: JSON.stringify(body.workingHours ?? {}),
         overtimeJson: JSON.stringify(body.overtime ?? {}),
         weekendJson: JSON.stringify(body.weekend ?? {}),
@@ -184,5 +199,34 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     console.error('Attendance policy versions POST error:', error);
     return NextResponse.json({ error: 'Failed to save policy version' }, { status: 500, headers: corsHeaders() });
+  }
+}
+
+// DELETE: remove a policy version row (list screen dustbin action)
+export async function DELETE(req: NextRequest) {
+  const db = await getDb(req);
+  try {
+    const auth = await getAuthInfo(req);
+    if (!auth || !ADMIN_ROLES.includes(auth.role)) {
+      return NextResponse.json({ error: 'Admin only' }, { status: 403, headers: corsHeaders() });
+    }
+    const id = req.nextUrl.searchParams.get('id');
+    if (!id) {
+      return NextResponse.json({ error: 'id query parameter is required' }, { status: 400, headers: corsHeaders() });
+    }
+    // keep the delete company-scoped
+    const companyFilter = await getCompanyFilter(req);
+    const where =
+      companyFilter && 'companyId' in companyFilter && companyFilter.companyId
+        ? { id, companyId: String(companyFilter.companyId) }
+        : { id };
+    const deleted = await db.attendancePolicyVersion.deleteMany({ where });
+    if (deleted.count === 0) {
+      return NextResponse.json({ error: 'Policy version not found' }, { status: 404, headers: corsHeaders() });
+    }
+    return NextResponse.json({ message: 'Deleted', id }, { headers: corsHeaders() });
+  } catch (error) {
+    console.error('Attendance policy versions DELETE error:', error);
+    return NextResponse.json({ error: 'Failed to delete policy version' }, { status: 500, headers: corsHeaders() });
   }
 }

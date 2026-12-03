@@ -175,17 +175,20 @@ export function SelectInput({
   onChange,
   options,
   error,
+  disabled,
 }: {
   value: string;
   onChange: (v: string) => void;
   options: { value: string; label: string }[];
   error?: boolean;
+  disabled?: boolean;
 }) {
   return (
     <select
       value={value}
+      disabled={disabled}
       onChange={(e) => onChange(e.target.value)}
-      className={inputCls + ' appearance-none pr-8 ' + (error ? ' border-red-400' : '')}
+      className={inputCls + ' appearance-none pr-8 ' + (error ? ' border-red-400' : '') + (disabled ? ' opacity-60 cursor-not-allowed' : '')}
     >
       {options.map((o) => (
         <option key={o.value} value={o.value}>
@@ -272,30 +275,70 @@ export function ToggleRow({
   );
 }
 
-/* ── week-off day chip map (derived from the weekly off pattern) ── */
+/* ── day chip map (change 6: interactive) ──
+ * Click a day to toggle it between Weekly off and Working — companies with
+ * rotational week-offs can pick any subset of days. */
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
-export function DayChips({ offDays }: { offDays: string[] }) {
+export function DayToggleChips({
+  offDays,
+  onToggle,
+}: {
+  offDays: string[];
+  onToggle: (day: string) => void;
+}) {
   return (
     <div className="flex flex-wrap gap-2">
       {DAYS.map((d) => {
         const off = offDays.includes(d);
         return (
-          <span
+          <button
             key={d}
+            type="button"
+            onClick={() => onToggle(d)}
+            aria-pressed={off}
             className={
-              'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border ' +
+              'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ' +
               (off
-                ? 'bg-rose-50 text-rose-700 border-rose-200'
-                : 'bg-emerald-50 text-emerald-700 border-emerald-200')
+                ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100')
             }
           >
             {off ? <FiX className="w-3 h-3" /> : <FiCheck className="w-3 h-3" />}
             {d}
             <span className="font-normal text-slate-400">{off ? 'Weekly off' : 'Working'}</span>
-          </span>
+          </button>
         );
       })}
+    </div>
+  );
+}
+
+/* ── field header with a required-toggle (change 2) ──
+ * ON  = the field below becomes mandatory AND is applied in the policy rule
+ *       validation and management of the rules for employee behaviour.
+ * OFF = the field below is disabled entirely. */
+export function FieldLabelToggle({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: () => void;
+}) {
+  return (
+    <div className="flex items-center justify-between mb-1.5">
+      <span className="text-sm font-medium text-slate-700">
+        {label}
+        {checked ? <span className="text-red-500 ml-0.5">*</span> : null}
+      </span>
+      <span className="flex items-center gap-2">
+        <span className={'text-xs ' + (checked ? 'text-emerald-600 font-medium' : 'text-slate-400')}>
+          {checked ? 'Required & applied' : 'Optional'}
+        </span>
+        <Toggle checked={checked} onChange={onChange} />
+      </span>
     </div>
   );
 }
