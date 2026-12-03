@@ -187,17 +187,18 @@ export async function GET(request: Request) {
       { tier: 1, approverType: 'hr_admin', label: 'HR Approval' },
       { tier: 2, approverType: 'finance', label: 'Finance Approval' },
     ];
-    let wfTiers: Array<{ tier: number; approverType: string; label?: string; approverUserId?: string | null }> | null = null;
+    let wfTiers: Array<{ tier: number; approverType: string; label?: string; approverUserId?: string | null }> = LEGACY_TIERS;
     const hasActiveRows = (requisitions as any[]).some((r) => {
       const s = r.approvalStatus || 'pending';
       return !['draft', 'rejected', 'returned', 'budget_approved'].includes(s);
     });
-    if (hasActiveRows) {
-      try {
-        const wfConfig: any = await resolveRequisitionConfig(db, decoded.tenantId as string | undefined, undefined).catch(() => null);
-        wfTiers = wfConfig?.tiers || LEGACY_TIERS;
-      } catch { wfTiers = LEGACY_TIERS; }
-    }
+    // 2026-12: resolve the configured chain even without active rows so the
+    // journey stepper renders the real tier labels for new requisitions too.
+    try {
+      const wfConfig: any = await resolveRequisitionConfig(db, decoded.tenantId as string | undefined, undefined).catch(() => null);
+      if (wfConfig?.tiers?.length > 0) wfTiers = wfConfig.tiers;
+      else if (hasActiveRows) wfTiers = LEGACY_TIERS;
+    } catch { wfTiers = LEGACY_TIERS; }
     if (wfTiers) {
       // Resolve department heads once for department_head tiers
       const deptIds = Array.from(new Set((requisitions as any[]).filter((r) => r.departmentId).map((r) => r.departmentId)));
@@ -281,7 +282,7 @@ export async function GET(request: Request) {
       }
     } catch { /* non-fatal */ }
 
-    return NextResponse.json({ requisitions, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } }, { headers: corsHeaders() });
+    return NextResponse.json({ requisitions, workflowTiers: wfTiers, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } }, { headers: corsHeaders() });
   } catch (error) {
     console.error('Get requisitions error:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500, headers: corsHeaders() });
