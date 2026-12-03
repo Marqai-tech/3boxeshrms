@@ -89,7 +89,7 @@ export default function AdjustmentsPage() {
       {/* Filter pills */}
       <div className="flex items-center gap-1.5 flex-wrap">
         {['all', 'pending', 'manager_approved', 'hr_approved', 'rejected', 'cancelled'].map(s => (
-          <button key={s} onClick={() => setFilterStatus(s)} className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${filterStatus === s ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}>
+          <button key={s} onClick={() => setFilterStatus(s)} className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${filterStatus === s ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}>
             {s === 'all' ? 'All' : STATUS_META[s]?.label || s}
             {filterStatus === s && <span className="ml-1.5 px-1 rounded-full bg-white/20">{adjustments.length}</span>}
           </button>

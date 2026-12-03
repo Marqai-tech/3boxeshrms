@@ -2865,7 +2865,7 @@ function TeamLeavesTable({ leaveRequests, leaveTypes }: { leaveRequests: any[]; 
       <div className="px-5 py-2 border-b border-slate-100 flex gap-1">
         {(['all', 'approved', 'pending', 'rejected', 'cancelled'] as const).map(s => (
           <button key={s} onClick={() => setStatusFilter(s)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold capitalize ${statusFilter === s ? 'bg-slate-800 text-white' : 'text-slate-500 hover:bg-slate-100'}`}>
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold capitalize ${statusFilter === s ? 'bg-blue-600 text-white' : 'text-slate-500 hover:bg-slate-100'}`}>
             {s} <span className="ml-1 opacity-60">({counts[s]})</span>
           </button>
         ))}

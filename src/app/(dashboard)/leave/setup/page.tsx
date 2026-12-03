@@ -214,7 +214,7 @@ function Select({ value, onChange, options, placeholder, bad }: { value: string;
 }
 
 function FSec({ n, title, desc, children }: { n: number; title: string; desc?: string; children: React.ReactNode }) {
-  return <section className="bg-white border border-slate-100 rounded-2xl shadow-sm mb-4"><div className="px-5 py-3.5 border-b border-slate-100 flex items-center gap-2.5"><div className="w-6 h-6 rounded-md bg-slate-800 text-white flex items-center justify-center text-[11px] font-extrabold">{n}</div><div><h3 className="text-[14.5px] font-extrabold">{title}</h3>{desc && <p className="text-[12px] text-slate-500">{desc}</p>}</div></div><div className="px-5 pb-4">{children}</div></section>;
+  return <section className="bg-white border border-slate-100 rounded-2xl shadow-sm mb-4"><div className="px-5 py-3.5 border-b border-slate-100 flex items-center gap-2.5"><div className="w-6 h-6 rounded-md bg-blue-600 text-white flex items-center justify-center text-[11px] font-extrabold">{n}</div><div><h3 className="text-[14.5px] font-extrabold">{title}</h3>{desc && <p className="text-[12px] text-slate-500">{desc}</p>}</div></div><div className="px-5 pb-4">{children}</div></section>;
 }
 
 function Q({ title, help, value, onChange, children }: { title: string; help?: string; value: boolean; onChange: (v: boolean) => void; children?: React.ReactNode }) {
@@ -222,7 +222,7 @@ function Q({ title, help, value, onChange, children }: { title: string; help?: s
 }
 
 function FormFooter({ onCancel, onSave, isEdit, errCount, saveLabel }: { onCancel: () => void; onSave: () => void; isEdit: boolean; errCount: number; saveLabel?: string }) {
-  return <div className="sticky bottom-0 bg-slate-50/90 backdrop-blur border-t border-slate-200 -mx-7 px-7 py-3 flex gap-2.5 items-center z-5"><span className={`text-[12.5px] ${errCount ? 'text-red-500 font-semibold' : 'text-slate-500'}`}>{errCount ? `${errCount} required field${errCount > 1 ? 's' : ''} missing` : <>Fields marked <b className="text-red-500">*</b> are required</>}</span><span className="flex-1" /><button className="h-10 px-4 rounded-xl border border-slate-200 bg-white text-[13px] font-bold hover:bg-slate-50" onClick={onCancel}>Cancel</button><button className="h-10 px-5 rounded-xl bg-slate-800 text-white text-[13px] font-bold hover:bg-slate-900 shadow-md" onClick={onSave}>{saveLabel || (isEdit ? 'Save changes' : 'Create')}</button></div>;
+  return <div className="sticky bottom-0 bg-slate-50/90 backdrop-blur border-t border-slate-200 -mx-7 px-7 py-3 flex gap-2.5 items-center z-5"><span className={`text-[12.5px] ${errCount ? 'text-red-500 font-semibold' : 'text-slate-500'}`}>{errCount ? `${errCount} required field${errCount > 1 ? 's' : ''} missing` : <>Fields marked <b className="text-red-500">*</b> are required</>}</span><span className="flex-1" /><button className="h-10 px-4 rounded-xl border border-slate-200 bg-white text-[13px] font-bold hover:bg-slate-50" onClick={onCancel}>Cancel</button><button className="h-10 px-5 rounded-xl bg-blue-600 text-white text-[13px] font-bold hover:bg-blue-700 shadow-md" onClick={onSave}>{saveLabel || (isEdit ? 'Save changes' : 'Create')}</button></div>;
 }
 
 /* ═══ Types ═══ */
@@ -379,7 +379,7 @@ function TypesList({ types, rules, loading, onCreate, onEdit }: { types: LType[]
         <select className="h-9 border border-slate-200 rounded-lg px-2.5 text-[12.5px] font-semibold text-slate-600 outline-none" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
           <option value="">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option>
         </select>
-        <button className="h-8 px-3 rounded-lg bg-slate-800 text-white text-[12px] font-bold flex items-center gap-1.5 hover:bg-slate-900" onClick={onCreate}><FiPlus className="w-3.5 h-3.5" />Create Leave Type</button>
+        <button className="h-8 px-3 rounded-lg bg-blue-600 text-white text-[12px] font-bold flex items-center gap-1.5 hover:bg-blue-700" onClick={onCreate}><FiPlus className="w-3.5 h-3.5" />Create Leave Type</button>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full border-collapse">
@@ -558,7 +558,7 @@ function PolicyList({ policies, types, rules, mappings, loading, onCreate, onEdi
       <div className="flex items-center gap-2.5 px-4 py-3.5 border-b border-slate-100">
         <h2 className="text-[15px] font-extrabold">Leave Policies</h2><span className="text-[12px] text-slate-500">{policies.length} policies</span>
         <span className="flex-1" /><SearchBox value={q} onChange={setQ} placeholder="Search policy" />
-        <button className="h-8 px-3 rounded-lg bg-slate-900 text-white text-[12px] font-bold flex items-center gap-1.5 hover:bg-slate-800" onClick={onCreate}><FiPlus className="w-3.5 h-3.5" />Create Policy</button>
+        <button className="h-8 px-3 rounded-lg bg-blue-600 text-white text-[12px] font-bold flex items-center gap-1.5 hover:bg-blue-700" onClick={onCreate}><FiPlus className="w-3.5 h-3.5" />Create Policy</button>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full border-collapse">
@@ -634,7 +634,7 @@ function RulesList({ rules, types, loading, onCreate, onEdit }: { rules: LRule[]
         <select className="h-9 border border-slate-200 rounded-lg px-2.5 text-[12.5px] font-semibold text-slate-600 outline-none" value={tf} onChange={e => setTf(e.target.value)}>
           <option value="">All leave types</option>{types.map(t => <option key={t.id} value={t.id}>{t.code} – {t.name}</option>)}
         </select>
-        <button className="h-8 px-3 rounded-lg bg-slate-800 text-white text-[12px] font-bold flex items-center gap-1.5 hover:bg-slate-900" onClick={onCreate}><FiPlus className="w-3.5 h-3.5" />Create Rule</button>
+        <button className="h-8 px-3 rounded-lg bg-blue-600 text-white text-[12px] font-bold flex items-center gap-1.5 hover:bg-blue-700" onClick={onCreate}><FiPlus className="w-3.5 h-3.5" />Create Rule</button>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full border-collapse">
@@ -741,7 +741,7 @@ function PolicyForm({ editId, policies, types, onCancel, onSaved, sq }: { editId
   const show = (k: string) => tried && errs[k];
   const inp = 'w-full h-10 border border-slate-200 rounded-lg px-3 text-[13px] outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100';
   const months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
-  const sec = (n: number, title: string, desc: string, id: string, children: React.ReactNode) => <section id={id} className="bg-white border border-slate-100 rounded-2xl shadow-sm mb-4"><div className="px-5 py-3.5 border-b border-slate-100 flex items-center gap-2.5"><div className="w-6 h-6 rounded-md bg-slate-800 text-white flex items-center justify-center text-[11px] font-extrabold">{n}</div><div><h3 className="text-[14.5px] font-extrabold">{title}</h3><p className="text-[12px] text-slate-500">{desc}</p></div></div><div className="px-5 pb-4">{children}</div></section>;
+  const sec = (n: number, title: string, desc: string, id: string, children: React.ReactNode) => <section id={id} className="bg-white border border-slate-100 rounded-2xl shadow-sm mb-4"><div className="px-5 py-3.5 border-b border-slate-100 flex items-center gap-2.5"><div className="w-6 h-6 rounded-md bg-blue-600 text-white flex items-center justify-center text-[11px] font-extrabold">{n}</div><div><h3 className="text-[14.5px] font-extrabold">{title}</h3><p className="text-[12px] text-slate-500">{desc}</p></div></div><div className="px-5 pb-4">{children}</div></section>;
   const checks = (k: string, opts: string[], allLabel?: string) => {
     const isAll = allLabel && (f as any)[k].includes('All');
     const toggle = (o: string) => { const cur = (f as any)[k] as string[]; if (o === 'All') return set(k, isAll ? [] : ['All']); const base = cur.filter(v => v !== 'All'); set(k, base.includes(o) ? base.filter(v => v !== o) : [...base, o]); };
@@ -925,7 +925,7 @@ function PolicyForm({ editId, policies, types, onCancel, onSaved, sq }: { editId
         <span className={'text-[12.5px] '+(Object.keys(errs).length&&tried?'text-red-500 font-semibold':'text-slate-500')}>{Object.keys(errs).length&&tried?Object.keys(errs).length+' required field(s) missing':<>Fields marked <b className="text-red-500">*</b> are required</>}</span>
         <span className="flex-1"/>
         <button className="h-10 px-4 rounded-xl border border-slate-200 bg-white text-[13px] font-bold hover:bg-slate-50" onClick={onCancel}>Cancel</button>
-        <button className="h-10 px-5 rounded-xl bg-slate-800 text-white text-[13px] font-bold hover:bg-slate-900 shadow-md disabled:opacity-50" onClick={save} disabled={saving}>{saving?'Saving…':(editId?'Save changes':'Create policy')}</button>
+        <button className="h-10 px-5 rounded-xl bg-blue-600 text-white text-[13px] font-bold hover:bg-blue-700 shadow-md disabled:opacity-50" onClick={save} disabled={saving}>{saving?'Saving…':(editId?'Save changes':'Create policy')}</button>
       </div>
     </div>
   );
@@ -975,7 +975,7 @@ function RuleForm({ editId, rules, types, policies, onCancel, onSaved, sq }: { e
   const yn = (k: string) => <div className="inline-flex bg-slate-100 rounded-lg p-0.5 gap-0.5"><button type="button" className={'h-8 px-4 rounded-md text-[12.5px] font-bold ' + (f[k] ? 'bg-white text-emerald-600 shadow-sm' : 'text-slate-500')} onClick={() => set(k, true)}>Yes</button><button type="button" className={'h-8 px-4 rounded-md text-[12.5px] font-bold ' + (!f[k] ? 'bg-white text-red-600 shadow-sm' : 'text-slate-500')} onClick={() => set(k, false)}>No</button></div>;
   const seg = (k: string, opts: string[]) => <div className="inline-flex bg-slate-100 rounded-lg p-0.5 gap-0.5">{opts.map(o => <button key={o} type="button" className={'h-8 px-3.5 rounded-md text-[12.5px] font-bold ' + (f[k] === o.toLowerCase() || f[k] === o ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500')} onClick={() => set(k, o.toLowerCase())}>{o}</button>)}</div>;
   const fld = (label: string, req?: boolean, hint?: string, err?: string, full?: boolean, children: React.ReactNode) => <div className={'pt-3.5 min-w-0 ' + (full ? 'col-span-2' : '')}>{label && <label className="block text-[12.5px] font-bold text-slate-800 mb-1.5">{label}{req && <span className="text-red-500 ml-0.5">*</span>}</label>}{children}{err ? <div className="text-[11.5px] text-red-500 mt-1 font-semibold">{err}</div> : hint ? <div className="text-[11.5px] text-slate-500 mt-1">{hint}</div> : null}</div>;
-  const sec = (n: number, title: string, desc: string, id: string, children: React.ReactNode) => <section id={id} className="bg-white border border-slate-100 rounded-2xl shadow-sm mb-4"><div className="px-5 py-3.5 border-b border-slate-100 flex items-center gap-2.5"><div className="w-6 h-6 rounded-md bg-slate-800 text-white flex items-center justify-center text-[11px] font-extrabold">{n}</div><div><h3 className="text-[14.5px] font-extrabold">{title}</h3><p className="text-[12px] text-slate-500">{desc}</p></div></div><div className="px-5 pb-4">{children}</div></section>;
+  const sec = (n: number, title: string, desc: string, id: string, children: React.ReactNode) => <section id={id} className="bg-white border border-slate-100 rounded-2xl shadow-sm mb-4"><div className="px-5 py-3.5 border-b border-slate-100 flex items-center gap-2.5"><div className="w-6 h-6 rounded-md bg-blue-600 text-white flex items-center justify-center text-[11px] font-extrabold">{n}</div><div><h3 className="text-[14.5px] font-extrabold">{title}</h3><p className="text-[12px] text-slate-500">{desc}</p></div></div><div className="px-5 pb-4">{children}</div></section>;
 
   // Live summary
   const summary: React.ReactNode[] = [];
@@ -1143,7 +1143,7 @@ function RuleForm({ editId, rules, types, policies, onCancel, onSaved, sq }: { e
         <span className={'text-[12.5px] ' + (Object.keys(errs).length && tried ? 'text-red-500 font-semibold' : 'text-slate-500')}>{Object.keys(errs).length && tried ? Object.keys(errs).length + ' required field(s) missing' : <>Fields marked <b className="text-red-500">*</b> are required</>}</span>
         <span className="flex-1"/>
         <button className="h-10 px-4 rounded-xl border border-slate-200 bg-white text-[13px] font-bold hover:bg-slate-50" onClick={onCancel}>Cancel</button>
-        <button className="h-10 px-5 rounded-xl bg-slate-800 text-white text-[13px] font-bold hover:bg-slate-900 shadow-md disabled:opacity-50" onClick={save} disabled={saving}>{saving ? 'Saving\u2026' : (editId ? 'Save changes' : 'Create rule')}</button>
+        <button className="h-10 px-5 rounded-xl bg-blue-600 text-white text-[13px] font-bold hover:bg-blue-700 shadow-md disabled:opacity-50" onClick={save} disabled={saving}>{saving ? 'Saving\u2026' : (editId ? 'Save changes' : 'Create rule')}</button>
       </div>
     </div>
   );
@@ -1255,7 +1255,7 @@ function MappingOverview({ types, policies, rules, mappings, loading, onCreate, 
             <option value="">All policies</option>{policies.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
           </select>
           {/* BUG 252 FIX: Use navy/slate-900 button to match other Create buttons. */}
-          <button onClick={onCreate} className="h-8 px-3.5 rounded-lg bg-slate-900 text-white text-[12.5px] font-bold flex items-center gap-1.5 hover:bg-slate-800 shadow-sm">
+          <button onClick={onCreate} className="h-8 px-3.5 rounded-lg bg-blue-600 text-white text-[12.5px] font-bold flex items-center gap-1.5 hover:bg-blue-700 shadow-sm">
             <FiPlus className="w-3.5 h-3.5" /> Create Mapping
           </button>
         </div>
