@@ -172,8 +172,8 @@ function LeaveTypeDialog({ open, mode, editItem, onClose, onSaved }: {
           </div>
 
           {/* Employee Scope (new — rules mapped to leave types) */}
-          <div className="p-3 rounded-lg border border-teal-200 bg-teal-50/30">
-            <p className="text-xs font-semibold text-teal-700 uppercase tracking-wide mb-2">Employee Scope & Rules</p>
+          <div className="p-3 rounded-lg border border-blue-200 bg-blue-50/30">
+            <p className="text-xs font-semibold text-blue-700 uppercase tracking-wide mb-2">Employee Scope & Rules</p>
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-medium text-thb-text-secondary mb-1">Employment Type</label>
@@ -334,10 +334,10 @@ export default function LeaveTypesPage() {
                   </td>
                   <td className="px-5 py-3 text-center">
                     <div className="flex flex-wrap items-center justify-center gap-1">
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-teal-50 text-teal-700 font-medium">
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 font-medium">
                         {lt.employmentType === 'all' ? 'All types' : lt.employmentType}
                       </span>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-teal-50 text-teal-700 font-medium">
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 font-medium">
                         {lt.employeeStatus === 'all' ? 'All status' : lt.employeeStatus}
                       </span>
                       {lt.probationRestricted && <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 font-medium">No probation</span>}

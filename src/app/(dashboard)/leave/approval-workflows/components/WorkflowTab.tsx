@@ -251,7 +251,7 @@ export function WorkflowTab({ employees, leaveTypes, registerRefresh, onLoadingC
                       <p className={`text-sm font-semibold truncate ${isSelected ? 'text-blue-700' : 'text-slate-700'}`}>{wf.name}</p>
                       <p className="text-xs text-slate-500 truncate">{wf.leaveTypeId ? leaveTypes.find(lt => lt.id === wf.leaveTypeId)?.name || 'Specific type' : 'All leave types'}</p>
                     </div>
-                    {wf.isActive && <span className="w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0 mt-1" />}
+                    {wf.isActive && <span className="w-2 h-2 rounded-full bg-blue-500 flex-shrink-0 mt-1" />}
                   </div>
                 </div>
               );

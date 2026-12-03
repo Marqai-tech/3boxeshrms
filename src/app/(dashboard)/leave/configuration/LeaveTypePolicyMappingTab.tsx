@@ -87,7 +87,7 @@ function getAppliesToBadges(rule?: PolicyRule | null): Array<{ label: string; cl
   const et = rule.employmentType;
   if (et && et !== 'all') {
     if (et === 'internship' && rule.probationRestriction) badges.push({ label: 'Probation/Intern', className: 'bg-amber-50 text-amber-700' });
-    else badges.push({ label: et.charAt(0).toUpperCase() + et.slice(1), className: 'bg-teal-50 text-teal-700' });
+    else badges.push({ label: et.charAt(0).toUpperCase() + et.slice(1), className: 'bg-blue-50 text-blue-700' });
   }
   if (rule.branch?.name) badges.push({ label: rule.branch.name, className: 'bg-emerald-50 text-emerald-700' });
   if (rule.department?.name) badges.push({ label: rule.department.name, className: 'bg-indigo-50 text-indigo-700' });
@@ -96,7 +96,7 @@ function getAppliesToBadges(rule?: PolicyRule | null): Array<{ label: string; cl
 }
 
 const LT_PILL_COLORS: Record<string, string> = {
-  CL: 'bg-blue-100 text-blue-700', SL: 'bg-teal-100 text-teal-700',
+  CL: 'bg-blue-100 text-blue-700', SL: 'bg-blue-100 text-blue-700',
   EL: 'bg-emerald-100 text-emerald-700', PL: 'bg-emerald-100 text-emerald-700',
   PAL: 'bg-sky-100 text-sky-700', OL: 'bg-amber-100 text-amber-700',
   OH: 'bg-purple-100 text-purple-700', MTL: 'bg-pink-100 text-pink-700',

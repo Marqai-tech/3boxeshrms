@@ -1493,7 +1493,7 @@ function MappingForm({ editPolicyId, types, policies, rules, mappings, onCancel,
     else if (g === 'other') badges.push({ label: 'Other', cls: 'bg-amber-50 text-amber-700' });
     if (rule.employmentType && rule.employmentType !== 'all') {
       if (rule.employmentType === 'internship') badges.push({ label: 'Probation', cls: 'bg-amber-50 text-amber-700' });
-      else badges.push({ label: rule.employmentType.charAt(0).toUpperCase() + rule.employmentType.slice(1), cls: 'bg-teal-50 text-teal-700' });
+      else badges.push({ label: rule.employmentType.charAt(0).toUpperCase() + rule.employmentType.slice(1), cls: 'bg-blue-50 text-blue-700' });
     }
     if (rule.branch?.name) badges.push({ label: rule.branch.name, cls: 'bg-emerald-50 text-emerald-700' });
     if (rule.department?.name) badges.push({ label: rule.department.name, cls: 'bg-indigo-50 text-indigo-700' });

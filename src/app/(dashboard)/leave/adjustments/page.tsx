@@ -162,7 +162,7 @@ export default function AdjustmentsPage() {
             <div className="flex justify-end gap-2 px-5 py-3 border-t border-slate-200">
               <button onClick={() => { setSelected(null); setRemarks(''); }} className="px-3 py-2 text-sm text-slate-600">Cancel</button>
               <button onClick={() => handleAction(selected, 'reject', selected.status === 'pending' ? 'manager' : 'hr')} disabled={actionLoading} className="px-4 py-2 rounded-lg text-sm font-medium text-white bg-red-500 hover:bg-red-600 disabled:opacity-50"><FiX className="w-4 h-4 inline mr-1" /> Reject</button>
-              <button onClick={() => handleAction(selected, 'approve', selected.status === 'pending' ? 'manager' : 'hr')} disabled={actionLoading} className="px-4 py-2 rounded-lg text-sm font-medium text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50"><FiCheck className="w-4 h-4 inline mr-1" /> Approve</button>
+              <button onClick={() => handleAction(selected, 'approve', selected.status === 'pending' ? 'manager' : 'hr')} disabled={actionLoading} className="px-4 py-2 rounded-lg text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50"><FiCheck className="w-4 h-4 inline mr-1" /> Approve</button>
             </div>
           </div>
         </div>

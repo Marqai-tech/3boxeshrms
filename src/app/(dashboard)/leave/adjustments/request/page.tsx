@@ -73,9 +73,9 @@ export default function RequestAdjustmentPage() {
     finally { setSubmitting(false); }
   };
 
-  if (loading) return <div className="flex items-center justify-center min-h-[40vh]"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-500" /></div>;
+  if (loading) return <div className="flex items-center justify-center min-h-[40vh]"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500" /></div>;
 
-  const inputClass = 'w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20';
+  const inputClass = 'w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20';
 
   return (
     <div className="space-y-6 max-w-2xl mx-auto">
@@ -155,7 +155,7 @@ export default function RequestAdjustmentPage() {
         {/* Submit */}
         <div className="flex justify-end gap-2 pt-2">
           <button onClick={() => router.push('/leave/adjustments')} className="px-4 py-2 text-sm text-slate-600 border border-slate-200 rounded-lg hover:bg-slate-50">Cancel</button>
-          <button onClick={handleSubmit} disabled={!canSubmit || submitting} className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm font-medium hover:bg-emerald-700 disabled:opacity-50">
+          <button onClick={handleSubmit} disabled={!canSubmit || submitting} className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 disabled:opacity-50">
             {submitting ? 'Submitting…' : <><FiCheck className="w-4 h-4" /> Submit request</>}
           </button>
         </div>

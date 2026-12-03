@@ -228,7 +228,7 @@ export default function LeaveAIPage() {
             <div className={`max-w-[80%] ${msg.role === 'user' ? 'order-1' : ''}`}>
               <div className={`rounded-2xl px-4 py-3 text-sm ${
                 msg.role === 'user'
-                  ? 'bg-teal-600 text-white rounded-tr-sm'
+                  ? 'bg-blue-600 text-white rounded-tr-sm'
                   : 'bg-white border border-slate-200 text-slate-800 rounded-tl-sm'
               }`}>
                 <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
@@ -236,7 +236,7 @@ export default function LeaveAIPage() {
               {msg.role === 'assistant' && msg.source && (
                 <div className="flex items-center gap-2 mt-1.5 ml-1 flex-wrap">
                   {msg.source === 'llama' ? (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-medium text-teal-600">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-medium text-blue-600">
                       <FiCheckCircle className="w-3 h-3" /> AI-powered · based on HRMS policy data
                     </span>
                   ) : msg.source === 'deterministic' ? (
@@ -281,9 +281,9 @@ export default function LeaveAIPage() {
             </div>
             <div className="bg-white border border-slate-200 rounded-2xl rounded-tl-sm px-4 py-3">
               <div className="flex items-center gap-1.5">
-                <span className="w-2 h-2 bg-teal-400 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
-                <span className="w-2 h-2 bg-teal-400 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
-                <span className="w-2 h-2 bg-teal-400 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
+                <span className="w-2 h-2 bg-blue-400 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
+                <span className="w-2 h-2 bg-blue-400 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
+                <span className="w-2 h-2 bg-blue-400 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
                 <span className="text-xs text-slate-400 ml-2">Thinking...</span>
               </div>
             </div>
@@ -302,7 +302,7 @@ export default function LeaveAIPage() {
               <button
                 key={i}
                 onClick={() => sendMessage(q)}
-                className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-teal-400 hover:bg-teal-50 hover:text-teal-700 transition-colors"
+                className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-blue-400 hover:bg-blue-50 hover:text-blue-700 transition-colors"
               >
                 {q}
               </button>
@@ -323,14 +323,14 @@ export default function LeaveAIPage() {
               placeholder={isAdmin ? "Ask about leave policies, team leave records..." : "Ask about your leave types, balances, policies..."}
               rows={1}
               maxLength={2000}
-              className="w-full resize-none rounded-xl border border-slate-200 px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400 max-h-32"
+              className="w-full resize-none rounded-xl border border-slate-200 px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400 max-h-32"
               style={{ minHeight: '48px' }}
             />
           </div>
           <button
             onClick={() => sendMessage()}
             disabled={!input.trim() || loading}
-            className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-teal-600 text-white hover:bg-teal-700 disabled:opacity-40 disabled:cursor-not-allowed flex-shrink-0"
+            className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed flex-shrink-0"
           >
             {loading ? <FiRefreshCw className="w-5 h-5 animate-spin" /> : <FiSend className="w-5 h-5" />}
           </button>

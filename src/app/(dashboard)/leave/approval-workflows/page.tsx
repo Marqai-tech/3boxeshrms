@@ -163,20 +163,20 @@ export default function ApprovalWorkflowsPage() {
       <div className="flex gap-1 border-b border-slate-200">
         <button
           onClick={() => switchTab('workflow')}
-          className={`px-4 py-2.5 text-sm font-bold border-b-2 transition-colors ${activeTab === 'workflow' ? 'border-emerald-500 text-emerald-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
+          className={`px-4 py-2.5 text-sm font-bold border-b-2 transition-colors ${activeTab === 'workflow' ? 'border-blue-500 text-emerald-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
         >
           <FiSettings className="w-4 h-4 inline mr-1.5" /> Approval Workflow
         </button>
         <button
           onClick={() => switchTab('form-settings')}
-          className={`px-4 py-2.5 text-sm font-bold border-b-2 transition-colors ${activeTab === 'form-settings' ? 'border-emerald-500 text-emerald-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
+          className={`px-4 py-2.5 text-sm font-bold border-b-2 transition-colors ${activeTab === 'form-settings' ? 'border-blue-500 text-emerald-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
         >
           <FiCheck className="w-4 h-4 inline mr-1.5" /> Application Form Settings
         </button>
         {proxyMgmtEnabled && (
           <button
             onClick={() => switchTab('proxy')}
-            className={`px-4 py-2.5 text-sm font-bold border-b-2 transition-colors ${activeTab === 'proxy' ? 'border-emerald-500 text-emerald-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
+            className={`px-4 py-2.5 text-sm font-bold border-b-2 transition-colors ${activeTab === 'proxy' ? 'border-blue-500 text-emerald-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
           >
             <FiUsers className="w-4 h-4 inline mr-1.5" /> Proxy Management
           </button>

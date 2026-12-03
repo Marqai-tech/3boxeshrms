@@ -1011,7 +1011,7 @@ function ApplyLeaveContent() {
   if (loading) {
     return (
       <div className="flex items-center justify-center py-20">
-        <div className="animate-spin w-8 h-8 border-2 border-emerald-500 border-t-transparent rounded-full" />
+        <div className="animate-spin w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full" />
       </div>
     );
   }
@@ -1514,7 +1514,7 @@ function ApplyLeaveContent() {
 
 export default function ApplyLeavePage() {
   return (
-    <Suspense fallback={<div className="flex items-center justify-center py-20"><div className="animate-spin w-8 h-8 border-2 border-emerald-500 border-t-transparent rounded-full" /></div>}>
+    <Suspense fallback={<div className="flex items-center justify-center py-20"><div className="animate-spin w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full" /></div>}>
       <ApplyLeaveContent />
     </Suspense>
   );
@@ -1590,7 +1590,7 @@ function MiniCalendar({
               key={i}
               className={`relative h-8 rounded-lg flex items-center justify-center text-[11px] font-semibold transition-colors cursor-default ${
                 isSelected
-                  ? 'bg-emerald-500 text-white shadow-sm'
+                  ? 'bg-blue-500 text-white shadow-sm'
                   : isHoliday
                     ? 'bg-amber-50 text-amber-700 border border-amber-200'
                     : isWeekend
@@ -1609,7 +1609,7 @@ function MiniCalendar({
       </div>
       {/* Legend */}
       <div className="flex items-center gap-3 mt-2.5 text-[10px] text-slate-500 flex-wrap">
-        <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-emerald-500" /> Selected</span>
+        <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-blue-500" /> Selected</span>
         <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-amber-50 border border-amber-200" /> Holiday</span>
         <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-slate-50" /> Weekend</span>
         <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-blue-500" /> Team on leave</span>
@@ -1665,7 +1665,7 @@ function TeamConflictPanel({ conflicts }: { conflicts: any[] }) {
                 <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold flex-shrink-0 ${
                   isApproved ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
                 }`}>
-                  <span className={`inline-block w-1.5 h-1.5 rounded-full ${isApproved ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                  <span className={`inline-block w-1.5 h-1.5 rounded-full ${isApproved ? 'bg-blue-500' : 'bg-amber-500'}`} />
                   {isApproved ? 'Approved' : 'Pending'}
                 </span>
               </li>

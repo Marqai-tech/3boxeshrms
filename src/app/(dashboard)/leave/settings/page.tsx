@@ -425,11 +425,11 @@ function LeaveConfigurationContent() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="p-3 rounded-lg border border-thb-border space-y-2">
                   <label className="flex items-center gap-2 cursor-pointer">
-                    <input type="checkbox" checked={ruleSandwich} onChange={e => setRuleSandwich(e.target.checked)} className="w-4 h-4 rounded border-slate-300 text-teal-500" />
+                    <input type="checkbox" checked={ruleSandwich} onChange={e => setRuleSandwich(e.target.checked)} className="w-4 h-4 rounded border-slate-300 text-blue-500" />
                     <span className="text-sm text-thb-text-primary">Sandwich Rule</span>
                   </label>
                   <label className="flex items-center gap-2 cursor-pointer">
-                    <input type="checkbox" checked={ruleProRata} onChange={e => setRuleProRata(e.target.checked)} className="w-4 h-4 rounded border-slate-300 text-teal-500" />
+                    <input type="checkbox" checked={ruleProRata} onChange={e => setRuleProRata(e.target.checked)} className="w-4 h-4 rounded border-slate-300 text-blue-500" />
                     <span className="text-sm text-thb-text-primary">Pro-rata for new joiners</span>
                   </label>
                 </div>
@@ -470,7 +470,7 @@ function LeaveConfigurationContent() {
           <Link href="/leave/approval-workflows" className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-violet-700 bg-violet-50 border border-violet-200 rounded-lg hover:bg-violet-100 transition-colors">
             <FiCheckSquare className="w-3.5 h-3.5" /> Approval Workflows
           </Link>
-          <Link href="/leave/leave-policy?tab=documents" className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-teal-700 bg-teal-50 border border-teal-200 rounded-lg hover:bg-teal-100 transition-colors">
+          <Link href="/leave/leave-policy?tab=documents" className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition-colors">
             <FiFileText className="w-3.5 h-3.5" /> Policy Documents
           </Link>
         </div>
@@ -528,7 +528,7 @@ function LeaveSettingsPageContent() {
                 </div>
               </Link>
               <Link href="/leave/leave-policy?tab=mapping" className="flex items-start gap-2 p-3 rounded-lg border border-thb-border hover:bg-slate-50 transition-colors">
-                <FiLayers className="w-4 h-4 text-teal-500 mt-0.5" />
+                <FiLayers className="w-4 h-4 text-blue-500 mt-0.5" />
                 <div>
                   <p className="text-sm font-medium text-thb-text-primary">Leave Type Mapping</p>
                   <p className="text-xs text-thb-text-muted">Map leave types to policy rules</p>

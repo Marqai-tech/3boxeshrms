@@ -51,7 +51,7 @@ function getStatusBadge(status: string) {
 const BALANCE_COLORS = [
   { color: 'bg-green-500', lightColor: 'bg-green-100', textColor: 'text-green-600' },
   { color: 'bg-rose-500', lightColor: 'bg-rose-100', textColor: 'text-rose-600' },
-  { color: 'bg-emerald-500', lightColor: 'bg-emerald-100', textColor: 'text-emerald-600' },
+  { color: 'bg-blue-500', lightColor: 'bg-emerald-100', textColor: 'text-emerald-600' },
   { color: 'bg-amber-500', lightColor: 'bg-amber-100', textColor: 'text-amber-600' },
   { color: 'bg-cyan-500', lightColor: 'bg-cyan-100', textColor: 'text-cyan-600' },
   { color: 'bg-violet-500', lightColor: 'bg-violet-100', textColor: 'text-violet-600' },

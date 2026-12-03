@@ -519,19 +519,19 @@ export default function ApplyLeaveByHRPage() {
       {/* Header */}
       <div>
         <h1 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
-          <FiUsers className="w-6 h-6 text-teal-500" />
+          <FiUsers className="w-6 h-6 text-blue-500" />
           Apply Leave by HR
         </h1>
         <p className="text-sm text-slate-500 mt-1">Apply leave on behalf of employees · View balances · Track recent requests</p>
       </div>
 
       {/* Info Banner */}
-      <div className="thb-card p-4 border-l-4 border-l-teal-500 bg-teal-50/30">
+      <div className="thb-card p-4 border-l-4 border-l-blue-500 bg-blue-50/30">
         <div className="flex items-start gap-3">
-          <FiAlertCircle className="w-5 h-5 text-teal-600 flex-shrink-0 mt-0.5" />
+          <FiAlertCircle className="w-5 h-5 text-blue-600 flex-shrink-0 mt-0.5" />
           <div>
-            <p className="text-sm font-medium text-teal-800">HR Proxy Application</p>
-            <p className="text-xs text-teal-700 mt-1">Leave applied through this page will be recorded as submitted on behalf of the selected employee. Standard approval workflows and AI auto-approval rules will still apply.</p>
+            <p className="text-sm font-medium text-blue-800">HR Proxy Application</p>
+            <p className="text-xs text-blue-700 mt-1">Leave applied through this page will be recorded as submitted on behalf of the selected employee. Standard approval workflows and AI auto-approval rules will still apply.</p>
           </div>
         </div>
       </div>
@@ -539,7 +539,7 @@ export default function ApplyLeaveByHRPage() {
       {/* Employee Selection */}
       <div className="thb-card p-6">
         <h2 className="text-lg font-semibold text-slate-800 mb-4 flex items-center gap-2">
-          <FiUsers className="w-5 h-5 text-teal-500" />
+          <FiUsers className="w-5 h-5 text-blue-500" />
           Select Employee
         </h2>
         <div className="relative">
@@ -558,7 +558,7 @@ export default function ApplyLeaveByHRPage() {
             }}
             onFocus={() => setShowEmployeeDropdown(true)}
             placeholder="Search by name, employee ID, or email..."
-            className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-400 transition-all"
+            className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400 transition-all"
           />
 
           {/* Employee Dropdown */}
@@ -574,8 +574,8 @@ export default function ApplyLeaveByHRPage() {
                 <button
                   key={emp.id}
                   onClick={() => handleSelectEmployee(emp)}
-                  className={`w-full flex items-center gap-3 px-4 py-3 text-left text-sm hover:bg-teal-50 transition-colors ${
-                    selectedEmployee?.id === emp.id ? 'bg-teal-50 text-teal-700' : 'text-slate-700'
+                  className={`w-full flex items-center gap-3 px-4 py-3 text-left text-sm hover:bg-blue-50 transition-colors ${
+                    selectedEmployee?.id === emp.id ? 'bg-blue-50 text-blue-700' : 'text-slate-700'
                   }`}
                 >
                   <div className="w-8 h-8 rounded-full bg-gradient-to-br from-teal-400 to-cyan-500 flex items-center justify-center text-white text-xs font-bold flex-shrink-0">
@@ -593,7 +593,7 @@ export default function ApplyLeaveByHRPage() {
 
         {/* Selected Employee Card */}
         {selectedEmployee && (
-          <div className="mt-4 p-4 bg-teal-50/40 border border-teal-200 rounded-lg flex items-center gap-4">
+          <div className="mt-4 p-4 bg-blue-50/40 border border-blue-200 rounded-lg flex items-center gap-4">
             <div className="w-12 h-12 rounded-full bg-gradient-to-br from-teal-400 to-cyan-500 flex items-center justify-center text-white text-sm font-bold flex-shrink-0">
               {selectedEmployee.firstName[0]}{selectedEmployee.lastName[0]}
             </div>
@@ -619,13 +619,13 @@ export default function ApplyLeaveByHRPage() {
           {/* Main Form */}
           <div className="lg:col-span-2 thb-card p-6">
             <h2 className="text-lg font-semibold text-slate-800 mb-4 flex items-center gap-2">
-              <FiCalendar className="w-5 h-5 text-teal-500" />
+              <FiCalendar className="w-5 h-5 text-blue-500" />
               Apply Leave for {selectedEmployee.firstName}
             </h2>
 
             {loadingLeaveData ? (
               <div className="flex items-center justify-center py-12">
-                <FiRefreshCw className="w-6 h-6 text-teal-500 animate-spin" />
+                <FiRefreshCw className="w-6 h-6 text-blue-500 animate-spin" />
                 <span className="ml-3 text-sm text-slate-500">Loading leave data...</span>
               </div>
             ) : (
@@ -686,7 +686,7 @@ export default function ApplyLeaveByHRPage() {
                 {/* BUG_123/132/133 FIX: Half Day disabled for multi-day ranges — half day only makes sense for a single day. */}
                 <div className="flex items-center gap-4">
                   <label className={`flex items-center gap-2 ${(form.startDate && form.endDate && form.startDate !== form.endDate) ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'}`}>
-                    <input type="checkbox" checked={form.halfDay} onChange={e => setForm({ ...form, halfDay: e.target.checked })} disabled={form.startDate && form.endDate && form.startDate !== form.endDate} className="w-4 h-4 text-teal-500 rounded border-slate-300 focus:ring-teal-500 disabled:cursor-not-allowed" />
+                    <input type="checkbox" checked={form.halfDay} onChange={e => setForm({ ...form, halfDay: e.target.checked })} disabled={form.startDate && form.endDate && form.startDate !== form.endDate} className="w-4 h-4 text-blue-500 rounded border-slate-300 focus:ring-blue-500 disabled:cursor-not-allowed" />
                     <span className="text-sm text-slate-700">Half Day {form.startDate && form.endDate && form.startDate !== form.endDate && <span className="text-[10px] text-slate-400">(only for single-day leave)</span>}</span>
                   </label>
                   {form.halfDay && (
@@ -721,7 +721,7 @@ export default function ApplyLeaveByHRPage() {
                       type="checkbox"
                       checked={skipApproval}
                       onChange={e => setSkipApproval(e.target.checked)}
-                      className="w-4 h-4 mt-0.5 text-teal-500 rounded border-slate-300 focus:ring-teal-500"
+                      className="w-4 h-4 mt-0.5 text-blue-500 rounded border-slate-300 focus:ring-blue-500"
                     />
                     <div>
                       <span className="text-sm font-medium text-slate-700">Skip approval (auto-approve)</span>
@@ -735,7 +735,7 @@ export default function ApplyLeaveByHRPage() {
                       type="checkbox"
                       checked={notifySpecificPerson}
                       onChange={e => { setNotifySpecificPerson(e.target.checked); if (!e.target.checked) { setNotifyEmail(''); setNotifyEmployee(null); setNotifySearch(''); setNotifyResults([]); } }}
-                      className="w-4 h-4 mt-0.5 text-teal-500 rounded border-slate-300 focus:ring-teal-500"
+                      className="w-4 h-4 mt-0.5 text-blue-500 rounded border-slate-300 focus:ring-blue-500"
                     />
                     <div className="flex-1">
                       <span className="text-sm font-medium text-slate-700">Notify only a specific person</span>
@@ -754,7 +754,7 @@ export default function ApplyLeaveByHRPage() {
                           onChange={(e) => { setNotifySearch(e.target.value); setNotifyDropdown(true); }}
                           onFocus={() => setNotifyDropdown(true)}
                           placeholder="Search employee to notify (name, email, or ID)..."
-                          className="w-full pl-10 pr-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-400"
+                          className="w-full pl-10 pr-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400"
                         />
                         {notifyDropdown && notifyResults.length > 0 && (
                           <div className="absolute top-full mt-1 left-0 right-0 bg-white border border-slate-200 rounded-lg shadow-lg max-h-48 overflow-y-auto z-50">
@@ -768,7 +768,7 @@ export default function ApplyLeaveByHRPage() {
                                   setNotifySearch(`${emp.firstName} ${emp.lastName} (${emp.email})`);
                                   setNotifyDropdown(false);
                                 }}
-                                className="w-full flex items-center gap-2 px-3 py-2 text-left text-sm hover:bg-teal-50 transition-colors border-b border-slate-50 last:border-0"
+                                className="w-full flex items-center gap-2 px-3 py-2 text-left text-sm hover:bg-blue-50 transition-colors border-b border-slate-50 last:border-0"
                               >
                                 <div className="w-7 h-7 rounded-full bg-gradient-to-br from-teal-400 to-cyan-500 flex items-center justify-center text-white text-[10px] font-bold flex-shrink-0">
                                   {emp.firstName[0]}{emp.lastName[0]}
@@ -790,11 +790,11 @@ export default function ApplyLeaveByHRPage() {
                           value={notifyEmail}
                           onChange={e => { setNotifyEmail(e.target.value); setNotifyEmployee(null); }}
                           placeholder="person@company.com"
-                          className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-400"
+                          className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400"
                         />
                       </div>
                       {notifyEmail && (
-                        <p className="text-[11px] text-teal-600 flex items-center gap-1">
+                        <p className="text-[11px] text-blue-600 flex items-center gap-1">
                           <FiCheck className="w-3 h-3" /> Notification will be sent to: <strong>{notifyEmail}</strong>
                         </p>
                       )}
@@ -832,12 +832,12 @@ export default function ApplyLeaveByHRPage() {
                 bucket and have no entitlement to exceed. */}
             <div className="thb-card p-5">
               <h3 className="text-sm font-semibold text-slate-800 mb-3 flex items-center gap-2">
-                <FiFileText className="w-4 h-4 text-teal-500" />
+                <FiFileText className="w-4 h-4 text-blue-500" />
                 Leave Balance Details
               </h3>
               {loadingLeaveData ? (
                 <div className="flex items-center justify-center py-6">
-                  <FiRefreshCw className="w-4 h-4 text-teal-500 animate-spin" />
+                  <FiRefreshCw className="w-4 h-4 text-blue-500 animate-spin" />
                   <span className="ml-2 text-xs text-slate-400">Loading balances...</span>
                 </div>
               ) : leaveBalances.length === 0 ? (
@@ -882,7 +882,7 @@ export default function ApplyLeaveByHRPage() {
                               {pending > 0 ? <span className="text-amber-600 font-medium">{pending}</span> : <span className="text-slate-300">0</span>}
                             </td>
                             <td className="text-right py-2 px-1">
-                              <span className={`font-bold ${remaining > 0 ? 'text-teal-600' : 'text-red-500'}`}>{remaining}</span>
+                              <span className={`font-bold ${remaining > 0 ? 'text-blue-600' : 'text-red-500'}`}>{remaining}</span>
                             </td>
                             <td className="text-right py-2 px-1">
                               {excess > 0 ? <span className="text-red-600 font-bold">{excess}</span> : <span className="text-slate-300">0</span>}

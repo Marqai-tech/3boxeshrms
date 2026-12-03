@@ -29,7 +29,7 @@ const AVATAR_COLORS = [
   'bg-rose-100 text-rose-700',
   'bg-cyan-100 text-cyan-700',
   'bg-fuchsia-100 text-fuchsia-700',
-  'bg-teal-100 text-teal-700',
+  'bg-blue-100 text-blue-700',
 ];
 function initials(name: string) {
   if (!name) return '?';
@@ -205,7 +205,7 @@ export default function LeaveBalanceReport() {
             </button>
             <button
               onClick={handleExport}
-              className="h-9 px-4 rounded-lg bg-emerald-600 text-white text-sm font-bold flex items-center gap-2 hover:bg-emerald-700 shadow-sm"
+              className="h-9 px-4 rounded-lg bg-blue-600 text-white text-sm font-bold flex items-center gap-2 hover:bg-blue-700 shadow-sm"
             >
               <FiDownload className="w-4 h-4" /> Export <FiChevronDown className="w-3 h-3" />
             </button>
@@ -215,7 +215,7 @@ export default function LeaveBalanceReport() {
         {/* ---------- tab strip ---------- */}
         <div className="flex gap-1 mb-4 border-b border-slate-200 overflow-x-auto">
           <Link href="/leave/reports/overview" className="px-4 py-2.5 text-sm font-medium text-slate-500 hover:text-slate-700 whitespace-nowrap">Overview</Link>
-          <Link href="/leave/reports/balance" className="px-4 py-2.5 text-sm font-semibold text-emerald-600 border-b-2 border-emerald-600 whitespace-nowrap">Leave balance</Link>
+          <Link href="/leave/reports/balance" className="px-4 py-2.5 text-sm font-semibold text-emerald-600 border-b-2 border-blue-600 whitespace-nowrap">Leave balance</Link>
         </div>
 
         {/* ---------- filter bar ---------- */}
@@ -271,10 +271,10 @@ export default function LeaveBalanceReport() {
 
         {/* ---------- KPI cards (dynamic — no hardcoded leave type names) ---------- */}
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 mb-5">
-          <KpiCard label="Total entitled" value={String(summary.totalEntitled)} unit="d" sub={`${summary.totalEmployees} employees`} iconClass="bg-emerald-500" icon={<FiClock className="w-3.5 h-3.5 text-white" />} />
+          <KpiCard label="Total entitled" value={String(summary.totalEntitled)} unit="d" sub={`${summary.totalEmployees} employees`} iconClass="bg-blue-500" icon={<FiClock className="w-3.5 h-3.5 text-white" />} />
           <KpiCard label="Total used" value={String(summary.totalTaken)} unit="d" sub="approved leave days" iconClass="bg-blue-500" icon={<FiClock className="w-3.5 h-3.5 text-white" />} />
           <KpiCard label="Total pending" value={String(summary.totalPending)} unit="d" sub="awaiting approval" iconClass="bg-amber-500" icon={<FiClock className="w-3.5 h-3.5 text-white" />} />
-          <KpiCard label="Total available" value={String(summary.totalRemaining)} unit="d" sub={`across ${summary.leaveTypeCount} type(s)`} iconClass="bg-teal-500" icon={<FiClock className="w-3.5 h-3.5 text-white" />} />
+          <KpiCard label="Total available" value={String(summary.totalRemaining)} unit="d" sub={`across ${summary.leaveTypeCount} type(s)`} iconClass="bg-blue-500" icon={<FiClock className="w-3.5 h-3.5 text-white" />} />
           <KpiCard label="Zero balance" value={String(summary.zeroBalanceCount)} sub="rows with 0 remaining" iconClass="bg-amber-400" icon={<FiAlertTriangle className="w-3.5 h-3.5 text-white" />} />
           <KpiCard label="Excess / LOP" value={String(summary.totalExcess)} unit="d" sub="beyond entitlement" iconClass="bg-rose-500" icon={<FiTrendingDown className="w-3.5 h-3.5 text-white" />} />
         </div>
@@ -289,7 +289,7 @@ export default function LeaveBalanceReport() {
                 value={q}
                 onChange={e => setQ(e.target.value)}
                 placeholder="Search employee or ID…"
-                className="w-full h-9 pl-9 pr-3 border border-slate-200 rounded-lg text-sm outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-50"
+                className="w-full h-9 pl-9 pr-3 border border-slate-200 rounded-lg text-sm outline-none focus:border-blue-400 focus:ring-2 focus:ring-emerald-50"
               />
             </div>
             <div className="flex items-center gap-3">
@@ -339,7 +339,7 @@ export default function LeaveBalanceReport() {
                     rows.push(
                       <tr
                         key={e.id || empIdx}
-                        className={`border-b border-slate-50 cursor-pointer hover:bg-slate-50/60 ${empIdx % 2 === 1 ? 'bg-slate-50/30' : ''} ${isExpanded ? 'bg-teal-50/30' : ''}`}
+                        className={`border-b border-slate-50 cursor-pointer hover:bg-slate-50/60 ${empIdx % 2 === 1 ? 'bg-slate-50/30' : ''} ${isExpanded ? 'bg-blue-50/30' : ''}`}
                         onClick={() => setExpandedEmp(isExpanded ? null : e.id)}
                       >
                         <td className="px-4 py-3">
@@ -361,7 +361,7 @@ export default function LeaveBalanceReport() {
                           }
                           return (
                             <td key={lt.id} className="px-3 py-3 text-center text-sm">
-                              <span className={`font-bold ${empLt.remaining > 0 ? 'text-teal-600' : 'text-red-500'}`}>{empLt.remaining}</span>
+                              <span className={`font-bold ${empLt.remaining > 0 ? 'text-blue-600' : 'text-red-500'}`}>{empLt.remaining}</span>
                               {empLt.pending > 0 && <span className="block text-[9px] text-amber-500">+{empLt.pending} pend</span>}
                             </td>
                           );
@@ -387,7 +387,7 @@ export default function LeaveBalanceReport() {
                     if (isExpanded) {
                       if (hasNoMappings) {
                         rows.push(
-                          <tr key={`${e.id}-detail`} className="bg-teal-50/20 border-b border-slate-100">
+                          <tr key={`${e.id}-detail`} className="bg-blue-50/20 border-b border-slate-100">
                             <td colSpan={reportLeaveTypes.length + 4} className="px-4 py-4">
                               <div className="flex items-start gap-2 text-sm text-amber-700">
                                 <FiAlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" />
@@ -401,7 +401,7 @@ export default function LeaveBalanceReport() {
                         );
                       } else {
                         rows.push(
-                          <tr key={`${e.id}-detail`} className="bg-teal-50/20 border-b border-slate-100">
+                          <tr key={`${e.id}-detail`} className="bg-blue-50/20 border-b border-slate-100">
                             <td colSpan={reportLeaveTypes.length + 4} className="px-4 py-3">
                               <div className="overflow-x-auto">
                                 <table className="w-full text-xs">
@@ -426,7 +426,7 @@ export default function LeaveBalanceReport() {
                                         <td className="py-1.5 px-2 text-right text-slate-700 font-medium">{lt.entitled}</td>
                                         <td className="py-1.5 px-2 text-right text-slate-700">{lt.taken}</td>
                                         <td className="py-1.5 px-2 text-right">{lt.pending > 0 ? <span className="text-amber-600 font-medium">{lt.pending}</span> : <span className="text-slate-300">0</span>}</td>
-                                        <td className="py-1.5 px-2 text-right"><span className={`font-bold ${lt.remaining > 0 ? 'text-teal-600' : 'text-red-500'}`}>{lt.remaining}</span></td>
+                                        <td className="py-1.5 px-2 text-right"><span className={`font-bold ${lt.remaining > 0 ? 'text-blue-600' : 'text-red-500'}`}>{lt.remaining}</span></td>
                                         <td className="py-1.5 px-2 text-right">{lt.excess > 0 ? <span className="text-red-600 font-bold">{lt.excess}</span> : <span className="text-slate-300">0</span>}</td>
                                         <td className="py-1.5 pl-2 text-right">{lt.isPaid === false ? <span className="text-slate-400">—</span> : (lt.lopApplicable > 0 ? <span className="text-red-600 font-bold">{lt.lopApplicable}</span> : <span className="text-slate-300">0</span>)}</td>
                                       </tr>
@@ -462,7 +462,7 @@ export default function LeaveBalanceReport() {
                   <span className="text-slate-400">No leave types configured</span>
                 )}
                 <span className="text-slate-300">|</span>
-                <span className="inline-flex items-center gap-1"><span className="text-teal-600 font-bold">●</span> Available</span>
+                <span className="inline-flex items-center gap-1"><span className="text-blue-600 font-bold">●</span> Available</span>
                 <span className="inline-flex items-center gap-1"><span className="text-amber-600 font-bold">●</span> Pending</span>
                 <span className="inline-flex items-center gap-1"><span className="text-red-600 font-bold">●</span> Excess/LOP</span>
               </div>
@@ -501,7 +501,7 @@ export default function LeaveBalanceReport() {
               )}
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wide text-slate-400 mb-1.5">Recipients (comma-separated emails)</label>
-                <input value={scheduleConfig.recipients} onChange={e => setScheduleConfig(s => ({ ...s, recipients: e.target.value }))} placeholder="hr@company.com, admin@company.com" className="w-full h-9 border border-slate-200 rounded-lg px-3 text-sm outline-none focus:border-emerald-400" />
+                <input value={scheduleConfig.recipients} onChange={e => setScheduleConfig(s => ({ ...s, recipients: e.target.value }))} placeholder="hr@company.com, admin@company.com" className="w-full h-9 border border-slate-200 rounded-lg px-3 text-sm outline-none focus:border-blue-400" />
               </div>
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wide text-slate-400 mb-1.5">Format</label>
@@ -512,7 +512,7 @@ export default function LeaveBalanceReport() {
             </div>
             <div className="flex gap-2 mt-5">
               <button onClick={() => setShowSchedule(false)} className="flex-1 h-9 rounded-lg border border-slate-200 text-sm font-bold text-slate-600 hover:bg-slate-50">Cancel</button>
-              <button onClick={handleScheduleSave} className="flex-1 h-9 rounded-lg bg-emerald-600 text-white text-sm font-bold hover:bg-emerald-700 flex items-center justify-center gap-1.5"><FiCheck className="w-4 h-4" /> Save schedule</button>
+              <button onClick={handleScheduleSave} className="flex-1 h-9 rounded-lg bg-blue-600 text-white text-sm font-bold hover:bg-blue-700 flex items-center justify-center gap-1.5"><FiCheck className="w-4 h-4" /> Save schedule</button>
             </div>
           </div>
         </div>

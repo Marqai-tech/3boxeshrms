@@ -109,7 +109,7 @@ export function FormSettingsTab({ registerRefresh, onLoadingChange }: FormSettin
               <button
                 type="button"
                 onClick={() => updateFormSetting('proxyManagementEnabled', formSettings.proxyManagementEnabled === false)}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors flex-none mt-1 ${formSettings.proxyManagementEnabled !== false ? 'bg-emerald-500' : 'bg-slate-300'}`}
+                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors flex-none mt-1 ${formSettings.proxyManagementEnabled !== false ? 'bg-blue-500' : 'bg-slate-300'}`}
                 aria-label="Toggle Proxy Management feature"
               >
                 <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${formSettings.proxyManagementEnabled !== false ? 'translate-x-6' : 'translate-x-1'}`} />
@@ -144,7 +144,7 @@ export function FormSettingsTab({ registerRefresh, onLoadingChange }: FormSettin
                     <button
                       type="button"
                       onClick={() => updateFormSetting(enabledKey, !isEnabled)}
-                      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${isEnabled ? 'bg-emerald-500' : 'bg-slate-300'}`}
+                      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${isEnabled ? 'bg-blue-500' : 'bg-slate-300'}`}
                     >
                       <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${isEnabled ? 'translate-x-6' : 'translate-x-1'}`} />
                     </button>
@@ -193,7 +193,7 @@ export function FormSettingsTab({ registerRefresh, onLoadingChange }: FormSettin
             <button
               onClick={saveFormSettings}
               disabled={formSettingsSaving}
-              className="px-5 py-2.5 rounded-lg bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 disabled:opacity-50 flex items-center gap-1.5"
+              className="px-5 py-2.5 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 flex items-center gap-1.5"
             >
               {formSettingsSaving ? <FiRefreshCw className="w-4 h-4 animate-spin" /> : <FiSave className="w-4 h-4" />}
               {formSettingsSaving ? 'Saving…' : 'Save Form Settings'}

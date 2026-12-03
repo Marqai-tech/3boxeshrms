@@ -156,7 +156,7 @@ export function ProxyManagementTab({ employees, leaveTypes, registerRefresh, onL
                 <h2 className="text-lg font-bold text-slate-900">Proxy Delegations</h2>
                 <p className="text-sm text-slate-500 mt-0.5">Delegate approval authority when the original approver is unavailable or misses SLA.</p>
               </div>
-              <button onClick={() => { setEditingProxy(null); setShowProxyModal(true); }} className="h-9 px-4 rounded-lg bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 flex items-center gap-1.5">
+              <button onClick={() => { setEditingProxy(null); setShowProxyModal(true); }} className="h-9 px-4 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 flex items-center gap-1.5">
                 <FiPlus className="w-4 h-4" /> Assign Proxy
               </button>
             </div>
@@ -246,7 +246,7 @@ export function ProxyManagementTab({ employees, leaveTypes, registerRefresh, onL
                             </div>
                           </td>
                           <td className="px-4 py-3 text-center">
-                            <button onClick={() => toggleProxyEnabled(p)} className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${p.isEnabled ? 'bg-emerald-500' : 'bg-slate-300'}`}>
+                            <button onClick={() => toggleProxyEnabled(p)} className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${p.isEnabled ? 'bg-blue-500' : 'bg-slate-300'}`}>
                               <span className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${p.isEnabled ? 'translate-x-5' : 'translate-x-1'}`} />
                             </button>
                           </td>
@@ -314,7 +314,7 @@ export function ProxyManagementTab({ employees, leaveTypes, registerRefresh, onL
                         <button
                           onClick={() => routeRequest(req.id)}
                           disabled={!selectedProxyForRoute}
-                          className="h-8 px-3 rounded-lg bg-emerald-600 text-white text-[11.5px] font-semibold hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                          className="h-8 px-3 rounded-lg bg-blue-600 text-white text-[11.5px] font-semibold hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
                         >Route</button>
                       </div>
                     </div>
@@ -496,7 +496,7 @@ function ProxyForm({ editing, employees, leaveTypes, onSave, onClose, saving }: 
           <button
             type="button"
             onClick={() => { setBranchFilterOn(!branchFilterOn); if (branchFilterOn) setSelectedBranchId(''); }}
-            className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors flex-shrink-0 ${branchFilterOn ? 'bg-emerald-500' : 'bg-slate-300'}`}
+            className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors flex-shrink-0 ${branchFilterOn ? 'bg-blue-500' : 'bg-slate-300'}`}
           >
             <span className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${branchFilterOn ? 'translate-x-5' : 'translate-x-1'}`} />
           </button>
@@ -520,7 +520,7 @@ function ProxyForm({ editing, employees, leaveTypes, onSave, onClose, saving }: 
           <button
             type="button"
             onClick={() => { setDeptFilterOn(!deptFilterOn); if (deptFilterOn) setSelectedDeptId(''); }}
-            className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors flex-shrink-0 ${deptFilterOn ? 'bg-emerald-500' : 'bg-slate-300'}`}
+            className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors flex-shrink-0 ${deptFilterOn ? 'bg-blue-500' : 'bg-slate-300'}`}
           >
             <span className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${deptFilterOn ? 'translate-x-5' : 'translate-x-1'}`} />
           </button>
@@ -544,7 +544,7 @@ function ProxyForm({ editing, employees, leaveTypes, onSave, onClose, saving }: 
           <button
             type="button"
             onClick={() => { setDesignationFilterOn(!designationFilterOn); if (designationFilterOn) setSelectedDesignationId(''); }}
-            className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors flex-shrink-0 ${designationFilterOn ? 'bg-emerald-500' : 'bg-slate-300'}`}
+            className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors flex-shrink-0 ${designationFilterOn ? 'bg-blue-500' : 'bg-slate-300'}`}
           >
             <span className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${designationFilterOn ? 'translate-x-5' : 'translate-x-1'}`} />
           </button>
@@ -674,7 +674,7 @@ function ProxyForm({ editing, employees, leaveTypes, onSave, onClose, saving }: 
         {/* Enabled toggle */}
         <div className="flex items-center justify-between p-3 rounded-lg border border-slate-100">
           <span className="text-[12.5px] font-semibold text-slate-700">Enabled</span>
-          <button onClick={() => set('isEnabled', !form.isEnabled)} className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${form.isEnabled ? 'bg-emerald-500' : 'bg-slate-300'}`}>
+          <button onClick={() => set('isEnabled', !form.isEnabled)} className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${form.isEnabled ? 'bg-blue-500' : 'bg-slate-300'}`}>
             <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${form.isEnabled ? 'translate-x-6' : 'translate-x-1'}`} />
           </button>
         </div>
@@ -683,7 +683,7 @@ function ProxyForm({ editing, employees, leaveTypes, onSave, onClose, saving }: 
       {/* Footer */}
       <div className="flex items-center justify-end gap-2 px-6 py-4 border-t border-slate-100">
         <button onClick={onClose} className="px-4 py-2 rounded-lg border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50">Cancel</button>
-        <button onClick={submit} disabled={saving} className="px-5 py-2 rounded-lg bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 disabled:opacity-50 flex items-center gap-1.5">
+        <button onClick={submit} disabled={saving} className="px-5 py-2 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 flex items-center gap-1.5">
           {saving ? <FiRefreshCw className="w-4 h-4 animate-spin" /> : <FiSave className="w-4 h-4" />} Save Proxy
         </button>
       </div>

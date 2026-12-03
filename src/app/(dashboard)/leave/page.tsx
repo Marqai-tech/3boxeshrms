@@ -104,7 +104,7 @@ function getStatusPill(status: string) {
   const s = (status || '').toLowerCase();
   const map: Record<string, { bg: string; text: string; dot: string; label: string }> = {
     pending: { bg: 'bg-amber-50 border-amber-200', text: 'text-amber-700', dot: 'bg-amber-500', label: 'Pending' },
-    approved: { bg: 'bg-emerald-50 border-emerald-200', text: 'text-emerald-700', dot: 'bg-emerald-500', label: 'Approved' },
+    approved: { bg: 'bg-emerald-50 border-emerald-200', text: 'text-emerald-700', dot: 'bg-blue-500', label: 'Approved' },
     // Per-day partial approval: manager approved some days, rejected others.
     partially_approved: { bg: 'bg-violet-50 border-violet-300', text: 'text-violet-700', dot: 'bg-violet-600', label: 'Partially Approved' },
     rejected: { bg: 'bg-red-50 border-red-200', text: 'text-red-700', dot: 'bg-red-500', label: 'Rejected' },
@@ -546,19 +546,19 @@ function LeavePageContent() {
       {canSeeTeamTab && (
         <div className="border-b border-slate-200">
           <div className="flex gap-1">
-            <button onClick={() => setActiveTab('my')} className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${activeTab === 'my' ? 'border-emerald-500 text-emerald-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
+            <button onClick={() => setActiveTab('my')} className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${activeTab === 'my' ? 'border-blue-500 text-emerald-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
               <FiGrid className="w-4 h-4" /> My Leave
             </button>
-            <button onClick={() => setActiveTab('team')} className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${activeTab === 'team' ? 'border-emerald-500 text-emerald-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
+            <button onClick={() => setActiveTab('team')} className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${activeTab === 'team' ? 'border-blue-500 text-emerald-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
               <FiUsers className="w-4 h-4" /> Team {pendingCount > 0 && <span className="ml-1 px-1.5 py-0.5 bg-amber-100 text-amber-700 rounded-full text-[10px] font-bold">{pendingCount}</span>}
               {teamTabReason && (
-                <span className={`ml-1 px-1.5 py-0.5 rounded-full text-[9px] font-semibold ${teamTabReason === 'Manager' ? 'bg-blue-50 text-blue-600 border border-blue-200' : 'bg-teal-50 text-teal-600 border border-teal-200'}`}>
+                <span className={`ml-1 px-1.5 py-0.5 rounded-full text-[9px] font-semibold ${teamTabReason === 'Manager' ? 'bg-blue-50 text-blue-600 border border-blue-200' : 'bg-blue-50 text-blue-600 border border-blue-200'}`}>
                   {teamTabReason}
                 </span>
               )}
             </button>
             {isAdmin && (
-              <button onClick={() => setActiveTab('admin')} className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${activeTab === 'admin' ? 'border-emerald-500 text-emerald-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
+              <button onClick={() => setActiveTab('admin')} className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${activeTab === 'admin' ? 'border-blue-500 text-emerald-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
                 <FiSettings className="w-4 h-4" /> Administration
               </button>
             )}
@@ -1008,7 +1008,7 @@ function LeaveStatusTable({
                         <span className="flex-1" />
                         {proposed?.startDate && proposed?.endDate && proposedBy === 'approver' && (
                           <>
-                            <button onClick={() => acceptProposedDates(lr.id)} disabled={acceptingId === lr.id} className="px-2.5 py-1 rounded-md bg-emerald-600 text-white font-semibold hover:bg-emerald-700 disabled:opacity-50">
+                            <button onClick={() => acceptProposedDates(lr.id)} disabled={acceptingId === lr.id} className="px-2.5 py-1 rounded-md bg-blue-600 text-white font-semibold hover:bg-blue-700 disabled:opacity-50">
                               {acceptingId === lr.id ? 'Accepting…' : 'Accept new dates'}
                             </button>
                             <button onClick={() => setSuggestFor(lr)} className="px-2.5 py-1 rounded-md border border-violet-300 text-violet-700 font-semibold hover:bg-violet-100">
@@ -1085,18 +1085,18 @@ function SuggestDatesModal({ req, onClose, onDone }: { req: LeaveRequest; onClos
         <div className="grid grid-cols-2 gap-3 mb-3">
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">From <span className="text-red-500">*</span></label>
-            <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400" />
+            <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400" />
           </div>
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">To <span className="text-red-500">*</span></label>
-            <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400" />
+            <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400" />
           </div>
         </div>
         <label className="block text-xs font-semibold text-slate-700 mb-1">Note to the approver</label>
-        <textarea value={note} onChange={e => setNote(e.target.value)} rows={2} placeholder="Why these dates work better…" className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400" />
+        <textarea value={note} onChange={e => setNote(e.target.value)} rows={2} placeholder="Why these dates work better…" className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400" />
         <div className="flex justify-end gap-2 mt-4">
           <button onClick={onClose} className="px-3 py-2 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-100">Cancel</button>
-          <button onClick={submit} disabled={busy} className="px-4 py-2 rounded-lg bg-teal-600 text-white text-sm font-bold hover:bg-teal-700 disabled:opacity-50">
+          <button onClick={submit} disabled={busy} className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-bold hover:bg-blue-700 disabled:opacity-50">
             {busy ? 'Sending…' : 'Send suggestion'}
           </button>
         </div>
@@ -1138,7 +1138,7 @@ function CancelRequestModal({ req, onClose, onDone }: { req: LeaveRequest; onClo
           {req.leaveType?.name || 'Leave'} · {fmtRange(req.startDate, req.endDate)} — the leave stays approved until the approver signs off. Balance is restored when the cancellation is approved.
         </p>
         <label className="block text-xs font-semibold text-slate-700 mb-1">Reason <span className="text-red-500">*</span></label>
-        <textarea value={reason} onChange={e => setReason(e.target.value)} rows={3} placeholder="Why do you need to cancel this approved leave?" className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400" />
+        <textarea value={reason} onChange={e => setReason(e.target.value)} rows={3} placeholder="Why do you need to cancel this approved leave?" className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400" />
         <div className="flex justify-end gap-2 mt-4">
           <button onClick={onClose} className="px-3 py-2 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-100">Keep leave</button>
           <button onClick={submit} disabled={busy} className="px-4 py-2 rounded-lg bg-orange-600 text-white text-sm font-bold hover:bg-orange-700 disabled:opacity-50">
@@ -1398,12 +1398,12 @@ function TeamActionsTable({ leaveRequests, onCancelled }: {
                       {/* ON_HOLD → Release · Apply/Decline employee suggestion · Propose dates */}
                       {lr.status === 'on_hold' && (
                         <>
-                          <button onClick={() => act(lr, 'release_hold', { comments: 'Hold released' }, 'Hold released')} disabled={busy} className={`${btn} bg-emerald-600 text-white hover:bg-emerald-700`}>
+                          <button onClick={() => act(lr, 'release_hold', { comments: 'Hold released' }, 'Hold released')} disabled={busy} className={`${btn} bg-blue-600 text-white hover:bg-blue-700`}>
                             <FiPlay className="w-3.5 h-3.5" /> Release
                           </button>
                           {by === 'employee' && p?.startDate && p?.endDate && (
                             <>
-                              <button onClick={() => act(lr, 'apply_counter_dates', { comments: 'Employee-suggested dates applied' }, 'Suggested dates applied')} disabled={busy} className={`${btn} bg-teal-600 text-white hover:bg-teal-700`}>
+                              <button onClick={() => act(lr, 'apply_counter_dates', { comments: 'Employee-suggested dates applied' }, 'Suggested dates applied')} disabled={busy} className={`${btn} bg-blue-600 text-white hover:bg-blue-700`}>
                                 <FiCheck className="w-3.5 h-3.5" /> Apply
                               </button>
                               <button onClick={() => act(lr, 'decline_counter_dates', { comments: 'Suggested dates declined' }, 'Suggestion declined — leave still on hold')} disabled={busy} className={`${btn} border border-slate-200 text-slate-600 hover:bg-slate-50`}>
@@ -1516,9 +1516,9 @@ function HoldDialog({ req, intent, onClose, onDone }: {
           {req.status === 'approved' ? ' (approved — holding pauses it, even on its last day)' : ''}
         </p>
         <label className="block text-xs font-semibold text-slate-700 mb-1">Reason <span className="text-red-500">*</span></label>
-        <textarea value={reason} onChange={e => setReason(e.target.value)} rows={2} placeholder="Why is this leave being held?" className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400 mb-3" />
+        <textarea value={reason} onChange={e => setReason(e.target.value)} rows={2} placeholder="Why is this leave being held?" className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400 mb-3" />
         <label className="flex items-center gap-2 cursor-pointer mb-3">
-          <input type="checkbox" checked={useDates} onChange={e => setUseDates(e.target.checked)} className="w-4 h-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500" />
+          <input type="checkbox" checked={useDates} onChange={e => setUseDates(e.target.checked)} className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
           <span className="text-sm font-semibold text-slate-700">Propose new dates to the employee</span>
         </label>
         {useDates && (
@@ -1526,11 +1526,11 @@ function HoldDialog({ req, intent, onClose, onDone }: {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">New from <span className="text-red-500">*</span></label>
-                <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400" />
+                <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400" />
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">New to <span className="text-red-500">*</span></label>
-                <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400" />
+                <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400" />
               </div>
             </div>
             <p className="text-[11px] text-slate-400 mt-2">The employee can accept these dates or suggest different ones. Balance and attendance are re-computed automatically on acceptance.</p>
@@ -1768,7 +1768,7 @@ function ManagerView({ loading, leaveRequests, leaveTypes, holidays, teamCalenda
 function KpiCard({ label, value, unit, foot, tone = 'neutral', icon }: {
   label: string; value: number | string; unit?: string; foot?: string; tone?: 'neutral' | 'warn' | 'err' | 'ok'; icon: ReactNode;
 }) {
-  const barColor = tone === 'warn' ? 'bg-amber-500' : tone === 'err' ? 'bg-red-500' : tone === 'ok' ? 'bg-emerald-500' : 'bg-transparent';
+  const barColor = tone === 'warn' ? 'bg-amber-500' : tone === 'err' ? 'bg-red-500' : tone === 'ok' ? 'bg-blue-500' : 'bg-transparent';
   const iconColor = tone === 'warn' ? 'text-amber-500' : tone === 'err' ? 'text-red-500' : tone === 'ok' ? 'text-emerald-500' : 'text-slate-400';
   return (
     <div className={`relative bg-white border border-slate-200 rounded-xl shadow-sm px-4 py-3.5 overflow-hidden`}>
@@ -2087,7 +2087,7 @@ function PerDayApproveModal({ req, onClose, onCancelled }: { req: LeaveRequest; 
                   {dayLabel}{isWeekend ? ' (weekend)' : ''}
                 </span>
                 <button onClick={() => toggle(dateStr)} type="button"
-                  className={`text-[10px] font-bold px-2.5 py-1 rounded transition-colors ${isApproved ? 'bg-emerald-500 text-white' : 'bg-slate-200 text-slate-500 hover:bg-slate-300'}`}>
+                  className={`text-[10px] font-bold px-2.5 py-1 rounded transition-colors ${isApproved ? 'bg-blue-500 text-white' : 'bg-slate-200 text-slate-500 hover:bg-slate-300'}`}>
                   ✓ Approve
                 </button>
                 <button onClick={() => toggle(dateStr)} type="button"
@@ -2115,7 +2115,7 @@ function PerDayApproveModal({ req, onClose, onCancelled }: { req: LeaveRequest; 
         <div className="flex justify-end gap-2 mt-4">
           <button onClick={onClose} className="h-9 px-4 rounded-lg border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50">Cancel</button>
           <button onClick={submit} disabled={busy}
-            className="h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-50">
+            className="h-9 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-50">
             {busy ? <FiLoader className="w-4 h-4 animate-spin" /> : <FiCheck className="w-4 h-4" />}
             {busy ? 'Processing…' : `Confirm — ${approvedCount}/${dates.length} days approved`}
           </button>
@@ -2247,8 +2247,8 @@ function TeamCalendarGrid({ teamCalendar, holidays, leaveRequests }: {
           })}
           {/* Legend */}
           <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1 text-[11.5px] text-slate-500">
-            <span className="inline-flex items-center gap-1.5"><span className="w-3.5 h-2.5 rounded bg-emerald-100 border border-emerald-500" />Approved</span>
-            <span className="inline-flex items-center gap-1.5"><span className="w-3.5 h-2.5 rounded border border-dashed border-emerald-500" style={{ background: 'repeating-linear-gradient(-45deg, #ecfdf5 0 4px, #fff 4px 8px)' }} />Pending</span>
+            <span className="inline-flex items-center gap-1.5"><span className="w-3.5 h-2.5 rounded bg-emerald-100 border border-blue-500" />Approved</span>
+            <span className="inline-flex items-center gap-1.5"><span className="w-3.5 h-2.5 rounded border border-dashed border-blue-500" style={{ background: 'repeating-linear-gradient(-45deg, #ecfdf5 0 4px, #fff 4px 8px)' }} />Pending</span>
             <span className="inline-flex items-center gap-1.5"><span className="w-3.5 h-2.5 rounded bg-slate-100 border border-slate-200" />Weekly off / holiday</span>
           </div>
         </div>
@@ -2518,7 +2518,7 @@ function HRView({ loading, leaveRequests, leaveTypes, onLeaveTodayCount }: { loa
                       <td className="px-3 py-3">
                         <div className="flex items-center gap-2.5">
                           <div className="w-[90px] h-1.5 rounded-full bg-slate-100 overflow-hidden flex-none">
-                            <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${Math.min(100, d.head > 0 ? (d.onLeave / d.head) * 100 * 8 : 0)}%` }} />
+                            <div className="h-full bg-blue-500 rounded-full" style={{ width: `${Math.min(100, d.head > 0 ? (d.onLeave / d.head) * 100 * 8 : 0)}%` }} />
                           </div>
                           <span className="tabular-nums text-slate-700 text-sm">{d.onLeave}</span>
                         </div>
@@ -2606,7 +2606,7 @@ function HRView({ loading, leaveRequests, leaveTypes, onLeaveTodayCount }: { loa
               ) : (
                 <ul>
                   {activity.map((a, i) => {
-                    const dotColor = a.kind === 'Approved' ? 'bg-emerald-500' : a.kind === 'Rejected' ? 'bg-red-500' : a.kind === 'Cancelled' ? 'bg-slate-400' : 'bg-amber-500';
+                    const dotColor = a.kind === 'Approved' ? 'bg-blue-500' : a.kind === 'Rejected' ? 'bg-red-500' : a.kind === 'Cancelled' ? 'bg-slate-400' : 'bg-amber-500';
                     return (
                       <li key={i} className="flex gap-2.5 py-2.5 border-t border-slate-100 first:border-t-0">
                         <span className={`w-2 h-2 rounded-full mt-1.5 flex-none ${dotColor}`} />
@@ -2661,7 +2661,7 @@ function TeamLeavesSection({ leaveRequests, leaveTypes, showTable, setShowTable 
       {/* Toggle button */}
       <button
         onClick={toggle}
-        className={`w-full h-10 px-4 rounded-xl border-2 border-dashed text-sm font-bold flex items-center justify-center gap-2 transition-colors ${showTable ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-slate-200 text-slate-500 hover:border-emerald-300 hover:text-emerald-600'}`}
+        className={`w-full h-10 px-4 rounded-xl border-2 border-dashed text-sm font-bold flex items-center justify-center gap-2 transition-colors ${showTable ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-slate-200 text-slate-500 hover:border-blue-300 hover:text-emerald-600'}`}
       >
         <FiUsers className="w-4 h-4" />
         {showTable ? 'Hide Team Leaves' : 'Team Leaves'}
@@ -2754,7 +2754,7 @@ function TeamLeavesTable({ leaveRequests, leaveTypes }: { leaveRequests: any[]; 
           value={search}
           onChange={e => setSearch(e.target.value)}
           placeholder="Search employee, ID, reason…"
-          className="h-8 px-3 rounded-lg border border-slate-200 text-xs w-56 outline-none focus:ring-2 focus:ring-emerald-500/20"
+          className="h-8 px-3 rounded-lg border border-slate-200 text-xs w-56 outline-none focus:ring-2 focus:ring-blue-500/20"
         />
         {/* Leave type filter */}
         <select value={typeFilter} onChange={e => setTypeFilter(e.target.value)} className="h-8 px-2 rounded-lg border border-slate-200 text-xs bg-white">
@@ -2847,7 +2847,7 @@ function TeamLeavesTable({ leaveRequests, leaveTypes }: { leaveRequests: any[]; 
 
 export default function LeavePage() {
   return (
-    <Suspense fallback={<div className="flex items-center justify-center py-20"><div className="animate-spin w-8 h-8 border-2 border-emerald-500 border-t-transparent rounded-full" /></div>}>
+    <Suspense fallback={<div className="flex items-center justify-center py-20"><div className="animate-spin w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full" /></div>}>
       <LeavePageContent />
     </Suspense>
   );

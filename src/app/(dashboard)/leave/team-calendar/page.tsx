@@ -48,7 +48,7 @@ function pad(n: number) { return String(n).padStart(2, '0'); }
 function dateKey(y: number, m: number, d: number) { return `${y}-${pad(m + 1)}-${pad(d)}`; }
 function initials(first: string, last: string) { return ((first?.[0] || '') + (last?.[0] || '')).toUpperCase() || '?'; }
 function colorFor(seed: string) {
-  const p = ['bg-rose-500','bg-pink-500','bg-violet-500','bg-indigo-500','bg-blue-500','bg-sky-500','bg-cyan-500','bg-teal-500','bg-emerald-500','bg-amber-500','bg-orange-500'];
+  const p = ['bg-rose-500','bg-pink-500','bg-violet-500','bg-indigo-500','bg-blue-500','bg-sky-500','bg-cyan-500','bg-blue-500','bg-blue-500','bg-amber-500','bg-orange-500'];
   let h = 0; for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0; return p[h % p.length];
 }
 function formatRange(s: string, e: string) {
@@ -219,12 +219,12 @@ function TeamLeaveCalendarContent() {
                       isHighImpact ? 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100' :
                       hasApproved ? 'bg-emerald-50 text-emerald-700 border border-emerald-100 hover:bg-emerald-100' :
                       hasPending ? 'bg-amber-50 text-amber-700 border border-amber-100 hover:bg-amber-100' :
-                      isHoliday ? 'bg-teal-50 text-teal-700 border border-teal-100' :
+                      isHoliday ? 'bg-blue-50 text-blue-700 border border-blue-100' :
                       isWeekend ? 'bg-slate-50 text-slate-400' :
                       'bg-white text-slate-700 border border-slate-100 hover:bg-slate-50'
                     }`}>
                       <span className={`leading-none ${isToday && !isSelected ? 'bg-blue-600 text-white rounded-full w-5 h-5 flex items-center justify-center' : ''}`}>{cell.day}</span>
-                      {dayLeaves.length > 0 && !isSelected && <span className="absolute bottom-1 flex gap-0.5">{dayLeaves.slice(0, 3).map(lv => <span key={lv.id} className={`w-1 h-1 rounded-full ${lv.status === 'approved' ? 'bg-emerald-500' : 'bg-amber-500'}`} />)}</span>}
+                      {dayLeaves.length > 0 && !isSelected && <span className="absolute bottom-1 flex gap-0.5">{dayLeaves.slice(0, 3).map(lv => <span key={lv.id} className={`w-1 h-1 rounded-full ${lv.status === 'approved' ? 'bg-blue-500' : 'bg-amber-500'}`} />)}</span>}
                       {isHighImpact && !isSelected && <FiAlertTriangle className="absolute top-0.5 right-0.5 w-2.5 h-2.5 text-rose-400" />}
                     </button>
                   );
@@ -236,7 +236,7 @@ function TeamLeaveCalendarContent() {
               <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded bg-emerald-100 border border-emerald-200" /> Approved</span>
               <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded bg-amber-100 border border-amber-200" /> Pending</span>
               <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded bg-rose-100 border border-rose-200" /> High impact</span>
-              <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded bg-teal-100 border border-teal-200" /> Holiday</span>
+              <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded bg-blue-100 border border-blue-200" /> Holiday</span>
               <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded bg-blue-600" /> Today</span>
             </div>
           </Card>
@@ -279,7 +279,7 @@ function TeamLeaveCalendarContent() {
             </div>
           </Card>
 
-          <Card title="Holidays" icon={<FiCalendar className="w-4 h-4 text-teal-500" />} action={<Link href="/leave/holidays"><FiExternalLink className="w-3.5 h-3.5 text-slate-400 hover:text-slate-600" /></Link>}>
+          <Card title="Holidays" icon={<FiCalendar className="w-4 h-4 text-blue-500" />} action={<Link href="/leave/holidays"><FiExternalLink className="w-3.5 h-3.5 text-slate-400 hover:text-slate-600" /></Link>}>
             {holidays.length === 0 ? <p className="text-xs text-slate-400 text-center py-3">No holidays this month</p> : (
               <ul className="space-y-2">
                 {holidays.slice(0, 5).map(h => <li key={h.id} className="flex items-center justify-between"><span className="text-xs text-slate-700 font-medium">{h.name}</span><span className="text-[10px] text-slate-400">{formatHolidayDate(h.date)}</span></li>)}
