@@ -23,7 +23,9 @@ list shows the attendance work by name instead of only inside those commits.
 - Round-trip test passed: created a temporary all-scope wizard policy →
   the employee dropdown listed it (`matched: true`, `resolved` → `phase:
   effective, source: scope`) → deleted it → dropdown returned to prior state.
-- Note for testers: the dropdown lists only policies whose **company** matches
-  the employee's company. The existing `APR-001` record belongs to a different
-  company than most demo employees, so an empty dropdown there is correct
-  company-scoped behavior, not a bug.
+- Note for testers: the dropdown lists the wizard policies of every company in
+  the employee's **company group** (the tenant), mirroring the leave module.
+  A policy saved under a sibling company of the tenant now reflects for all
+  of the tenant's employees (scope permitting); the employee's own company is
+  preferred when two otherwise-equal policies match. Policies from other
+  tenants are never visible.

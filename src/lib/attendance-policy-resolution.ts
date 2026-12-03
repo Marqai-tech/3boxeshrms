@@ -33,6 +33,7 @@ export interface EmployeeScopeContext {
   employeeType: string | null; // Employee.employeeType: full_time | part_time | …
   isManagement: boolean;
   shiftId: string | null; // resolved shift (roster assignment), null = no shift
+  companyId: string | null; // the employee's company (company-group member)
 }
 
 /* wizard labels ("Full-time") → Employee.employeeType values ("full_time") */
@@ -53,22 +54,29 @@ export function scopeMatchesEmployee(scope: Record<string, unknown>, emp: Employ
     if (String(exception) === emp.id) return true;
   }
 
-  // 2. Branch/Location
+  // 2. Company — a scope that names a company only covers that company's
+  //    employees; the wildcard (null / legacy empty) covers the whole group
+  //    (the caller passes the employee's company-group rows only).
+  if (!isScopeWildcard(scope?.companyId)) {
+    if (String(scope.companyId) !== (emp.companyId ?? "")) return false;
+  }
+
+  // 3. Branch/Location
   if (!isScopeWildcard(scope?.locationId)) {
     if (String(scope.locationId) !== (emp.branchId ?? "")) return false;
   }
 
-  // 3. Department
+  // 4. Department
   if (!isScopeWildcard(scope?.departmentId)) {
     if (String(scope.departmentId) !== (emp.departmentId ?? "")) return false;
   }
 
-  // 4. Employment type (label vs employeeType spelling)
+  // 5. Employment type (label vs employeeType spelling)
   if (!isScopeWildcard(scope?.employmentType)) {
     if (normalizeEmploymentType(scope.employmentType) !== normalizeEmploymentType(emp.employeeType)) return false;
   }
 
-  // 5. Grade — the wizard offers Worker/Staff/Management; the Employee model
+  // 6. Grade — the wizard offers Worker/Staff/Management; the Employee model
   //    carries the management flag, so Management ↔ isManagement and
   //    Worker/Staff ↔ non-management.
   if (!isScopeWildcard(scope?.gradeCategory)) {
@@ -76,7 +84,7 @@ export function scopeMatchesEmployee(scope: Record<string, unknown>, emp: Employ
     if (wantsManagement !== !!emp.isManagement) return false;
   }
 
-  // 6. Shift — an employee with no shift assignment only matches the wildcard
+  // 7. Shift — an employee with no shift assignment only matches the wildcard
   if (!isScopeWildcard(scope?.shiftId)) {
     if (!emp.shiftId) return false;
     if (String(scope.shiftId) !== emp.shiftId) return false;
@@ -216,6 +224,7 @@ function rankKey(row: AttendancePolicyVersionRow, scope: Record<string, unknown>
     typeof row.priority === "number" ? row.priority : 0,
     specificityOf(scope),
     from ? Date.parse(from + "T00:00:00Z") : 0, // newest effectiveFrom wins
+    emp.companyId && row.companyId === emp.companyId ? 1 : 0, // own company beats sibling companies of the group
     created,
   ];
 }
@@ -268,6 +277,33 @@ export function resolveAttendancePolicyVersions(
 
 /* ─── DB wrapper (used by API routes + the punch engine) ─── */
 
+/**
+ * The set of company ids that belong to the employee's company group (the
+ * tenant's companies). The wizard saves an AttendancePolicyVersion under the
+ * acting admin's company context, while the tenant's employees can belong to
+ * ANY company of the group — so employee resolution must see the whole
+ * group's rows, not just the employee's own company. Falls back to the
+ * employee's own company when the group cannot be resolved (legacy dbs
+ * without the company model, or a dangling company id).
+ */
+async function loadCompanyGroupIds(db: unknown, companyId: string): Promise<Set<string>> {
+  const fallback = new Set([companyId]);
+  try {
+    const client = db as {
+      company?: { findUnique: (a: unknown) => Promise<{ companyGroup?: { companies?: Array<{ id: string }> } } | null> };
+    };
+    if (typeof client.company?.findUnique !== "function") return fallback;
+    const row = await client.company.findUnique({
+      where: { id: companyId },
+      select: { companyGroup: { select: { companies: { select: { id: true } } } } },
+    });
+    const ids = row?.companyGroup?.companies?.map((c) => String(c.id)) ?? [];
+    return ids.length ? new Set([companyId, ...ids]) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 export interface AttendanceRulesResolution {
   resolved: { policy: ParsedAttendancePolicy; phase: "effective" | "scheduled" } | null;
   source: "scope" | "exception" | "manual" | null;
@@ -310,10 +346,14 @@ export async function resolveAttendanceRulesForEmployee(
   }
 
   const companyId = employee.companyId ? String(employee.companyId) : null;
-  // company scoping: keep this employee's company's rows (rows saved by the
-  // wizard always carry the acting tenant admin's company id)
-  const companyRows = companyId
-    ? rows.filter((r) => !r.companyId || r.companyId === companyId)
+  // company-group scoping: the tenant admin's wizard rows are saved under the
+  // acting admin's company, while employees can belong to any company of the
+  // group — keep the rows of every company in the employee's group (mirrors
+  // the leave module's tenant-wide policy options). Rows from other tenants
+  // stay invisible.
+  const groupIds = companyId ? await loadCompanyGroupIds(db, companyId) : null;
+  const companyRows = companyId && groupIds
+    ? rows.filter((r) => !r.companyId || groupIds.has(String(r.companyId)))
     : rows;
 
   const emp: EmployeeScopeContext = {
@@ -323,6 +363,7 @@ export async function resolveAttendanceRulesForEmployee(
     employeeType: employee.employeeType ? String(employee.employeeType) : null,
     isManagement: employee.isManagement === true,
     shiftId: opts.shiftId ?? null,
+    companyId,
   };
 
   const asOf = opts.asOf ?? new Date();

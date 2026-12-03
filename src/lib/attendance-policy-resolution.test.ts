@@ -30,6 +30,7 @@ const EMP = (over: Partial<EmployeeScopeContext> = {}): EmployeeScopeContext => 
   employeeType: "full_time",
   isManagement: false,
   shiftId: "sh_Gen",
+  companyId: "c_1",
   ...over,
 });
 
@@ -264,4 +265,105 @@ test("resolveAttendanceRulesForEmployee: no employee or no versions → null", a
     attendancePolicyVersion: { findMany: async () => [] },
   };
   assert.equal(await resolveAttendanceRulesForEmployee(emptyDb as never, "x", { asOf: "2026-12-03" }), null);
+});
+
+/* ─── company-group scoping — the tenant admin's wizard policies must reflect
+ * to employees of EVERY company in the tenant's group, not only the company
+ * the row was saved under (the wizard saves under the acting admin's company
+ * context, while employees can belong to any company of the tenant) ─── */
+
+const EMP_ROW = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
+  id: "emp_1", branchId: "br_A", departmentId: "dep_HR", employeeType: "full_time",
+  isManagement: false, companyId: "c_1", attendancePolicyId: null,
+  ...over,
+});
+
+const GROUP_DB = (
+  emp: Record<string, unknown>,
+  rows: AttendancePolicyVersionRow[],
+  groupCompanies: string[] | null,
+): Record<string, unknown> => {
+  const db: Record<string, unknown> = {
+    employee: { findUnique: async () => emp },
+    attendancePolicyVersion: { findMany: async () => rows },
+  };
+  if (groupCompanies) {
+    db.company = {
+      findUnique: async () => ({
+        companyGroup: { companies: groupCompanies.map((id) => ({ id })) },
+      }),
+    };
+  }
+  return db;
+};
+
+test("company group: a policy saved under a sibling company reflects for the employee", async () => {
+  const db = GROUP_DB(
+    EMP_ROW(),
+    [ROW({ id: "v_sib", companyId: "c_2" })],
+    ["c_1", "c_2"],
+  );
+  const r = await resolveAttendanceRulesForEmployee(db as never, "emp_1", { asOf: "2026-12-03", shiftId: "sh_Gen" });
+  assert.ok(
+    r?.options?.some((o) => o.policy.id === "v_sib" && o.matched),
+    "the sibling-company policy is listed as a matching option",
+  );
+  assert.equal(r?.resolved?.policy.id, "v_sib");
+  assert.equal(r?.source, "scope");
+});
+
+test("company group: rows from companies outside the employee's group are never visible", async () => {
+  const db = GROUP_DB(
+    EMP_ROW(),
+    [ROW({ id: "v_own", companyId: "c_1" }), ROW({ id: "v_foreign", companyId: "c_foreign" })],
+    ["c_1", "c_2"],
+  );
+  const r = await resolveAttendanceRulesForEmployee(db as never, "emp_1", { asOf: "2026-12-03" });
+  assert.ok(!r?.options?.some((o) => o.policy.id === "v_foreign"), "foreign-tenant row is filtered out");
+  assert.ok(r?.options?.some((o) => o.policy.id === "v_own"), "own-company row stays");
+});
+
+test("company group: a manual override may point at a sibling-company version", async () => {
+  const db = GROUP_DB(
+    EMP_ROW({ attendancePolicyId: "v_sib" }),
+    // scope deliberately does NOT match the employee (wrong branch) so only
+    // the manual path can resolve this row
+    [ROW({ id: "v_sib", companyId: "c_2", scopeJson: JSON.stringify(SCOPE({ locationId: "br_Z" })) })],
+    ["c_1", "c_2"],
+  );
+  const r = await resolveAttendanceRulesForEmployee(db as never, "emp_1", { asOf: "2026-12-03" });
+  assert.equal(r?.resolved?.policy.id, "v_sib");
+  assert.equal(r?.source, "manual");
+});
+
+test("company group: the employee's own company beats a sibling company at equal rank", async () => {
+  const db = GROUP_DB(
+    EMP_ROW(),
+    [
+      // everything equal (priority, specificity, effectiveFrom) — the sibling
+      // row is NEWER, so without a company preference it would win
+      ROW({ id: "v_own", companyId: "c_1", createdAt: "2026-12-01T00:00:00Z" }),
+      ROW({ id: "v_sib", companyId: "c_2", createdAt: "2026-12-05T00:00:00Z" }),
+    ],
+    ["c_1", "c_2"],
+  );
+  const r = await resolveAttendanceRulesForEmployee(db as never, "emp_1", { asOf: "2026-12-03", shiftId: "sh_Gen" });
+  assert.equal(r?.resolved?.policy.id, "v_own");
+});
+
+test("company group: without a company lookup the resolver falls back to own-company rows", async () => {
+  const db = GROUP_DB(
+    EMP_ROW(),
+    [ROW({ id: "v_own", companyId: "c_1" }), ROW({ id: "v_sib", companyId: "c_2" })],
+    null, // legacy db without the company model
+  );
+  const r = await resolveAttendanceRulesForEmployee(db as never, "emp_1", { asOf: "2026-12-03" });
+  assert.ok(r?.options?.every((o) => o.policy.id === "v_own"), "only the own-company row is offered");
+});
+
+test("scope.companyId narrows a policy to that company's employees only", () => {
+  assert.ok(scopeMatchesEmployee(SCOPE({ companyId: "c_1" }), EMP({ companyId: "c_1" })));
+  assert.ok(!scopeMatchesEmployee(SCOPE({ companyId: "c_2" }), EMP({ companyId: "c_1" })));
+  assert.ok(scopeMatchesEmployee(SCOPE(), EMP({ companyId: "c_2" })), "wildcard company matches any company");
+  assert.ok(scopeMatchesEmployee(SCOPE({ companyId: "" }), EMP({ companyId: "c_1" })), "legacy empty company behaves as wildcard");
 });
