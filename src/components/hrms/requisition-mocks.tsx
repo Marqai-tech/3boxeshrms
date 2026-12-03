@@ -793,7 +793,7 @@ function MockPipelineBoard() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────
-// MOCK 4 — OPS CONSOLE (dark 3-pane command center)
+// MOCK 4 — OPS CONSOLE (green & white 3-pane command center)
 // Top command bar + left icon rail + center tabbed table + right live-activity feed.
 // ─────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -807,37 +807,37 @@ function MockOpsConsole() {
   ];
   const railIcons = [LayoutGrid, ClipboardList, Users, History, Settings];
   return (
-    <div className="flex h-screen flex-col bg-slate-950 text-slate-200">
+    <div className="flex h-screen flex-col bg-white text-slate-800">
       {/* command bar */}
-      <header className="flex h-12 flex-none items-center gap-3 border-b border-slate-800 px-3">
+      <header className="flex h-12 flex-none items-center gap-3 border-b border-emerald-100 bg-white px-3">
         <span className="flex h-7 w-7 items-center justify-center rounded-md bg-emerald-600 text-[10px] font-extrabold text-white">3B</span>
-        <span className="text-[12px] font-extrabold tracking-tight text-white">Requisition Ops</span>
+        <span className="text-[12px] font-extrabold tracking-tight text-slate-900">Requisition Ops</span>
         <div className="relative ml-4 hidden max-w-md flex-1 sm:block">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" aria-hidden />
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" aria-hidden />
           <input
             aria-label="Global search"
             placeholder="Search REQ, department, requester…"
-            className="h-8 w-full rounded-md border border-slate-800 bg-slate-900 pl-8 pr-2 text-[11.5px] text-slate-200 outline-none placeholder:text-slate-500 focus:border-emerald-600"
+            className="h-8 w-full rounded-md border border-emerald-100 bg-emerald-50/70 pl-8 pr-2 text-[11.5px] text-slate-700 outline-none placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15"
           />
         </div>
         <div className="ml-auto flex items-center gap-2">
-          <span className="hidden items-center gap-1.5 rounded-full border border-emerald-900 bg-emerald-950/60 px-2.5 py-1 text-[10px] font-extrabold text-emerald-400 sm:inline-flex">
+          <span className="hidden items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[10px] font-extrabold text-emerald-700 sm:inline-flex">
             <span className="relative flex h-1.5 w-1.5">
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" aria-hidden />
-              <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden />
+              <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden />
             </span>
             LIVE
           </span>
-          <button type="button" aria-label="Notifications" className="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 hover:bg-slate-900 hover:text-slate-200">
+          <button type="button" aria-label="Notifications" className="flex h-7 w-7 items-center justify-center rounded-md text-slate-500 hover:bg-emerald-50 hover:text-emerald-700">
             <Bell className="h-4 w-4" aria-hidden />
           </button>
-          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-700 text-[9px] font-extrabold text-white">PS</span>
+          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-600 text-[9px] font-extrabold text-white">PS</span>
         </div>
       </header>
 
       <div className="flex min-h-0 flex-1">
         {/* icon rail */}
-        <nav className="flex w-12 flex-none flex-col items-center gap-1 border-r border-slate-800 py-3" aria-label="Console sections">
+        <nav className="flex w-12 flex-none flex-col items-center gap-1 border-r border-emerald-100 bg-emerald-50/50 py-3" aria-label="Console sections">
           {railIcons.map((Icon, i) => (
             <button
               key={i}
@@ -845,7 +845,7 @@ function MockOpsConsole() {
               aria-label={`Section ${i + 1}`}
               className={cn(
                 "flex h-8 w-8 items-center justify-center rounded-lg transition",
-                i === 0 ? "bg-emerald-600/20 text-emerald-400" : "text-slate-500 hover:bg-slate-900 hover:text-slate-300",
+                i === 0 ? "bg-emerald-600 text-white shadow-sm" : "text-emerald-700/60 hover:bg-emerald-100 hover:text-emerald-800",
               )}
             >
               <Icon className="h-4 w-4" aria-hidden />
@@ -855,15 +855,15 @@ function MockOpsConsole() {
 
         {/* center pane */}
         <section className="flex min-w-0 flex-1 flex-col">
-          <div className="flex items-center justify-between border-b border-slate-800 px-4 py-2.5">
-            <h1 className="text-[13px] font-extrabold text-white">Requisitions</h1>
-            <span className="rounded-full border border-slate-800 bg-slate-900 px-2.5 py-0.5 text-[10px] font-extrabold text-slate-400">
+          <div className="flex items-center justify-between border-b border-emerald-100 px-4 py-2.5">
+            <h1 className="text-[13px] font-extrabold text-slate-900">Requisitions</h1>
+            <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-700">
               {LIST_ROWS.length} records
             </span>
           </div>
 
           {/* underline tabs */}
-          <div className="flex border-b border-slate-800 px-4">
+          <div className="flex border-b border-emerald-100 px-4">
             {tabs.map((t) => (
               <button
                 key={t.key}
@@ -873,8 +873,8 @@ function MockOpsConsole() {
                 className={cn(
                   "-mb-px border-b-2 px-3.5 py-2 text-[11.5px] font-extrabold transition",
                   tab === t.key
-                    ? "border-emerald-500 text-emerald-400"
-                    : "border-transparent text-slate-500 hover:text-slate-300",
+                    ? "border-emerald-600 text-emerald-700"
+                    : "border-transparent text-slate-400 hover:text-slate-600",
                 )}
               >
                 {t.label}
@@ -886,7 +886,7 @@ function MockOpsConsole() {
             {tab === "requisitions" ? (
               <div className="min-w-[760px]">
                 {/* table head */}
-                <div className="grid grid-cols-[90px_minmax(0,1fr)_150px_130px_150px_100px] items-center gap-3 border-b border-slate-800 px-4 py-2 text-[9px] font-extrabold uppercase tracking-[0.08em] text-slate-500">
+                <div className="grid grid-cols-[90px_minmax(0,1fr)_150px_130px_150px_100px] items-center gap-3 border-b border-emerald-100 bg-emerald-50/40 px-4 py-2 text-[9px] font-extrabold uppercase tracking-[0.08em] text-slate-500">
                   <span>Req ID</span>
                   <span>Position</span>
                   <span>Requested by</span>
@@ -894,33 +894,33 @@ function MockOpsConsole() {
                   <span>Approval</span>
                   <span className="text-right">Status</span>
                 </div>
-                {LIST_ROWS.map((r, idx) => {
+                {LIST_ROWS.map((r) => {
                   const selected = r.reqNumber === MOCK_REQ.reqNumber;
                   const steps = r.status === "Approved" ? 4 : r.status === "Pending" ? 2 : r.status === "Rejected" ? 2 : 0;
                   return (
                     <div
                       key={r.reqNumber}
                       className={cn(
-                        "grid grid-cols-[90px_minmax(0,1fr)_150px_130px_150px_100px] items-center gap-3 border-b border-slate-900 px-4 py-2.5 transition",
-                        selected ? "bg-slate-900" : "hover:bg-slate-900/50",
+                        "grid grid-cols-[90px_minmax(0,1fr)_150px_130px_150px_100px] items-center gap-3 border-b border-emerald-50 px-4 py-2.5 transition",
+                        selected ? "bg-emerald-50" : "hover:bg-emerald-50/60",
                       )}
                     >
-                      <span className="font-mono text-[10.5px] font-bold tracking-wider text-emerald-400">{r.reqNumber}</span>
+                      <span className="font-mono text-[10.5px] font-bold tracking-wider text-emerald-600">{r.reqNumber}</span>
                       <span className="min-w-0">
-                        <span className="block truncate text-[12px] font-bold text-slate-100">{r.title}</span>
+                        <span className="block truncate text-[12px] font-bold text-slate-900">{r.title}</span>
                         <span className="block truncate text-[9.5px] text-slate-500">{r.department}</span>
                       </span>
                       <span className="flex min-w-0 items-center gap-1.5">
-                        <span className="flex h-5 w-5 flex-none items-center justify-center rounded-full bg-slate-800 text-[8px] font-extrabold text-slate-300">
+                        <span className="flex h-5 w-5 flex-none items-center justify-center rounded-full bg-emerald-100 text-[8px] font-extrabold text-emerald-700">
                           {r.initials}
                         </span>
-                        <span className="truncate text-[10.5px] text-slate-400">{r.by}</span>
+                        <span className="truncate text-[10.5px] text-slate-600">{r.by}</span>
                       </span>
-                      <span className="flex items-center gap-1.5 text-[10.5px] font-bold text-slate-300">
+                      <span className="flex items-center gap-1.5 text-[10.5px] font-bold text-slate-700">
                         <span
                           className={cn(
                             "h-1.5 w-1.5 rounded-full",
-                            r.priority === "High" ? "bg-rose-400" : r.priority === "Medium" ? "bg-amber-400" : "bg-slate-500",
+                            r.priority === "High" ? "bg-rose-500" : r.priority === "Medium" ? "bg-amber-500" : "bg-slate-400",
                           )}
                           aria-hidden
                         />
@@ -933,30 +933,29 @@ function MockOpsConsole() {
                             key={seg}
                             className={cn(
                               "h-1.5 flex-1 rounded-full",
-                              seg < steps ? "bg-emerald-500" : "bg-slate-800",
+                              seg < steps ? "bg-emerald-500" : "bg-emerald-100",
                             )}
                             aria-hidden
                           />
                         ))}
-                        <span className="ml-1 text-[9px] font-extrabold text-slate-500">{steps}/4</span>
+                        <span className="ml-1 text-[9px] font-extrabold text-emerald-700">{steps}/4</span>
                       </span>
                       <span className="text-right">
                         <span
                           className={cn(
                             "inline-flex rounded-full px-2 py-0.5 text-[9.5px] font-extrabold",
                             r.status === "Approved"
-                              ? "bg-emerald-950 text-emerald-400 ring-1 ring-emerald-800"
+                              ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
                               : r.status === "Pending"
-                                ? "bg-amber-950 text-amber-400 ring-1 ring-amber-800"
+                                ? "bg-amber-50 text-amber-700 ring-1 ring-amber-200"
                                 : r.status === "Draft"
-                                  ? "bg-slate-900 text-slate-400 ring-1 ring-slate-700"
-                                  : "bg-rose-950 text-rose-400 ring-1 ring-rose-800",
+                                  ? "bg-slate-100 text-slate-600 ring-1 ring-slate-200"
+                                  : "bg-rose-50 text-rose-700 ring-1 ring-rose-200",
                           )}
                         >
                           {r.status}
                         </span>
                       </span>
-                      {selected && idx >= 0 ? null : null}
                     </div>
                   );
                 })}
@@ -965,8 +964,8 @@ function MockOpsConsole() {
 
             {tab === "approval" ? (
               <div className="px-4 py-4">
-                <p className="font-mono text-[10px] font-bold tracking-wider text-emerald-400">{MOCK_REQ.reqNumber}</p>
-                <h2 className="mt-0.5 text-[15px] font-extrabold text-white">{MOCK_REQ.title}</h2>
+                <p className="font-mono text-[10px] font-bold tracking-wider text-emerald-600">{MOCK_REQ.reqNumber}</p>
+                <h2 className="mt-0.5 text-[15px] font-extrabold text-slate-900">{MOCK_REQ.title}</h2>
                 {/* horizontal stepper */}
                 <div className="mt-5 flex items-start">
                   {MOCK_TIMELINE.map((step, i) => (
@@ -976,22 +975,22 @@ function MockOpsConsole() {
                           className={cn(
                             "flex h-8 w-8 items-center justify-center rounded-full text-[11px] font-extrabold ring-2",
                             i < MOCK_TIMELINE.length - 1
-                              ? "bg-emerald-600 text-white ring-emerald-900"
-                              : "bg-slate-900 text-emerald-400 ring-emerald-700",
+                              ? "bg-emerald-600 text-white ring-emerald-100"
+                              : "bg-white text-emerald-600 ring-emerald-300",
                           )}
                         >
                           {i < MOCK_TIMELINE.length - 1 ? <Check className="h-4 w-4" aria-hidden /> : i + 1}
                         </span>
-                        <p className="mt-1.5 text-[10.5px] font-extrabold text-slate-200">{step}</p>
-                        <p className="text-[9px] font-semibold text-slate-500">{i < MOCK_TIMELINE.length - 1 ? "Done" : "Current"}</p>
+                        <p className="mt-1.5 text-[10.5px] font-extrabold text-slate-700">{step}</p>
+                        <p className="text-[9px] font-semibold text-slate-400">{i < MOCK_TIMELINE.length - 1 ? "Done" : "Current"}</p>
                       </div>
                       {i < MOCK_TIMELINE.length - 1 ? (
-                        <div className="mt-4 h-0.5 w-8 flex-none rounded bg-emerald-800 sm:w-14" aria-hidden />
+                        <div className="mt-4 h-0.5 w-8 flex-none rounded bg-emerald-300 sm:w-14" aria-hidden />
                       ) : null}
                     </React.Fragment>
                   ))}
                 </div>
-                <p className="mt-5 rounded-lg border border-slate-800 bg-slate-900 px-4 py-2.5 text-[11px] font-semibold text-slate-400">
+                <p className="mt-5 rounded-lg border border-emerald-100 bg-emerald-50/60 px-4 py-2.5 text-[11px] font-semibold text-slate-500">
                   {ACTIONS_TEXT}
                 </p>
               </div>
@@ -1000,12 +999,12 @@ function MockOpsConsole() {
             {tab === "history" ? (
               <div className="flex flex-col">
                 {MOCK_HISTORY.map((h, i) => (
-                  <div key={i} className={cn("flex gap-3 px-4 py-3", i > 0 && "border-t border-slate-900")}>
-                    <span className="flex h-7 w-7 flex-none items-center justify-center rounded-lg bg-slate-900 text-emerald-400">
+                  <div key={i} className={cn("flex gap-3 px-4 py-3", i > 0 && "border-t border-emerald-50")}>
+                    <span className="flex h-7 w-7 flex-none items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
                       <h.icon className="h-3.5 w-3.5" aria-hidden />
                     </span>
                     <div className="min-w-0">
-                      <p className="text-[12px] font-bold leading-snug text-slate-100">{h.title}</p>
+                      <p className="text-[12px] font-bold leading-snug text-slate-800">{h.title}</p>
                       <p className="mt-0.5 text-[10px] text-slate-500">
                         {h.actor} · {h.at}
                       </p>
@@ -1018,21 +1017,21 @@ function MockOpsConsole() {
         </section>
 
         {/* right activity feed */}
-        <aside className="hidden w-[290px] flex-none flex-col border-l border-slate-800 xl:flex">
-          <div className="flex items-center gap-2 border-b border-slate-800 px-4 py-2.5">
-            <Activity className="h-3.5 w-3.5 text-emerald-400" aria-hidden />
-            <h2 className="text-[11.5px] font-extrabold text-white">Live Activity</h2>
-            <span className="ml-auto text-[9px] font-extrabold uppercase tracking-wider text-slate-500">Audit stream</span>
+        <aside className="hidden w-[290px] flex-none flex-col border-l border-emerald-100 bg-emerald-50/40 xl:flex">
+          <div className="flex items-center gap-2 border-b border-emerald-100 px-4 py-2.5">
+            <Activity className="h-3.5 w-3.5 text-emerald-600" aria-hidden />
+            <h2 className="text-[11.5px] font-extrabold text-slate-900">Live Activity</h2>
+            <span className="ml-auto text-[9px] font-extrabold uppercase tracking-wider text-emerald-600/70">Audit stream</span>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
             {MOCK_HISTORY.map((h, i) => (
               <div key={i} className="relative flex gap-2.5 pb-4 last:pb-0">
                 {i < MOCK_HISTORY.length - 1 ? (
-                  <span className="absolute left-[10px] top-6 h-full w-px bg-slate-800" aria-hidden />
+                  <span className="absolute left-[10px] top-6 h-full w-px bg-emerald-200/70" aria-hidden />
                 ) : null}
-                <span className="relative z-10 mt-0.5 h-2.5 w-2.5 flex-none rounded-full bg-emerald-500 ring-4 ring-slate-950" aria-hidden />
+                <span className="relative z-10 mt-0.5 h-2.5 w-2.5 flex-none rounded-full bg-emerald-500 ring-4 ring-emerald-50" aria-hidden />
                 <div className="min-w-0">
-                  <p className="text-[11px] font-bold leading-snug text-slate-200">{h.title}</p>
+                  <p className="text-[11px] font-bold leading-snug text-slate-700">{h.title}</p>
                   <p className="mt-0.5 text-[9.5px] text-slate-500">
                     {h.actor} · {h.at}
                   </p>
@@ -1040,7 +1039,7 @@ function MockOpsConsole() {
               </div>
             ))}
           </div>
-          <p className="border-t border-slate-800 px-4 py-2 text-[9.5px] font-semibold text-slate-500">
+          <p className="border-t border-emerald-100 px-4 py-2 text-[9.5px] font-semibold text-slate-500">
             Showing audit trail for all requisitions
           </p>
         </aside>
@@ -1266,7 +1265,7 @@ const MOCKS: { id: string; name: string; structure: string; Component: React.Com
   { id: "gradient-hero", name: "1 · Gradient Hero", structure: "Gradient hero band + glass KPIs + overlapping tab card", Component: MockGradientHero },
   { id: "split-workspace", name: "2 · Split Workspace", structure: "Master list pane + detail pane, segmented tabs", Component: MockSplitWorkspace },
   { id: "pipeline-board", name: "3 · Pipeline Board", structure: "Kanban columns per status + docked drawer tabs", Component: MockPipelineBoard },
-  { id: "ops-console", name: "4 · Ops Console", structure: "Dark 3-pane: icon rail + dense table + activity feed", Component: MockOpsConsole },
+  { id: "ops-console", name: "4 · Ops Console", structure: "Green & white 3-pane: icon rail + dense table + activity feed", Component: MockOpsConsole },
   { id: "document-dossier", name: "5 · Document Dossier", structure: "Paper sheet + folder tabs + meta rail ledger", Component: MockDocumentDossier },
 ];
 
