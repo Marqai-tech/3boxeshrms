@@ -1100,8 +1100,48 @@ function MockOpsConsole() {
 
             {tab === "approval" ? (
               <div className="flex flex-col gap-4 px-4 py-4">
-                <p className="font-mono text-[10px] font-bold tracking-wider text-emerald-600">{MOCK_REQ.reqNumber}</p>
-                <h2 className="mt-0.5 text-[15px] font-extrabold text-slate-900">{MOCK_REQ.title}</h2>
+                {/* decision bar FIRST — action required, highlighted at the top */}
+                <div className="rounded-xl border-2 border-amber-400 bg-white p-4 shadow-lg shadow-amber-500/10">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span className="flex h-9 w-9 flex-none items-center justify-center rounded-lg bg-amber-500 text-white shadow-sm">
+                        <ShieldCheck className="h-4 w-4" aria-hidden />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-[13px] font-extrabold text-amber-900">Your approval is required — {MOCK_CHAIN[0].label}</p>
+                        <p className="text-[9.5px] font-semibold text-amber-700/80">Approve to send it to the next step, or Reject to stop it.</p>
+                      </div>
+                    </div>
+                    <div className="flex flex-none items-center gap-2">
+                      <button
+                        type="button"
+                        className="inline-flex h-9 items-center rounded-lg bg-rose-600 px-4 text-[12px] font-extrabold text-white shadow-sm"
+                      >
+                        Reject
+                      </button>
+                      <button
+                        type="button"
+                        className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-5 text-[12.5px] font-extrabold text-white shadow-md shadow-emerald-600/30 ring-2 ring-emerald-600/20"
+                      >
+                        <Check className="h-4 w-4" aria-hidden />
+                        Approve
+                      </button>
+                    </div>
+                  </div>
+                  <input
+                    aria-label="Approval note (optional)"
+                    placeholder="Add a note (optional)…"
+                    className="mt-3 h-9 w-full rounded-md border border-amber-300 bg-amber-50/50 px-3 text-[11.5px] font-medium text-slate-700 outline-none placeholder:text-amber-700/50 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15"
+                  />
+                  <p className="mt-2 text-[9.5px] leading-relaxed text-amber-700/80">
+                    This bar appears on the requisition and inside My Approval when the current step&apos;s approver role matches yours (you approve for HR Team and Finance Team).
+                  </p>
+                </div>
+
+                <div>
+                  <p className="font-mono text-[10px] font-bold tracking-wider text-emerald-600">{MOCK_REQ.reqNumber}</p>
+                  <h2 className="mt-0.5 text-[15px] font-extrabold text-slate-900">{MOCK_REQ.title}</h2>
+                </div>
 
                 {/* code-accurate chain: Submitted → APPROVAL_CHAIN[0] → APPROVAL_CHAIN[1] → Job Posting */}
                 <ol className="flex flex-col">
@@ -1131,38 +1171,6 @@ function MockOpsConsole() {
                     </li>
                   ))}
                 </ol>
-
-                {/* decision bar — what the approver sees when it is their turn */}
-                <div className="rounded-lg border border-amber-200 bg-amber-50/80 p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="flex items-center gap-1.5 text-[11px] font-extrabold text-amber-800">
-                      <ShieldCheck className="h-3.5 w-3.5" aria-hidden />
-                      Your approval is required — {MOCK_CHAIN[0].label}
-                    </p>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        className="inline-flex h-7 items-center rounded-lg bg-rose-600 px-3 text-[11px] font-extrabold text-white"
-                      >
-                        Reject
-                      </button>
-                      <button
-                        type="button"
-                        className="inline-flex h-7 items-center rounded-lg bg-emerald-600 px-3 text-[11px] font-extrabold text-white"
-                      >
-                        Approve
-                      </button>
-                    </div>
-                  </div>
-                  <input
-                    aria-label="Approval note (optional)"
-                    placeholder="Add a note (optional)…"
-                    className="mt-2 h-8 w-full rounded-md border border-slate-300 bg-white px-2.5 text-[11px] font-medium text-slate-700 outline-none placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15"
-                  />
-                  <p className="mt-2 text-[9.5px] leading-relaxed text-amber-700/80">
-                    This bar appears on the requisition and inside My Approval when the current step&apos;s approver role matches yours (you approve for HR Team and Finance Team).
-                  </p>
-                </div>
 
                 {/* status playbook — every state and its next action (from the code) */}
                 <div className="grid gap-2 sm:grid-cols-2">
