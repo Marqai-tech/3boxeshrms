@@ -405,12 +405,10 @@ export const navSections: NavSection[] = [
     items: [
       // ── Primary recruitment workflow (kept in operational order) ──
       { label: 'Recruitment Dashboard', href: '/dashboards/recruitment', icon: <FiGrid className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
-      // Requisitions is an expandable parent — clicking it toggles the Form / List
-      // sub-tabs open or closed; the children are the actual links.
-      { label: 'Requisitions', href: '/requisitions', icon: <FiClipboard className="w-4 h-4" />, moduleKey: 'recruitment', children: [
-        { label: 'Requisition Form', href: '/requisitions?view=form', icon: <FiEdit3 className="w-3.5 h-3.5" />, moduleKey: 'recruitment' },
-        { label: 'Requisition List', href: '/requisitions?view=list', icon: <FiList className="w-3.5 h-3.5" />, moduleKey: 'recruitment' },
-      ] },
+      // 2026-12: single Requisitions entry (user request — the Form/List
+      // sub-tabs were duplicates of the same page; the raise-form opens from
+      // the "+ Raise Requisition" button on the page itself).
+      { label: 'Requisitions', href: '/requisitions', icon: <FiClipboard className="w-4 h-4" />, moduleKey: 'recruitment' },
       { label: 'Create Jobs', href: '/recruitment?tab=jobs&single=jobs', icon: <FiBriefcase className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
       { label: 'Find Candidates', href: '/recruitment?tab=candidates&single=candidates', icon: <FiSearch className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
       { label: 'Interview Management', href: '/interviews', icon: <FiClock className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },

@@ -32,7 +32,7 @@ interface Requisition {
   jobPostingId?: string | null;
   // Resolved server-side (Req-4): the requesting manager's display name
   managerName?: string | null;
-  nextTier?: { approverType: string; label: string; eligible: boolean; withName?: string | null } | null;
+  nextTier?: { approverType: string; label: string; eligible: boolean; withName?: string | null; approverRoleLabel?: string } | null;
   department?: { id?: string; name: string } | null; designation?: { id?: string; title: string } | null;
   branch?: { id: string; name: string; city?: string | null } | null;
   shift?: { id: string; name: string; startTime: string; endTime: string } | null;
@@ -476,6 +476,14 @@ function RequisitionsInner() {
     setReturnDialogId(r.id);
   };
 
+  // 2026-12: rejection needs a reason — shared by the list row and the detail
+  // action bar so the ✕ Reject button works from either view.
+  const rejectWithPrompt = (r: Requisition) => {
+    const reason = window.prompt('Rejection reason (required):') || '';
+    if (!reason.trim()) { toast.error('Rejection reason is required'); return; }
+    handleApproval(r.id, 'reject', { comments: reason.trim() });
+  };
+
   const submitReturn = () => {
     if (!returnDialogId) return;
     if (!returnReason.trim()) { toast.error('Return reason is required'); return; }
@@ -485,6 +493,33 @@ function RequisitionsInner() {
       returnFields: { proposedBudget: returnBudget.trim(), proposedGrade: returnGrade.trim() || null, reason: returnReason.trim() },
     });
   };
+
+  // 2026-12: shared Finance return-for-correction dialog — rendered from the
+  // list row AND the detail top bar (same fields, same submit path).
+  const renderReturnDialog = (rr: Requisition) => (
+    <div className="rq-retdlg">
+      <h4>↩ Return for correction — propose the changes you want (Finance)</h4>
+      <div className="rq-r3">
+        <div className="rq-f"><label>Proposed budget <span className="req">*</span></label>
+          <input value={returnBudget} onChange={(e) => setReturnBudget(e.target.value)} placeholder={rr.salaryBudget ? `e.g. ${rr.salaryBudget} → your revised figure` : 'e.g. 11 LPA'} className="rq-inp" />
+          <div className="rq-hint2">Current on the requisition: <b>{rr.salaryBudget || 'not set'}</b>. The requester sees this highlighted.</div>
+        </div>
+        <div className="rq-f"><label>Proposed grade (optional)</label>
+          <select value={returnGrade} onChange={(e) => setReturnGrade(e.target.value)} className="rq-inp">
+            <option value="">Keep current {rr.grade ? `(${rr.grade})` : ''}</option>
+            {salaryStructures.map(g => <option key={g.id} value={g.name}>{g.name}</option>)}
+          </select>
+        </div>
+        <div className="rq-f"><label>Reason <span className="req">*</span></label>
+          <input value={returnReason} onChange={(e) => setReturnReason(e.target.value)} placeholder="e.g. Above band ceiling for contract roles — reduce or re-grade" className="rq-inp" />
+        </div>
+      </div>
+      <div style={{ display: 'flex', gap: 8, marginTop: 10, justifyContent: 'flex-end' }}>
+        <button className="rq-btn" onClick={() => { setReturnDialogId(null); setReturnBudget(''); setReturnGrade(''); setReturnReason(''); }}>Cancel</button>
+        <button className="rq-btn warnb" onClick={submitReturn}>↩ Return with these changes</button>
+      </div>
+    </div>
+  );
 
   const submitAssignRecruiter = (r: Requisition) => {
     if (!assignPickerId) { toast.error('Pick a recruiter first'); return; }
@@ -521,7 +556,9 @@ function RequisitionsInner() {
   }, [requisitions, search, stepFilter, stages.length, tierLabels.length]);
 
   const isRequesterOf = (r: Requisition) => r.hiringManagerId === user?.id;
-  const canPost = (r: Requisition) => isHr || r.assignedRecruiterId === user?.id;
+  // 2026-12 (user requirement): the Create-posting button is visible to the
+  // ASSIGNED RECRUITER only — HR assigns ownership, the recruiter posts the job.
+  const canPost = (r: Requisition) => !!r.assignedRecruiterId && r.assignedRecruiterId === user?.id;
 
   // ─── Mock design CSS (rq- prefixed, from requisitions_redesign.html) ───
   const rqCss = `
@@ -902,6 +939,12 @@ function RequisitionsInner() {
 
   const raisedSub = (r: Requisition) => r.createdAt ? new Date(r.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '';
 
+  // 2026-12: requisitions awaiting MY approval — shown in a highlighted bar
+  // pinned at the TOP of the screen (user requirement: Approve / Return /
+  // Reject must be highlighted at the top, never buried at the bottom).
+  const pendingApprovals = requisitions.filter((r) => r.nextTier?.eligible);
+  const approverSelf = user?.name || 'you';
+
   // ═══ FULL-SCREEN DETAIL ═══
   if (viewingId && detailRequisition) {
     const r = detailRequisition;
@@ -912,6 +955,9 @@ function RequisitionsInner() {
     const isRequester = isRequesterOf(r);
     const rf = (r.returnFields && typeof r.returnFields === 'object') ? r.returnFields : null;
     const nextTier = r.nextTier;
+    // 2026-12: "approval by whom" — the eligible current user IS the approver;
+    // their name goes ON the Approve button so the attribution is explicit.
+    const approverName = user?.name || nextTier?.withName || 'you';
     const isApprovedStage = s === 'budget_approved';
     const skillList = (r.skillsRequired || '').split(',').map(x => x.trim()).filter(Boolean);
     const histOf = (h: ApprovalHistoryEntry) => {
@@ -922,7 +968,11 @@ function RequisitionsInner() {
       if (a.includes('SUBMIT') || a.includes('CREATE')) return 'submitted';
       return 'updated';
     };
-    const showTopBar = !!nextTier?.eligible || (isReturned && isRequester) || (isApprovedStage && canPost(r));
+    // 2026-12 (user requirement): after full approval the top bar shows the
+    // Create-posting button to the ASSIGNED RECRUITER only; HR (before
+    // assigning) still gets the Assign-recruiter affordance here.
+    const isAssignedRecruiter = !!r.assignedRecruiterId && r.assignedRecruiterId === user?.id;
+    const showTopBar = !!nextTier?.eligible || (isReturned && isRequester) || (isApprovedStage && (isAssignedRecruiter || (isHr && !r.assignedRecruiter)));
     return (
       <div className="rq-page">
         <style dangerouslySetInnerHTML={{ __html: rqCss }} />
@@ -936,20 +986,18 @@ function RequisitionsInner() {
           <div className={`rq-actbar ${nextTier?.eligible ? 'approve-mode' : ''}`}>
             <span className="t">
               {nextTier?.eligible
-                ? `⏳ Your approval is needed — ${nextTier.label}`
+                ? `⏳ Your approval is needed — ${nextTier.label}${nextTier.approverRoleLabel ? ` (${nextTier.approverRoleLabel})` : ''}`
                 : isReturned && isRequester
                   ? "↩ Returned to you for correction — review Finance's highlighted changes below, then edit & resubmit"
-                  : '🎉 Fully approved — create the job posting / assign a recruiter'}
+                  : isAssignedRecruiter
+                    ? '🎉 Fully approved — you own this requisition; create the job posting'
+                    : '🎉 Fully approved — assign a recruiter; the assigned recruiter creates the job posting'}
             </span>
             {nextTier?.eligible && (
               <>
-                <button className="rq-btn ok" onClick={() => handleApproval(r.id, 'approve')}>✓ Approve ({nextTier.label})</button>
+                <button className="rq-btn ok" onClick={() => handleApproval(r.id, 'approve')}>✓ Approve — {approverName}{nextTier.approverRoleLabel ? ` (${nextTier.approverRoleLabel})` : ''}</button>
                 <button className="rq-btn warnb" onClick={() => openReturnDialog(r)}>↩ Return for correction</button>
-                <button className="rq-btn bad" onClick={() => {
-                  const reason = window.prompt('Rejection reason (required):') || '';
-                  if (!reason.trim()) { toast.error('Rejection reason is required'); return; }
-                  handleApproval(r.id, 'reject', { comments: reason.trim() });
-                }}>✕ Reject</button>
+                <button className="rq-btn bad" onClick={() => rejectWithPrompt(r)}>✕ Reject</button>
               </>
             )}
             {isReturned && isRequester && (
@@ -958,11 +1006,14 @@ function RequisitionsInner() {
                 <button className="rq-btn" onClick={() => handleEdit(r)}>✎ Edit fields</button>
               </>
             )}
-            {isApprovedStage && canPost(r) && (
+            {isApprovedStage && (isAssignedRecruiter || (isHr && !r.assignedRecruiter)) && (
               <>
-                <button className="rq-btn pri" onClick={() => handleCreateJobPosting(r)}>➔ Continue → posting</button>
+                {isAssignedRecruiter && <button className="rq-btn pri" onClick={() => handleCreateJobPosting(r)}>➔ Create job posting</button>}
                 {isHr && !r.assignedRecruiter && (
-                  <button className="rq-btn" onClick={() => { setShowAssignPicker(v => !v); fetchRecruiters(); }}>👤 Assign recruiter</button>
+                  <>
+                    <button className="rq-btn" onClick={() => { setShowAssignPicker(v => !v); fetchRecruiters(); }}>👤 Assign recruiter</button>
+                    <span className="rq-sub" style={{ fontWeight: 400 }}>the recruiter you assign will create the job posting</span>
+                  </>
                 )}
               </>
             )}
@@ -970,30 +1021,7 @@ function RequisitionsInner() {
         )}
 
         {/* Inline Finance return-for-correction dialog (budget fields — NOT just a comment) */}
-        {returnDialogId === r.id && nextTier?.eligible && (
-          <div className="rq-retdlg">
-            <h4>↩ Return for correction — propose the changes you want (Finance)</h4>
-            <div className="rq-r3">
-              <div className="rq-f"><label>Proposed budget <span className="req">*</span></label>
-                <input value={returnBudget} onChange={(e) => setReturnBudget(e.target.value)} placeholder={r.salaryBudget ? `e.g. ${r.salaryBudget} → your revised figure` : 'e.g. 11 LPA'} className="rq-inp" />
-                <div className="rq-hint2">Current on the requisition: <b>{r.salaryBudget || 'not set'}</b>. The requester sees this highlighted.</div>
-              </div>
-              <div className="rq-f"><label>Proposed grade (optional)</label>
-                <select value={returnGrade} onChange={(e) => setReturnGrade(e.target.value)} className="rq-inp">
-                  <option value="">Keep current {r.grade ? `(${r.grade})` : ''}</option>
-                  {salaryStructures.map(g => <option key={g.id} value={g.name}>{g.name}</option>)}
-                </select>
-              </div>
-              <div className="rq-f"><label>Reason <span className="req">*</span></label>
-                <input value={returnReason} onChange={(e) => setReturnReason(e.target.value)} placeholder="e.g. Above band ceiling for contract roles — reduce or re-grade" className="rq-inp" />
-              </div>
-            </div>
-            <div style={{ display: 'flex', gap: 8, marginTop: 10, justifyContent: 'flex-end' }}>
-              <button className="rq-btn" onClick={() => { setReturnDialogId(null); setReturnBudget(''); setReturnGrade(''); setReturnReason(''); }}>Cancel</button>
-              <button className="rq-btn warnb" onClick={submitReturn}>↩ Return with these changes</button>
-            </div>
-          </div>
-        )}
+        {returnDialogId === r.id && nextTier?.eligible && renderReturnDialog(r)}
 
         {/* Header */}
         <div className="rq-card" style={{ padding: 20 }}>
@@ -1146,7 +1174,7 @@ function RequisitionsInner() {
           <div className="rq-actions">
             {(s === 'draft' || (isReturned && isRequester)) && <button className="rq-btn" onClick={() => handleEdit(r)}>✎ Edit {(s === 'draft' ? 'draft' : 'fields & resubmit')}</button>}
             {(s === 'draft') && isRequester && <button className="rq-btn pri" onClick={() => handleApproval(r.id, 'submit')}>➔ Submit for approval</button>}
-            {isApprovedStage && canPost(r) && <button className="rq-btn pri" onClick={() => handleCreateJobPosting(r)}>➔ Continue → posting</button>}
+            {isApprovedStage && canPost(r) && <button className="rq-btn pri" onClick={() => handleCreateJobPosting(r)}>➔ Create job posting</button>}
             {s === 'draft' && isRequester && <button className="rq-btn bad" onClick={() => setDeleteConfirmId(r.id)}>🗑 Delete draft</button>}
           </div>
           {deleteConfirmId === r.id && (
@@ -1182,6 +1210,22 @@ function RequisitionsInner() {
             </div>
           </div>
           <button className="x" onClick={() => setOnbVisible(false)}>✕</button>
+        </div>
+      )}
+
+      {/* ═══ PENDING-YOUR-APPROVAL — highlighted bar pinned at the TOP of the screen ═══ */}
+      {pendingApprovals.length > 0 && (
+        <div className="rq-actbar approve-mode">
+          <span className="t">⏳ {pendingApprovals.length} requisition(s) awaiting YOUR approval — you approve as {approverSelf}{pendingApprovals[0]?.nextTier?.approverRoleLabel ? ` (${pendingApprovals[0].nextTier.approverRoleLabel})` : ''}</span>
+          {pendingApprovals.slice(0, 3).map((pr) => (
+            <span key={pr.id} style={{ display: 'flex', gap: 6, alignItems: 'center', background: '#fff', border: '1px solid #bfe8d7', borderRadius: 10, padding: '6px 9px', flexWrap: 'wrap' }}>
+              <b style={{ fontSize: 12 }}>{pr.requisitionId || 'REQ'} · {pr.designation?.title || pr.positionTitle || 'Position'}</b>
+              <button className="rq-btn ok sm" onClick={() => handleApproval(pr.id, 'approve')}>✓ Approve — {approverSelf}</button>
+              <button className="rq-btn warnb sm" onClick={() => openReturnDialog(pr)}>↩ Return</button>
+              <button className="rq-btn bad sm" onClick={() => rejectWithPrompt(pr)}>✕ Reject</button>
+            </span>
+          ))}
+          {pendingApprovals.length > 3 && <span className="rq-hint2">+{pendingApprovals.length - 3} more below — every pending row also carries ✓ Approve / ↩ Return / ✕ Reject</span>}
         </div>
       )}
 
@@ -1231,6 +1275,11 @@ function RequisitionsInner() {
       </div>
 
       {/* ─── All requisitions table ─── */}
+      {/* Return-for-correction dialog — opened from a list row's ↩ Return button */}
+      {returnDialogId && (() => {
+        const rr = requisitions.find(x => x.id === returnDialogId);
+        return (rr && rr.nextTier?.eligible) ? renderReturnDialog(rr) : null;
+      })()}
       <div className="rq-card">
         <div className="rq-chead">
           <h3>All requisitions</h3>
@@ -1262,9 +1311,18 @@ function RequisitionsInner() {
                     <td>{stageChip(r)}</td>
                     <td>{progressDots(r)}</td>
                     <td style={{ textAlign: 'right' }}>
-                      {r.approvalStatus === 'budget_approved' && !closed && canPost(r)
-                        ? <button className="rq-btn sm pri" onClick={(e) => { e.stopPropagation(); handleCreateJobPosting(r); }}>Continue → posting</button>
-                        : <button className="rq-btn sm" onClick={(e) => { e.stopPropagation(); openDetailById(r.id); }}>Open</button>}
+                      {r.nextTier?.eligible ? (
+                        // 2026-12: Approve / Return / Reject right on the row —
+                        // "approval by whom" is on the button itself.
+                        <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', flexWrap: 'wrap' }} onClick={(e) => e.stopPropagation()}>
+                          <button className="rq-btn sm ok" onClick={() => handleApproval(r.id, 'approve')}>✓ Approve — {user?.name || r.nextTier.withName || 'you'}</button>
+                          <button className="rq-btn sm warnb" onClick={() => openReturnDialog(r)}>↩ Return</button>
+                          <button className="rq-btn sm bad" onClick={() => rejectWithPrompt(r)}>✕ Reject</button>
+                        </div>
+                      )
+                        : r.approvalStatus === 'budget_approved' && !closed && canPost(r)
+                          ? <button className="rq-btn sm pri" onClick={(e) => { e.stopPropagation(); handleCreateJobPosting(r); }}>Continue → posting</button>
+                          : <button className="rq-btn sm" onClick={(e) => { e.stopPropagation(); openDetailById(r.id); }}>Open</button>}
                     </td>
                   </tr>
                 );

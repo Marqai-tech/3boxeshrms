@@ -343,7 +343,7 @@ export async function GET(
     // NEW-8/NEW-9: expose the next pending approval tier + whether the current
     // user can act on it, so the UI renders correct buttons for every tier
     // state (not just the legacy 2-tier statuses).
-    let nextTier: { tierIdx: number; approverType: string; label: string; eligible: boolean } | null = null;
+    let nextTier: { tierIdx: number; approverType: string; label: string; eligible: boolean; withName?: string | null; approverRoleLabel?: string } | null = null;
     try {
       const status = (requisition as any).approvalStatus || 'pending';
       if (!['draft', 'rejected', 'returned', 'budget_approved'].includes(status)) {
@@ -366,11 +366,33 @@ export async function GET(
         if (tierIdxDone < tiers.length) {
           const tier = tiers[tierIdxDone];
           const headUserId = await resolveDepartmentHeadUserId(db, (requisition as any).departmentId);
+          // 2026-12: resolve the pending approver's NAME so the UI can show
+          // "approval by whom" right on the Approve / Return / Reject buttons.
+          const ROLE_LABELS: Record<string, string> = { hr_admin: 'HR Admin', finance: 'Finance', department_head: 'Dept Head', reporting_manager: 'Hiring Manager', specific_user: 'Named Approver', tenant_admin: 'Tenant Admin', ceo: 'CEO' };
+          const ROLE_USERS: Record<string, string[]> = { hr_admin: ['admin', 'hr_admin', 'company_hr_admin'], finance: ['admin', 'finance_admin'], tenant_admin: ['tenant_admin'], ceo: ['ceo', 'super_admin'] };
+          let withName: string | null = null;
+          try {
+            if (tier.approverType === 'department_head' && headUserId) {
+              const u = await db.user.findUnique({ where: { id: headUserId }, select: { name: true, email: true } }).catch(() => null);
+              withName = u?.name || u?.email || null;
+            } else if (tier.approverType === 'reporting_manager' && (requisition as any).hiringManagerId) {
+              const u = await db.user.findUnique({ where: { id: (requisition as any).hiringManagerId }, select: { name: true, email: true } }).catch(() => null);
+              withName = u?.name || u?.email || null;
+            } else if (tier.approverType === 'specific_user' && tier.approverUserId) {
+              const u = await db.user.findUnique({ where: { id: tier.approverUserId }, select: { name: true, email: true } }).catch(() => null);
+              withName = u?.name || u?.email || null;
+            } else if (ROLE_USERS[tier.approverType]) {
+              const u = await db.user.findFirst({ where: { role: { in: ROLE_USERS[tier.approverType] }, status: 'active' }, select: { name: true, email: true }, orderBy: { createdAt: 'asc' } }).catch(() => null);
+              withName = u?.name || u?.email || null;
+            }
+          } catch { /* name stays null — UI falls back to the tier label */ }
           nextTier = {
             tierIdx: tierIdxDone,
             approverType: tier.approverType,
             label: tier.label || tier.approverType,
             eligible: canApproveAtTier(tier, (decoded.role as string) || '', String(decoded.userId || ''), (requisition as any).hiringManagerId || null, headUserId),
+            withName,
+            approverRoleLabel: ROLE_LABELS[tier.approverType] || tier.approverType,
           };
         }
       }
