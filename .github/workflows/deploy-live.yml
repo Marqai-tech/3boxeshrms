@@ -1,0 +1,101 @@
+name: Deploy LIVE (3boxes-hrms) from main
+
+# Manual dispatch only — deploys whatever `main` points at (currently 26dc3e63,
+# the attendance-policy-resolution union commit) using the VERCEL_TOKEN stored
+# as a repo secret. Uses the Vercel API gitSource path (repoId 1422962694) —
+# the documented workaround for the missing/missed git-integration webhook.
+# Never logs the token value; only HTTP codes and sanitized status lines.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy-live:
+    name: Deploy 3boxes-hrms via Vercel API gitSource
+    runs-on: ubuntu-latest
+    steps:
+      - name: Probe VERCEL_TOKEN secret
+        env:
+          VT: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          if [ -n "${VT:-}" ]; then
+            echo "VERCEL_TOKEN secret: SET (length ${#VT})"
+          else
+            echo "VERCEL_TOKEN secret: NOT SET on this repo"
+          fi
+
+      - name: Create production deployment from gitSource (ref main)
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          set -uo pipefail
+          if [ -z "${VERCEL_TOKEN:-}" ]; then
+            echo "::notice::No VERCEL_TOKEN secret — nothing to deploy with. Needs a Vercel token as repo secret or from the user."
+            exit 0
+          fi
+          PROJ="3boxes-hrms"
+          TEAM="hrms-a6b1"
+          REPO_ID=1422962694
+          AUTH="Authorization: Bearer $VERCEL_TOKEN"
+
+          # Resolve the project (sanity + logs its real IDs)
+          PJ=$(curl -sS --max-time 30 -H "$AUTH" "https://api.vercel.com/v9/projects/$PROJ?teamId=$TEAM" || true)
+          echo "$PJ" | python3 -c '
+          import sys, json
+          try:
+            d = json.load(sys.stdin)
+            print("project resolved:", d.get("name"), "| id:", d.get("id"), "| accountId:", d.get("accountId"), "| framework:", d.get("framework"))
+          except Exception:
+            print("project lookup failed:", sys.stdin.read()[:300] if not sys.stdin.closed else "")' || echo "project lookup non-json: $(echo "$PJ" | head -c 200)"
+
+          create() {
+            curl -sS --max-time 60 -o /tmp/dep.json -w "%{http_code}" \
+              -X POST -H "$AUTH" -H "Content-Type: application/json" \
+              "https://api.vercel.com/v13/deployments?teamId=$TEAM" -d "$1"
+          }
+
+          try_body() {
+            local label="$1"; shift
+            local body="$1"
+            local code
+            code=$(create "$body") || code=000
+            echo "create attempt [$label]: HTTP $code"
+            if [ "$code" = "201" ]; then return 0; fi
+            echo "  body was: $body"
+            echo "  response: $(head -c 500 /tmp/dep.json)"
+            return 1
+          }
+
+          try_body "repoId+ref" "{\"name\":\"$PROJ\",\"target\":\"production\",\"gitSource\":{\"type\":\"github\",\"repoId\":$REPO_ID,\"ref\":\"main\"}}" \
+          || try_body "repo-slug+ref" "{\"name\":\"$PROJ\",\"target\":\"production\",\"gitSource\":{\"type\":\"github\",\"repo\":\"Marqai-tech/test-marqaitech\",\"ref\":\"main\"}}" \
+          || try_body "repoId+ref+sha" "{\"name\":\"$PROJ\",\"target\":\"production\",\"gitSource\":{\"type\":\"github\",\"repoId\":$REPO_ID,\"ref\":\"main\",\"sha\":\"26dc3e638f9d44d8d0f4179a93cc21315d5639c0\"}}" \
+          || { echo "::error::Could not create the deployment (all payload variants failed)"; exit 1; }
+
+          DID=$(python3 -c 'import json; print(json.load(open("/tmp/dep.json"))["id"])')
+          DURL=$(python3 -c 'import json; print(json.load(open("/tmp/dep.json")).get("url",""))')
+          DSHA=$(python3 -c 'import json; print((json.load(open("/tmp/dep.json")).get("meta") or {}).get("githubCommitSha","?"))')
+          echo "deployment created: id=$DID url=$DURL commit=$DSHA"
+
+          # Poll until terminal state (max ~15 min)
+          for i in $(seq 1 55); do
+            sleep 15
+            ST=$(curl -sS --max-time 30 -H "$AUTH" "https://api.vercel.com/v13/deployments/$DID?teamId=$TEAM" || true)
+            READY=$(echo "$ST" | python3 -c 'import sys,json
+          try: print(json.load(sys.stdin).get("readyState","?"))
+          except Exception: print("parse-err")' 2>/dev/null || echo "poll-err")
+            echo "poll $i ($(( i * 15 ))s): $READY"
+            case "$READY" in
+              READY)
+                FINAL_URL=$(echo "$ST" | python3 -c 'import sys,json; d=json.load(sys.stdin); print(d.get("url") or d.get("alias") or "")')
+                echo "=== DEPLOYMENT READY: $FINAL_URL (target production — auto-promotes the domain)"
+                exit 0
+                ;;
+              ERROR|CANCELED)
+                echo "::error::Deployment $READY"
+                echo "$ST" | head -c 800
+                exit 1
+                ;;
+            esac
+          done
+          echo "::error::Timed out after ~14 minutes in BUILDING/QUEUED"
+          exit 1
