@@ -84,7 +84,6 @@ export default function LeaveOverviewReport() {
       <div className="flex gap-1 mb-6 border-b border-slate-200">
         <Link href="/leave/reports/overview" className="px-4 py-2 text-sm font-bold text-slate-900 border-b-2 border-slate-900">Overview</Link>
         <Link href="/leave/reports/balance" className="px-4 py-2 text-sm font-semibold text-slate-500 hover:text-slate-700">Leave Balance</Link>
-        <Link href="/leave/reports/lop" className="px-4 py-2 text-sm font-semibold text-slate-500 hover:text-slate-700">LOP Report</Link>
       </div>
 
       {/* Filters */}

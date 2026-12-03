@@ -216,7 +216,6 @@ export default function LeaveBalanceReport() {
         <div className="flex gap-1 mb-4 border-b border-slate-200 overflow-x-auto">
           <Link href="/leave/reports/overview" className="px-4 py-2.5 text-sm font-medium text-slate-500 hover:text-slate-700 whitespace-nowrap">Overview</Link>
           <Link href="/leave/reports/balance" className="px-4 py-2.5 text-sm font-semibold text-emerald-600 border-b-2 border-emerald-600 whitespace-nowrap">Leave balance</Link>
-          <Link href="/leave/reports/lop" className="px-4 py-2.5 text-sm font-medium text-slate-500 hover:text-slate-700 whitespace-nowrap">LOP report</Link>
         </div>
 
         {/* ---------- filter bar ---------- */}
