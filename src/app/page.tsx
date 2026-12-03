@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import { toast } from "sonner";
-import { RefreshCcw } from "lucide-react";
+import { Palette, RefreshCcw } from "lucide-react";
+import { RequisitionMockGallery } from "@/components/hrms/requisition-mocks";
 import { Sidebar, type GroupKey, type Screen } from "@/components/hrms/sidebar";
 import { RequisitionForm } from "@/components/hrms/requisition-form";
 import { RequisitionsList } from "@/components/hrms/requisitions-list";
@@ -37,7 +38,7 @@ import { type NewTemplateInput, type OfferTemplate } from "@/lib/hrms/offer-temp
 
 const CURRENT_USER = { name: "Priya Sharma", role: "HR Lead · approvals: HR Team / Finance Team", initials: "PS" };
 
-export default function Home() {
+function HrmsApp() {
   const [data, setData] = React.useState<BootstrapData | null>(null);
   const [loadErr, setLoadErr] = React.useState<string | null>(null);
   const [screen, setScreen] = React.useState<Screen>({ kind: "find" });
@@ -695,4 +696,43 @@ export default function Home() {
       </footer>
     </div>
   );
+}
+
+// ─────────────────────────── design lab (mock screens) ───────────────────────────
+// "/" opens the 5-mock redesign gallery; "/#app" opens the live HRMS workspace.
+// A floating pill inside the workspace switches back to the gallery.
+
+export default function Home() {
+  const [view, setView] = React.useState<"mocks" | "app">("mocks");
+
+  React.useEffect(() => {
+    const sync = () => setView(window.location.hash === "#app" ? "app" : "mocks");
+    sync();
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, []);
+
+  React.useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [view]);
+
+  if (view === "app") {
+    return (
+      <div className="relative">
+        <HrmsApp />
+        <button
+          type="button"
+          onClick={() => {
+            window.location.hash = "";
+          }}
+          className="fixed bottom-5 right-5 z-50 inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2.5 text-[12px] font-extrabold text-slate-700 shadow-lg shadow-slate-900/10 transition hover:border-green-500 hover:text-green-700"
+        >
+          <Palette className="h-4 w-4" aria-hidden />
+          Design Mocks
+        </button>
+      </div>
+    );
+  }
+
+  return <RequisitionMockGallery onOpenApp={() => { window.location.hash = "app"; }} />;
 }
