@@ -19,6 +19,7 @@ export async function resolveAssignedRecruiterId(
 ): Promise<string | null> {
   if (!jobPostingId) return null;
   try {
+    await db.$executeRawUnsafe(`ALTER TABLE "JobApplication" ADD COLUMN IF NOT EXISTS "recruiterId" TEXT`);
     await db.$executeRawUnsafe(`ALTER TABLE "JobPosting" ADD COLUMN IF NOT EXISTS "requisitionId" TEXT`);
     await db.$executeRawUnsafe(`ALTER TABLE "Requisition" ADD COLUMN IF NOT EXISTS "assignedRecruiterId" TEXT`);
     const postingRows = await db.$queryRawUnsafe(

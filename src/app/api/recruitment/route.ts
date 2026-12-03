@@ -131,15 +131,20 @@ export async function GET(request: Request) {
     if (departmentId) where.departmentId = departmentId;
 
     // ─── 2026-12 recruiter ownership scoping ───
+    // Column guards run for EVERY role: the admin view also selects
+    // JobApplication.recruiterId, so an un-synced tenant DB must have the
+    // columns before the Prisma queries below touch them (P2022 guard).
+    try {
+      await db.$executeRawUnsafe(`ALTER TABLE "JobPosting" ADD COLUMN IF NOT EXISTS "requisitionId" TEXT`);
+      await db.$executeRawUnsafe(`ALTER TABLE "JobApplication" ADD COLUMN IF NOT EXISTS "recruiterId" TEXT`);
+      await db.$executeRawUnsafe(`ALTER TABLE "Requisition" ADD COLUMN IF NOT EXISTS "assignedRecruiterId" TEXT`);
+    } catch { /* already exist */ }
     // Recruiters only see postings created from requisitions assigned to them,
     // and only the applications stamped with their user id. HR/Admin keep the
-    // full company view. Column guards keep un-synced tenant DBs alive.
+    // full company view.
     const isRecruiterView = decodedRec.role === 'recruiter' && !!decodedRec.userId;
     if (isRecruiterView) {
       try {
-        await db.$executeRawUnsafe(`ALTER TABLE "JobPosting" ADD COLUMN IF NOT EXISTS "requisitionId" TEXT`);
-        await db.$executeRawUnsafe(`ALTER TABLE "JobApplication" ADD COLUMN IF NOT EXISTS "recruiterId" TEXT`);
-        await db.$executeRawUnsafe(`ALTER TABLE "Requisition" ADD COLUMN IF NOT EXISTS "assignedRecruiterId" TEXT`);
         const myReqs = await db.$queryRawUnsafe(
           `SELECT "id", "jobPostingId" FROM "Requisition" WHERE "assignedRecruiterId" = $1`,
           decodedRec.userId,
