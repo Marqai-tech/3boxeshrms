@@ -553,6 +553,51 @@ export async function GET(request: Request) {
         }
       }
 
+      // ─── 2026-12: intended-role self-heal + loginPending surfacing ───
+      // Recruiters created BEFORE the credentials-role fix deployed have their
+      // login role stuck at 'employee' (the intended role was recorded only in
+      // the EMPLOYEE_ROLE_SET audit entry). Left that way, the ?role= filter
+      // misses them and the Assign-Recruiter dropdown looks EMPTY even though
+      // the recruiters exist. Heal the login role from the audit record, and
+      // also surface employees whose login hasn't been created yet at all
+      // (returned as loginPending: true so the UI can explain the missing
+      // credential instead of silently hiding the person).
+      let loginPendingRows: Array<Record<string, unknown>> = [];
+      if (roleParam && isAuthed) {
+        try {
+          await queryDb.$executeRawUnsafe(
+            `UPDATE "User" u SET "role" = $1, "updatedAt" = NOW()
+              WHERE u."role" <> $1
+                AND EXISTS (
+                  SELECT 1 FROM "Employee" e
+                  WHERE e."userId" = u."id"
+                    AND EXISTS (
+                      SELECT 1 FROM "AuditLog" a
+                      WHERE a."action" = 'EMPLOYEE_ROLE_SET'
+                        AND a."details" LIKE '%Employee ' || e."employeeId" || ' -%'
+                        AND a."details" LIKE '%intended role: ' || $1 || '%'
+                    )
+                )`,
+            roleParam,
+          );
+        } catch { /* old tenant DB without the audit table — ignore */ }
+        try {
+          loginPendingRows = await queryDb.$queryRawUnsafe(
+            `SELECT e."id", e."employeeId", e."firstName", e."lastName", e."email",
+                    e."departmentId", e."designationId", e."companyId", e."status"
+               FROM "Employee" e
+              WHERE e."userId" IS NULL
+                AND EXISTS (
+                  SELECT 1 FROM "AuditLog" a
+                  WHERE a."action" = 'EMPLOYEE_ROLE_SET'
+                    AND a."details" LIKE '%Employee ' || e."employeeId" || ' -%'
+                    AND a."details" LIKE '%intended role: ' || $1 || '%'
+                )`,
+            roleParam,
+          ) as Array<Record<string, unknown>>;
+        } catch { loginPendingRows = []; }
+      }
+
       const [employeesRaw, total] = await Promise.all([
         queryDb.employee.findMany({
           where,
@@ -582,6 +627,22 @@ export async function GET(request: Request) {
         queryDb.employee.count({ where }),
       ]);
       const employees = await attachListPhotoUrls(queryDb, employeesRaw, request.url, getTokenFromHeaders(request));
+      // 2026-12: surface recruiters whose login hasn't been created yet —
+      // the Assign-Recruiter dropdown lists them with loginPending: true so
+      // the UI can tell the HR exactly what's missing instead of hiding them.
+      const pendingCount = roleParam ? loginPendingRows.length : 0;
+      if (pendingCount > 0) {
+        for (const p of loginPendingRows) {
+          employees.push({
+            id: String(p.id), employeeId: String(p.employeeId || ''),
+            firstName: String(p.firstName || ''), lastName: String(p.lastName || ''),
+            email: p.email ? String(p.email) : '',
+            userId: null, departmentId: p.departmentId, designationId: p.designationId,
+            companyId: p.companyId, status: p.status,
+            user: null, loginPending: true,
+          } as any);
+        }
+      }
       // Task 137 — per-employee total experience (EXP column). Computed from
       // the Experience rows carried by the select below; the rows themselves
       // are stripped from the response to keep the payload slim.
@@ -604,15 +665,15 @@ export async function GET(request: Request) {
         stats = { total, active, inactive, newJoiners };
       }
 
-      if (employees.length > 0 || total > 0) {
+      if (employees.length > 0 || total > 0 || pendingCount > 0) {
         return NextResponse.json(
           {
             employees,
             pagination: {
               page,
               limit,
-              total,
-              totalPages: Math.ceil(total / limit),
+              total: total + pendingCount,
+              totalPages: Math.ceil((total + pendingCount) / limit),
             },
             ...(stats ? { stats } : {}),
             dataScope: isAuthed ? scope : 'all',

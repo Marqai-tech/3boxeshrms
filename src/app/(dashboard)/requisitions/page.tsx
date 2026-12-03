@@ -48,7 +48,7 @@ interface ApprovalHistoryEntry {
   user?: { name?: string; email?: string; role?: string } | null;
 }
 
-interface RecruiterOption { id: string; name: string; email: string; userId?: string | null }
+interface RecruiterOption { id: string; name: string; email: string; userId?: string | null; loginPending?: boolean }
 
 const HR_ROLES = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin'];
 const FINANCE_ROLES = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'finance_admin'];
@@ -296,11 +296,15 @@ function RequisitionsInner() {
       if (!res.ok) return;
       const json = await res.json().catch(() => null);
       const rows: any[] = json?.employees || json?.data || [];
+      // loginPending = the recruiter employee exists but has no login yet —
+      // shown in the picker with an explanation (assignment needs their userId
+      // for candidate ownership, which only exists once credentials are made).
       const opts: RecruiterOption[] = rows
-        .filter((e: any) => e?.user?.id)
+        .filter((e: any) => e?.user?.id || e?.loginPending)
         .map((e: any) => ({
-          id: e.user.id,
-          userId: e.user.id,
+          id: e.user?.id || e.id,
+          userId: e.user?.id || null,
+          loginPending: !e.user?.id,
           name: [e.firstName, e.lastName].filter(Boolean).join(' ') || e.email || 'Recruiter',
           email: e.email || e.user?.email || '',
         }));
@@ -1088,15 +1092,22 @@ function RequisitionsInner() {
                   </>
                 ) : isHr ? (
                   showAssignPicker ? (
-                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                      <b>Pick the recruiter who will own this requisition:</b>
-                      <select value={assignPickerId} onChange={(e) => setAssignPickerId(e.target.value)} className="rq-inp" style={{ maxWidth: 320 }}>
-                        <option value="">Select recruiter…</option>
-                        {recruiters.map(rc => <option key={rc.id} value={rc.id}>{rc.name}{rc.email ? ` · ${rc.email}` : ''}</option>)}
-                      </select>
-                      <button className="rq-btn pri sm" disabled={assigning || !assignPickerId} onClick={() => submitAssignRecruiter(r)}>Assign</button>
-                      <button className="rq-btn sm" onClick={() => setShowAssignPicker(false)}>Cancel</button>
-                      {recruiters.length === 0 && <span className="rq-hint2">No recruiters yet — create employees with the Recruiter role under Employees.</span>}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <b>Pick the recruiter who will own this requisition:</b>
+                        <select value={assignPickerId} onChange={(e) => setAssignPickerId(e.target.value)} className="rq-inp" style={{ maxWidth: 360 }}>
+                          <option value="">Select recruiter…</option>
+                          {recruiters.filter(rc => !rc.loginPending).map(rc => <option key={rc.id} value={rc.id}>{rc.name}{rc.email ? ` · ${rc.email}` : ''}</option>)}
+                        </select>
+                        <button className="rq-btn pri sm" disabled={assigning || !assignPickerId} onClick={() => submitAssignRecruiter(r)}>Assign</button>
+                        <button className="rq-btn sm" onClick={() => setShowAssignPicker(false)}>Cancel</button>
+                      </div>
+                      {recruiters.filter(rc => rc.loginPending).length > 0 && (
+                        <span className="rq-hint2">⚠ {recruiters.filter(rc => rc.loginPending).length} recruiter employee(s) exist but have no login yet — create their credentials under <b>Employees → Login Credentials</b>, then reload this page to assign them.</span>
+                      )}
+                      {recruiters.length === 0 && (
+                        <span className="rq-hint2">No recruiters yet — 1) create employees with the <b>Recruiter (Talent Acquisition)</b> role under Employees, 2) generate their <b>Login Credentials</b>, 3) reload this page.</span>
+                      )}
                     </div>
                   ) : (
                     <>No recruiter assigned yet — <b>assign one so they can create the job posting and own every candidate</b> that applies.
