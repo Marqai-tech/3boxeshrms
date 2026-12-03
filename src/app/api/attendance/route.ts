@@ -6,6 +6,7 @@ import { getTokenFromHeaders } from '@/lib/auth';
 import { employeeIdsWithStoredPhoto, employeePhotoApiPath } from '@/lib/profile-photo';
 import { effectiveBreakMinutes, loadAttendanceBreakPolicy } from '@/lib/attendance-break-rules';
 import { loadEmployeeShiftWindows, shiftFullDayHours } from '@/lib/attendance-shift';
+import { resolveAttendanceRulesForEmployee, type ParsedAttendancePolicy } from '@/lib/attendance-policy-resolution';
 import { attendanceDayWindow, canonicalAttendanceDate, dedupeAttendanceRowsByDay, findAttendanceForLocalDay, type AttendanceDayRow } from '@/lib/attendance-day';
 import { attendanceDayKeyOf, dayKeyToIstStart, localDayStartFor, APP_TIMEZONE } from '@/lib/timezone-utils';
 
@@ -299,17 +300,39 @@ export async function POST(request: Request) {
       // for employees in other timezones.
       const shiftWinMap = await loadEmployeeShiftWindows(db as any, [employeeId]);
       const empShift = shiftWinMap.get(employeeId);
-      const lateCutoff = empShift ? empShift.startMinutes + empShift.graceMinutes : 10 * 60;
-      let isLate = false;
+      // Attendance Policy Rules: the employee's scope-resolved, currently
+      // effective wizard policy drives the grace period, the monthly
+      // late-arrival allowance and the half-day threshold. Without a policy
+      // the previous behaviour (shift grace / 10:00 cutoff, allowance 3) is
+      // kept unchanged.
+      let attPolicy: ParsedAttendancePolicy | null = null;
       try {
-        const localMinutes = localTimeStr
+        const resolvedRules = await resolveAttendanceRulesForEmployee(db, employeeId, {
+          shiftId: empShift?.shiftId ?? null,
+          includeScheduled: false,
+        });
+        attPolicy = resolvedRules?.resolved?.phase === 'effective' ? resolvedRules.resolved.policy : null;
+      } catch (policyErr) {
+        console.warn('[attendance checkin] policy resolution failed (non-fatal):', policyErr);
+      }
+      const startMinutes = empShift ? empShift.startMinutes : 10 * 60;
+      const graceMinutes = attPolicy
+        ? attPolicy.graceLate.gracePeriodMinutes
+        : empShift
+          ? empShift.graceMinutes
+          : 0;
+      const lateCutoff = startMinutes + graceMinutes;
+      const allowedLateCount = attPolicy ? attPolicy.graceLate.allowedLateCount : 3;
+      const halfDayIfLateBeyondMinutes = attPolicy ? attPolicy.graceLate.halfDayIfLateBeyondMinutes : null;
+      let isLate = false;
+      let localMinutes = 0;
+      try {
+        localMinutes = localTimeStr
           ? (() => { const [h, m] = localTimeStr.split(':').map(Number); return h * 60 + m; })()
           : now.getHours() * 60 + now.getMinutes();
         isLate = localMinutes > lateCutoff;
       } catch {
-        const localMinutes = localTimeStr
-          ? (() => { const [h, m] = localTimeStr.split(':').map(Number); return h * 60 + m; })()
-          : now.getHours() * 60 + now.getMinutes();
+        localMinutes = now.getHours() * 60 + now.getMinutes();
         isLate = localMinutes > lateCutoff;
       }
 
@@ -338,7 +361,13 @@ export async function POST(request: Request) {
           const minute = Number(parts.find(part => part.type === 'minute')?.value || 0);
           return hour * 60 + minute > lateCutoff;
         }).length;
-        if (priorLateCount >= 3) checkInStatus = 'half_day';
+        // policy step 3: an arrival later than shift start + the half-day
+        // threshold is a half day immediately, before the allowance check
+        const beyondHalfDayThreshold = halfDayIfLateBeyondMinutes !== null
+          && localMinutes - startMinutes > halfDayIfLateBeyondMinutes;
+        if (beyondHalfDayThreshold || priorLateCount >= allowedLateCount) {
+          checkInStatus = 'half_day';
+        }
       }
 
       const attendance = existingRecordToday

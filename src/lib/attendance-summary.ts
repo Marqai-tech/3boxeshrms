@@ -59,6 +59,13 @@
 
 import { resolveTimezone } from '@/lib/timezone-utils';
 import { getWeekendDays } from '@/lib/working-days';
+import { resolveAttendanceRulesForEmployee } from '@/lib/attendance-policy-resolution';
+import { loadEmployeeShiftWindows } from '@/lib/attendance-shift';
+
+/* wizard day names (Monday..Sunday) → JS getDay() numbers */
+const DAY_NAME_TO_DOW: Record<string, number> = {
+  Sunday: 0, Monday: 1, Tuesday: 2, Wednesday: 3, Thursday: 4, Friday: 5, Saturday: 6,
+};
 import { withSchemaSync } from '@/lib/schema-sync';
 
 /** Status strings used by the Attendance model. */
@@ -387,7 +394,27 @@ export async function computeMyAttendanceSummary(
   const endDayStr = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(endDay).padStart(2, '0')}`;
 
   // 4. Resolve weekly-offs from Setting table (company override > tenant-wide > default Sat+Sun)
-  const weekendDow = await getWeekendDays(db, tenantId || undefined, companyId || undefined);
+  let weekendDow = await getWeekendDays(db, tenantId || undefined, companyId || undefined);
+  // 4b. Attendance Policy Rules: when the tenant admin's wizard policy (scope-
+  // matched, currently effective) configures weekly off days (step 6), those
+  // days override the tenant-wide weekend for THIS employee — rotational
+  // week-offs work per employee. The policy's half-day threshold (step 4)
+  // also replaces the fixed 4.5h rule below.
+  let halfDayWorkHours = HALF_DAY_WORK_HOURS;
+  try {
+    const shiftMap = await loadEmployeeShiftWindows(db as never, [employeeId]);
+    const resolved = await resolveAttendanceRulesForEmployee(db, employeeId, {
+      shiftId: shiftMap.get(employeeId)?.shiftId ?? null,
+      includeScheduled: false,
+    });
+    const policy = resolved?.resolved?.phase === 'effective' ? resolved.resolved.policy : null;
+    if (policy) {
+      weekendDow = policy.weekend.offDays
+        .map((d) => DAY_NAME_TO_DOW[d])
+        .filter((n) => Number.isInteger(n));
+      halfDayWorkHours = Math.max(0, policy.workingHours.halfDayMinutes / 60);
+    }
+  } catch { /* policy resolution failed — keep the tenant-wide weekend */ }
 
   // 5. Fetch company holidays for the period (local-tz-aware)
   const { set: holidaySet } = await fetchCompanyHolidays(db, startDayStr, endDayStr, companyId, tz);
@@ -448,7 +475,7 @@ export async function computeMyAttendanceSummary(
       (attendance.status === 'present' || attendance.status === 'late') &&
       typeof attendance.workHours === 'number' &&
       attendance.workHours > 0 &&
-      attendance.workHours <= HALF_DAY_WORK_HOURS;
+      attendance.workHours <= halfDayWorkHours;
     const status = isShortCompletedDay ? 'half_day' : attendance.status;
     if (isOnLeave(status)) {
       onLeave += 1;

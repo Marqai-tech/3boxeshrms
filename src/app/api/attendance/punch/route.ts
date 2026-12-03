@@ -7,6 +7,7 @@ import { safeAuditLog } from '@/lib/audit-safe';
 import { sendEmail } from '@/lib/email';
 import { attendanceLocalMinutes, effectiveBreakMinutes, loadAttendanceBreakPolicy } from '@/lib/attendance-break-rules';
 import { loadEmployeeShiftWindows, shiftFullDayHours } from '@/lib/attendance-shift';
+import { resolveAttendanceRulesForEmployee, type ParsedAttendancePolicy } from '@/lib/attendance-policy-resolution';
 import { detectAndAlertSuspiciousPunch } from '@/lib/suspicious-punch';
 import { ensureEmployeeRemoteColumns } from '@/lib/employee-remote-columns';
 import { canonicalAttendanceDate, findAttendanceForLocalDay } from '@/lib/attendance-day';
@@ -477,6 +478,20 @@ export async function POST(request: NextRequest) {
     // MARQ004 on 11:00–17:00) — null for employees without an assignment,
     // who keep the tenant-wide 10:00 late cutoff / 18:30 finalize rules.
     const empShift = (await loadEmployeeShiftWindows(db as any, [employeeId])).get(employeeId);
+    // Attendance Policy Rules: resolve the 8-step wizard policy that applies to
+    // THIS employee (scope-matched, currently effective). Its configured grace
+    // / late-mark allowance / half-day + OT thresholds drive the rules below;
+    // without a policy the previous behaviour is kept unchanged.
+    let attPolicy: ParsedAttendancePolicy | null = null;
+    try {
+      const res = await resolveAttendanceRulesForEmployee(db, employeeId, {
+        shiftId: empShift?.shiftId ?? null,
+        includeScheduled: false, // behaviour only follows EFFECTIVE policies
+      });
+      attPolicy = res?.resolved && res.resolved.phase === 'effective' ? res.resolved.policy : null;
+    } catch (policyErr) {
+      console.warn('[punch] attendance policy resolution failed (non-fatal):', policyErr);
+    }
     if (geofenceAuditNote) {
       attUpdate.notes = existingBeforeRules?.notes
         ? `${existingBeforeRules.notes} ${geofenceAuditNote}`
@@ -490,17 +505,40 @@ export async function POST(request: NextRequest) {
       attUpdate.checkInGpsLabel = gpsLabel;
       attUpdate.location = gpsLabel || (gpsLat != null ? `${gpsLat.toFixed(6)},${gpsLng!.toFixed(6)}` : null);
       // Task 133: late cutoff = employee shift start + grace when a shift is
-      // assigned; tenant default 10:00 otherwise.
-      const graceCutoff = empShift ? empShift.startMinutes + empShift.graceMinutes : 10 * 60;
+      // assigned; tenant default 10:00 otherwise. When an Attendance Policy
+      // Rules version applies to this employee, the POLICY's grace period
+      // (step 3) drives the cutoff — the tenant admin's configured rule wins
+      // over the Shift row's own graceTime.
+      const startMinutes = empShift ? empShift.startMinutes : 10 * 60;
+      const graceMinutes = attPolicy
+        ? attPolicy.graceLate.gracePeriodMinutes
+        : empShift
+          ? empShift.graceMinutes
+          : 0;
+      const graceCutoff = startMinutes + graceMinutes;
       const late = localMinutes !== null && localMinutes > graceCutoff;
+      // Policy step 3: monthly late-arrival allowance before the half-day
+      // penalty (wizard default 4; legacy behaviour kept 3 without a policy).
+      const allowedLateCount = attPolicy ? attPolicy.graceLate.allowedLateCount : 3;
+      // Policy step 3: a single arrival later than shift start + the
+      // half-day threshold is a half day immediately.
+      const beyondHalfDayThreshold = attPolicy
+        && late
+        && localMinutes !== null
+        && localMinutes - startMinutes > attPolicy.graceLate.halfDayIfLateBeyondMinutes;
       let monthlyLateCount = 0;
       if (late) {
         const monthStart = dayKeyToIstStart(`${date.slice(0, 7)}-01`);
         const nextMonthStart = dayKeyToIstStart(attendanceDayKeyOf(new Date(monthStart.getTime() + 31 * 24 * 60 * 60 * 1000)).slice(0, 7) + '-01');
         monthlyLateCount = await db.attendance.count({ where: { employeeId, date: { gte: monthStart, lt: nextMonthStart }, status: 'late' } }).catch(() => 0);
       }
-      attUpdate.status = late && monthlyLateCount >= 3 ? 'half_day' : late ? 'late' : 'present';
-      if (late && monthlyLateCount >= 3) attUpdate.notes = 'Fourth late arrival this month: attendance automatically marked Half-Day.';
+      const halfDayOnLate = late && (beyondHalfDayThreshold || monthlyLateCount >= allowedLateCount);
+      attUpdate.status = halfDayOnLate ? 'half_day' : late ? 'late' : 'present';
+      if (halfDayOnLate) {
+        attUpdate.notes = beyondHalfDayThreshold
+          ? 'Late arrival beyond the policy half-day threshold: attendance automatically marked Half-Day.'
+          : `Monthly late-arrival allowance (${allowedLateCount}) exceeded: attendance automatically marked Half-Day.`;
+      }
     } else if (action === 'checkout') {
       attUpdate.checkOut = timestamp;
       attUpdate.checkOutGpsLat = gpsLat;
@@ -560,12 +598,19 @@ export async function POST(request: NextRequest) {
         const breakMinutes = effectiveBreakMinutes(refreshed.breakIn, refreshed.breakOut, refreshed.checkIn, refreshed.checkOut, breakPolicy);
         const workMinutes = Math.max(0, spanMinutes - breakMinutes);
         const workHours = Math.round((workMinutes / 60) * 100) / 100;
-        // OT: anything over 480 min (8h) — simple default; the Shift's
-        // otThresholdMinutes would override when the shift is linked.
-        const otMinutes = Math.max(0, workMinutes - 480);
+        // OT: the policy's daily OT threshold (wizard step 5) drives the
+        // cutoff; the flat 480 min (8h) default is kept without a policy.
+        const otThresholdMinutes = attPolicy ? attPolicy.overtime.dailyThresholdMinutes : 480;
+        const otMinutes = Math.max(0, workMinutes - otThresholdMinutes);
         const overtime = Math.round((otMinutes / 60) * 100) / 100;
         const preservedHalfDay = attendance.status === 'half_day';
-        const fullDayHours = empShift ? shiftFullDayHours(empShift) : 8;
+        // Full-day minimum: the policy's working-hours rule (wizard step 4)
+        // when one applies; otherwise the shift-scaled / flat 8h rule.
+        const fullDayHours = attPolicy
+          ? attPolicy.workingHours.minFullDayMinutes / 60
+          : empShift
+            ? shiftFullDayHours(empShift)
+            : 8;
         await db.attendance.update({
           where: { id: attendance.id },
           data: {
@@ -615,7 +660,7 @@ export async function POST(request: NextRequest) {
             await sendEmail({
               to: emailRecipients,
               subject: `Attendance action required: half-day on ${date}`,
-              html: `<p>Attendance for ${date} has been marked half-day for ${employee.firstName} ${employee.lastName}.</p><p>This may be due to the fourth late arrival of the month or production time below eight hours. Please submit regularization for HR approval.</p>`,
+              html: `<p>Attendance for ${date} has been marked half-day for ${employee.firstName} ${employee.lastName}.</p><p>This may be due to exceeding the monthly late-arrival allowance or production time below the required full-day hours. Please submit regularization for HR approval.</p>`,
             });
           }
         } catch (notificationError) {

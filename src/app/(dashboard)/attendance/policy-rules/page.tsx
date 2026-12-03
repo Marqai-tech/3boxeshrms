@@ -37,6 +37,7 @@ import {
   nextVersion,
   buildSavePayload,
   summarizeForReview,
+  SCOPE_ALL,
   type PolicyDraft,
 } from '@/lib/attendance-policy-wizard/model';
 import {
@@ -55,9 +56,9 @@ import {
 const ADMIN_ROLES = ['super_admin', 'tenant_admin', 'admin'];
 
 const EMPTY_SCOPE: ScopeOptions = {
-  locations: [{ value: '', label: 'All locations' }],
-  departments: [{ value: '', label: 'All departments' }],
-  shifts: [{ value: '', label: 'All shifts' }],
+  locations: [{ value: SCOPE_ALL, label: 'All locations' }],
+  departments: [{ value: SCOPE_ALL, label: 'All departments' }],
+  shifts: [{ value: SCOPE_ALL, label: 'All shifts' }],
   employees: [{ value: '', label: 'None — apply to the scope above' }],
 };
 
@@ -168,15 +169,15 @@ export default function AttendancePolicyRulesPage() {
     ]);
     setScope({
       locations: [
-        { value: '', label: 'All locations' },
+        { value: SCOPE_ALL, label: 'All locations' },
         ...(branches?.data ?? []).map((b) => ({ value: b.id, label: b.name })),
       ],
       departments: [
-        { value: '', label: 'All departments' },
+        { value: SCOPE_ALL, label: 'All departments' },
         ...(departments?.data ?? []).map((d) => ({ value: d.id, label: d.name })),
       ],
       shifts: [
-        { value: '', label: 'All shifts' },
+        { value: SCOPE_ALL, label: 'All shifts' },
         ...(shifts?.data ?? []).map((s) => ({ value: s.id, label: s.name ?? 'Shift' })),
       ],
       employees: [

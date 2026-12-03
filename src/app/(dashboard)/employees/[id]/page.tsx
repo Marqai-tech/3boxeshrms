@@ -66,7 +66,19 @@ function EmployeePoliciesTab({ employeeId }: { employeeId: string }) {
   const isAdmin = user?.role === 'super_admin' || user?.role === 'tenant_admin' || user?.role === 'ceo' || user?.role === 'admin' || user?.role === 'hr_admin';
   const [policies, setPolicies] = useState<{ leave?: Record<string, unknown>; attendance?: Record<string, unknown>; travel?: Record<string, unknown>; salaryStructure?: Record<string, unknown>; leavePolicyId?: string | null; leavePolicyIds?: string | null; attendancePolicyId?: string | null; travelPolicyId?: string | null; salaryStructureId?: string | null } | null>(null);
   const [leavePolicies, setLeavePolicies] = useState<Array<{ id: string; title: string; version: string; effectiveDate?: string | null; leaveTypeIds?: string | null }>>([]);
-  const [attendancePolicies, setAttendancePolicies] = useState<Array<{ id: string; title: string; version: string; effectiveDate?: string | null }>>([]);
+  // Attendance Policy Rules — the 8-step wizard's configured policy versions,
+  // resolved for THIS employee from the tenant admin's scope/assignment rules.
+  const [attRules, setAttRules] = useState<{
+    resolved: {
+      id: string; policyCode: string; version: string; name: string; policyStatus: string;
+      effectiveFrom: string | null; effectiveTo: string | null; phase: 'effective' | 'scheduled';
+    } | null;
+    source: 'scope' | 'exception' | 'manual' | null;
+    options: Array<{
+      id: string; policyCode: string; version: string; name: string; policyStatus: string;
+      effectiveFrom: string | null; effectiveTo: string | null; matched: boolean;
+    }>;
+  } | null>(null);
   const [travelPolicies, setTravelPolicies] = useState<Array<{ id: string; title: string; version: string; effectiveDate?: string | null }>>([]);
   const [salaryStructures, setSalaryStructures] = useState<Array<{ id: string; name: string }>>([]);
   const [saving, setSaving] = useState<string | null>(null);
@@ -77,20 +89,24 @@ function EmployeePoliciesTab({ employeeId }: { employeeId: string }) {
     const sqBase = scopeQuery();
     const sq = sqBase ? `${sqBase}&` : '';
     try {
-      const [polRes, lpRes, apRes, tpRes, ssRes, cpRes] = await Promise.allSettled([
+      const [polRes, lpRes, tpRes, ssRes, cpRes] = await Promise.allSettled([
         fetch(`/api/employees/${employeeId}/policies?${sq}`, { headers: getAuthHeaders() }),
         // BUG FIX: usable=1 excludes inactive and future-dated policies from
         // the employee policy dropdowns.
         fetch(`/api/policies?${sq}category=leave&usable=1`, { headers: getAuthHeaders() }),
-        fetch(`/api/policies?${sq}category=attendance&usable=1`, { headers: getAuthHeaders() }),
         fetch(`/api/policies?${sq}category=travel&usable=1`, { headers: getAuthHeaders() }),
         fetch(`/api/salary-structures?${sq}`, { headers: getAuthHeaders() }),
         // Task 137 — every ACTIVE company policy document (with its file)
         fetch(`/api/policies?${sq}status=active&includeFile=1&limit=100`, { headers: getAuthHeaders() }),
       ]);
-      if (polRes.status === 'fulfilled' && polRes.value.ok) { const d = await polRes.value.json(); setPolicies(d.data); }
+      if (polRes.status === 'fulfilled' && polRes.value.ok) {
+        const d = await polRes.value.json();
+        setPolicies(d.data);
+        // Attendance Policy Rules come from the SAME response — the resolved
+        // wizard policy for this employee (scope-mapped) + the option list.
+        setAttRules(d.data?.attendanceRules ?? null);
+      }
       if (lpRes.status === 'fulfilled' && lpRes.value.ok) { const d = await lpRes.value.json(); setLeavePolicies((d.policies || d.data || [])); }
-      if (apRes.status === 'fulfilled' && apRes.value.ok) { const d = await apRes.value.json(); setAttendancePolicies((d.policies || d.data || [])); }
       if (tpRes.status === 'fulfilled' && tpRes.value.ok) { const d = await tpRes.value.json(); setTravelPolicies((d.policies || d.data || [])); }
       if (ssRes.status === 'fulfilled' && ssRes.value.ok) { const d = await ssRes.value.json(); setSalaryStructures((d.salaryStructures || d.data || [])); }
       if (cpRes.status === 'fulfilled' && cpRes.value.ok) {
@@ -254,7 +270,54 @@ function EmployeePoliciesTab({ employeeId }: { employeeId: string }) {
             );
           })()}
         </div>
-        {policyDropdown('Attendance Policy', 'attendancePolicyId', attendancePolicies, policies?.attendancePolicyId, <FiClock className="w-4 h-4 text-emerald-500" />)}
+        {/* Attendance Policy — the 8-step Attendance Policy Rules wizard's
+            configured versions, dynamically resolved for this employee from
+            the tenant admin's scope + assignment settings. */}
+        <div className="thb-card p-5">
+          <h4 className="text-sm font-semibold text-thb-text-primary mb-3 flex items-center gap-2">
+            <FiClock className="w-4 h-4 text-emerald-500" />Attendance Policy
+          </h4>
+          <select
+            value={attRules?.resolved?.id || ''}
+            onChange={e => handleSave('attendancePolicyId', e.target.value || null)}
+            disabled={!isAdmin || saving === 'attendancePolicyId'}
+            className="w-full px-3 py-2 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-green-500/20 disabled:opacity-50"
+          >
+            <option value="">— Not Assigned —</option>
+            {(attRules?.options ?? []).map(o => (
+              <option key={o.id} value={o.id}>
+                {o.name} ({o.policyCode} · {o.version})
+              </option>
+            ))}
+          </select>
+          {attRules?.resolved && (() => {
+            const r = attRules.resolved;
+            const fmt = (s: string | null) => s ? new Date(s).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+            const sourceNote =
+              attRules.source === 'manual' ? 'Manually assigned by an admin' :
+              attRules.source === 'exception' ? 'Assigned via the employee exception in the policy scope' :
+              'Auto-assigned by the policy scope rules (Attendance Policy Rules)';
+            return (
+              <div className="mt-3 p-3 rounded-lg bg-slate-50 border border-thb-border text-xs text-thb-text-secondary space-y-1">
+                <p><span className="font-medium">Policy:</span> {r.name} ({r.policyCode})</p>
+                <p><span className="font-medium">Version:</span> {r.version}</p>
+                <p>
+                  <span className="font-medium">Effective:</span> {fmt(r.effectiveFrom)} → {r.effectiveTo ? fmt(r.effectiveTo) : 'Open'}
+                  {r.phase === 'scheduled' && (
+                    <span className="ml-2 inline-flex px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-semibold">Scheduled</span>
+                  )}
+                </p>
+                <p><span className="font-medium">Assignment:</span> {sourceNote}</p>
+              </div>
+            );
+          })()}
+          {attRules && !attRules.resolved && (attRules.options?.length ?? 0) > 0 && (
+            <p className="mt-3 text-xs text-thb-text-muted">
+              No attendance policy scope covers this employee yet. An admin can assign one manually above.
+            </p>
+          )}
+          {saving === 'attendancePolicyId' && <p className="text-xs text-green-500 mt-2">Saving...</p>}
+        </div>
         {policyDropdown('Travel Policy', 'travelPolicyId', travelPolicies, policies?.travelPolicyId, <FiBriefcase className="w-4 h-4 text-amber-500" />)}
         <div className="thb-card p-5">
           <h4 className="text-sm font-semibold text-thb-text-primary mb-3 flex items-center gap-2"><FiDollarSign className="w-4 h-4 text-emerald-500" />Salary Structure</h4>

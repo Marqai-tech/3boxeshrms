@@ -38,6 +38,25 @@ export const WEEK_DAYS = [
   "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
 ] as const;
 
+/* ─── All-option wildcards ───
+ * Every scope dropdown's first entry is an "All …" option (All branches,
+ * All types, All shifts, …). Historically those options carried the value ''
+ * which the mandatory-field validation treats as "nothing selected" — so a
+ * user who picked "All shifts" was stuck with a disabled Next button.
+ * Now the id-space options (Branch/Location, Department, Shift) use the
+ * SCOPE_ALL sentinel as their value; the label-space options (Employment
+ * type "All types", Grade "All grades") keep their label as the value.
+ * isScopeWildcard() recognises every spelling, including legacy rows saved
+ * with '' / null, so resolution treats them all as "applies to everyone". */
+export const SCOPE_ALL = "all";
+
+export function isScopeWildcard(v: unknown): boolean {
+  if (v === null || v === undefined) return true;
+  const s = String(v).trim().toLowerCase();
+  if (!s) return true;
+  return s === SCOPE_ALL || /^all (types|grades|branches|locations|departments|shifts|employees)$/.test(s);
+}
+
 export interface PolicyDraft {
   /* step 1 — Policy Information */
   policyCode: string;
@@ -226,11 +245,13 @@ export function createDefaultPolicyDraft(): PolicyDraft {
 
     scope: {
       companyId: "",
-      locationId: "",
-      employmentType: "",
-      departmentId: "",
-      gradeCategory: "",
-      shiftId: "",
+      // start with the "All …" options selected — they are valid selections
+      // for the mandatory checks and mean "applies to everyone in the list"
+      locationId: SCOPE_ALL,
+      employmentType: "All types",
+      departmentId: SCOPE_ALL,
+      gradeCategory: "All grades",
+      shiftId: SCOPE_ALL,
       employeeExceptionId: "",
       branchRequired: false,
       departmentRequired: false,
@@ -585,10 +606,11 @@ export interface ReviewSection { title: string; fields: ReviewRow[] }
 const onOff = (b: boolean): string => (b ? "On" : "Off");
 
 export function summarizeForReview(d: PolicyDraft): ReviewSection[] {
-  const scopeAll = (v: string, allLabel: string): string => (v && v.trim() ? v : allLabel);
+  const scopeAll = (v: string, allLabel: string): string =>
+    isScopeWildcard(v) ? allLabel : v;
   const scopeRow = (v: string, required: boolean, allLabel: string): string => {
-    if (v && v.trim()) return v + (required ? " (applied in rule validation)" : "");
-    return required ? "—" : allLabel;
+    if (isScopeWildcard(v)) return allLabel;
+    return required ? v + " (applied in rule validation)" : v;
   };
   return [
     {
@@ -608,10 +630,10 @@ export function summarizeForReview(d: PolicyDraft): ReviewSection[] {
       title: "Policy applicability",
       fields: [
         { label: "Branch/Location", value: scopeRow(d.scope.locationId, d.scope.branchRequired, "All branches") },
-        { label: "Employment type", value: scopeAll(d.scope.employmentType, "—") },
+        { label: "Employment type", value: scopeAll(d.scope.employmentType, "All types") },
         { label: "Department", value: scopeRow(d.scope.departmentId, d.scope.departmentRequired, "All departments") },
         { label: "Grade", value: scopeRow(d.scope.gradeCategory, d.scope.gradeRequired, "All grades") },
-        { label: "Shift", value: scopeAll(d.scope.shiftId, "—") },
+        { label: "Shift", value: scopeAll(d.scope.shiftId, "All shifts") },
         { label: "Employee exception", value: scopeAll(d.scope.employeeExceptionId, "None — apply to the scope above") },
       ],
     },
@@ -724,12 +746,14 @@ export function draftFromSaved(row: Record<string, unknown>): PolicyDraft {
 
   const scope = (row.scope ?? {}) as Record<string, unknown>;
   d.scope.companyId = str(scope.companyId);
-  d.scope.locationId = str(scope.locationId);
-  d.scope.employmentType = str(scope.employmentType);
-  d.scope.departmentId = str(scope.departmentId);
-  d.scope.gradeCategory = str(scope.gradeCategory);
-  d.scope.shiftId = str(scope.shiftId);
-  d.scope.employeeExceptionId = str(scope.employeeExceptionId);
+  // legacy rows saved '' / null for an "All …" selection are normalised to the
+  // current default selections so editing an old version shows them selected
+  d.scope.locationId = str(scope.locationId) || SCOPE_ALL;
+  d.scope.employmentType = str(scope.employmentType) || "All types";
+  d.scope.departmentId = str(scope.departmentId) || SCOPE_ALL;
+  d.scope.gradeCategory = str(scope.gradeCategory) || "All grades";
+  d.scope.shiftId = str(scope.shiftId) || SCOPE_ALL;
+  d.scope.employeeExceptionId = str(scope.employeeExceptionId); // '' = None
   d.scope.branchRequired = scope.branchRequired === true;
   d.scope.departmentRequired = scope.departmentRequired === true;
   d.scope.gradeRequired = scope.gradeRequired === true;

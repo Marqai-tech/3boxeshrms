@@ -1,6 +1,8 @@
 import { getTokenFromHeaders, verifyToken } from '@/lib/auth';
 import { NextRequest } from 'next/server';
 import { getDb, getPlatformDb } from '@/lib/tenant-db';
+import { resolveAttendanceRulesForEmployee } from '@/lib/attendance-policy-resolution';
+import { loadEmployeeShiftWindows } from '@/lib/attendance-shift';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -74,6 +76,60 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       leavePolicyOptions = leavePolicies.map(p => ({ ...p, leaveTypeIds: ltMap.get(p.id) || null }));
     } catch {}
 
+    // Attendance Policy Rules (wizard versions) — resolve which configured
+    // policy applies to THIS employee dynamically: the tenant admin's scope
+    // settings (All/branch/department/type/grade/shift/employee exception)
+    // decide the match; a manual admin override on attendancePolicyId wins;
+    // a stale manual id falls back to the scope. The employee's roster shift
+    // for today is used for the Shift scope dimension.
+    let attendanceRules: {
+      resolved: {
+        id: string; policyCode: string; version: string; name: string;
+        policyStatus: string; effectiveFrom: string | null; effectiveTo: string | null;
+        phase: 'effective' | 'scheduled';
+      } | null;
+      source: string | null;
+      options: Array<{
+        id: string; policyCode: string; version: string; name: string;
+        policyStatus: string; effectiveFrom: string | null; effectiveTo: string | null;
+        matched: boolean;
+      }>;
+    } | null = null;
+    try {
+      const shiftMap = await loadEmployeeShiftWindows(db as never, [id]);
+      const att = await resolveAttendanceRulesForEmployee(db, id, {
+        shiftId: shiftMap.get(id)?.shiftId ?? null,
+        includeScheduled: true,
+      });
+      if (att) {
+        attendanceRules = {
+          resolved: att.resolved ? {
+            id: att.resolved.policy.id,
+            policyCode: att.resolved.policy.policyCode,
+            version: att.resolved.policy.version,
+            name: att.resolved.policy.name,
+            policyStatus: att.resolved.policy.policyStatus,
+            effectiveFrom: att.resolved.policy.effectiveFrom,
+            effectiveTo: att.resolved.policy.effectiveTo,
+            phase: att.resolved.phase,
+          } : null,
+          source: att.source,
+          options: att.options.map(o => ({
+            id: o.policy.id,
+            policyCode: o.policy.policyCode,
+            version: o.policy.version,
+            name: o.policy.name,
+            policyStatus: o.policy.policyStatus,
+            effectiveFrom: o.policy.effectiveFrom,
+            effectiveTo: o.policy.effectiveTo,
+            matched: o.matched,
+          })),
+        };
+      }
+    } catch (err) {
+      console.warn('[emp policies GET] attendance rules resolution failed (non-fatal):', err);
+    }
+
     return Response.json({
       data: {
         employee: {
@@ -93,6 +149,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
           travelPolicies,
           salaryStructures,
         },
+        attendanceRules,
         mapped: {
           leavePolicy: mappedLeavePolicy,
           attendancePolicy: mappedAttendancePolicy,

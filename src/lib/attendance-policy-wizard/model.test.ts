@@ -36,6 +36,8 @@ import {
   buildSavePayload,
   summarizeForReview,
   draftFromSaved,
+  SCOPE_ALL,
+  isScopeWildcard,
 } from "./model.ts";
 
 /* ─── step inventory: the 8-step wizard ─── */
@@ -112,17 +114,30 @@ test("step 1 validation: name/effectiveFrom required, date order enforced", () =
 });
 
 /* ─── change 2: Policy applicability ─── */
-test("step 2 defaults: required-toggles off; employment type + shift start unselected", () => {
+test("step 2 defaults: wildcard selections start valid (All-option fix)", () => {
   const d = createDefaultPolicyDraft();
   assert.equal(d.scope.branchRequired, false);
   assert.equal(d.scope.departmentRequired, false);
   assert.equal(d.scope.gradeRequired, false);
-  assert.equal(d.scope.employmentType, "");
-  assert.equal(d.scope.shiftId, "");
+  // The "All …" first options are genuine selections, not empty placeholders:
+  // the draft starts with them selected so validation sees a real value.
+  assert.equal(d.scope.employmentType, "All types");
+  assert.equal(d.scope.shiftId, SCOPE_ALL);
+  assert.equal(d.scope.locationId, SCOPE_ALL);
+  assert.equal(d.scope.departmentId, SCOPE_ALL);
+  assert.equal(d.scope.gradeCategory, "All grades");
 });
 
-test("step 2 validation: employment type and shift are mandatory (change 2)", () => {
+test("step 2 defaults validate OK — selecting an All option satisfies the mandatory fields", () => {
   const d = createDefaultPolicyDraft();
+  const r = validateStep("applicability", d);
+  assert.equal(r.ok, true, "wildcard selections are valid selections (All-option fix)");
+});
+
+test("step 2 validation: employment type and shift are still mandatory when cleared", () => {
+  const d = createDefaultPolicyDraft();
+  d.scope.employmentType = "";
+  d.scope.shiftId = "";
   const r = validateStep("applicability", d);
   assert.equal(r.ok, false);
   assert.ok(r.errors.employmentType, "employmentType required");
@@ -136,48 +151,123 @@ test("step 2 validation: employment type and shift are mandatory (change 2)", ()
 test("step 2 validation: companyId is NOT required anymore (change 2)", () => {
   const d = createDefaultPolicyDraft();
   d.scope.employmentType = "All types";
-  d.scope.shiftId = "s1";
+  d.scope.shiftId = SCOPE_ALL;
   const r = validateStep("applicability", d);
   assert.equal(r.ok, true);
   assert.ok(!r.errors.companyId, "companyId must not be validated");
 });
 
-test("step 2 validation: toggle ON makes Branch/Location, Department, Grade mandatory", () => {
+test("step 2 validation: toggle ON + the All option selected is a valid mandatory value (All-option fix)", () => {
   const d = createDefaultPolicyDraft();
-  d.scope.employmentType = "Full-time";
-  d.scope.shiftId = "s1";
-
+  // every wildcard dimension passes validation while its toggle is ON
   d.scope.branchRequired = true;
+  d.scope.departmentRequired = true;
+  d.scope.gradeRequired = true;
+  assert.equal(validateStep("applicability", d).ok, true, "All selected = mandatory satisfied");
+
+  // but a genuinely cleared field still fails
+  d.scope.locationId = "";
   let r = validateStep("applicability", d);
-  assert.equal(r.ok, false);
   assert.ok(r.errors.locationId, "branch required when toggle on");
 
   d.scope.locationId = "br_1";
   r = validateStep("applicability", d);
   assert.equal(r.ok, true);
-
-  d.scope.departmentRequired = true;
-  r = validateStep("applicability", d);
-  assert.ok(r.errors.departmentId, "department required when toggle on");
-
-  d.scope.departmentId = "dep_1";
-  d.scope.gradeRequired = true;
-  r = validateStep("applicability", d);
-  assert.ok(r.errors.gradeCategory, "grade required when toggle on");
-
-  d.scope.gradeCategory = "Worker";
-  assert.equal(validateStep("applicability", d).ok, true);
 });
 
 test("step 2 validation: toggle OFF leaves the field optional even when empty", () => {
   const d = createDefaultPolicyDraft();
   d.scope.employmentType = "All types";
-  d.scope.shiftId = "s1";
+  d.scope.shiftId = SCOPE_ALL;
   d.scope.locationId = "";
   d.scope.departmentId = "";
   d.scope.gradeCategory = "";
   const r = validateStep("applicability", d);
   assert.equal(r.ok, true);
+});
+
+/* ─── All-option wildcards (scope sentinel) ─── */
+test("isScopeWildcard recognises every 'All …' spelling incl. the sentinel", () => {
+  assert.ok(isScopeWildcard(SCOPE_ALL));
+  assert.ok(isScopeWildcard(""));
+  assert.ok(isScopeWildcard(null));
+  assert.ok(isScopeWildcard(undefined));
+  assert.ok(isScopeWildcard("All types"));
+  assert.ok(isScopeWildcard("all grades"));
+  assert.ok(isScopeWildcard("ALL BRANCHES"));
+  assert.ok(isScopeWildcard("All locations"));
+  assert.ok(isScopeWildcard("All departments"));
+  assert.ok(isScopeWildcard("All shifts"));
+  assert.ok(!isScopeWildcard("Worker"));
+  assert.ok(!isScopeWildcard("Full-time"));
+  assert.ok(!isScopeWildcard("br_1"));
+  assert.ok(!isScopeWildcard("shift_1"));
+});
+
+test("buildSavePayload stores the All sentinel (never null) for wildcard scope dims", () => {
+  const d = createDefaultPolicyDraft();
+  d.name = "P";
+  d.effectiveFrom = "2026-12-01";
+  const p = buildSavePayload(d);
+  assert.equal(p.scope.shiftId, SCOPE_ALL);
+  assert.equal(p.scope.locationId, SCOPE_ALL);
+  assert.equal(p.scope.departmentId, SCOPE_ALL);
+  assert.equal(p.scope.employmentType, "All types");
+  assert.equal(p.scope.gradeCategory, "All grades");
+});
+
+test("review summary renders wildcard selections with their All labels", () => {
+  const d = createDefaultPolicyDraft();
+  const sec = summarizeForReview(d).find((s) => s.title === "Policy applicability");
+  assert.ok(sec);
+  const row = (l: string) => sec!.fields.find((f) => f.label === l)!.value;
+  assert.equal(row("Branch/Location"), "All branches");
+  assert.equal(row("Employment type"), "All types");
+  assert.equal(row("Department"), "All departments");
+  assert.equal(row("Grade"), "All grades");
+  assert.equal(row("Shift"), "All shifts");
+  // a specific branch with the toggle ON keeps the applied-suffix
+  d.scope.branchRequired = true;
+  d.scope.locationId = "Hyderabad Branch";
+  const sec2 = summarizeForReview(d).find((s) => s.title === "Policy applicability")!;
+  assert.equal(
+    sec2.fields.find((f) => f.label === "Branch/Location")!.value,
+    "Hyderabad Branch (applied in rule validation)",
+  );
+});
+
+test("draftFromSaved normalises legacy empty scope values to the All selections", () => {
+  const d = draftFromSaved({
+    policyCode: "APR-001",
+    version: "v1",
+    name: "P",
+    scope: {
+      locationId: null,
+      employmentType: "",
+      departmentId: null,
+      gradeCategory: "",
+      shiftId: null,
+      employeeExceptionId: null,
+    },
+  });
+  assert.equal(d.scope.locationId, SCOPE_ALL);
+  assert.equal(d.scope.employmentType, "All types");
+  assert.equal(d.scope.departmentId, SCOPE_ALL);
+  assert.equal(d.scope.gradeCategory, "All grades");
+  assert.equal(d.scope.shiftId, SCOPE_ALL);
+  // the employee exception 'None' option is NOT an All option — it stays empty
+  assert.equal(d.scope.employeeExceptionId, "");
+  // and specific saved ids round-trip untouched
+  const d2 = draftFromSaved({
+    policyCode: "APR-002",
+    version: "v2",
+    name: "Q",
+    scope: { locationId: "br_9", employmentType: "Full-time", shiftId: "sh_2", employeeExceptionId: "emp_5" },
+  });
+  assert.equal(d2.scope.locationId, "br_9");
+  assert.equal(d2.scope.employmentType, "Full-time");
+  assert.equal(d2.scope.shiftId, "sh_2");
+  assert.equal(d2.scope.employeeExceptionId, "emp_5");
 });
 
 /* ─── change 3: Grace, Late and Early Logs ─── */
@@ -373,8 +463,6 @@ test("default draft fails validation on exactly the new mandatory fields", () =>
   assert.deepEqual(
     Object.keys(r.errors).sort(),
     [
-      "applicability.employmentType",
-      "applicability.shiftId",
       "policy-info.document",
       "policy-info.effectiveFrom",
       "policy-info.name",
@@ -387,6 +475,18 @@ test("default draft fails validation on exactly the new mandatory fields", () =>
   d.scope.employmentType = "All types";
   d.scope.shiftId = "shift_1";
   assert.equal(validateAll(d).ok, true, JSON.stringify(validateAll(d).errors));
+});
+
+test("whole-draft: cleared All selections still block the wizard (All fix)", () => {
+  const d = createDefaultPolicyDraft();
+  d.name = "P";
+  d.effectiveFrom = "2026-12-01";
+  d.document = { name: "policy.pdf", size: 2048 };
+  d.scope.employmentType = "";
+  d.scope.shiftId = "";
+  const r = validateAll(d);
+  assert.ok(r.errors["applicability.employmentType"]);
+  assert.ok(r.errors["applicability.shiftId"]);
 });
 
 test("unknown step key validates as ok (defensive)", () => {
@@ -574,6 +674,10 @@ test("draftFromSaved: legacy row (v1 format) maps gracefully", () => {
   // legacy row is missing the new mandatory fields → validation flags them
   const r = validateAll(d);
   assert.ok(r.errors["policy-info.document"]);
-  assert.ok(r.errors["applicability.employmentType"]);
-  assert.ok(r.errors["applicability.shiftId"]);
+  // legacy empty scope normalises to the All selections (All-option fix),
+  // so applicability no longer blocks editing a legacy row
+  assert.equal(d.scope.employmentType, "All types");
+  assert.equal(d.scope.shiftId, SCOPE_ALL);
+  assert.ok(!r.errors["applicability.employmentType"]);
+  assert.ok(!r.errors["applicability.shiftId"]);
 });
