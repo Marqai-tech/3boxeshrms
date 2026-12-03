@@ -1,0 +1,12 @@
+{
+  "regions": ["sin1"],
+  "framework": "nextjs",
+  "installCommand": "npm install",
+  "buildCommand": "npx prisma generate && (command -v python3 >/dev/null 2>&1 && python3 scripts/gen-missing-tables.py || echo '[build] Skipping gen-missing-tables.py') && node scripts/schema-sync.js && node scripts/tenant-schema-sync.js && npx next build",
+  "crons": [
+    {
+      "path": "/api/cron/daily-tasks",
+      "schedule": "0 9 * * *"
+    }
+  ]
+}
