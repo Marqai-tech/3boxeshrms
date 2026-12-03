@@ -734,6 +734,8 @@ function LeaveStatusTable({
   const [cancelDaysFor, setCancelDaysFor] = useState<LeaveRequest | null>(null);
   // Kebab action menu: tracks which row's dropdown is open
   const [menuOpenFor, setMenuOpenFor] = useState<string | null>(null);
+  // Expandable detail row: tracks which row is expanded (for partial/cancelled day details)
+  const [expandedRow, setExpandedRow] = useState<string | null>(null);
   const [empPage, setEmpPage] = useState(1);
   const EMP_PAGE_SIZE = 10;
 
@@ -878,9 +880,15 @@ function LeaveStatusTable({
               const isOnHold = lr.status === 'on_hold';
               const proposed = lr.proposedHoldDates;
               const proposedBy = proposed?.proposedBy || (proposed?.startDate ? 'approver' : null);
+              const isPartial = lr.status === 'partially_approved' && (lr as any).dayStatuses && Array.isArray((lr as any).dayStatuses);
+              const hasCancelledDays = (lr as any).cancelledDays && Array.isArray((lr as any).cancelledDays) && (lr as any).cancelledDays.length > 0;
+              const canExpand = isPartial || hasCancelledDays;
               return (
                 <Fragment key={lr.id}>
-                <tr className="hover:bg-slate-50/60">
+                <tr
+                  className={`hover:bg-slate-50/60 ${canExpand ? 'cursor-pointer' : ''} ${expandedRow === lr.id ? 'bg-violet-50/30' : ''}`}
+                  onClick={() => canExpand && setExpandedRow(expandedRow === lr.id ? null : lr.id)}
+                >
                   <td className="px-3 py-3 whitespace-nowrap">
                     <p className="text-[13px] font-mono font-bold text-slate-800">{ticketCode(lr.id, lr.createdAt)}</p>
                     {sub && <p className="text-[11px] text-slate-400 mt-0.5">{sub}</p>}
@@ -907,41 +915,15 @@ function LeaveStatusTable({
                   </td>
                   <td className="px-3 py-3 text-sm text-slate-700 truncate max-w-[200px]" title={reason}>
                     {reason}
-                    {(lr.status === 'rejected' || isOnHold) && lr.holdComments && <p className="text-[11px] text-violet-600 mt-0.5 truncate">Hold: “{lr.holdComments}”</p>}
-                    {lr.status === 'rejected' && lr.comments && <p className="text-[11px] text-red-600 mt-0.5 truncate">&ldquo;{lr.comments}&rdquo;</p>}
-                    {/* Per-day breakdown for partially approved leaves — shows the employee exactly which days were accepted vs rejected. */}
+                    {(lr.status === 'rejected' || isOnHold) && lr.holdComments && <p className="text-[11px] text-violet-600 mt-0.5 truncate">Hold: "{lr.holdComments}"</p>}
+                    {lr.status === 'rejected' && lr.comments && <p className="text-[11px] text-red-600 mt-0.5 truncate">"{lr.comments}"</p>}
                     {lr.status === 'partially_approved' && (lr as any).dayStatuses && Array.isArray((lr as any).dayStatuses) && (
-                      <div className="mt-1 rounded bg-violet-50/60 border border-violet-200/60 p-1.5">
-                        {((lr as any).dayStatuses as Array<{ date: string; decision: string }>).map((day, i) => {
-                          const dt = new Date(day.date + 'T00:00:00Z');
-                          const label = dt.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
-                          const ok = day.decision === 'approved';
-                          return (
-                            <div key={i} className="flex items-center gap-1 text-[10px] py-0.5">
-                              <span className={`font-bold ${ok ? 'text-emerald-600' : 'text-red-500'}`}>{ok ? '✓' : '✗'}</span>
-                              <span className="text-slate-600 flex-1 truncate">{label}</span>
-                              <span className={`font-semibold ${ok ? 'text-emerald-600' : 'text-red-500'}`}>{ok ? 'Approved' : 'Rejected'}</span>
-                            </div>
-                          );
-                        })}
-                      </div>
+                      <p className="text-[11px] text-violet-600 mt-0.5 font-medium">
+                        {((lr as any).dayStatuses as any[]).filter(x => x.decision === 'approved').length}/{((lr as any).dayStatuses as any[]).length} days approved
+                      </p>
                     )}
-                    {/* Cancelled days indicator — shows which days the employee cancelled after approval. */}
                     {(lr as any).cancelledDays && Array.isArray((lr as any).cancelledDays) && (lr as any).cancelledDays.length > 0 && (
-                      <div className="mt-1 rounded bg-slate-50 border border-slate-200 p-1.5">
-                        <p className="text-[9px] font-bold text-slate-500 uppercase tracking-wide mb-0.5">Cancelled days</p>
-                        {((lr as any).cancelledDays as Array<{ date: string }>).map((day, i) => {
-                          const dt = new Date(day.date + 'T00:00:00Z');
-                          const label = dt.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
-                          return (
-                            <div key={i} className="flex items-center gap-1 text-[10px] py-0.5">
-                              <span className="font-bold text-slate-400">✗</span>
-                              <span className="text-slate-500 flex-1 truncate">{label}</span>
-                              <span className="font-semibold text-slate-400">Cancelled</span>
-                            </div>
-                          );
-                        })}
-                      </div>
+                      <p className="text-[11px] text-slate-500 mt-0.5 font-medium">{(lr as any).cancelledDays.length} day(s) cancelled</p>
                     )}
                   </td>
                   <td className="px-3 py-3">
@@ -1081,6 +1063,69 @@ function LeaveStatusTable({
                               Suggest different dates
                             </button>
                           </>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                )}
+                {/* ─── Expandable per-day detail row for partially approved / cancelled days ───
+                    Shows a clean per-day breakdown matching the reference screenshot:
+                    each day with ✓ Approved or ✗ Rejected + reason, and cancelled days. */}
+                {canExpand && expandedRow === lr.id && (
+                  <tr className="bg-violet-50/20 border-t border-violet-100">
+                    <td colSpan={7} className="px-4 py-3">
+                      <div className="rounded-lg border border-violet-200/60 bg-white p-3">
+                        {/* Partial approval per-day breakdown */}
+                        {isPartial && (
+                          <div className="mb-3">
+                            <p className="text-[11px] font-bold text-violet-700 uppercase tracking-wide mb-2">Per-day approval details</p>
+                            <div className="space-y-1">
+                              {((lr as any).dayStatuses as any[]).map((day: any, i: number) => {
+                                const dt = new Date(day.date + 'T00:00:00Z');
+                                const label = dt.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+                                const ok = day.decision === 'approved';
+                                const dayReason = day.reason || (ok ? '' : lr.comments) || '';
+                                return (
+                                  <div key={i} className="flex items-start gap-2.5 py-1 border-b border-slate-50 last:border-b-0">
+                                    <span className={`font-bold text-sm ${ok ? 'text-emerald-600' : 'text-red-500'} mt-0.5`}>{ok ? '✓' : '✗'}</span>
+                                    <div className="flex-1 min-w-0">
+                                      <p className="text-[13px] font-semibold text-slate-800">{label}</p>
+                                      {!ok && dayReason && <p className="text-[11px] text-red-500 mt-0.5">Rejected — {dayReason}</p>}
+                                      {ok && <p className="text-[11px] text-emerald-600 mt-0.5">Approved</p>}
+                                    </div>
+                                    <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap ${ok ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-red-50 text-red-600 border border-red-200'}`}>
+                                      {ok ? 'Approved' : 'Rejected'}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                        {/* Cancelled days breakdown */}
+                        {hasCancelledDays && (
+                          <div className={isPartial ? 'mt-3 pt-3 border-t border-slate-100' : ''}>
+                            <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wide mb-2">Cancelled days</p>
+                            <div className="space-y-1">
+                              {((lr as any).cancelledDays as any[]).map((day: any, i: number) => {
+                                const dt = new Date(day.date + 'T00:00:00Z');
+                                const label = dt.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+                                const dayReason = day.reason || day.cancelReason || '';
+                                return (
+                                  <div key={i} className="flex items-start gap-2.5 py-1 border-b border-slate-50 last:border-b-0">
+                                    <span className="font-bold text-sm text-slate-400 mt-0.5">✗</span>
+                                    <div className="flex-1 min-w-0">
+                                      <p className="text-[13px] font-semibold text-slate-700">{label}</p>
+                                      {dayReason && <p className="text-[11px] text-slate-500 mt-0.5">{dayReason}</p>}
+                                    </div>
+                                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap bg-slate-100 text-slate-500 border border-slate-200">
+                                      Cancelled
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
                         )}
                       </div>
                     </td>
