@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useState, useCallback, Fragment, useMemo, useRef } from 'react';
+import { useEffect, useState, useCallback, Fragment, useMemo } from 'react';
 import Link from 'next/link';
-import { useSearchParams, useRouter } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { FindCandidates } from '@/components/hrms/find-candidates';
 import {
   FiBriefcase,
@@ -28,7 +28,6 @@ import {
   FiShield,
   FiLock,
   FiBarChart2,
-  FiExternalLink,
   FiSearch,
   FiFilter,
   FiEye,
@@ -39,13 +38,17 @@ import {
   FiUserCheck,
   FiXCircle,
   FiClock,
-  FiCheck,
 } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 import { validateEmail, validatePhone, phoneInputFilter } from '@/lib/validators';
 import { useAuthStore } from '@/store/authStore';
 import { useCompanyContextStore } from '@/store/companyContextStore';
 import { canAccessRecruitmentTab } from '@/lib/recruitment-tabs';
+import {
+  LiveActivityFeed, NextStepGuideBar, OpsGuideTips, StatusPill,
+  auditRowToFeedItem,
+  type AuditFeedItem, type GuideTipDef, type NextStepGuide,
+} from '@/components/recruitment/OpsConsole';
 import {
   maskCandidateFields,
   buildPiiMaskTooltip,
@@ -143,16 +146,7 @@ function formatDate(d: string | null | undefined) {
   return new Date(d).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
-function getJobStatusBadge(status: string) {
-  const map: Record<string, string> = {
-    open: 'thb-badge thb-badge-success',
-    closed: 'thb-badge thb-badge-error',
-    on_hold: 'thb-badge thb-badge-warning',
-    filled: 'thb-badge thb-badge-info',
-  };
-  const labels: Record<string, string> = { open: 'Open', closed: 'Closed', on_hold: 'On Hold', filled: 'Filled' };
-  return { className: map[status] || 'thb-badge thb-badge-info', label: labels[status] || status };
-}
+
 
 /* Job-posting approval flow REMOVED (2026-12): postings created from an
  * approved requisition are authorized by that requisition, and HR publishes
@@ -205,15 +199,7 @@ function formatTimestamp(sec: number | null | undefined) {
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 const _formatTimestamp = formatTimestamp;
 
-function getJobTypeBadge(type: string) {
-  const map: Record<string, { className: string; label: string }> = {
-    'full-time': { className: 'bg-emerald-50 text-emerald-700 border border-emerald-200', label: 'Full-time' },
-    'part-time': { className: 'bg-sky-50 text-sky-700 border border-sky-200', label: 'Part-time' },
-    'contract': { className: 'bg-amber-50 text-amber-700 border border-amber-200', label: 'Contract' },
-    'internship': { className: 'bg-teal-50 text-teal-700 border border-teal-200', label: 'Internship' },
-  };
-  return map[type] || { className: 'bg-slate-50 text-slate-700 border border-slate-200', label: type };
-}
+
 
 function getInitials(name: string) {
   return name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
@@ -306,21 +292,6 @@ type ApprovedRequisition = {
 /* Convert a requisition's interview plan JSON into the job form's plan JSON.
    Same round schema, but falls back to the default 3-round plan when the
    requisition has no usable rounds stored. */
-function requisitionPlanToJobForm(value: string | null | undefined): string {
-  try {
-    const parsed = typeof value === 'string' && value.trim() ? JSON.parse(value) : null;
-    if (Array.isArray(parsed) && parsed.length > 0) {
-      const rows: InterviewPlanRow[] = parsed
-        .map((r: any) => ({
-          name: String(r?.name || ''),
-          type: r?.type === 'offline_panel' ? 'client' : (['technical', 'hr', 'ai', 'client'].includes(r?.type) ? r.type : 'technical'),
-        }))
-        .filter((r: InterviewPlanRow) => r.name.trim().length > 0);
-      if (rows.length > 0) return serializeInterviewPlan(rows);
-    }
-  } catch { /* fall through to the default plan */ }
-  return initialJobForm.interviewPlan;
-}
 
 const initialAppForm = {
   jobPostingId: '',
@@ -1106,72 +1077,6 @@ function KanbanPipelineView({ applications, onMove, isAdmin, onSchedule }: {
 }
 
 /* ═══════════════════════════════════════════════════════════════ */
-/* ApprovedRequisitionsPanel — sub-tab inside the Jobs tab: fully    */
-/* approved requisitions that don't have a job posting yet. Clicking */
-/* one opens the Create Job form auto-filled from the requisition.   */
-/* ═══════════════════════════════════════════════════════════════ */
-function ApprovedRequisitionsPanel({ requisitions, loading, onConvert, onRefresh }: {
-  requisitions: ApprovedRequisition[];
-  loading: boolean;
-  onConvert: (req: ApprovedRequisition) => void;
-  onRefresh: () => void;
-}) {
-  return (
-    <div className="flex flex-col gap-4">
-      <div className="thb-card p-3">
-        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-base font-bold text-thb-text-primary">Approved Requisitions</h2>
-            <p className="text-[11px] text-thb-text-muted">Fully approved requisitions ready to become job postings — click one and the job form auto-fills.</p>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] text-thb-text-muted">{requisitions.length} waiting</span>
-            <button type="button" onClick={onRefresh} className="px-3 py-1.5 rounded-lg border border-thb-border text-xs font-semibold text-slate-700 hover:bg-slate-50">Refresh</button>
-          </div>
-        </div>
-      </div>
-      {loading ? (
-        <div className="thb-card p-10 text-center text-sm text-thb-text-muted">Loading approved requisitions…</div>
-      ) : requisitions.length === 0 ? (
-        <div className="thb-card p-10 text-center">
-          <p className="text-sm font-semibold text-thb-text-primary">No approved requisitions waiting</p>
-          <p className="mt-1 text-xs text-thb-text-muted">Requisitions appear here once they are fully approved in the Requisitions module and don't have a job posting yet.</p>
-        </div>
-      ) : (
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {requisitions.map((req) => {
-            const role = req.positionTitle || req.designation?.title || 'Untitled position';
-            return (
-              <div key={req.id} className="thb-card flex flex-col gap-3 p-4">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-[11px] font-bold tracking-wide text-teal-700">{req.requisitionId}</p>
-                    <h3 className="truncate text-sm font-bold text-thb-text-primary">{role}</h3>
-                    <p className="truncate text-xs text-thb-text-muted">{req.department?.name || 'Department'}{req.designation?.title ? ` · ${req.designation.title}` : ''}</p>
-                  </div>
-                  <span className="shrink-0 rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-200">Ready for Job Creation</span>
-                </div>
-                <div className="flex flex-wrap gap-1.5 text-[10px] font-semibold">
-                  <span className="rounded-full bg-slate-100 px-2 py-1 text-slate-700">{req.numberOfOpenings} opening(s)</span>
-                  <span className="rounded-full bg-slate-100 px-2 py-1 capitalize text-slate-700">{req.employmentType}</span>
-                  <span className="rounded-full bg-amber-50 px-2 py-1 capitalize text-amber-700">{req.priority} priority</span>
-                  {req.experienceRequired && <span className="rounded-full bg-slate-100 px-2 py-1 text-slate-700">Exp: {req.experienceRequired}</span>}
-                  {req.salaryBudget && <span className="rounded-full bg-slate-100 px-2 py-1 text-slate-700">Budget: {req.salaryBudget}</span>}
-                  {req.expectedJoiningDate && <span className="rounded-full bg-slate-100 px-2 py-1 text-slate-700">Join by {String(req.expectedJoiningDate).split('T')[0]}</span>}
-                </div>
-                {req.skillsRequired && <p className="text-xs leading-5 text-slate-600"><b className="text-slate-800">Skills:</b> {req.skillsRequired}</p>}
-                <button type="button" onClick={() => onConvert(req)} className="mt-auto inline-flex items-center justify-center gap-2 rounded-lg bg-teal-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-teal-700">
-                  Create Job from Requisition
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
-
 /* ── Component ── */
 export default function RecruitmentPage() {
   const { user } = useAuthStore();
@@ -1188,7 +1093,6 @@ export default function RecruitmentPage() {
   // ?single=jobs|candidates|analytics → show ONLY that tab button (hide others)
   // ?view=kanban|resumes|submissions → hint for the candidates view mode
   const searchParams = useSearchParams();
-  const router = useRouter();
   const urlTab = (searchParams?.get('tab') as 'jobs' | 'candidates' | 'analytics' | null) || null;
   const urlSingle = (searchParams?.get('single') as 'jobs' | 'candidates' | 'analytics' | null) || null;
   const urlView = searchParams?.get('view') || null; // 'kanban' | 'resumes' | 'submissions'
@@ -1231,18 +1135,33 @@ export default function RecruitmentPage() {
   const [loading, setLoading] = useState(true);
   const [departments, setDepartments] = useState<Department[]>([]);
 
-  // "From Requisition" sub-tab inside the Jobs tab
-  const [jobsSubTab, setJobsSubTab] = useState<'list' | 'requisitions'>('list');
   const [approvedRequisitions, setApprovedRequisitions] = useState<ApprovedRequisition[]>([]);
   const [loadingApprovedReqs, setLoadingApprovedReqs] = useState(false);
   // Requisition driving the open job form (set by "Create Job from Requisition")
   const [jobRequisitionId, setJobRequisitionId] = useState<string | null>(null);
 
+  // ─── Create Jobs Console (2026-12 mock 6) ───
+  // Console tabs: Ready Reqs (approved requisitions → Create Job) | Jobs board
+  // (Draft editable / Posted locked) | Job Info (edit draft, post to portal)
+  // | History (job audit trail).
+  const [jobsConsoleTab, setJobsConsoleTab] = useState<'ready' | 'jobs' | 'jobinfo' | 'history'>('ready');
+  const [jobsBoardFilter, setJobsBoardFilter] = useState<'all' | 'draft' | 'posted'>('all');
+  const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
+  const [creatingDraftJobId, setCreatingDraftJobId] = useState<string | null>(null);
+  const [savingJobInfo, setSavingJobInfo] = useState(false);
+  // Job Info editable fields (mirror the JobPosting columns they update).
+  const [jobInfo, setJobInfo] = useState({
+    title: '', location: '', type: 'full-time', vacancies: '1',
+    closingDate: '', salary: '', description: '',
+  });
+  const [jobInfoSkills, setJobInfoSkills] = useState<string[]>([]);
+  const [jobInfoSkillInput, setJobInfoSkillInput] = useState('');
+  // Job audit stream for the Live Activity panel + History tab.
+  const [jobAuditFeed, setJobAuditFeed] = useState<AuditFeedItem[]>([]);
+  const [jobFeedLoading, setJobFeedLoading] = useState(false);
+
   // Filters
   const [jobSearch, setJobSearch] = useState('');
-  const [jobTypeFilter, setJobTypeFilter] = useState('');
-  const [jobStatusFilter, setJobStatusFilter] = useState('');
-  const [jobDeptFilter, setJobDeptFilter] = useState('');
   const [candidateSearch, setCandidateSearch] = useState('');
   const [candidateStatusFilter, setCandidateStatusFilter] = useState('');
   const [candidateViewMode, setCandidateViewMode] = useState<'list' | 'grid'>('list');
@@ -1711,9 +1630,79 @@ export default function RecruitmentPage() {
     queueMicrotask(() => { fetchApprovedRequisitions(); });
   }, [fetchApprovedRequisitions, showJobForm]);
 
+  /* ─── Create Jobs Console handlers (2026-12 mock 6) ─── */
+
+  // Display id for a job row: JOB-XXXX from the posting id (cosmetic, stable).
+  const jobDisplayId = (job: { id: string }) => `JOB-${job.id.replace(/[^0-9a-zA-Z]/g, '').slice(-4).toUpperCase()}`;
+  // Live Activity for the jobs console: recent recruitment-module audit rows
+  // (job created / edited / posted). Restricted to audit-visible roles —
+  // everyone else simply sees an empty stream.
+  const canSeeJobAudit = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin', 'hr_manager', 'finance_admin'].includes(user?.role || '');
+  const fetchJobAuditFeed = useCallback(async () => {
+    if (!canSeeJobAudit) { setJobAuditFeed([]); return; }
+    setJobFeedLoading(true);
+    try {
+      const res = await fetch('/api/audit?module=recruitment&limit=15', { headers: getAuthHeaders() });
+      if (res.ok) {
+        const data = await res.json();
+        const rows = data.logs || data.auditLogs || data.data || [];
+        setJobAuditFeed((Array.isArray(rows) ? rows : []).map(auditRowToFeedItem));
+      } else { setJobAuditFeed([]); }
+    } catch { setJobAuditFeed([]); }
+    finally { setJobFeedLoading(false); }
+  }, [canSeeJobAudit]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { queueMicrotask(() => fetchJobAuditFeed()); }, [fetchJobAuditFeed]);
+
+  // Create Job (from a Ready Req): creates a DRAFT job (status on_hold) linked
+  // to the approved requisition in one shot — the API inherits every field
+  // from the requisition (title, department, openings, budget, closing date,
+  // interview plan). The console then opens the new Draft in Job Info where
+  // HR reviews/edits it and posts it to the Portal Job Board.
+  const handleCreateDraftJob = async (req: ApprovedRequisition) => {
+    try {
+      setCreatingDraftJobId(req.id);
+      const res = await fetch('/api/recruitment', {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ requisitionId: req.id, status: 'on_hold' }),
+      });
+      if (!res.ok) { const d = await res.json(); throw new Error(d.error || 'Failed'); }
+      const data = await res.json();
+      toast.success(`Job created — draft ready to edit (from ${req.requisitionId})`);
+      await fetchData();
+      await fetchApprovedRequisitions();
+      fetchJobAuditFeed();
+      if (data?.jobPosting?.id) {
+        setSelectedJobId(data.jobPosting.id);
+        setJobsConsoleTab('jobinfo');
+        // Prefill the Job Info editor from the created draft.
+        const j = data.jobPosting;
+        const parsed = parseSkillsFromRequirements(j.requirements || '');
+        setJobInfo({
+          title: j.title || '',
+          location: j.location || '',
+          type: j.type || 'full-time',
+          vacancies: String(j.vacancies || 1),
+          closingDate: j.closingDate ? String(j.closingDate).split('T')[0] : '',
+          salary: j.salary || '',
+          description: j.description || '',
+        });
+        setJobInfoSkills(parsed.skills);
+        setJobInfoSkillInput('');
+      } else {
+        setJobsConsoleTab('jobs');
+      }
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Failed to create the job draft');
+    } finally {
+      setCreatingDraftJobId(null);
+    }
+  };
+
   // Deep-link from the Requisitions screen: /recruitment?fromRequisition=<id>
-  // opens the NEW create-job wizard pre-filled from the approved requisition
-  // (replaces the old /job-portal redirect). Runs once per requisition id.
+  // creates a DRAFT job straight from the approved requisition (Create Jobs
+  // Console flow — 2026-12 mock 6) and opens it in the Job Info tab, where HR
+  // reviews/edits it and posts it to the Portal Job Board. Runs once per id.
   const fromRequisitionParam = searchParams?.get('fromRequisition') || '';
   useEffect(() => {
     if (!fromRequisitionParam) return;
@@ -1729,9 +1718,15 @@ export default function RecruitmentPage() {
           toast.error('Requisition must be fully approved before creating a job posting');
           return;
         }
-        if (r.jobPostingId) { toast.error('A job posting was already created from this requisition'); return; }
+        if (r.jobPostingId) {
+          // Already converted — open the console on the Jobs board instead.
+          setActiveTab('jobs');
+          setJobsConsoleTab('jobs');
+          toast.success('A job posting was already created from this requisition — opening the Jobs board');
+          return;
+        }
         setActiveTab('jobs');
-        handleCreateJobFromRequisition({
+        handleCreateDraftJob({
           id: r.id,
           requisitionId: r.requisitionId,
           departmentId: r.departmentId || undefined,
@@ -1819,50 +1814,8 @@ export default function RecruitmentPage() {
     setTimeout(() => document.getElementById('crud-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
   };
 
-  /* Create Job from an approved requisition: auto-fill everything the
-     requisition already knows (department, role, skills, experience,
-     interview rounds, openings, employment type, salary budget). HR only
-     completes the remaining fields (description, location, closing date…).
-     The payload carries requisitionId so /api/recruitment links the new
-     posting back to the requisition (jobPostingId + status in_progress). */
-  const handleCreateJobFromRequisition = (req: ApprovedRequisition) => {
-    setEditingJobId(null);
-    setJobRequisitionId(req.id);
-    const role = req.positionTitle || req.designation?.title || '';
-    const experience = req.experienceRequired
-      ? (/^\d+(\.\d+)?$/.test(String(req.experienceRequired).trim()) ? `${String(req.experienceRequired).trim()} years` : String(req.experienceRequired))
-      : '';
-    const requirementParts: string[] = [];
-    if (req.qualification) requirementParts.push(`Qualification: ${req.qualification}`);
-    const requisitionSkills = String(req.skillsRequired || '')
-      .split(/[,;]/).map(s => s.trim()).filter(Boolean);
-    setJobSkills(requisitionSkills);
-    setSkillInput('');
-    setJobForm({
-      ...initialJobForm,
-      title: role || `${req.department?.name || 'New'} Opening (${req.requisitionId})`,
-      departmentId: req.departmentId || req.department?.id || '',
-      position: role,
-      type: ['full-time', 'part-time', 'contract', 'internship'].includes(req.employmentType) ? req.employmentType : 'full-time',
-      experience,
-      salary: req.salaryBudget || '',
-      vacancies: String(req.numberOfOpenings || 1),
-      // Reflect the requisition's location (branch) and closing date
-      // (expected joining date) straight into the posting form.
-      location: req.branch?.city || req.branch?.name || '',
-      closingDate: req.expectedJoiningDate ? String(req.expectedJoiningDate).split('T')[0] : '',
-      requirements: requirementParts.join('\n'),
-      interviewPlan: requisitionPlanToJobForm(req.interviewPlan),
-    });
-    setHiringTeam([]);
-    setHiringTeamEnabled(true);
-    setJobFormStep(1);
-    setShowJobForm(true);
-    setShowAppForm(false);
-    setDeleteConfirmId(null);
-    toast.success(`Auto-filled from ${req.requisitionId} — review and complete the remaining fields`);
-    setTimeout(() => document.getElementById('crud-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
-  };
+  /* (Create-from-requisition auto-fill wizard replaced by the Create Jobs
+     Console draft flow — see handleCreateDraftJob above the state block.) */
 
   const handleCancelJobForm = () => {
     setShowJobForm(false);
@@ -1874,6 +1827,65 @@ export default function RecruitmentPage() {
     setSkillInput('');
     setShowJobPreview(false);
   };
+
+  // Open a job in the Job Info tab (Draft → editable, Posted → locked view).
+  const handleOpenJobInfo = (job: JobPosting) => {
+    setSelectedJobId(job.id);
+    const parsed = parseSkillsFromRequirements(job.requirements || '');
+    setJobInfo({
+      title: job.title || '',
+      location: job.location || '',
+      type: job.type || 'full-time',
+      vacancies: String(job.vacancies || 1),
+      closingDate: job.closingDate ? String(job.closingDate).split('T')[0] : '',
+      salary: job.salary || '',
+      description: job.description || '',
+    });
+    setJobInfoSkills(parsed.skills);
+    setJobInfoSkillInput('');
+    setJobsConsoleTab('jobinfo');
+  };
+
+  // Save Draft / Post to Portal from the Job Info editor. Posting sets status
+  // 'open' — the job goes live on the Portal Job Board and every field locks.
+  const handleSaveJobInfo = async (action: 'draft' | 'post') => {
+    if (!selectedJobId) return;
+    if (!jobInfo.title.trim()) { toast.error('Job title is required'); return; }
+    if (!jobInfo.description.trim()) { toast.error('Job description is required'); return; }
+    try {
+      setSavingJobInfo(true);
+      const selectedJob = jobPostings.find(j => j.id === selectedJobId);
+      const res = await fetch(`/api/recruitment/${selectedJobId}`, {
+        method: 'PUT',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          title: jobInfo.title.trim(),
+          position: jobInfo.title.trim(),
+          location: jobInfo.location,
+          type: jobInfo.type,
+          vacancies: parseInt(jobInfo.vacancies) || 1,
+          closingDate: jobInfo.closingDate || null,
+          salary: jobInfo.salary,
+          description: jobInfo.description,
+          requirements: buildRequirementsWithSkills(jobInfoSkills, selectedJob?.requirements || ''),
+          interviewPlan: selectedJob?.interviewPlan || undefined,
+          hiringTeam: (selectedJob as JobPosting & { hiringTeam?: string | null })?.hiringTeam || '[]',
+          status: action === 'post' ? 'open' : 'on_hold',
+        }),
+      });
+      if (!res.ok) { const d = await res.json(); throw new Error(d.error || 'Failed'); }
+      toast.success(action === 'post'
+        ? 'Job posted — live on the Portal Job Board and locked'
+        : 'Draft saved — keep editing or post it when ready');
+      await fetchData();
+      fetchJobAuditFeed();
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Failed to save');
+    } finally {
+      setSavingJobInfo(false);
+    }
+  };
+
 
   const goToNextJobStep = () => {
     if (jobFormStep === 1 && (!jobForm.title.trim() || !jobForm.departmentId)) {
@@ -2146,16 +2158,105 @@ export default function RecruitmentPage() {
   // Phase 15 fix: Add separate "Interviewed" counter (completed interviews, not just scheduled)
   const interviewed = displayApplications.filter(a => a.status === 'interview' || a.status === 'offered' || a.status === 'hired' || a.status === 'rejected').length;
 
-  /* ─── Filtered Data ─── */
-  const filteredJobs = useMemo(() => {
-    return displayJobs.filter(job => {
-      if (jobSearch && !job.title.toLowerCase().includes(jobSearch.toLowerCase()) && !job.position.toLowerCase().includes(jobSearch.toLowerCase())) return false;
-      if (jobTypeFilter && job.type !== jobTypeFilter) return false;
-      if (jobStatusFilter && job.status !== jobStatusFilter) return false;
-      if (jobDeptFilter && job.department?.id !== jobDeptFilter) return false;
-      return true;
-    });
-  }, [displayJobs, jobSearch, jobTypeFilter, jobStatusFilter, jobDeptFilter]);
+  // ─── Create Jobs Console derived state (must sit AFTER displayJobs) ───
+  // Draft (on_hold) = editable, Posted (open) = locked.
+  const draftJobs = useMemo(() => displayJobs.filter(j => j.status === 'on_hold'), [displayJobs]);
+  const postedJobs = useMemo(() => displayJobs.filter(j => j.status === 'open'), [displayJobs]);
+  const boardJobs = useMemo(() => {
+    return jobsBoardFilter === 'draft' ? draftJobs : jobsBoardFilter === 'posted' ? postedJobs : displayJobs;
+  }, [displayJobs, draftJobs, postedJobs, jobsBoardFilter]);
+  const selectedConsoleJob = useMemo(
+    () => (selectedJobId ? jobPostings.find(j => j.id === selectedJobId) || null : null),
+    [jobPostings, selectedJobId],
+  );
+
+  // Guide tips — the 3 mint cards, per console tab (mock 6 wording).
+  const jobsGuideTips: GuideTipDef[] = useMemo(() => {
+    if (jobsConsoleTab === 'ready') {
+      return [
+        { title: 'What happens:', body: 'Approved requisition lands here → Create Job → edit the Draft → Post puts it live on the Portal Job Board.' },
+        { title: 'How to start:', body: 'Press Create Job on a ready requisition — a Draft is created with everything inherited; it opens straight in Job Info.' },
+        { title: 'When locked:', body: 'Once posted successfully the job locks — every field becomes read-only and only History keeps recording.' },
+      ];
+    }
+    if (jobsConsoleTab === 'jobs') {
+      return [
+        { title: 'What happens:', body: 'All jobs live here — Drafts (editable) and Posted (locked). Click a row to open its Job Info.' },
+        { title: 'How to edit:', body: 'Open a Draft job → Job Info → change any field → Save Draft. Posted jobs open read-only.' },
+        { title: 'When locked:', body: 'Posting locks every field — History is the only thing that still changes.' },
+      ];
+    }
+    if (jobsConsoleTab === 'jobinfo') {
+      return [
+        { title: 'Draft:', body: 'Fully editable — change any field and Save Draft as often as needed.' },
+        { title: 'Post to Portal:', body: 'Posting publishes it on the Portal Job Board instantly — candidates see the info and can apply. Fields freeze.' },
+        { title: 'History:', body: 'Every create, edit and post is recorded automatically with actor and timestamp.' },
+      ];
+    }
+    return [
+      { title: 'Recorded automatically:', body: 'Job created, job edited, job posted — each with actor and timestamp. Posted jobs are locked, so History is the only thing that still changes.' },
+      { title: 'Who sees it:', body: 'The audit stream is visible to HR/Admin roles on this console.' },
+      { title: 'Tip:', body: 'Recent job activity also appears in the Live Activity panel on the right.' },
+    ];
+  }, [jobsConsoleTab]);
+
+  // Next-step guide for the jobs console — always tells HR what to do next.
+  const jobsNextGuide: NextStepGuide | null = useMemo(() => {
+    if (jobsConsoleTab === 'ready') {
+      if (approvedRequisitions.length > 0) {
+        return {
+          headline: `${approvedRequisitions.length} approved requisition${approvedRequisitions.length > 1 ? 's' : ''} ready for job creation`,
+          detail: 'Press Create Job — a Draft job is created from the requisition and opens in Job Info for review.',
+          steps: ['Create Job', 'Review in Job Info', 'Post to Portal'],
+          tone: 'action',
+        };
+      }
+      return {
+        headline: 'No approved requisitions waiting',
+        detail: 'Requisitions appear here once they are fully approved in the Requisitions module and do not have a job posting yet. Check the Jobs board for existing drafts and postings.',
+        tone: 'info',
+      };
+    }
+    if (jobsConsoleTab === 'jobinfo' && selectedConsoleJob) {
+      const isDraft = selectedConsoleJob.status === 'on_hold';
+      if (isDraft) {
+        return {
+          headline: 'Draft — editable',
+          detail: 'Change any field and Save Draft as often as needed. When everything looks right, Post to Portal publishes it and locks every field.',
+          steps: ['Edit fields', 'Save Draft', 'Post to Portal'],
+          tone: 'action',
+        };
+      }
+      return {
+        headline: 'Posted — locked',
+        detail: 'This job is live on the Portal Job Board. Every field is read-only; only History keeps recording.',
+        tone: 'info',
+      };
+    }
+    if (jobsConsoleTab === 'jobs') {
+      if (draftJobs.length > 0) {
+        return {
+          headline: `${draftJobs.length} draft job${draftJobs.length > 1 ? 's' : ''} waiting to be posted`,
+          detail: 'Open a Draft row → Job Info → review the details → Post to Portal when ready. Posted jobs lock automatically.',
+          steps: ['Click a Draft row', 'Review in Job Info', 'Post to Portal'],
+          tone: 'action',
+        };
+      }
+      if (postedJobs.length > 0) {
+        return {
+          headline: `${postedJobs.length} job${postedJobs.length > 1 ? 's' : ''} live on the Portal Job Board`,
+          detail: 'All postings are locked — candidates can see and apply to them. Create the next job from the Ready Reqs tab.',
+          tone: 'info',
+        };
+      }
+      return {
+        headline: 'No jobs yet',
+        detail: 'Create your first job from an approved requisition on the Ready Reqs tab, or use Create Job for a manual posting.',
+        tone: 'info',
+      };
+    }
+    return null;
+  }, [approvedRequisitions.length, draftJobs.length, jobsConsoleTab, postedJobs.length, selectedConsoleJob]);
 
   const filteredCandidates = useMemo(() => {
     return maskedApplications.filter(app => {
@@ -2510,230 +2611,404 @@ export default function RecruitmentPage() {
       {/* ═══════════════════════════════════════════════════════════ */}
       {activeTab === 'jobs' && (
         <>
-        {/* Sub-tabs: My Jobs | From Requisition (approved requisitions → job) */}
-        <div className="thb-card p-1.5">
-          <div className="flex gap-1">
-            <button
-              onClick={() => setJobsSubTab('list')}
-              className={`flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 ${jobsSubTab === 'list' ? 'bg-teal-600 text-white shadow-sm shadow-teal-500/25' : 'text-thb-text-secondary hover:bg-slate-100 hover:text-thb-text-primary'}`}
-            >
-              <FiBriefcase className="w-4 h-4" />
-              My Jobs
-            </button>
-            <button
-              onClick={() => setJobsSubTab('requisitions')}
-              className={`flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 ${jobsSubTab === 'requisitions' ? 'bg-teal-600 text-white shadow-sm shadow-teal-500/25' : 'text-thb-text-secondary hover:bg-slate-100 hover:text-thb-text-primary'}`}
-            >
-              <FiFileText className="w-4 h-4" />
-              From Requisition
-              {approvedRequisitions.length > 0 && <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">{approvedRequisitions.length}</span>}
-            </button>
+        {/* ─── Create Jobs Console (2026-12 mock 6) ───
+            Ready Reqs → Create Job → edit the Draft → Post locks + Portal Job Board */}
+        {/* Console header */}
+        <div className="flex flex-col gap-2 rounded-xl border border-emerald-100 bg-white px-3 py-2.5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-600 font-bold text-white">3B</span>
+            <div>
+              <h2 className="text-xl font-bold leading-tight text-slate-900">Create Jobs</h2>
+              <p className="text-xs text-slate-500">
+                <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 font-bold text-emerald-700">{displayJobs.length}</span> jobs ·
+                <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 font-bold text-emerald-700"> {approvedRequisitions.length}</span> ready
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[180px] flex-1 sm:w-56 sm:flex-none">
+              <FiSearch className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" aria-hidden />
+              <input
+                value={jobSearch}
+                onChange={e => setJobSearch(e.target.value)}
+                placeholder="Search jobs by title or position…"
+                aria-label="Search jobs"
+                className="w-full rounded-lg border border-emerald-100 bg-emerald-50/50 py-2 pl-8 pr-3 text-sm text-thb-text-primary outline-none transition placeholder:text-slate-400 focus:border-emerald-400 focus:bg-white focus:ring-2 focus:ring-emerald-500/15"
+              />
+            </div>
+            {isAdmin && (
+              <button type="button" onClick={handleOpenAddJobForm} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700">
+                <FiPlus className="h-4 w-4" />Create Job
+              </button>
+            )}
           </div>
         </div>
-        {jobsSubTab === 'list' && (
-        <div className="flex flex-col gap-4">
-          <div className="flex min-h-0 h-full flex-col gap-4">
-          {/* Filter Bar */}
-          <div className="thb-card p-3">
-            <div className="mb-2 flex items-center justify-between"><h2 className="text-base font-bold text-thb-text-primary">Job Posting List</h2><span className="text-[11px] text-thb-text-muted">{filteredJobs.length} of {displayJobs.length}</span></div>
-            <div className="flex flex-col lg:flex-row lg:items-center gap-3">
-              <div className="relative flex-1 min-w-0">
-                <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-thb-text-muted" />
-                <input
-                  type="text"
-                  placeholder="Search jobs by title or position..."
-                  value={jobSearch}
-                  onChange={e => setJobSearch(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400"
-                />
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <select
-                  value={jobTypeFilter}
-                  onChange={e => setJobTypeFilter(e.target.value)}
-                  className="px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400 bg-white min-w-[130px]"
-                >
-                  <option value="">All Types</option>
-                  <option value="full-time">Full-time</option>
-                  <option value="part-time">Part-time</option>
-                  <option value="contract">Contract</option>
-                  <option value="internship">Internship</option>
-                </select>
-                <select
-                  value={jobStatusFilter}
-                  onChange={e => setJobStatusFilter(e.target.value)}
-                  className="px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400 bg-white min-w-[130px]"
-                >
-                  <option value="">All Status</option>
-                  <option value="open">Open</option>
-                  <option value="closed">Closed</option>
-                  <option value="on_hold">On Hold</option>
-                  <option value="filled">Filled</option>
-                </select>
-                <select
-                  value={jobDeptFilter}
-                  onChange={e => setJobDeptFilter(e.target.value)}
-                  className="px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400 bg-white min-w-[150px]"
-                >
-                  <option value="">All Departments</option>
-                  {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-                </select>
-                {(jobSearch || jobTypeFilter || jobStatusFilter || jobDeptFilter) && (
-                  <button
-                    onClick={() => { setJobSearch(''); setJobTypeFilter(''); setJobStatusFilter(''); setJobDeptFilter(''); }}
-                    className="px-3 py-2.5 rounded-lg border border-thb-border text-xs font-medium text-thb-text-secondary hover:bg-slate-50 transition-colors"
-                  >
-                    Clear
-                  </button>
-                )}
-              </div>
-            </div>
+
+        {/* Console tabs */}
+        <div className="flex items-end gap-1 overflow-x-auto rounded-xl border border-emerald-100 bg-white px-2 pt-1.5 shadow-sm" role="tablist" aria-label="Create Jobs sections">
+          {([
+            ['ready', `Ready Reqs (${approvedRequisitions.length})`],
+            ['jobs', `Jobs (${displayJobs.length})`],
+            ['jobinfo', 'Job Info'],
+            ['history', 'History'],
+          ] as Array<[typeof jobsConsoleTab, string]>).map(([key, label]) => {
+            const needsSelection = key === 'jobinfo';
+            const disabled = needsSelection && !selectedConsoleJob;
+            return (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={jobsConsoleTab === key}
+                disabled={disabled}
+                onClick={() => setJobsConsoleTab(key)}
+                className={`whitespace-nowrap rounded-t-lg px-3.5 py-2 text-sm font-bold transition ${jobsConsoleTab === key
+                  ? 'bg-emerald-50 text-emerald-700 shadow-[inset_0_-2px_0_0_#059669]'
+                  : disabled
+                    ? 'cursor-not-allowed text-slate-300'
+                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'}`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Workspace: main column + Live Activity */}
+        <div className="flex min-w-0 flex-1 flex-col gap-2.5 lg:flex-row">
+          <div className="flex min-w-0 flex-1 flex-col gap-2.5">
+            {/* Guide tips + next-step guide */}
+            <OpsGuideTips tips={jobsGuideTips} />
+            <NextStepGuideBar guide={jobsNextGuide} />
+
+            {/* ═══ READY REQS TAB ═══ */}
+            {jobsConsoleTab === 'ready' && (
+              <section aria-label="Approved requisitions ready for job creation" className="overflow-hidden rounded-xl border border-emerald-100 bg-white shadow-sm">
+                <div className="border-b border-slate-100 bg-emerald-50/40 px-3 py-2 text-xs font-semibold text-emerald-800">
+                  Approved requisitions land here automatically. Create the job, edit it while Draft, then Post — posting locks it and puts it live on the Portal Job Board.
+                </div>
+                <div className="overflow-x-auto">
+                  <div className="min-w-[900px]">
+                    <div className="grid grid-cols-[96px_minmax(0,1fr)_150px_80px_110px_110px_130px] items-center gap-2 border-b border-slate-100 bg-emerald-50/60 px-3 py-2 text-[11px] font-bold uppercase tracking-wide text-emerald-800">
+                      <span>REQ ID</span><span>Position</span><span>Requested by</span><span className="text-center">Openings</span><span className="text-center">Budget</span><span className="text-center">Closes</span><span className="text-center">Action</span>
+                    </div>
+                    <div className="divide-y divide-slate-50">
+                      {loadingApprovedReqs ? Array.from({ length: 3 }).map((_, i) => <div key={i} className="h-14 animate-pulse bg-slate-50" />) : approvedRequisitions.length === 0 ? (
+                        <div className="px-4 py-12 text-center">
+                          <FiFileText className="mx-auto h-6 w-6 text-slate-300" />
+                          <p className="mt-2 text-sm font-semibold text-slate-700">No approved requisitions waiting</p>
+                          <p className="mt-1 text-xs text-slate-400">Requisitions appear here once they are fully approved in the Requisitions module and don&apos;t have a job posting yet.</p>
+                        </div>
+                      ) : approvedRequisitions.filter((req) => {
+                        const q = jobSearch.trim().toLowerCase();
+                        if (!q) return true;
+                        return [req.requisitionId, req.positionTitle, req.department?.name].some((v) => String(v || '').toLowerCase().includes(q));
+                      }).map((req) => {
+                        const role = req.positionTitle || req.designation?.title || 'Untitled position';
+                        return (
+                          <div key={req.id} className="grid min-h-[54px] grid-cols-[96px_minmax(0,1fr)_150px_80px_110px_110px_130px] items-center gap-2 px-3 py-2 transition hover:bg-emerald-50/40">
+                            <span className="break-all text-xs font-bold text-emerald-700">{req.requisitionId}</span>
+                            <span className="min-w-0">
+                              <span className="block truncate text-sm font-bold text-slate-900">{role}</span>
+                              <span className="block truncate text-xs text-slate-500">{req.department?.name || 'Department'}</span>
+                            </span>
+                            <span className="truncate text-xs font-semibold text-slate-700">HR / Department</span>
+                            <span className="text-center text-xs font-bold tabular-nums text-slate-900">{req.numberOfOpenings}</span>
+                            <span className="text-center text-xs font-semibold text-slate-700">{req.salaryBudget || '—'}</span>
+                            <span className="text-center text-xs font-semibold text-slate-700">{req.expectedJoiningDate ? new Date(req.expectedJoiningDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—'}</span>
+                            <span className="flex justify-center">
+                              <button
+                                type="button"
+                                onClick={() => handleCreateDraftJob(req)}
+                                disabled={creatingDraftJobId === req.id}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-50"
+                              >
+                                <FiBriefcase className="h-3.5 w-3.5" />
+                                {creatingDraftJobId === req.id ? 'Creating…' : 'Create Job'}
+                              </button>
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {/* ═══ JOBS TAB — the board ═══ */}
+            {jobsConsoleTab === 'jobs' && (
+              <section aria-label="Jobs board" className="overflow-hidden rounded-xl border border-emerald-100 bg-white shadow-sm">
+                {/* Filter pills: All / Draft editable / Posted locked */}
+                <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-100 px-3 py-2">
+                  {([['all', `All jobs (${displayJobs.length})`], ['draft', `Draft — editable (${draftJobs.length})`], ['posted', `Posted — locked (${postedJobs.length})`]] as Array<[typeof jobsBoardFilter, string]>).map(([key, label]) => (
+                    <button key={key} type="button" onClick={() => setJobsBoardFilter(key)} className={`rounded-full px-2.5 py-1 text-xs font-semibold transition ${jobsBoardFilter === key ? 'bg-emerald-600 text-white shadow-sm' : 'border border-thb-border bg-white text-slate-700 hover:border-emerald-400 hover:text-emerald-700'}`}>{label}</button>
+                  ))}
+                </div>
+                {/* Delete confirmation strip (set by the board's delete icon) */}
+                {deleteConfirmId && (() => {
+                  const job = displayJobs.find(j => j.id === deleteConfirmId);
+                  if (!job) return null;
+                  return (
+                    <div className="flex flex-col gap-2 border-b border-red-100 bg-red-50/70 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+                      <p className="text-xs font-semibold text-red-700">Delete &quot;{job.title}&quot;? This action cannot be undone.</p>
+                      <div className="flex gap-1.5">
+                        <button type="button" onClick={() => setDeleteConfirmId(null)} className="rounded-md border border-thb-border bg-white px-2.5 py-1 text-xs font-semibold">Cancel</button>
+                        <button type="button" onClick={() => handleDeleteJob(job.id)} disabled={deleting} className="rounded-md bg-red-600 px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-50">{deleting ? 'Deleting…' : 'Confirm Delete'}</button>
+                      </div>
+                    </div>
+                  );
+                })()}
+                <div className="overflow-x-auto">
+                  <div className="min-w-[980px]">
+                    <div className="grid grid-cols-[96px_minmax(0,1fr)_150px_56px_90px_minmax(0,1fr)_110px_120px] items-center gap-2 border-b border-slate-100 bg-emerald-50/60 px-3 py-2 text-[11px] font-bold uppercase tracking-wide text-emerald-800">
+                      <span>JOB ID</span><span>Position</span><span>Department</span><span className="text-center">Open.</span><span className="text-center">Type</span><span>Location</span><span className="text-center">Status</span><span className="text-center">Action</span>
+                    </div>
+                    <div className="divide-y divide-slate-50">
+                      {loading ? Array.from({ length: 4 }).map((_, i) => <div key={i} className="h-14 animate-pulse bg-slate-50" />) : boardJobs.length === 0 ? (
+                        <div className="px-4 py-12 text-center">
+                          <FiBriefcase className="mx-auto h-6 w-6 text-slate-300" />
+                          <p className="mt-2 text-sm font-semibold text-slate-700">No jobs here yet</p>
+                          <p className="mt-1 text-xs text-slate-400">Create one from the Ready Reqs tab or press Create Job.</p>
+                        </div>
+                      ) : boardJobs.filter((job) => {
+                        const q = jobSearch.trim().toLowerCase();
+                        if (!q) return true;
+                        return [job.title, job.position, job.department?.name, job.location].some((v) => String(v || '').toLowerCase().includes(q));
+                      }).map((job) => {
+                        const isDraft = job.status === 'on_hold';
+                        return (
+                          <div
+                            key={job.id}
+                            role="button" tabIndex={0}
+                            onClick={() => handleOpenJobInfo(job)}
+                            onKeyDown={(e) => { if (e.key === 'Enter') handleOpenJobInfo(job); }}
+                            className={`grid min-h-[54px] w-full cursor-pointer grid-cols-[96px_minmax(0,1fr)_150px_56px_90px_minmax(0,1fr)_110px_120px] items-center gap-2 px-3 py-2 text-left transition ${selectedJobId === job.id ? 'bg-emerald-50' : 'hover:bg-emerald-50/40'}`}
+                          >
+                            <span className="break-all text-xs font-bold text-emerald-700">{jobDisplayId(job)}</span>
+                            <span className="min-w-0">
+                              <span className="block truncate text-sm font-bold text-slate-900">{job.title}</span>
+                            </span>
+                            <span className="truncate text-xs font-semibold text-slate-600" title={job.department?.name || ''}>{job.department?.name || '—'}</span>
+                            <span className="text-center text-xs font-bold tabular-nums text-slate-900">{job.vacancies}</span>
+                            <span className="text-center text-xs font-semibold capitalize text-slate-600">{job.type}</span>
+                            <span className="truncate text-xs font-semibold text-slate-600" title={job.location || ''}>{job.location || '—'}</span>
+                            <span className="flex flex-col items-center justify-center gap-0.5">
+                              <StatusPill status={job.status} label={isDraft ? 'Draft' : job.status === 'open' ? 'Posted' : job.status === 'closed' ? 'Closed' : job.status === 'filled' ? 'Filled' : job.status} />
+                              <span className="text-[10px] font-medium text-slate-400">{isDraft ? 'Not on portal yet' : job.status === 'open' ? 'Live on Portal Job Board' : ''}</span>
+                            </span>
+                            <span className="flex items-center justify-center gap-1" onClick={(e) => e.stopPropagation()}>
+                              {isDraft ? (
+                                <>
+                                  <button type="button" onClick={() => handleOpenJobInfo(job)} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-emerald-700">Edit</button>
+                                  {isAdmin && <button type="button" onClick={() => setDeleteConfirmId(job.id)} aria-label={`Delete ${job.title}`} className="rounded-lg border border-red-200 p-1.5 text-red-500 hover:bg-red-50"><FiTrash2 className="h-3.5 w-3.5" /></button>}
+                                </>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-400"><FiEye className="h-3.5 w-3.5" />View only</span>
+                              )}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+                <div className="border-t border-slate-100 bg-emerald-50/40 px-3 py-2 text-[11px] font-semibold text-emerald-800">Click any row to open its Job Info — Draft opens editable, Posted opens locked.</div>
+              </section>
+            )}
+
+            {/* ═══ JOB INFO TAB — editable draft / locked posted ═══ */}
+            {jobsConsoleTab === 'jobinfo' && (!selectedConsoleJob ? (
+              <section aria-label="No job selected" className="rounded-xl border border-emerald-100 bg-white px-4 py-16 text-center shadow-sm">
+                <FiBriefcase className="mx-auto h-8 w-8 text-slate-300" />
+                <p className="mt-2 text-sm font-bold text-slate-700">No job selected</p>
+                <p className="mt-1 text-xs text-slate-400">Open a job from the Jobs tab — Drafts open editable, Posted jobs open locked.</p>
+                <button type="button" onClick={() => setJobsConsoleTab('jobs')} className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700">Back to the Jobs board</button>
+              </section>
+            ) : (() => {
+              const job = selectedConsoleJob;
+              const isDraft = job.status === 'on_hold';
+              const inputCls = isDraft
+                ? 'w-full rounded-lg border border-thb-border bg-white px-3 py-2 text-sm text-thb-text-primary outline-none transition focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/15'
+                : 'w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-500 cursor-not-allowed';
+              return (
+                <section aria-label="Job info" className="overflow-hidden rounded-xl border border-emerald-100 bg-white shadow-sm">
+                  {/* Header band */}
+                  <div className="flex flex-col gap-2 bg-emerald-600 px-4 py-3 text-white sm:flex-row sm:items-start sm:justify-between">
+                    <div className="flex min-w-0 items-start gap-2.5">
+                      <span className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/15 font-bold">3B</span>
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold uppercase tracking-wide text-emerald-100">{jobDisplayId(job)}</p>
+                        <h3 className="break-words text-xl font-bold leading-tight">{isDraft ? (jobInfo.title || job.title) : job.title}</h3>
+                        <p className="mt-1 flex flex-wrap gap-x-2 text-xs text-emerald-50">
+                          <span>{job.department?.name || 'Department'}</span>
+                          <span>·</span>
+                          <span className="capitalize">{isDraft ? jobInfo.type : job.type}</span>
+                          {(isDraft ? jobInfo.location : job.location) ? <><span>·</span><span>{isDraft ? jobInfo.location : job.location}</span></> : null}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                      <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold ${isDraft ? 'bg-amber-400 text-amber-900' : 'bg-white text-emerald-700'}`}>{isDraft ? 'Draft — editable' : 'Posted — locked'}</span>
+                      <span className="inline-flex items-center rounded-full bg-white/15 px-2.5 py-1 text-xs font-semibold">{isDraft ? 'Not on portal yet' : 'Live on Portal Job Board'}</span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-3 p-3">
+                    {/* Mini stat tiles */}
+                    <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+                      <div className="rounded-lg border border-thb-border bg-white px-3 py-2"><p className="text-xs text-slate-500">OPENINGS</p><p className="mt-px text-sm font-bold text-slate-900">{isDraft ? jobInfo.vacancies : job.vacancies}</p></div>
+                      <div className="rounded-lg border border-thb-border bg-white px-3 py-2"><p className="text-xs text-slate-500">EMPLOYMENT</p><p className="mt-px text-sm font-bold capitalize text-slate-900">{isDraft ? jobInfo.type : job.type}</p></div>
+                      <div className="rounded-lg border border-thb-border bg-white px-3 py-2"><p className="text-xs text-slate-500">CLOSING DATE</p><p className="mt-px text-sm font-bold text-slate-900">{(isDraft ? jobInfo.closingDate : job.closingDate) ? new Date(String(isDraft ? jobInfo.closingDate : job.closingDate)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Not set'}</p></div>
+                      <div className="rounded-lg border border-thb-border bg-white px-3 py-2"><p className="text-xs text-slate-500">SALARY / BUDGET</p><p className="mt-px text-sm font-bold text-slate-900">{isDraft ? (jobInfo.salary || job.salary || 'Not specified') : (job.salary || 'Not specified')}</p></div>
+                    </div>
+
+                    {/* Editable / locked fields */}
+                    <div>
+                      <p className="text-xs font-bold uppercase tracking-wide text-emerald-700">{isDraft ? 'JOB DETAILS — EDITABLE WHILE DRAFT' : 'JOB DETAILS — LOCKED (POSTED)'}</p>
+                      <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                        <label className="block">
+                          <span className="text-xs font-semibold text-slate-600">Job title</span>
+                          <input value={isDraft ? jobInfo.title : job.title} onChange={(e) => setJobInfo(f => ({ ...f, title: e.target.value }))} disabled={!isDraft} aria-label="Job title" className={inputCls} />
+                        </label>
+                        <label className="block">
+                          <span className="text-xs font-semibold text-slate-600">Department</span>
+                          <input value={job.department?.name || '—'} disabled aria-label="Department" className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-500 cursor-not-allowed" />
+                        </label>
+                        <label className="block">
+                          <span className="text-xs font-semibold text-slate-600">Openings</span>
+                          <input type="number" min={1} value={isDraft ? jobInfo.vacancies : String(job.vacancies)} onChange={(e) => setJobInfo(f => ({ ...f, vacancies: e.target.value }))} disabled={!isDraft} aria-label="Openings" className={inputCls} />
+                        </label>
+                        <label className="block">
+                          <span className="text-xs font-semibold text-slate-600">Employment type</span>
+                          <select value={isDraft ? jobInfo.type : job.type} onChange={(e) => setJobInfo(f => ({ ...f, type: e.target.value }))} disabled={!isDraft} aria-label="Employment type" className={inputCls}>
+                            <option value="full-time">Full-Time</option>
+                            <option value="part-time">Part-Time</option>
+                            <option value="contract">Contract</option>
+                            <option value="internship">Internship</option>
+                          </select>
+                        </label>
+                        <label className="block">
+                          <span className="text-xs font-semibold text-slate-600">Location</span>
+                          <input value={isDraft ? jobInfo.location : (job.location || '')} onChange={(e) => setJobInfo(f => ({ ...f, location: e.target.value }))} disabled={!isDraft} placeholder="e.g. Bangalore — Head Office" aria-label="Location" className={inputCls} />
+                        </label>
+                        <label className="block">
+                          <span className="text-xs font-semibold text-slate-600">Closing date</span>
+                          <input type="date" value={isDraft ? jobInfo.closingDate : (job.closingDate ? String(job.closingDate).split('T')[0] : '')} onChange={(e) => setJobInfo(f => ({ ...f, closingDate: e.target.value }))} disabled={!isDraft} aria-label="Closing date" className={inputCls} />
+                        </label>
+                        <label className="block">
+                          <span className="text-xs font-semibold text-slate-600">Salary / budget</span>
+                          <input value={isDraft ? jobInfo.salary : (job.salary || '')} onChange={(e) => setJobInfo(f => ({ ...f, salary: e.target.value }))} disabled={!isDraft} placeholder="e.g. 8-12 LPA" aria-label="Salary" className={inputCls} />
+                        </label>
+                        <div>
+                          <span className="text-xs font-semibold text-slate-600">Skills</span>
+                          {isDraft ? (
+                            <div className="flex min-h-[38px] w-full flex-wrap items-center gap-1 rounded-lg border border-thb-border bg-white px-1.5 py-1 transition focus-within:border-emerald-400 focus-within:ring-2 focus-within:ring-emerald-500/15">
+                              {jobInfoSkills.map((chip) => (
+                                <span key={chip} className="inline-flex items-center gap-1 rounded-md bg-emerald-100 px-1.5 py-0.5 text-xs font-semibold text-emerald-800">
+                                  {chip}
+                                  <button type="button" onClick={() => setJobInfoSkills(s => s.filter(c => c !== chip))} className="text-emerald-600 hover:text-red-500" aria-label={`Remove skill ${chip}`}><FiX className="h-3 w-3" /></button>
+                                </span>
+                              ))}
+                              <input
+                                value={jobInfoSkillInput}
+                                onChange={(e) => setJobInfoSkillInput(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ',') {
+                                    e.preventDefault();
+                                    const parts = jobInfoSkillInput.split(',').map(s => s.trim()).filter(Boolean);
+                                    if (parts.length) setJobInfoSkills(s => Array.from(new Set([...s, ...parts])));
+                                    setJobInfoSkillInput('');
+                                  }
+                                }}
+                                placeholder={jobInfoSkills.length === 0 ? 'Type a skill and press Enter' : '+ Add skill'}
+                                aria-label="Add skill"
+                                className="h-6 min-w-[100px] flex-1 border-0 bg-transparent text-sm text-thb-text-primary outline-none placeholder:text-slate-400"
+                              />
+                            </div>
+                          ) : (
+                            <div className="flex flex-wrap gap-1">
+                              {jobInfoSkills.length > 0 ? jobInfoSkills.map((s) => <span key={s} className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">{s}</span>) : <span className="text-xs text-slate-400">Not specified</span>}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      <label className="mt-2.5 block">
+                        <span className="text-xs font-semibold text-slate-600">Job description</span>
+                        <textarea value={isDraft ? jobInfo.description : job.description} onChange={(e) => setJobInfo(f => ({ ...f, description: e.target.value }))} disabled={!isDraft} rows={4} aria-label="Job description" className={inputCls} />
+                      </label>
+                    </div>
+
+                    {/* Actions */}
+                    {isDraft ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button type="button" onClick={() => handleSaveJobInfo('draft')} disabled={savingJobInfo} className="inline-flex items-center gap-2 rounded-lg border-2 border-emerald-600 bg-white px-4 py-2 text-sm font-bold text-emerald-700 transition hover:bg-emerald-50 disabled:opacity-50">
+                          {savingJobInfo ? 'Saving…' : 'Save Draft'}
+                        </button>
+                        <button type="button" onClick={() => handleSaveJobInfo('post')} disabled={savingJobInfo} className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-50">
+                          <FiUpload className="h-4 w-4" />{savingJobInfo ? 'Posting…' : 'Post to Portal'}
+                        </button>
+                        <span className="text-xs text-slate-500">Posting publishes it on the Portal Job Board and locks every field.</span>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                        <FiEye className="h-4 w-4 text-slate-400" />
+                        <p className="text-xs font-semibold text-slate-600">This job is posted and locked — every field is read-only. Only History keeps recording.</p>
+                        <Link href={`/recruitment/${job.id}`} className="ml-auto text-xs font-bold text-emerald-700 hover:underline">Open full detail →</Link>
+                      </div>
+                    )}
+
+                    {/* Portal preview */}
+                    <div className="rounded-xl border-2 border-dashed border-emerald-200 bg-emerald-50/40 p-3">
+                      <p className="text-[11px] font-bold uppercase tracking-wide text-emerald-700">Portal preview — candidate view {isDraft ? 'once posted' : '(live)'}</p>
+                      <div className="mt-2 rounded-lg bg-white p-3.5 shadow-sm">
+                        <p className="text-sm font-bold text-slate-900">{isDraft ? (jobInfo.title || job.title) : job.title}</p>
+                        <p className="mt-0.5 text-xs text-slate-500">{job.department?.name || 'Department'} · <span className="capitalize">{isDraft ? jobInfo.type : job.type}</span>{(isDraft ? jobInfo.location : job.location) ? ` · ${isDraft ? jobInfo.location : job.location}` : ''}</p>
+                        <p className="mt-1.5 line-clamp-2 text-xs leading-5 text-slate-600">{String((isDraft ? jobInfo.description : job.description) || '').slice(0, 180)}{String((isDraft ? jobInfo.description : job.description) || '').length > 180 ? '…' : ''}</p>
+                        <div className="mt-2 flex items-center justify-between">
+                          <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">portal.3boxes.com/jobs</span>
+                          <span className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white">Apply now</span>
+                        </div>
+                      </div>
+                      <p className="mt-1.5 text-[11px] text-emerald-800">The job appears on the Portal Job Board the moment it is posted. Before posting, it stays inside this console only.</p>
+                    </div>
+                  </div>
+                </section>
+              );
+            })())}
+
+            {/* ═══ HISTORY TAB — job audit trail ═══ */}
+            {jobsConsoleTab === 'history' && (
+              <section aria-label="Job history" className="rounded-xl border border-emerald-100 bg-white shadow-sm">
+                <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2.5">
+                  <h3 className="text-sm font-bold text-slate-900">History — all jobs</h3>
+                  {jobAuditFeed.length > 0 && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">{jobAuditFeed.length} EVENTS</span>}
+                </div>
+                <div className="max-h-[520px] space-y-1.5 overflow-y-auto p-2.5">
+                  {!canSeeJobAudit ? (
+                    <p className="px-2 py-8 text-center text-xs text-slate-400">The audit stream is visible to HR/Admin roles.</p>
+                  ) : jobFeedLoading ? (
+                    Array.from({ length: 4 }).map((_, i) => <div key={i} className="h-12 animate-pulse rounded-lg bg-slate-100" />)
+                  ) : jobAuditFeed.length === 0 ? (
+                    <p className="px-2 py-8 text-center text-xs text-slate-400">No recorded job events yet.</p>
+                  ) : jobAuditFeed.map((it) => (
+                    <div key={it.id} className="flex items-start gap-2 rounded-lg border border-slate-100 bg-white p-2.5">
+                      <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-emerald-500" aria-hidden />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-bold text-slate-800">{it.title}</p>
+                        <p className="mt-0.5 text-[11px] text-slate-400">{it.actor || 'System'} · {it.at}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="border-t border-slate-100 bg-emerald-50/40 px-3 py-2 text-[11px] font-semibold text-emerald-800">Recorded automatically — job created, job edited, job posted — each with actor and timestamp. Posted jobs are locked, so History is the only thing that still changes.</div>
+              </section>
+            )}
           </div>
 
-          {/* Jobs Table */}
-          <div className="thb-card min-h-[520px] flex-1 overflow-hidden">
-            <div className="h-full max-h-[calc(100vh-20rem)] overflow-auto">
-              <table className="w-full min-w-[720px]">
-                <thead>
-                  <tr className="border-b border-thb-border bg-slate-50/80">
-                    <th className="px-4 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider text-thb-text-secondary">Job Title</th>
-                    <th className="px-4 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider text-thb-text-secondary">Job Type</th>
-                    <th className="px-4 py-2.5 text-center text-[10px] font-semibold uppercase tracking-wider text-thb-text-secondary">Openings</th>
-                    <th className="px-4 py-2.5 text-center text-[10px] font-semibold uppercase tracking-wider text-thb-text-secondary">Applications</th>
-                    <th className="px-4 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider text-thb-text-secondary">Posted</th>
-                    <th className="px-4 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider text-thb-text-secondary">Status</th>
-                    <th className="px-4 py-2.5 text-right text-[10px] font-semibold uppercase tracking-wider text-thb-text-secondary">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {loading ? (
-                    Array.from({ length: 4 }).map((_, i) => (
-                      <tr key={i} className="border-b border-thb-border/50 animate-pulse">
-                        <td className="px-5 py-4"><div className="h-4 w-40 bg-slate-200 rounded" /></td>
-                        <td className="px-5 py-4"><div className="h-5 w-16 bg-slate-200 rounded-full" /></td>
-                        <td className="px-5 py-4"><div className="h-4 w-8 bg-slate-200 rounded mx-auto" /></td>
-                        <td className="px-5 py-4"><div className="h-4 w-8 bg-slate-200 rounded mx-auto" /></td>
-                        <td className="px-5 py-4"><div className="h-4 w-24 bg-slate-200 rounded" /></td>
-                        <td className="px-5 py-4"><div className="h-5 w-14 bg-slate-200 rounded-full" /></td>
-                        <td className="px-5 py-4"><div className="h-4 w-20 bg-slate-200 rounded ml-auto" /></td>
-                      </tr>
-                    ))
-                  ) : filteredJobs.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="px-5 py-16 text-center">
-                        <FiBriefcase className="w-12 h-12 text-thb-text-muted mx-auto mb-3" />
-                        <p className="text-thb-text-secondary font-medium">{displayJobs.length === 0 ? 'No job postings yet' : 'No jobs match your filters'}</p>
-                        <p className="text-sm text-thb-text-muted mt-1">{displayJobs.length === 0 ? 'Create your first job posting to start hiring' : 'Try adjusting your search or filter criteria'}</p>
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredJobs.map(job => {
-                      const badge = getJobStatusBadge(job.status);
-                      const typeBadge = getJobTypeBadge(job.type);
-                      const isDeleting = deleteConfirmId === job.id;
-                      return (
-                        <Fragment key={job.id}>
-                          {isDeleting ? (
-                            <tr className="bg-red-50/80">
-                              <td colSpan={7} className="px-5 py-4">
-                                <div className="flex items-center justify-between">
-                                  <div className="flex items-center gap-3">
-                                    <div className="w-8 h-8 rounded-full bg-red-100 flex items-center justify-center">
-                                      <FiTrash2 className="w-4 h-4 text-red-500" />
-                                    </div>
-                                    <span className="text-sm text-red-700 font-medium">Delete &quot;{job.title}&quot;? This action cannot be undone.</span>
-                                  </div>
-                                  <div className="flex items-center gap-2">
-                                    <button onClick={() => handleDeleteJob(job.id)} disabled={deleting} className="px-3 py-1.5 bg-red-500 text-white text-xs font-medium rounded-lg hover:bg-red-600 disabled:opacity-50 transition-colors">
-                                      {deleting ? 'Deleting...' : 'Confirm Delete'}
-                                    </button>
-                                    <button onClick={() => setDeleteConfirmId(null)} className="px-3 py-1.5 border border-thb-border text-xs font-medium rounded-lg hover:bg-slate-50 transition-colors">
-                                      Cancel
-                                    </button>
-                                  </div>
-                                </div>
-                              </td>
-                            </tr>
-                          ) : (
-                            <>
-                              <tr onClick={(e) => { if ((e.target as HTMLElement).closest("a,button")) return; router.push(`/recruitment/${job.id}`); }} className={`cursor-pointer border-b border-thb-border/50 hover:bg-slate-50/50 transition-colors`}>
-                                <td className="px-5 py-4">
-                                  <div className="min-w-0">
-                                    <p className="text-sm font-semibold text-thb-text-primary">{job.title}</p>
-                                    <div className="flex items-center gap-2 mt-1">
-                                      {job.department && (
-                                        <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
-                                          <FiUsers className="w-2.5 h-2.5" />{job.department.name}
-                                        </span>
-                                      )}
-                                      {job.location && (
-                                        <span className="text-[11px] text-thb-text-muted flex items-center gap-0.5">
-                                          <FiMapPin className="w-2.5 h-2.5" />{job.location}
-                                        </span>
-                                      )}
-                                    </div>
-                                  </div>
-                                </td>
-                                <td className="px-5 py-4">
-                                  <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${typeBadge.className}`}>
-                                    {typeBadge.label}
-                                  </span>
-                                </td>
-                                <td className="px-5 py-4 text-center">
-                                  <span className="text-sm font-semibold text-thb-text-primary">{job.vacancies}</span>
-                                </td>
-                                <td className="px-5 py-4 text-center">
-                                  <span className="text-sm font-semibold text-teal-600">{job._count?.applications || job.applications?.length || 0}</span>
-                                </td>
-                                <td className="px-5 py-4">
-                                  <span className="text-sm text-thb-text-secondary">{formatDate(job.postedDate)}</span>
-                                </td>
-                                <td className="px-5 py-4">
-                                  <span className={badge.className}>{badge.label}</span>
-                                </td>
-                                <td className="px-5 py-4">
-                                  <div className="flex items-center justify-end gap-1">
-                                    <Link
-                                      href={`/recruitment/${job.id}`}
-                                      className="p-2 rounded-lg text-thb-text-muted hover:text-teal-600 hover:bg-teal-50 transition-colors"
-                                      title="View Detail"
-                                    >
-                                      <FiEye className="w-4 h-4" />
-                                    </Link>
-                                    {isAdmin && (
-                                      <>
-                                        <button onClick={() => handleOpenEditJobForm(job)} className="p-2 rounded-lg text-thb-text-muted hover:text-amber-600 hover:bg-amber-50 transition-colors" title="Edit">
-                                          <FiEdit2 className="w-4 h-4" />
-                                        </button>
-                                        <button onClick={() => setDeleteConfirmId(job.id)} className="p-2 rounded-lg text-thb-text-muted hover:text-red-600 hover:bg-red-50 transition-colors" title="Delete">
-                                          <FiTrash2 className="w-4 h-4" />
-                                        </button>
-                                      </>
-                                    )}
-                                  </div>
-                                </td>
-                              </tr>
-                            </>
-                          )}
-                        </Fragment>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-          </div>
+          {/* Live Activity — job audit stream */}
+          <LiveActivityFeed items={jobAuditFeed} loading={jobFeedLoading && canSeeJobAudit} scopeLabel="all jobs" />
         </div>
-        )}
-        {jobsSubTab === 'requisitions' && (
-          <ApprovedRequisitionsPanel
-            requisitions={approvedRequisitions}
-            loading={loadingApprovedReqs}
-            onConvert={handleCreateJobFromRequisition}
-            onRefresh={fetchApprovedRequisitions}
-          />
-        )}
         </>
       )}
 

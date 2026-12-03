@@ -2,14 +2,20 @@
 
 import { useEffect, useState, useCallback, useMemo, Fragment, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import Link from 'next/link';
 import {
-  FiPlus, FiX, FiCheck, FiXCircle, FiAlertCircle, FiEdit2, FiTrash2,
+  FiPlus, FiX, FiCheck, FiXCircle, FiEdit2, FiTrash2,
   FiArrowLeft, FiRotateCcw, FiClock, FiSearch, FiBriefcase, FiCalendar,
-  FiFileText, FiUsers, FiUser, FiDollarSign, FiLayers, FiExternalLink, FiCheckCircle, FiHome, FiVolume2, FiClipboard, FiAlertTriangle, FiUpload,
+  FiFileText, FiUsers, FiUser, FiDollarSign, FiLayers, FiCheckCircle, FiHome, FiVolume2, FiAlertTriangle, FiUpload,
 } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 import { useAuthStore } from '@/store/authStore';
 import { useCompanyContextStore } from '@/store/companyContextStore';
+import {
+  Avatar, LiveActivityFeed, NextStepGuideBar, OpsGuideTips, ProgressSegments, StatusPill,
+  auditRowToFeedItem, priorityDot,
+  type AuditFeedItem, type GuideTipDef, type NextStepGuide,
+} from '@/components/recruitment/OpsConsole';
 
 function getAuthHeaders() {
   const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
@@ -27,6 +33,10 @@ interface Requisition {
   department?: { id?: string; name: string } | null; designation?: { id?: string; title: string } | null;
   branch?: { id: string; name: string; city?: string | null } | null;
   shift?: { id: string; name: string; startTime: string; endTime: string } | null;
+  // Ops Console (2026-12 mock 4): the next approval tier resolved server-side
+  // — { approverType, label, eligible } drives the approval action bar and
+  // the next-step guide.
+  nextTier?: { approverType: string; label: string; eligible: boolean } | null;
 }
 
 interface ApprovalHistoryEntry {
@@ -41,6 +51,8 @@ interface ApprovalHistoryEntry {
 
 const HR_ROLES = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin'];
 const FINANCE_ROLES = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'finance_admin'];
+// The /api/audit route is restricted to these roles (see src/app/api/audit/route.ts)
+const AUDIT_ROLES = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin', 'hr_manager', 'finance_admin'];
 
 const initialForm = {
   departmentId: '', designationId: '', positionTitle: '', positionType: 'new', numberOfOpenings: 1, employmentType: 'full-time', skillsRequired: '', experienceRequired: '', qualification: '', salaryBudget: '', priority: 'medium', expectedJoiningDate: '', reason: '',
@@ -60,11 +72,11 @@ function serializeInterviewPlan(rows: InterviewPlanRow[]) { return JSON.stringif
 
 // Mock-screen status labels: the pill vocabulary matches the design —
 // Draft (slate), Pending Approval (amber), In Finance Review (blue),
-// Approved (green), Needs My Action (green, for returned items), Rejected (red).
+// Approved (green), Needs My Action (orange, for returned items), Rejected (red).
 function getApprovalLabel(status: string): string {
   const map: Record<string, string> = {
     draft: 'Draft',
-    pending: 'Pending Approval',
+    pending: 'Pending',
     hr_approved: 'In Finance Review',
     budget_approved: 'Approved',
     rejected: 'Rejected',
@@ -78,20 +90,6 @@ function getApprovalLabel(status: string): string {
   return status;
 }
 
-function getApprovalBadge(status: string) {
-  const map: Record<string, string> = {
-    draft: 'inline-flex items-center rounded-md bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600',
-    pending: 'inline-flex items-center rounded-md bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-700',
-    hr_approved: 'inline-flex items-center rounded-md bg-blue-100 px-2.5 py-1 text-xs font-semibold text-blue-700',
-    budget_approved: 'inline-flex items-center rounded-md bg-green-100 px-2.5 py-1 text-xs font-semibold text-green-700',
-    rejected: 'inline-flex items-center rounded-md bg-red-100 px-2.5 py-1 text-xs font-semibold text-red-700',
-    returned: 'inline-flex items-center rounded-md bg-green-100 px-2.5 py-1 text-xs font-semibold text-green-700',
-  };
-  const tierM = /^tier_(\d+)_approved$/.exec(status);
-  if (tierM) return 'inline-flex items-center rounded-md bg-blue-100 px-2.5 py-1 text-xs font-semibold text-blue-700';
-  return map[status] || 'inline-flex items-center rounded-md bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600';
-}
-
 // Req-2: a requisition is "Ready for Job Creation" only when it completed its
 // whole approval chain (budget_approved) and no job posting exists yet — the
 // label always reflects the REAL workflow state, never a guess.
@@ -99,6 +97,25 @@ function isReadyForJobCreation(r: Pick<Requisition, 'approvalStatus' | 'status' 
   return r.approvalStatus === 'budget_approved' && r.status === 'approved' && !r.jobPostingId;
 }
 const READY_BADGE_CLS = 'inline-flex items-center gap-1 rounded-md bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-800 ring-1 ring-inset ring-emerald-200 whitespace-nowrap';
+
+// Approval progress (mock: "2/4" green segments): maps the workflow status to
+// the number of tiers already approved. pending = 0 done (tier 1 not yet
+// approved), hr_approved = 1, tier_N_approved = N, budget_approved = all.
+const STATUS_TO_TIER_INDEX: Record<string, number> = { pending: 0, hr_approved: 1, tier_2_approved: 2, tier_3_approved: 3, tier_4_approved: 4, tier_5_approved: 5, tier_6_approved: 6, tier_7_approved: 7, tier_8_approved: 8, tier_9_approved: 9 };
+function tierProgress(status: string, totalTiers: number): number {
+  if (status === 'budget_approved') return totalTiers;
+  if (['draft', 'returned', 'rejected'].includes(status)) return 0;
+  return Math.min(STATUS_TO_TIER_INDEX[status] ?? 0, totalTiers);
+}
+
+// A return is "mainly about the budget" when the approver's reason mentions
+// money — that drives the highlighted Budget correction flow (Finance review
+// returns are budget reviews by definition in this workflow).
+const BUDGET_KEYWORDS = ['budget', 'salary', 'lpa', 'ctc', 'cost', 'compensation', 'pay', 'range', 'package'];
+function isBudgetReturn(reason: string | null | undefined, nextTierLabel?: string): boolean {
+  const text = `${reason || ''} ${nextTierLabel || ''}`.toLowerCase();
+  return BUDGET_KEYWORDS.some((k) => text.includes(k));
+}
 
 // Req-1: icon per history event type (pure presentation — the EVENTS
 // themselves come from the audit trail, never from this map).
@@ -123,22 +140,11 @@ function getPriorityBadge(priority: string) {  const map: Record<string, string>
   return map[priority] || 'inline-flex items-center rounded-md bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600';
 }
 
-function getStatusBadge(status: string) {
-  const map: Record<string, string> = {
-    draft: 'inline-flex items-center rounded-md bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600',
-    open: 'inline-flex items-center rounded-md bg-blue-100 px-2.5 py-1 text-xs font-semibold text-blue-700',
-    approved: 'inline-flex items-center rounded-md bg-green-100 px-2.5 py-1 text-xs font-semibold text-green-700',
-    cancelled: 'inline-flex items-center rounded-md bg-red-100 px-2.5 py-1 text-xs font-semibold text-red-700',
-    closed: 'inline-flex items-center rounded-md bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600',
-  };
-  return map[status] || 'inline-flex items-center rounded-md bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600';
-}
-
 // Detail mini-stat tile per the mock: white card, hairline border, small
 // colored icon on top, gray label, bold value.
-function StatTile({ label, value, icon }: { label: string; value: string; icon: React.ReactNode }) {
+function StatTile({ label, value, icon, alert }: { label: string; value: string; icon: React.ReactNode; alert?: boolean }) {
   return (
-    <div className="min-w-0 rounded-lg border border-thb-border bg-white px-3 py-2">
+    <div className={`min-w-0 rounded-lg border bg-white px-3 py-2 ${alert ? 'border-orange-300 bg-orange-50/60' : 'border-thb-border'}`}>
       <span className="flex h-4 items-center">{icon}</span>
       <p className="mt-0.5 text-xs text-slate-500">{label}</p>
       <p className="mt-px break-words text-sm font-bold text-slate-900" title={value}>{value}</p>
@@ -150,31 +156,6 @@ function DetailField({ label, value, capitalize = false }: { label: string; valu
   return <div className="min-w-0 rounded-lg border border-thb-border bg-white px-3 py-2"><p className="text-xs text-slate-500">{label}</p><p className={`mt-px break-words text-sm font-semibold text-thb-text-primary ${capitalize ? 'capitalize' : ''}`}>{value}</p></div>;
 }
 
-// Vertical approval timeline: pick the most relevant history entry for a
-// step (by keyword match) and fall back to stage-aware copy that mirrors
-// the mock's wording.
-function findHistory(history: ApprovalHistoryEntry[], keywords: string[]): ApprovalHistoryEntry | undefined {
-  return history.find((h) => keywords.some((k) => `${h.action} ${h.module} ${h.details}`.toLowerCase().includes(k)));
-}
-function stepDescription(index: number, stageIndex: number, history: ApprovalHistoryEntry[]): string {
-  const keywordSets = [
-    ['submit', 'create', 'requested', 'submitted'],
-    ['hr', 'hr_approve', 'hr_reject'],
-    ['finance', 'budget'],
-    ['posting', 'job'],
-  ];
-  const entry = findHistory(history, keywordSets[index] || []);
-  if (entry) {
-    const when = new Date(entry.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
-    return `${entry.details} · ${when}`;
-  }
-  if (index === 0) return 'Requisition submitted by hiring manager';
-  if (index === 1) return stageIndex >= 1 ? 'Approved by HR Team' : 'Waiting for HR review';
-  if (index === 2) return stageIndex >= 2 ? 'Approved by Finance' : stageIndex === 2 ? 'Pending approval from Finance' : 'Waiting for Finance approval';
-  return stageIndex >= 3 ? 'Job posting published' : 'Will start after all approvals are completed';
-}
-
-
 // --- Merged from mock form screen: input/badge helpers + salary range split ---
 function parseSalaryRange(value: string | null | undefined): [string, string] {
   const raw = String(value || '').trim();
@@ -183,13 +164,11 @@ function parseSalaryRange(value: string | null | undefined): [string, string] {
   if (idx === -1) return [raw, ''];
   return [raw.slice(0, idx).trim(), raw.slice(idx + 1).trim()];
 }
-function composeSalaryRange(min: string, max: string): string {
-  const a = min.trim(), b = max.trim();
-  if (a && b) return `${a}-${b}`;
-  return a || b;
-}
 const INPUT_CLS = 'w-full rounded-lg border border-thb-border bg-white px-3 py-2 text-sm text-thb-text-primary outline-none transition placeholder:text-thb-text-muted focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-400 disabled:bg-slate-50 disabled:text-thb-text-muted disabled:cursor-not-allowed';
 const BADGE = 'inline-flex h-6 items-center rounded-md px-2 text-xs font-semibold';
+
+// Console tab keys — the four Ops Console tabs from mock 4.
+type ConsoleTab = 'requisitions' | 'reqinfo' | 'approval' | 'history';
 
 export default function RequisitionsPage() {
   // Sidebar-driven navigation (2026-11: the module's inner left rail was
@@ -216,6 +195,7 @@ function RequisitionsInner() {
   const userRole = user?.role || '';
   const isHr = HR_ROLES.includes(userRole);
   const isFinance = FINANCE_ROLES.includes(userRole);
+  const canSeeAuditFeed = AUDIT_ROLES.includes(userRole);
 
   const [requisitions, setRequisitions] = useState<Requisition[]>([]);
   // 2026-11: the tenant's configured requisition approval chain, resolved
@@ -233,6 +213,10 @@ function RequisitionsInner() {
   // "Resubmit for Approval" instead of "Submit for Approval".
   const [editingStatus, setEditingStatus] = useState<string>('');
   const [editReturnReason, setEditReturnReason] = useState<string>('');
+  // 2026-12 Finance budget-correction flow: the budget value AS RETURNED (the
+  // "previous" figure) so the highlighted Budget field can show what it was
+  // versus what the requester changes it to before resubmitting.
+  const [previousBudget, setPreviousBudget] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -244,18 +228,20 @@ function RequisitionsInner() {
   const [skillChips, setSkillChips] = useState<string[]>([]);
   const [skillInput, setSkillInput] = useState('');
   const [search, setSearch] = useState('');
-  const [activeTab, setActiveTab] = useState<'requisitions' | 'approvals'>('requisitions');
-  const [showFullDetails, setShowFullDetails] = useState(false);
   const [listFilter, setListFilter] = useState<'all' | 'action' | 'pending' | 'draft' | 'approved' | 'rejected'>('all');
-  // 2026-11 requisition redesign — full-screen detail view (click a requisition
-  // in the list → ONLY that requisition fills the screen; Back returns to the list).
-  const [detailOpen, setDetailOpen] = useState(false);
-  // Company-module master data for the redesign dropdowns (all scoped to the
-  // effective company via the company context store):
-  // Location → Branch, Shift timings → Shift, Grade → SalaryStructure names.
-  const [branches, setBranches] = useState<Array<{ id: string; name: string; city?: string | null }>>([]);
-  const [shifts, setShifts] = useState<Array<{ id: string; name: string; startTime: string; endTime: string }>>([]);
-  const [salaryStructures, setSalaryStructures] = useState<Array<{ id: string; name: string }>>([]);
+  // Ops Console (2026-12 mock 4): the four console tabs. Selecting a
+  // requisition in the list opens the Req Info tab; Approval and History are
+  // per-requisition tabs (disabled until one is selected).
+  const [consoleTab, setConsoleTab] = useState<ConsoleTab>('requisitions');
+  // Approval tab: the optional decision note (used by Approve / Return /
+  // Reject — required for Return and Reject, optional for Approve).
+  const [approvalNote, setApprovalNote] = useState('');
+  const [acting, setActing] = useState(false);
+  // Live Activity audit stream (right panel). Fetched from /api/audit for
+  // audit-visible roles; other roles see the selected requisition's own
+  // history in the feed instead.
+  const [auditFeed, setAuditFeed] = useState<AuditFeedItem[]>([]);
+  const [feedLoading, setFeedLoading] = useState(false);
 
   useEffect(() => {
     const view = searchParams.get('view');
@@ -264,16 +250,20 @@ function RequisitionsInner() {
       setForm(initialForm);
       setSkillChips([]); setSkillInput(''); setSalaryMin(''); setSalaryMax('');
       setShowForm(true);
-      setDetailOpen(false);
       setViewingId(null);
     } else if (view === 'list') {
       setShowForm(false);
-      setDetailOpen(false);
       setViewingId(null);
     }
   }, [searchParams]);
   const [departments, setDepartments] = useState<Array<{ id: string; name: string; companyName?: string }>>([]);
   const [designations, setDesignations] = useState<Array<{ id: string; title: string; departmentId: string | null }>>([]);
+  // 2026-11 requisition redesign — company-module master data (Location →
+  // Branch, Shift timings → Shift, Grade → SalaryStructure names), all scoped
+  // to the effective company.
+  const [branches, setBranches] = useState<Array<{ id: string; name: string; city?: string | null }>>([]);
+  const [shifts, setShifts] = useState<Array<{ id: string; name: string; startTime: string; endTime: string }>>([]);
+  const [salaryStructures, setSalaryStructures] = useState<Array<{ id: string; name: string }>>([]);
   // NEW-8: the logged-in user's managed department (if they are a department
   // head). When set, the requisition form locks the department to it — the
   // API enforces the same rule server-side.
@@ -460,6 +450,25 @@ function RequisitionsInner() {
 
   useEffect(() => { queueMicrotask(() => fetchData()); }, [fetchData]);
 
+  // Live Activity (audit stream): recent requisition events. Restricted to
+  // audit-visible roles — for everyone else the feed falls back to the
+  // selected requisition's own recorded history (see feedItems below).
+  const fetchAuditFeed = useCallback(async () => {
+    if (!canSeeAuditFeed) { setAuditFeed([]); return; }
+    setFeedLoading(true);
+    try {
+      const res = await fetch('/api/audit?module=requisitions&limit=15', { headers: getAuthHeaders() });
+      if (res.ok) {
+        const data = await res.json();
+        const rows = data.logs || data.auditLogs || data.data || [];
+        setAuditFeed((Array.isArray(rows) ? rows : []).map(auditRowToFeedItem));
+      } else { setAuditFeed([]); }
+    } catch { setAuditFeed([]); }
+    finally { setFeedLoading(false); }
+  }, [canSeeAuditFeed]);
+
+  useEffect(() => { queueMicrotask(() => fetchAuditFeed()); }, [fetchAuditFeed]);
+
   const resetFormExtras = () => { setSkillChips([]); setSkillInput(''); setSalaryMin(''); setSalaryMax(''); };
 
   const handleAddNew = () => {
@@ -471,6 +480,7 @@ function RequisitionsInner() {
     setEditingId(null);
     setEditingStatus('');
     setEditReturnReason('');
+    setPreviousBudget('');
     setShowForm(true);
     setViewingId(null);
     setTimeout(() => document.getElementById('crud-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
@@ -506,6 +516,10 @@ function RequisitionsInner() {
     // why, so the form shows the reason banner and the correct button label.
     setEditingStatus(item.approvalStatus || '');
     setEditReturnReason(item.approvalStatus === 'returned' ? (item.rejectionReason || '') : '');
+    // Budget correction (2026-12): the value as it stood when Finance
+    // returned it — shown next to the highlighted Budget field as the
+    // "previous" figure while the requester corrects it.
+    setPreviousBudget(item.approvalStatus === 'returned' ? (item.salaryBudget || '') : '');
     setShowForm(true);
     setViewingId(null);
     setTimeout(() => document.getElementById('crud-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
@@ -516,6 +530,7 @@ function RequisitionsInner() {
     setEditingId(null);
     setEditingStatus('');
     setEditReturnReason('');
+    setPreviousBudget('');
     setForm(initialForm);
     resetFormExtras();
     // Clean the URL so a refresh does not re-open the form (?view=form).
@@ -546,6 +561,16 @@ function RequisitionsInner() {
     if (skillChips.length === 0) { toast.error('Add at least one required skill'); return; }
     const interviewRounds = parseInterviewPlan(form.interviewPlan);
     if (interviewRounds.length === 0 || interviewRounds.some(round => !round.name.trim())) { toast.error('Add at least one interview round and enter a name for every round'); return; }
+    // Budget-correction flow: when resubmitting a Finance return, the budget
+    // must actually be revised — resubmitting the identical figure that was
+    // returned would send it straight back.
+    if (editingId && editingStatus === 'returned' && previousBudget && action === 'submit'
+        && String(form.salaryBudget || '').trim() === String(previousBudget).trim()
+        && isBudgetReturn(editReturnReason)) {
+      toast.error('The budget was returned for correction — revise the highlighted Budget field before resubmitting.');
+      document.getElementById('budget-correction-input')?.focus();
+      return;
+    }
     setSubmitting(true);
     try {
       if (editingId) {
@@ -555,7 +580,7 @@ function RequisitionsInner() {
           body: JSON.stringify({ ...form, skillsRequired: skillChips.join(', '), action: action === 'submit' ? 'submit' : undefined }),
         });
         if (!res.ok) { const d = await res.json(); throw new Error(d.error || 'Failed'); }
-        toast.success(action === 'draft' ? 'Draft saved' : (editingStatus === 'returned' ? 'Requisition resubmitted for approval' : 'Requisition submitted for HR approval'));
+        toast.success(action === 'draft' ? 'Draft saved' : (editingStatus === 'returned' ? 'Requisition corrected and resubmitted for approval' : 'Requisition submitted for HR approval'));
       } else {
         const res = await fetch('/api/requisitions', {
           method: 'POST',
@@ -567,6 +592,7 @@ function RequisitionsInner() {
       }
       handleCancelForm();
       fetchData();
+      fetchAuditFeed();
     } catch (err: unknown) { toast.error(err instanceof Error ? err.message : 'Failed'); }
     finally { setSubmitting(false); }
   };
@@ -578,24 +604,30 @@ function RequisitionsInner() {
       if (!res.ok) { const d = await res.json(); throw new Error(d.error || 'Failed'); }
       toast.success('Requisition deleted');
       setDeleteConfirmId(null);
-      if (viewingId === id) setViewingId(null);
+      if (viewingId === id) { setViewingId(null); setConsoleTab('requisitions'); }
       fetchData();
     } catch (err: unknown) { toast.error(err instanceof Error ? err.message : 'Failed to delete'); }
     finally { setDeleting(false); }
   };
 
-  const handleApproval = async (id: string, action: string) => {
-    let comments = '';
-    if (action === 'hr_reject' || action === 'finance_reject') {
-      comments = window.prompt('Rejection reason (required):') || '';
-      if (!comments.trim()) { toast.error('Rejection reason is required'); return; }
+  // Approval decision. `note` comes from the Approval tab's note box when
+  // acting from there; quick list buttons pass undefined and reject/return
+  // fall back to a required prompt.
+  const handleApproval = async (id: string, action: string, note?: string) => {
+    let comments = note ?? '';
+    if (action === 'hr_reject' || action === 'finance_reject' || action === 'reject') {
+      if (!comments.trim()) {
+        comments = window.prompt('Rejection reason (required):') || '';
+        if (!comments.trim()) { toast.error('Rejection reason is required'); return; }
+      }
     } else if (action === 'return') {
-      comments = window.prompt('Reason for returning (required):') || '';
-      if (!comments.trim()) { toast.error('Reason is required'); return; }
-    } else if (action === 'hr_approve' || action === 'finance_approve') {
-      comments = '';
+      if (!comments.trim()) {
+        comments = window.prompt('Reason for returning (required) — e.g. what the budget should be:') || '';
+        if (!comments.trim()) { toast.error('Reason is required'); return; }
+      }
     }
     try {
+      setActing(true);
       const res = await fetch(`/api/requisitions/${id}`, {
         method: 'PATCH',
         headers: getAuthHeaders(),
@@ -613,9 +645,12 @@ function RequisitionsInner() {
         finance_reject: 'Requisition rejected',
       };
       toast.success(approvalToasts[action] || `Requisition ${action.replace('_', ' ')}`);
+      setApprovalNote('');
       fetchData();
+      fetchAuditFeed();
       if (viewingId === id) fetchHistory(id);
     } catch (err: unknown) { toast.error(err instanceof Error ? err.message : 'Action failed'); }
+    finally { setActing(false); }
   };
 
   const fetchHistory = async (id: string) => {
@@ -628,17 +663,12 @@ function RequisitionsInner() {
     } catch { /* non-fatal */ }
   };
 
+  // Console navigation: clicking a requisition selects it and opens Req Info.
   const handleView = (id: string) => {
     setViewingId(id);
-    setShowFullDetails(false);
-    setDetailOpen(true);
+    setApprovalNote('');
+    setConsoleTab('reqinfo');
     fetchHistory(id);
-  };
-
-  const closeDetail = () => {
-    setDetailOpen(false);
-    setViewingId(null);
-    setShowFullDetails(false);
   };
 
   const handleCreateJobPosting = async (r: Requisition) => {
@@ -646,28 +676,28 @@ function RequisitionsInner() {
     // Req-2: only a requisition that finished its approval chain AND has no
     // job posting yet is eligible (badge and action share the same rule).
     if (!isReadyForJobCreation(r)) { toast.error('Requisition must be fully approved and not already converted to a job posting'); return; }
-    // Route to the NEW simplified create-job wizard in Recruitment. The wizard
-    // reads ?fromRequisition=<id>, loads the requisition and auto-fills the
-    // form (title, department, openings, type, experience, salary, skills).
-    // (Previously this jumped to the retired /job-portal create screen.)
+    // Route to the Create Jobs console in Recruitment — the console creates a
+    // DRAFT job from the approved requisition, auto-filled end to end.
     router.push(`/recruitment?fromRequisition=${encodeURIComponent(r.id)}`);
-    toast.success('Opening the job form — details auto-filled from the requisition');
+    toast.success('Opening Create Jobs — a draft job is prepared from the requisition');
   };
 
-  // Legacy compact action buttons (kept for the hidden table/mobile views below)
+  // Quick action buttons (list rows / My Approvals filter view)
   const getApprovalButtons = (r: Requisition) => {
     const buttons: React.ReactNode[] = [];
     const isRequester = r.hiringManagerId === user?.id;
+    const nextTier: { approverType: string; label: string; eligible: boolean } | null = r.nextTier || null;
 
-    if (isRequester && r.approvalStatus === 'returned') {
+    if (nextTier?.eligible) {
       buttons.push(
-        <button key="resubmit" onClick={() => handleApproval(r.id, 'submit')} className="px-2 py-1 text-xs font-medium text-blue-700 bg-blue-50 rounded hover:bg-blue-100 flex items-center gap-1">
-          <FiRotateCcw className="w-3 h-3" />Resubmit
+        <button key="tier_approve" onClick={() => handleApproval(r.id, 'approve')} className="px-2 py-1 text-xs font-medium text-emerald-700 bg-emerald-50 rounded hover:bg-emerald-100 flex items-center gap-1">
+          <FiCheck className="w-3 h-3" />Approve
+        </button>,
+        <button key="tier_return" onClick={() => handleApproval(r.id, 'return')} className="px-2 py-1 text-xs font-medium text-amber-700 bg-amber-50 rounded hover:bg-amber-100 flex items-center gap-1">
+          <FiRotateCcw className="w-3 h-3" />Return
         </button>
       );
-    }
-
-    if (isHr && r.approvalStatus === 'pending') {
+    } else if (isHr && r.approvalStatus === 'pending') {
       buttons.push(
         <button key="hr_approve" onClick={() => handleApproval(r.id, 'hr_approve')} className="px-2 py-1 text-xs font-medium text-emerald-700 bg-emerald-50 rounded hover:bg-emerald-100 flex items-center gap-1">
           <FiCheck className="w-3 h-3" />Approve
@@ -679,9 +709,7 @@ function RequisitionsInner() {
           <FiArrowLeft className="w-3 h-3" />Return
         </button>
       );
-    }
-
-    if (isFinance && r.approvalStatus === 'hr_approved') {
+    } else if (isFinance && r.approvalStatus === 'hr_approved') {
       buttons.push(
         <button key="fin_approve" onClick={() => handleApproval(r.id, 'finance_approve')} className="px-2 py-1 text-xs font-medium text-emerald-700 bg-emerald-50 rounded hover:bg-emerald-100 flex items-center gap-1">
           <FiCheck className="w-3 h-3" />Approve
@@ -692,10 +720,10 @@ function RequisitionsInner() {
       );
     }
 
-    if (isHr && isReadyForJobCreation(r)) {
+    if (isRequester && r.approvalStatus === 'returned') {
       buttons.push(
-        <button key="create_job" onClick={() => handleCreateJobPosting(r)} className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-600 px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700">
-          <FiPlus className="h-4 w-4" />Create Job Posting
+        <button key="edit_resubmit" onClick={() => handleEdit(r)} className="px-2 py-1 text-xs font-medium text-orange-700 bg-orange-50 rounded hover:bg-orange-100 flex items-center gap-1">
+          <FiEdit2 className="w-3 h-3" />Fix &amp; Resubmit
         </button>
       );
     }
@@ -704,6 +732,7 @@ function RequisitionsInner() {
   };
 
   const needsAction = useCallback((r: Requisition) => {
+    if (r.nextTier?.eligible) return true;
     if (isHr && r.approvalStatus === 'pending') return true;
     if (isFinance && r.approvalStatus === 'hr_approved') return true;
     return r.hiringManagerId === user?.id && ['draft', 'returned'].includes(r.approvalStatus);
@@ -712,102 +741,170 @@ function RequisitionsInner() {
   const filteredRequisitions = useMemo(() => {
     const query = search.trim().toLowerCase();
     return requisitions.filter((r) => {
-      const matchesSearch = !query || [r.requisitionId, r.designation?.title, r.positionTitle, r.department?.name]
+      const matchesSearch = !query || [r.requisitionId, r.designation?.title, r.positionTitle, r.department?.name, r.managerName]
         .some((value) => String(value || '').toLowerCase().includes(query));
-      const matchesTab = activeTab === 'requisitions' || needsAction(r);
       const matchesFilter = listFilter === 'all'
         || (listFilter === 'action' && needsAction(r))
         || (listFilter === 'pending' && ['pending', 'hr_approved'].includes(r.approvalStatus))
         || (listFilter === 'draft' && ['draft', 'returned'].includes(r.approvalStatus))
         || (listFilter === 'approved' && r.approvalStatus === 'budget_approved')
         || (listFilter === 'rejected' && r.approvalStatus === 'rejected');
-      return matchesSearch && matchesTab && matchesFilter;
+      return matchesSearch && matchesFilter;
     });
-  }, [activeTab, listFilter, needsAction, requisitions, search]);
+  }, [listFilter, needsAction, requisitions, search]);
 
-  const selectedRequisition = detailOpen ? (requisitions.find((r) => r.id === viewingId) || null) : null;
+  const selectedRequisition = viewingId ? (requisitions.find((r) => r.id === viewingId) || null) : null;
   const inApprovalCount = requisitions.filter((r) => ['pending', 'hr_approved'].includes(r.approvalStatus)).length;
   const approvedCount = requisitions.filter((r) => r.approvalStatus === 'budget_approved').length;
   const rejectedCount = requisitions.filter((r) => r.approvalStatus === 'rejected').length;
   const needsActionCount = requisitions.filter(needsAction).length;
   const draftCount = requisitions.filter((r) => ['draft', 'returned'].includes(r.approvalStatus)).length;
 
-  // Mock-styled primary/negative actions for the detail panel
-  const detailActions = (r: Requisition) => {
-    const actions: React.ReactNode[] = [];
+  // ─── Ops Console derived values ──────────────────────────────────────────
+  const tierLabels = useMemo(() => wfTiers.map((t) => t.label || `Tier ${t.tier}`), [wfTiers]);
+  const totalTiers = tierLabels.length;
+  const chainText = useMemo(() => ['Draft', 'Submit', ...tierLabels, 'Approved → job posting goes live on the Jobs board'].join(' → '), [tierLabels]);
+
+  // The audit feed: HR/Admin roles see the global requisition audit stream;
+  // everyone else sees the selected requisition's own history (if any).
+  const feedItems: AuditFeedItem[] = useMemo(() => {
+    if (canSeeAuditFeed && auditFeed.length > 0) return auditFeed;
+    if (selectedRequisition) {
+      return approvalHistory.map((h) => ({
+        id: h.id,
+        title: h.label || h.details,
+        actor: h.actorName || h.user?.name || null,
+        at: h.createdAt ? new Date(h.createdAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '',
+      }));
+    }
+    return [];
+  }, [approvalHistory, auditFeed, canSeeAuditFeed, selectedRequisition]);
+  const feedScope = canSeeAuditFeed && auditFeed.length > 0 ? 'all requisitions' : (selectedRequisition ? selectedRequisition.requisitionId : 'your requisitions');
+
+  // Guide tips per console tab — the 3 mint cards from the mock, contextual
+  // to what the user is looking at right now.
+  const guideTips: GuideTipDef[] = useMemo(() => {
+    if (consoleTab === 'requisitions') {
+      return [
+        { title: 'What happens:', body: chainText },
+        { title: 'How to approve:', body: 'When it is your turn the row lights up with action buttons — add an optional note on the Approval tab, then Approve, Return or Reject.' },
+        { title: 'Where history:', body: 'The History tab logs every action with actor, note and time — open any requisition to see its trail.' },
+      ];
+    }
+    if (consoleTab === 'reqinfo') {
+      return [
+        { title: 'What happens:', body: 'This is everything the approvers review — budget, skills, rounds and dates. Drafts can be edited freely; once submitted, changes only happen through approval decisions.' },
+        { title: 'Budget returns:', body: 'Finance returns are about the budget — the correction panel shows the previous figure and the approver’s note. Fix the budget and resubmit.' },
+        { title: 'Where next:', body: 'Once fully approved, Create Job Posting publishes it to the Create Jobs console and it locks.' },
+      ];
+    }
+    if (consoleTab === 'approval') {
+      return [
+        { title: 'How to approve:', body: 'Add an optional note and press Approve — it moves to the next tier automatically. The last approval marks it Approved.' },
+        { title: 'How to return:', body: 'Returning sends it back to the requester with your note — for budget corrections, say what the figure should be. They fix it and resubmit.' },
+        { title: 'How to reject:', body: 'Rejecting stops the requisition. The reviewer’s note is recorded in History for reference.' },
+      ];
+    }
+    return [
+      { title: 'Recorded automatically:', body: 'Created, submitted, approved, rejected, returned, job posting created — each event with actor, optional note and timestamp.' },
+      { title: 'Who sees it:', body: 'The trail is per-requisition — approvers use it to see what already happened before deciding.' },
+      { title: 'Tip:', body: 'Recent decisions also appear in the Live Activity panel on the right.' },
+    ];
+  }, [chainText, consoleTab]);
+
+  // The contextual next-step guide: always tells the user what can be done
+  // next based on the selected requisition, its live state and their role.
+  const nextGuide: NextStepGuide | null = useMemo(() => {
+    if (consoleTab === 'requisitions' || !selectedRequisition) {
+      if (needsActionCount > 0) {
+        return {
+          headline: `${needsActionCount} requisition${needsActionCount > 1 ? 's' : ''} need${needsActionCount > 1 ? '' : 's'} your action`,
+          detail: 'Open the "Needs my action" filter — approve, return or reject straight from the list, or open a requisition for the full decision bar.',
+          steps: ['Filter "Needs my action"', 'Open the requisition', 'Decide on the Approval tab'],
+          tone: 'action',
+        };
+      }
+      return {
+        headline: 'Pick a requisition to see its full picture',
+        detail: 'Click any row to open its Req Info — details, approval timeline and history. Use New Requisition to raise one.',
+        tone: 'info',
+      };
+    }
+    const r = selectedRequisition;
     const isRequester = r.hiringManagerId === user?.id;
-    // 2026-11 (no repetitive buttons): the tier-driven chain decides the
-    // actions whenever it is configured — the legacy HR/Finance blocks only
-    // run when no chain annotation exists. Every state shows at most ONE
-    // approve-style button and ONE reject-style button, clearly labelled
-    // with the tier they act on.
-    const nextTier: { approverType: string; label: string; eligible: boolean } | null = (r as any).nextTier || null;
-
+    const nextTier = r.nextTier || null;
+    const returned = r.approvalStatus === 'returned';
+    const budgetReturn = returned && isBudgetReturn(r.rejectionReason, 'budget');
     if (nextTier?.eligible) {
-      actions.push(
-        <button key="tier_approve" onClick={() => handleApproval(r.id, 'approve')} className="inline-flex items-center gap-2 rounded-lg bg-green-600 px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-green-700">
-          <FiCheck className="h-4 w-4" />Approve ({nextTier.label})
-        </button>,
-        <button key="tier_return" onClick={() => handleApproval(r.id, 'return')} className="inline-flex items-center gap-2 rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-bold text-red-600 transition hover:bg-red-50">
-          <FiRotateCcw className="h-4 w-4" />Return for Changes
-        </button>
-      );
-      return actions;
+      const isLastTier = (STATUS_TO_TIER_INDEX[r.approvalStatus] ?? 0) >= totalTiers - 1;
+      return {
+        headline: `Your approval is required — ${nextTier.label}`,
+        detail: isLastTier
+          ? 'You are the final approver. Approving marks this requisition Approved and unlocks Create Job Posting.'
+          : `Approve to send it to the next step, or Return for Changes to send it back to the requester.`,
+        steps: ['Add an optional note', 'Approve — or Return with a reason'],
+        tone: 'action',
+      };
     }
-
-    if (isRequester && r.approvalStatus === 'returned') {
-      actions.push(
-        <button key="resubmit" onClick={() => handleApproval(r.id, 'submit')} className="inline-flex items-center gap-2 rounded-lg border border-blue-300 bg-white px-4 py-2 text-sm font-bold text-blue-700 transition hover:bg-blue-50">
-          <FiRotateCcw className="h-4 w-4" />Resubmit
-        </button>
-      );
-      return actions;
+    if (returned) {
+      return {
+        headline: budgetReturn ? 'Budget correction requested — update the budget and resubmit' : 'Returned for correction — update the details and resubmit',
+        detail: budgetReturn
+          ? `The approver returned this mainly because of the budget. Previous budget: ${r.salaryBudget || 'not specified'}. Open Edit, revise the highlighted Budget field and resubmit.`
+          : `The approver returned this with a note. Open Edit, address the note and resubmit.`,
+        steps: ['Open Edit', budgetReturn ? 'Fix the highlighted Budget field' : 'Fix the noted details', 'Resubmit for Approval'],
+        tone: 'alert',
+      };
     }
-
-    if (isHr && r.approvalStatus === 'pending') {
-      actions.push(
-        <button key="hr_approve" onClick={() => handleApproval(r.id, 'hr_approve')} className="inline-flex items-center gap-2 rounded-lg bg-green-600 px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-green-700">
-          <FiCheck className="h-4 w-4" />Approve
-        </button>,
-        <button key="hr_reject" onClick={() => handleApproval(r.id, 'hr_reject')} className="inline-flex items-center gap-2 rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-bold text-red-600 transition hover:bg-red-50">
-          <FiXCircle className="h-4 w-4" />Reject
-        </button>
-      );
-      return actions;
+    if (r.approvalStatus === 'draft') {
+      return {
+        headline: isRequester ? 'Draft — submit it when ready' : 'Draft — waiting for the requester to submit',
+        detail: isRequester ? 'Submit for Approval sends it to ' + (tierLabels[0] || 'the first approver') + '. You can keep editing or delete the draft.' : 'Nothing to approve yet — it has not been submitted.',
+        tone: 'info',
+      };
     }
-
-    if (isFinance && r.approvalStatus === 'hr_approved') {
-      actions.push(
-        <button key="fin_approve" onClick={() => handleApproval(r.id, 'finance_approve')} className="inline-flex items-center gap-2 rounded-lg bg-green-600 px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-green-700">
-          <FiCheck className="h-4 w-4" />Approve (Finance)
-        </button>,
-        <button key="fin_reject" onClick={() => handleApproval(r.id, 'finance_reject')} className="inline-flex items-center gap-2 rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-bold text-red-600 transition hover:bg-red-50">
-          <FiXCircle className="h-4 w-4" />Reject
-        </button>
-      );
-      return actions;
+    if (r.approvalStatus === 'budget_approved') {
+      if (r.jobPostingId) {
+        return {
+          headline: 'Job posting created',
+          detail: 'A job posting was already created from this requisition — continue in Recruitment → Create Jobs.',
+          tone: 'info',
+        };
+      }
+      return {
+        headline: isHr ? 'Fully approved — create the job posting' : 'Fully approved',
+        detail: isHr ? 'Create Job Posting converts this requisition into a draft job in the Create Jobs console — edit it there, then post it to the Portal Job Board.' : 'The job posting is created from the Create Jobs console by HR.',
+        steps: isHr ? ['Create Job Posting', 'Edit the draft job', 'Post to Portal'] : undefined,
+        tone: 'action',
+      };
     }
-
-    if (isHr && isReadyForJobCreation(r)) {
-      actions.push(
-        <button key="create_job" onClick={() => handleCreateJobPosting(r)} className="inline-flex items-center gap-2 rounded-lg bg-green-600 px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-green-700">
-          <FiPlus className="h-4 w-4" />Create Job Posting
-        </button>
-      );
+    if (r.approvalStatus === 'rejected') {
+      return {
+        headline: 'Requisition rejected',
+        detail: `The reviewer stopped this requisition${r.rejectionReason ? ` — "${r.rejectionReason}"` : ''}. The note is recorded in History for reference.`,
+        tone: 'alert',
+      };
     }
-    return actions;
-  };
+    // In flight, not this user's turn
+    const waitingOn = r.nextTier?.label || (['pending'].includes(r.approvalStatus) ? (tierLabels[0] || 'HR') : 'the next approver');
+    return {
+      headline: `Waiting on ${waitingOn}`,
+      detail: `It appears in the approver's queue — nothing for you to do right now. You will see the decision here and in History.`,
+      tone: 'waiting',
+    };
+  }, [consoleTab, needsActionCount, selectedRequisition, tierLabels, totalTiers, user?.id, isHr]);
 
   if (showForm) {
     const roundRows = parseInterviewPlan(form.interviewPlan);
+    const isBudgetEdit = editingId && editingStatus === 'returned' && isBudgetReturn(editReturnReason);
     return (
       <div className="-m-3 flex flex-col gap-2.5 bg-slate-50 p-2.5">
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         {/* Breadcrumb */}
         <nav aria-label="Breadcrumb" className="flex shrink-0 items-center gap-1.5 text-xs font-medium text-slate-500 [@media(max-height:760px)]:hidden">
-          <a href="/dashboard" className="text-slate-400 transition hover:text-green-700" aria-label="Home"><FiHome className="h-3.5 w-3.5" /></a>
+          <Link href="/dashboard" className="text-slate-400 transition hover:text-green-700" aria-label="Home"><FiHome className="h-3.5 w-3.5" /></Link>
           <span className="text-slate-300">/</span>
-          <a href="/recruitment" className="transition hover:text-green-700">Recruitment</a>
+          <Link href="/recruitment" className="transition hover:text-green-700">Recruitment</Link>
           <span className="text-slate-300">/</span>
           <button type="button" onClick={handleCancelForm} className="transition hover:text-green-700">Requisitions</button>
           <span className="text-slate-300">/</span>
@@ -822,7 +919,8 @@ function RequisitionsInner() {
         <p className="shrink-0 text-xs leading-4 text-slate-500 [@media(max-height:760px)]:hidden">Create a hiring request with role details, requirements, budget and interview rounds.</p>
 
         {/* Return reason banner: when an approver returned this requisition the
-            requester must see WHY before they fix and resubmit. */}
+            requester must see WHY before they fix and resubmit. A budget return
+            additionally points at the highlighted Budget field below. */}
         {editingId && editingStatus === 'returned' && (
           <div className="shrink-0 rounded-lg border border-red-200 bg-red-50 px-3 py-2 shadow-sm">
             <div className="flex items-start gap-2">
@@ -830,6 +928,11 @@ function RequisitionsInner() {
               <div className="min-w-0">
                 <p className="text-xs font-bold text-red-700">This requisition was returned for correction — please update it and resubmit.</p>
                 <p className="mt-0.5 break-words text-xs text-red-600"><span className="font-semibold">Approver’s reason:</span> {editReturnReason || 'No reason was provided.'}</p>
+                {isBudgetEdit && (
+                  <p className="mt-1 rounded-md bg-white/70 px-2 py-1 text-xs font-semibold text-orange-700">
+                    Budget correction: the figure when returned was <span className="font-bold">{previousBudget || 'not specified'}</span> — revise the highlighted Budget field below and resubmit.
+                  </p>
+                )}
               </div>
             </div>
           </div>
@@ -950,12 +1053,43 @@ function RequisitionsInner() {
             <div className="flex items-center gap-2">
               <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-green-50 text-green-600"><FiDollarSign className="h-4 w-4" /></span>
               <h2 className="text-xl font-bold text-slate-900">Requirements &amp; Budget</h2>
+              {isBudgetEdit && <span className="inline-flex h-6 items-center gap-1 rounded-md bg-orange-100 px-2 text-xs font-bold text-orange-700 ring-1 ring-orange-200"><FiAlertTriangle className="h-3 w-3" />Correction needed</span>}
             </div>
             <div className="mt-2 grid grid-cols-[118px_minmax(0,1fr)] items-center gap-x-2.5 gap-y-1">
-              <label className="text-xs font-semibold text-slate-600">Budget <span className="text-red-500">*</span></label>
+              <label className={`text-xs font-semibold ${isBudgetEdit ? 'text-orange-700' : 'text-slate-600'}`}>Budget <span className="text-red-500">*</span>{isBudgetEdit && <span className="ml-1 rounded bg-orange-100 px-1.5 py-0.5 text-[10px] font-bold text-orange-700">Fix this</span>}</label>
               <div>
-                <input value={form.salaryBudget} onChange={(e) => setForm({ ...form, salaryBudget: e.target.value })} placeholder="e.g. 8-12 LPA" className={INPUT_CLS} />
-                <p className="mt-0.5 text-xs text-slate-400">Single budget figure for this requisition (company context: {branches.length ? 'linked' : 'company scope applies'}).</p>
+                {isBudgetEdit && (
+                  /* Budget correction highlight (2026-12 Finance return flow):
+                     previous figure + the approver's note, right where the
+                     change happens — what it was vs. what it should be. */
+                  <div id="budget-correction" className="mb-1.5 rounded-lg border border-orange-300 bg-orange-50 px-2.5 py-2">
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                      <span className="font-bold text-orange-800">Budget correction requested</span>
+                      <span className="text-slate-500">·</span>
+                      <span className="text-slate-600">Previous:</span>
+                      <span className="rounded-md bg-white px-1.5 py-0.5 font-bold text-slate-700 line-through decoration-orange-400 decoration-2">{previousBudget || 'not specified'}</span>
+                      <span className="text-slate-600">→</span>
+                      <span className="rounded-md bg-white px-1.5 py-0.5 font-bold text-emerald-700">new figure</span>
+                    </div>
+                    {editReturnReason && <p className="mt-1 break-words text-xs text-orange-700"><span className="font-semibold">Approver’s note:</span> {editReturnReason}</p>}
+                    <p className="mt-1 text-xs font-semibold text-orange-800">Enter the corrected budget below — resubmitting the same figure is blocked.</p>
+                  </div>
+                )}
+                <input
+                  id="budget-correction-input"
+                  value={form.salaryBudget}
+                  onChange={(e) => setForm({ ...form, salaryBudget: e.target.value })}
+                  placeholder="e.g. 8-12 LPA"
+                  aria-label="Budget"
+                  className={isBudgetEdit
+                    ? 'w-full rounded-lg border-2 border-orange-400 bg-orange-50/60 px-3 py-2 text-sm font-bold text-thb-text-primary outline-none ring-2 ring-orange-200 transition placeholder:font-normal placeholder:text-slate-400 focus:border-orange-500 focus:ring-orange-300'
+                    : INPUT_CLS}
+                />
+                <p className={`mt-0.5 text-xs ${isBudgetEdit ? 'font-semibold text-orange-700' : 'text-slate-400'}`}>
+                  {isBudgetEdit
+                    ? `Was ${previousBudget || 'not specified'} when returned — revise it so Finance can approve.`
+                    : `Single budget figure for this requisition (company context: ${branches.length ? 'linked' : 'company scope applies'}).`}
+                </p>
               </div>
 
               {/* 2026-11 redesign: company-module sourced dropdowns. Options come
@@ -1082,316 +1216,460 @@ function RequisitionsInner() {
     );
   }
 
-
+  /* ─── Ops Console (2026-12 mock 4): green & white console — guide tips,
+     tabbed Requisitions / Req Info / Approval / History workspace and the
+     Live Activity audit stream on the right. ─── */
   return (
-    // EXACT same page treatment as the Requisition Form screen: full-bleed
-    // slate-50 canvas, inner gap-1.5 column — one uniform CSS language.
-    <div className="-m-3 flex flex-col gap-2.5 bg-slate-50 p-2.5">
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-      {/* Breadcrumb (same style as the form screen's breadcrumb) */}
-      <nav aria-label="Breadcrumb" className="flex shrink-0 items-center gap-1.5 text-xs font-medium text-slate-500">
-        <a href="/dashboard" className="text-slate-400 transition hover:text-green-700" aria-label="Home"><FiHome className="h-3.5 w-3.5" /></a>
-        <span className="text-slate-300">/</span>
-        <a href="/recruitment" className="transition hover:text-green-700">Recruitment</a>
-        <span className="text-slate-300">/</span>
-        <span className="font-semibold text-green-700">Requisitions</span>
-      </nav>
+    <div className="-m-3 flex flex-col bg-slate-50 p-2.5">
+      <div className="flex min-w-0 flex-1 flex-col gap-2.5">
+        {/* Breadcrumb */}
+        <nav aria-label="Breadcrumb" className="flex shrink-0 items-center gap-1.5 text-xs font-medium text-slate-500">
+          <Link href="/dashboard" className="text-slate-400 transition hover:text-green-700" aria-label="Home"><FiHome className="h-3.5 w-3.5" /></Link>
+          <span className="text-slate-300">/</span>
+          <Link href="/recruitment" className="transition hover:text-green-700">Recruitment</Link>
+          <span className="text-slate-300">/</span>
+          <span className="font-semibold text-green-700">Requisitions</span>
+        </nav>
 
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-bold leading-[26px] text-slate-900">Requisitions</h1>
-          <p className="mt-0.5 text-xs leading-4 text-slate-500">Raise, review, and approve hiring requests in one place</p>
-        </div>
-        <div className="flex items-center gap-2">
-          {!(managerDepartment || isHr) && (
-            <span className="inline-flex items-center gap-1.5 rounded-lg border border-thb-border bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-400">
-              Only Department Heads or HR can raise requisitions — use the Requisition Form tab in the sidebar
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* Tabs */}
-      <div className="flex items-end gap-1 border-b border-transparent">
-        <button type="button" onClick={() => setActiveTab('requisitions')} className={`rounded-md px-3 py-1.5 text-xs font-bold transition ${activeTab === 'requisitions' ? 'bg-green-50 text-green-700 shadow-[inset_0_-2px_0_0_#16a34a]' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'}`}>Requisitions</button>
-        <button type="button" onClick={() => setActiveTab('approvals')} className={`rounded-md px-3 py-1.5 text-xs font-bold transition ${activeTab === 'approvals' ? 'bg-green-50 text-green-700 shadow-[inset_0_-2px_0_0_#16a34a]' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'}`}>My Approvals ({needsActionCount})</button>
-      </div>
-
-      {/* Stat cards */}
-      <section aria-label="Requisition workspace" className="space-y-2.5">
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-          <button type="button" onClick={() => { setActiveTab('requisitions'); setListFilter('action'); }} className="flex items-center gap-2.5 rounded-lg border border-thb-border bg-white p-2.5 text-left shadow-sm transition hover:border-green-300">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-green-50 text-green-600"><FiCheck className="h-4 w-4" /></span>
-            <span><span className="block text-xs font-semibold text-slate-600">Needs My Action</span><span className="mt-px block text-2xl font-bold text-slate-900">{needsActionCount}</span></span>
-          </button>
-          <button type="button" onClick={() => { setActiveTab('requisitions'); setListFilter('pending'); }} className="flex items-center gap-2.5 rounded-lg border border-thb-border bg-white p-2.5 text-left shadow-sm transition hover:border-amber-300">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-600"><FiClock className="h-4 w-4" /></span>
-            <span><span className="block text-xs font-semibold text-slate-600">Pending Approvals</span><span className="mt-px block text-2xl font-bold text-slate-900">{inApprovalCount}</span></span>
-          </button>
-          <button type="button" onClick={() => { setActiveTab('requisitions'); setListFilter('approved'); }} className="flex items-center gap-2.5 rounded-lg border border-thb-border bg-white p-2.5 text-left shadow-sm transition hover:border-blue-300">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600"><FiCheckCircle className="h-4 w-4" /></span>
-            <span><span className="block text-xs font-semibold text-slate-600">Approved This Month</span><span className="mt-px block text-2xl font-bold text-slate-900">{approvedCount}</span></span>
-          </button>
-        </div>
-
-        {!detailOpen && (
-        <div className="min-w-0">
-          {/* Requisition List */}
-          <div className="overflow-hidden rounded-lg border border-thb-border bg-white shadow-sm">
-            <div className="border-b border-slate-100 p-2.5">
-              <div className="flex items-center gap-2">
-                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-green-50 text-green-600"><FiClipboard className="h-4 w-4" /></span>
-                <h2 className="text-xl font-bold text-slate-900">Requisition List</h2>
-              </div>
-              <div className="relative mt-2"><FiSearch className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by ID, title, or department..." className="w-full rounded-lg border border-thb-border bg-white py-2 pl-8 pr-3 text-sm text-thb-text-primary outline-none transition placeholder:text-thb-text-muted focus:border-green-400 focus:ring-2 focus:ring-green-500/20" /></div>
-              <div className="mt-2 flex flex-wrap gap-1">
-                {([['all', `All (${requisitions.length})`], ['action', `Needs Action (${needsActionCount})`], ['pending', `Pending (${inApprovalCount})`], ['approved', `Approved (${approvedCount})`], ['rejected', `Rejected (${rejectedCount})`], ['draft', `Draft (${draftCount})`]] as const).map(([key, label]) => <button type="button" key={key} onClick={() => { setActiveTab('requisitions'); setListFilter(key); }} className={`rounded-full px-2.5 py-0.5 text-xs font-semibold transition ${listFilter === key ? 'bg-green-700 text-white shadow-sm' : 'border border-thb-border bg-white text-slate-700 hover:border-green-400 hover:text-green-700'}`}>{label}</button>)}
-              </div>
-            </div>
-            {/* Column widths sized so NOTHING is cropped — full status labels
-                ("Pending Approval", "In Finance Review") always fit. The table
-                sits in a min-width wrapper so a narrow window can never clip
-                badges — it simply scrolls sideways inside the card. Department
-                and Requested By have their own dedicated columns. In the
-                My Approvals tab an extra wrapping Actions column appears. */}
-            <div className="overflow-x-auto">
-              <div className="min-w-[920px]">
-            <div className={`grid ${activeTab === 'approvals' ? 'grid-cols-[100px_minmax(0,1fr)_110px_110px_40px_80px_140px_170px]' : 'grid-cols-[100px_minmax(0,1fr)_110px_110px_40px_80px_140px]'} items-center gap-1.5 border-b border-slate-100 bg-slate-50/80 px-2.5 py-1.5 text-xs font-bold uppercase tracking-wide text-slate-500`}>
-              <span>Req ID</span><span>Position</span><span>Department</span><span>Requested By</span><span className="text-center">Open</span><span className="text-center">Priority</span><span className="text-center">Status</span>{activeTab === 'approvals' && <span className="text-center">Actions</span>}
-            </div>
-            <div className="space-y-1.5 p-2">
-              {loading ? Array.from({ length: 5 }).map((_, i) => <div key={i} className="h-12 animate-pulse rounded-lg bg-slate-100" />) : filteredRequisitions.length === 0 ? <div className="px-4 py-10 text-center"><FiSearch className="mx-auto h-6 w-6 text-slate-300" /><p className="mt-2 text-xs font-semibold text-slate-700">No matching requisitions</p><p className="mt-1 text-xs text-slate-400">Try another search or filter.</p></div> : filteredRequisitions.map((r) => {
-                const selected = selectedRequisition?.id === r.id;
-                return <div role="button" tabIndex={0} key={r.id} onClick={() => handleView(r.id)} onKeyDown={(e) => { if (e.key === 'Enter') handleView(r.id); }} className={`grid min-h-[46px] w-full cursor-pointer ${activeTab === 'approvals' ? 'grid-cols-[100px_minmax(0,1fr)_110px_110px_40px_80px_140px_170px]' : 'grid-cols-[100px_minmax(0,1fr)_110px_110px_40px_80px_140px]'} items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-left transition ${selected ? 'border-green-500 bg-green-50/60 shadow-sm' : 'border-thb-border bg-white hover:border-green-300 hover:bg-slate-50'}`}>
-                  <span className="break-all text-xs font-bold text-slate-900" title={r.requisitionId || '—'}>{r.requisitionId || '—'}</span>
-                  <span className="min-w-0" title={r.designation?.title || r.positionTitle || 'Position not specified'}><span className="block break-words text-xs font-bold text-slate-900">{r.designation?.title || r.positionTitle || 'Position not specified'}</span></span>
-                  <span className="min-w-0" title={r.department?.name || 'Department not specified'}><span className={`block break-words text-xs font-semibold ${r.department?.name ? 'text-slate-700' : 'text-slate-400'}`}>{r.department?.name || '—'}</span></span>
-                  <span className="min-w-0" title={r.managerName || '—'}><span className={`block break-words text-xs font-semibold ${r.managerName ? 'text-slate-700' : 'text-slate-400'}`}>{r.managerName || '—'}</span></span>
-                  <span className="text-center text-xs font-bold tabular-nums text-slate-900">{r.numberOfOpenings}</span>
-                  <span className="flex justify-center"><span className={`${getPriorityBadge(r.priority)} justify-center`}><span className="capitalize">{r.priority}</span></span></span>
-                  <span className="flex flex-col items-center justify-center gap-0.5"><span className={`${getApprovalBadge(r.approvalStatus)} justify-center whitespace-nowrap`}>{getApprovalLabel(r.approvalStatus)}</span>{r.approvalStatus === 'returned' && r.rejectionReason && <span className="max-w-[135px] truncate text-[10px] font-medium text-red-600" title={r.rejectionReason}>Returned: {r.rejectionReason}</span>}{isReadyForJobCreation(r) && <span className={READY_BADGE_CLS}>Ready for Job Creation</span>}</span>
-                  {activeTab === 'approvals' && <div className="flex flex-wrap items-center justify-center gap-1" onClick={(e) => e.stopPropagation()}>{getApprovalButtons(r)}</div>}
-                </div>;
-              })}
-            </div>
-              </div>
+        {/* Console header: title + records pill + search + New Requisition */}
+        <div className="flex flex-col gap-2 rounded-xl border border-emerald-100 bg-white px-3 py-2.5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-600 font-bold text-white">3B</span>
+            <div>
+              <h1 className="text-xl font-bold leading-tight text-slate-900">Requisitions</h1>
+              <p className="text-xs text-slate-500"><span className="rounded-full bg-emerald-50 px-1.5 py-0.5 font-bold text-emerald-700">{requisitions.length}</span> records · {needsActionCount} need{needsActionCount === 1 ? 's' : ''} your action</p>
             </div>
           </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[180px] flex-1 sm:w-56 sm:flex-none">
+              <FiSearch className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" aria-hidden />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search REQ, department, requester…"
+                aria-label="Search requisitions"
+                className="w-full rounded-lg border border-emerald-100 bg-emerald-50/50 py-2 pl-8 pr-3 text-sm text-thb-text-primary outline-none transition placeholder:text-slate-400 focus:border-emerald-400 focus:bg-white focus:ring-2 focus:ring-emerald-500/15"
+              />
+            </div>
+            {(managerDepartment || isHr) && (
+              <button type="button" onClick={handleAddNew} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700">
+                <FiPlus className="h-4 w-4" />New Requisition
+              </button>
+            )}
+          </div>
         </div>
-        )}
 
-        {/* Full-screen requisition detail (2026-11 redesign): clicking a
-            requisition shows ONLY that requisition, filling the screen.
-            The Back button returns to the Requisitions list. */}
-        {detailOpen && selectedRequisition && (() => {
-              const r = selectedRequisition;
-              // 2026-11: stage positions follow the tenant's configured chain —
-              // Submitted → [tier labels from Approval Chain Settings] → Job Posting
-              const tierLabels = wfTiers.map((t) => t.label || `Tier ${t.tier}`);
-              const timelineLabels = ['Submitted', ...tierLabels, 'Job Posting'];
-              const lastStage = timelineLabels.length - 1;
-              const statusToStage: Record<string, number> = { pending: 1, hr_approved: 2, tier_2_approved: 3, tier_3_approved: 4, tier_4_approved: 5, tier_5_approved: 6, tier_6_approved: 7, tier_7_approved: 8, tier_8_approved: 9, tier_9_approved: 10 };
-              const stageIndex = r.approvalStatus === 'budget_approved' ? lastStage : Math.min(statusToStage[r.approvalStatus] ?? 1, lastStage);
-              const isFailed = r.approvalStatus === 'rejected';
-              const skillList = (r.skillsRequired || '').split(',').map(s => s.trim()).filter(Boolean);
-              return <div className="rounded-lg border border-thb-border bg-white p-2.5 shadow-sm">
-                {/* Back to list — top of the card, aligned like the form's header row */}
-                <button type="button" onClick={closeDetail} className="inline-flex items-center gap-1.5 rounded-md border border-thb-border bg-white px-3 py-1.5 text-xs font-bold text-slate-600 transition hover:bg-slate-50">
-                  <FiArrowLeft className="h-3.5 w-3.5" /> Back to Requisitions
-                </button>
-                {/* Detail header */}
-                <div className="mt-2.5 flex items-start justify-between gap-3 border-b border-slate-100 pb-2.5">
-                  <div className="flex min-w-0 items-start gap-2.5">
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-green-50 text-green-600"><FiFileText className="h-4 w-4" /></span>
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-slate-900">{r.requisitionId || 'REQUISITION'}</p>
-                      <h2 className="break-words text-2xl font-bold tracking-tight text-slate-900">{r.designation?.title || r.positionTitle || 'Position not specified'}</h2>
-                      {/* Req-4: Department + Requested By — the saved department
-                          and the actual requesting user, exactly as stored. */}
-                      <p className="mt-px text-xs text-slate-500"><span className="font-semibold text-slate-600">Department:</span> {r.department?.name || 'Department not specified'}</p>
-                      <p className="mt-px text-xs text-slate-500"><span className="font-semibold text-slate-600">Requested by:</span> {r.managerName || '—'}</p>
+        {/* Console tabs */}
+        <div className="flex items-end gap-1 overflow-x-auto rounded-xl border border-emerald-100 bg-white px-2 pt-1.5 shadow-sm" role="tablist" aria-label="Console sections">
+          {([
+            ['requisitions', 'Requisitions'],
+            ['reqinfo', 'Req Info'],
+            ['approval', 'Approval'],
+            ['history', 'History'],
+          ] as Array<[ConsoleTab, string]>).map(([key, label]) => {
+            const needsSelection = key !== 'requisitions';
+            const disabled = needsSelection && !selectedRequisition;
+            return (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={consoleTab === key}
+                disabled={disabled}
+                onClick={() => { setConsoleTab(key); if (selectedRequisition) fetchHistory(selectedRequisition.id); }}
+                className={`whitespace-nowrap rounded-t-lg px-3.5 py-2 text-sm font-bold transition ${consoleTab === key
+                  ? 'bg-emerald-50 text-emerald-700 shadow-[inset_0_-2px_0_0_#059669]'
+                  : disabled
+                    ? 'cursor-not-allowed text-slate-300'
+                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'}`}
+              >
+                {label}
+                {key === 'requisitions' && needsActionCount > 0 && <span className="ml-1.5 rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold text-white">{needsActionCount}</span>}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Workspace: main column + Live Activity */}
+        <div className="flex min-w-0 flex-1 flex-col gap-2.5 lg:flex-row">
+          <div className="flex min-w-0 flex-1 flex-col gap-2.5">
+            {/* Guide tips — 3 mint cards */}
+            <OpsGuideTips tips={guideTips} />
+
+            {/* Contextual next-step guide */}
+            <NextStepGuideBar guide={nextGuide} />
+
+            {/* ═══ REQUISITIONS TAB — the list ═══ */}
+            {consoleTab === 'requisitions' && (
+              <section aria-label="Requisition list" className="overflow-hidden rounded-xl border border-emerald-100 bg-white shadow-sm">
+                {/* Filter pills */}
+                <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-100 px-3 py-2">
+                  {([['all', `All (${requisitions.length})`], ['action', `Needs my action (${needsActionCount})`], ['pending', `Pending (${inApprovalCount})`], ['draft', `Drafts (${draftCount})`], ['approved', `Approved (${approvedCount})`], ['rejected', `Rejected (${rejectedCount})`]] as Array<[typeof listFilter, string]>).map(([key, label]) => (
+                    <button key={key} type="button" onClick={() => setListFilter(key)} className={`rounded-full px-2.5 py-1 text-xs font-semibold transition ${listFilter === key ? 'bg-emerald-600 text-white shadow-sm' : 'border border-thb-border bg-white text-slate-700 hover:border-emerald-400 hover:text-emerald-700'}`}>{label}</button>
+                  ))}
+                </div>
+                {/* Table */}
+                <div className="overflow-x-auto">
+                  <div className="min-w-[880px]">
+                    <div className={`grid ${listFilter === 'action' ? 'grid-cols-[96px_minmax(0,1fr)_150px_90px_110px_120px_150px]' : 'grid-cols-[96px_minmax(0,1fr)_150px_90px_110px_120px]'} items-center gap-2 border-b border-slate-100 bg-emerald-50/60 px-3 py-2 text-[11px] font-bold uppercase tracking-wide text-emerald-800`}>
+                      <span>REQ ID</span><span>Position</span><span>Requested by</span><span className="text-center">Priority</span><span className="text-center">Approval</span><span className="text-center">Status</span>{listFilter === 'action' && <span className="text-center">Actions</span>}
                     </div>
-                  </div>
-                  <div className="flex shrink-0 flex-col items-end gap-1.5">
-                    <span><span className="inline-flex items-center rounded-md bg-red-100 px-2 py-0.5 text-xs font-bold text-red-600"><span className="capitalize">{r.priority}</span> Priority</span></span>
-                    {isReadyForJobCreation(r) && <span className={READY_BADGE_CLS}><FiBriefcase className="h-3 w-3" />Ready for Job Creation</span>}
-                  </div>
-                </div>
-
-                {/* Return reason banner: the requester must see WHY the
-                    approver returned this requisition before resubmitting. */}
-                {r.approvalStatus === 'returned' && (
-                  <div className="mt-2.5 rounded-lg border border-red-200 bg-red-50 px-3 py-2">
-                    <div className="flex items-start gap-2">
-                      <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-red-100 text-red-600"><FiAlertTriangle className="h-3.5 w-3.5" /></span>
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-red-700">Returned for correction — please review the approver’s reason, update the requisition and resubmit.</p>
-                        <p className="mt-0.5 break-words text-xs text-red-600"><span className="font-semibold">Reason:</span> {r.rejectionReason || 'No reason was provided.'}</p>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* Mini stat tiles */}
-                <div className="mt-2.5 grid grid-cols-2 gap-2 lg:grid-cols-4">
-                  <StatTile label="Openings" value={String(r.numberOfOpenings)} icon={<FiUsers className="h-3.5 w-3.5 text-green-600" />} />
-                  <StatTile label="Budget" value={r.salaryBudget || 'Not specified'} icon={<FiDollarSign className="h-3.5 w-3.5 text-amber-500" />} />
-                  <StatTile label="Closing Date" value={r.expectedJoiningDate ? new Date(r.expectedJoiningDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Not specified'} icon={<FiCalendar className="h-3.5 w-3.5 text-green-600" />} />
-                  <StatTile label="Interview Rounds" value={String(parseInterviewPlan(r.interviewPlan || '[]').length)} icon={<FiLayers className="h-3.5 w-3.5 text-green-600" />} />
-                </div>
-
-                {/* Required skills */}
-                <div className="mt-2.5">
-                  <div className="flex items-center gap-2">
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-green-50 text-green-600"><FiLayers className="h-4 w-4" /></span>
-                    <h3 className="text-xl font-bold text-slate-900">Required Skills</h3>
-                  </div>
-                  <div className="mt-1.5 flex flex-wrap gap-1">
-                    {skillList.length > 0 ? skillList.map((skill) => <span key={skill} className="rounded-md bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800">{skill}</span>) : <span className="text-xs text-slate-400">Not specified</span>}
-                  </div>
-                </div>
-
-                {/* Approval timeline (horizontal compact strip, replaces tall vertical) */}
-                <div className="mt-2.5">
-                  <div className="flex items-center gap-2">
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-green-50 text-green-600"><FiCheckCircle className="h-4 w-4" /></span>
-                    <h3 className="text-xl font-bold text-slate-900">Approval Timeline</h3>
-                  </div>
-                  <div className="mt-1.5 flex items-center gap-1">
-                    {timelineLabels.map((label, index) => {
-                      const done = index < stageIndex || (index === lastStage && r.approvalStatus === 'budget_approved');
-                      const current = index === stageIndex && r.approvalStatus !== 'budget_approved';
-                      const isLast = index === lastStage;
-                      return (
-                        <div key={label} className="flex items-center gap-1 flex-1">
-                          <div className="flex items-center gap-1">
-                            <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${isFailed && current ? 'border-red-500 bg-red-50 text-red-600' : done ? 'border-green-600 bg-green-600 text-white' : current ? 'border-green-500 bg-white' : 'border-thb-border bg-white'}`}>
-                              {done ? <FiCheck className="h-2.5 w-2.5" /> : <span className={`h-1.5 w-1.5 rounded-full ${current ? 'bg-green-500' : 'bg-slate-200'}`} />}
-                            </span>
-                            <span className={`text-xs font-semibold ${current || done ? 'text-slate-900' : 'text-slate-500'}`}>{label}</span>
-                          </div>
-                          {!isLast && <span className={`h-px flex-1 ${done ? 'bg-green-500' : 'bg-slate-200'}`} />}
+                    <div className="divide-y divide-slate-50">
+                      {loading ? Array.from({ length: 5 }).map((_, i) => <div key={i} className="h-14 animate-pulse bg-slate-50" />) : filteredRequisitions.length === 0 ? (
+                        <div className="px-4 py-12 text-center">
+                          <FiSearch className="mx-auto h-6 w-6 text-slate-300" />
+                          <p className="mt-2 text-sm font-semibold text-slate-700">No matching requisitions</p>
+                          <p className="mt-1 text-xs text-slate-400">Try another search or filter.</p>
                         </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Full details (toggled by View Full Details) */}
-                {showFullDetails && (
-                  <div className="mt-2.5 grid auto-rows-fr gap-2 border-t border-slate-100 pt-2.5 sm:grid-cols-2">
-                    <DetailField label="Experience" value={r.experienceRequired || 'Not specified'} />
-                    <DetailField label="Qualification" value={r.qualification || 'Not specified'} />
-                    <DetailField label="Position Type" value={r.positionType || 'Not specified'} capitalize />
-                    <DetailField label="Employment Type" value={r.employmentType || 'Not specified'} capitalize />
-                    <DetailField label="Budget" value={r.salaryBudget || 'Not specified'} />
-                    <DetailField label="Grade" value={r.grade || 'Not specified'} />
-                    <DetailField label="Location" value={r.branch ? `${r.branch.name}${r.branch.city ? ` — ${r.branch.city}` : ''}` : 'Not specified'} />
-                    <DetailField label="Shift Timings" value={r.shift ? `${r.shift.name} · ${r.shift.startTime}–${r.shift.endTime}` : 'Not specified'} />
-                  </div>
-                )}
-
-                {/* Req-1: Requisition history / audit log — real recorded events
-                    only (AuditLog): created, submitted, resubmitted, tier
-                    approvals, approved, rejected, returned (with reason),
-                    edited, and the job-posting conversion. Each entry shows
-                    the action label, the person who performed it, the
-                    date/time and the reason/note. */}
-                {approvalHistory.length > 0 && (
-                  <details className="group mt-2.5 rounded-lg border border-thb-border bg-slate-50" open>
-                    <summary className="flex cursor-pointer list-none items-center justify-between px-2.5 py-1.5 text-xs font-semibold text-slate-700">
-                      <span>Requisition History ({approvalHistory.length})</span>
-                      <span className="text-slate-400 transition group-open:rotate-90">›</span>
-                    </summary>
-                    <div className="space-y-1.5 border-t border-thb-border p-2">
-                      {approvalHistory.map((h) => {
-                        const ev = historyEventIcon(h.action);
+                      ) : filteredRequisitions.map((r) => {
+                        const selected = selectedRequisition?.id === r.id;
+                        const pr = priorityDot(r.priority);
+                        const ready = isReadyForJobCreation(r);
                         return (
-                          <div key={h.id} className="flex items-start gap-2 rounded-md border border-slate-100 bg-white p-2 text-xs">
-                            <span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${ev.cls}`}>{ev.icon}</span>
-                            <div className="min-w-0 flex-1">
-                              <p className="font-semibold text-slate-800">{h.label || h.details}</p>
-                              {h.note && <p className="mt-0.5 break-words text-slate-600">Reason/Note: {h.note}</p>}
-                              <p className="mt-0.5 text-slate-400">By <span className="font-medium text-slate-500">{h.actorName || h.user?.name || h.user?.email || 'System'}</span> · {new Date(h.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</p>
-                            </div>
+                          <div
+                            role="button" tabIndex={0} key={r.id}
+                            onClick={() => handleView(r.id)}
+                            onKeyDown={(e) => { if (e.key === 'Enter') handleView(r.id); }}
+                            className={`grid min-h-[54px] w-full cursor-pointer ${listFilter === 'action' ? 'grid-cols-[96px_minmax(0,1fr)_150px_90px_110px_120px_150px]' : 'grid-cols-[96px_minmax(0,1fr)_150px_90px_110px_120px]'} items-center gap-2 px-3 py-2 text-left transition ${selected ? 'bg-emerald-50' : 'bg-white hover:bg-emerald-50/40'}`}
+                          >
+                            <span className="break-all text-xs font-bold text-emerald-700" title={r.requisitionId || '—'}>{r.requisitionId || '—'}</span>
+                            <span className="min-w-0">
+                              <span className="block truncate text-sm font-bold text-slate-900" title={r.designation?.title || r.positionTitle || 'Position not specified'}>{r.designation?.title || r.positionTitle || 'Position not specified'}</span>
+                              <span className="block truncate text-xs text-slate-500">{r.department?.name || 'Department not specified'}</span>
+                            </span>
+                            <span className="flex min-w-0 items-center gap-1.5">
+                              <Avatar name={r.managerName || '?'} size="sm" />
+                              <span className="truncate text-xs font-semibold text-slate-700" title={r.managerName || '—'}>{r.managerName || '—'}</span>
+                            </span>
+                            <span className="flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-600"><span className={`h-2 w-2 rounded-full ${pr.cls}`} aria-hidden />{pr.label}</span>
+                            <span className="flex justify-center"><ProgressSegments done={tierProgress(r.approvalStatus, totalTiers)} total={totalTiers} /></span>
+                            <span className="flex flex-col items-center justify-center gap-0.5">
+                              <StatusPill status={r.approvalStatus} label={getApprovalLabel(r.approvalStatus)} />
+                              {ready && <span className={READY_BADGE_CLS}><FiBriefcase className="h-3 w-3" />Ready for Job</span>}
+                            </span>
+                            {listFilter === 'action' && <div className="flex flex-wrap items-center justify-center gap-1" onClick={(e) => e.stopPropagation()}>{getApprovalButtons(r)}</div>}
                           </div>
                         );
                       })}
                     </div>
-                  </details>
-                )}
-
-                {/* Actions */}
-                <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2.5">
-                  {(() => { const actions = detailActions(r); return actions.length > 0 ? actions : <span className="text-xs text-slate-400">No actions available for your role at this stage.</span>; })()}
-                  <button type="button" onClick={() => setShowFullDetails((v) => !v)} className="inline-flex items-center gap-1 rounded-md border border-green-600 bg-white px-2.5 py-1 text-xs font-bold text-green-700 transition hover:bg-green-50">
-                    <FiExternalLink className="h-3 w-3" />{showFullDetails ? 'Hide' : 'View Full Details'}
-                  </button>
-                  {(r.approvalStatus === 'draft' || r.approvalStatus === 'returned') && <button type="button" onClick={() => handleEdit(r)} className="inline-flex items-center gap-1 rounded-md border border-thb-border bg-white px-2 py-1 text-xs font-bold text-slate-700 transition hover:bg-slate-50"><FiEdit2 className="h-3 w-3" /> Edit</button>}
-                  {r.approvalStatus === 'draft' && <button type="button" onClick={() => setDeleteConfirmId(r.id)} className="inline-flex items-center gap-1 rounded-md border border-red-300 bg-white px-2 py-1 text-xs font-bold text-red-600 transition hover:bg-red-50"><FiTrash2 className="h-3 w-3" /> Delete</button>}
-                </div>
-                {deleteConfirmId === r.id && <div className="mt-2 flex flex-col gap-2 rounded-lg border border-red-200 bg-red-50 p-2 sm:flex-row sm:items-center sm:justify-between"><p className="text-xs font-semibold text-red-700">Delete this draft requisition permanently?</p><div className="flex gap-1.5"><button type="button" onClick={() => setDeleteConfirmId(null)} className="rounded-md border border-thb-border bg-white px-2 py-1 text-xs font-semibold">Cancel</button><button type="button" onClick={() => handleDelete(r.id)} disabled={deleting} className="rounded-md bg-red-600 px-2 py-1 text-xs font-semibold text-white disabled:opacity-50">{deleting ? 'Deleting…' : 'Delete Draft'}</button></div></div>}
-              </div>;
-            })()}
-      </section>
-
-      {/* Hidden legacy sections kept for parity (table / mobile cards / old view panel) */}
-      {viewingId && (() => {
-        const item = requisitions.find(i => i.id === viewingId);
-        if (!item) return null;
-        return (
-          <div className="hidden">
-            <div className="p-6">
-              <div className="flex items-center justify-between mb-6">
-                <h2 className="text-lg font-semibold text-thb-text-primary">Requisition Details</h2>
-                <div className="flex items-center gap-2">
-                  {(item.approvalStatus === 'draft' || item.approvalStatus === 'returned') && (
-                    <button onClick={() => handleEdit(item)} className="px-3 py-1.5 rounded-lg bg-green-500 text-white text-xs font-medium hover:bg-green-600 transition-colors flex items-center gap-1"><FiEdit2 className="w-3.5 h-3.5" />Edit</button>
-                  )}
-                  <button onClick={() => setViewingId(null)} className="p-2 rounded-lg text-thb-text-muted hover:text-thb-text-primary hover:bg-slate-100 transition-colors"><FiX className="w-5 h-5" /></button>
-                </div>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                <div><span className="text-xs font-medium text-thb-text-secondary">Req ID</span><p className="text-sm font-medium text-thb-text-primary mt-0.5">{item.requisitionId || '—'}</p></div>
-                <div><span className="text-xs font-medium text-thb-text-secondary">Department</span><p className="text-sm font-medium text-thb-text-primary mt-0.5">{item.department?.name || '—'}</p></div>
-                <div><span className="text-xs font-medium text-thb-text-secondary">Requested By</span><p className="text-sm font-medium text-thb-text-primary mt-0.5">{item.managerName || '—'}</p></div>
-                <div><span className="text-xs font-medium text-thb-text-secondary">Designation</span><p className="text-sm font-medium text-thb-text-primary mt-0.5">{item.designation?.title || '—'}</p></div>
-                <div><span className="text-xs font-medium text-thb-text-secondary">Position Type</span><p className="text-sm font-medium text-thb-text-primary mt-0.5 capitalize">{item.positionType || '—'}</p></div>
-                <div><span className="text-xs font-medium text-thb-text-secondary">Openings</span><p className="text-sm font-medium text-thb-text-primary mt-0.5">{item.numberOfOpenings}</p></div>
-                <div><span className="text-xs font-medium text-thb-text-secondary">Employment</span><p className="text-sm font-medium text-thb-text-primary mt-0.5 capitalize">{item.employmentType}</p></div>
-                <div><span className="text-xs font-medium text-thb-text-secondary">Priority</span><p className="mt-0.5"><span className={getPriorityBadge(item.priority)}>{item.priority}</span></p></div>
-                <div><span className="text-xs font-medium text-thb-text-secondary">Approval Status</span><p className="mt-0.5"><span className={getApprovalBadge(item.approvalStatus)}>{getApprovalLabel(item.approvalStatus)}</span></p></div>
-                <div><span className="text-xs font-medium text-thb-text-secondary">Status</span><p className="mt-0.5"><span className={getStatusBadge(item.status)}>{item.status}</span></p></div>
-                <div><span className="text-xs font-medium text-thb-text-secondary">Skills Required</span><p className="text-sm font-medium text-thb-text-primary mt-0.5">{item.skillsRequired || '—'}</p></div>
-                <div><span className="text-xs font-medium text-thb-text-secondary">Experience</span><p className="text-sm font-medium text-thb-text-primary mt-0.5">{item.experienceRequired || '—'}</p></div>
-                <div><span className="text-xs font-medium text-thb-text-secondary">Qualification</span><p className="text-sm font-medium text-thb-text-primary mt-0.5">{item.qualification || '—'}</p></div>
-                <div><span className="text-xs font-medium text-thb-text-secondary">Salary Budget</span><p className="text-sm font-medium text-thb-text-primary mt-0.5">{item.salaryBudget || '—'}</p></div>
-                <div><span className="text-xs font-medium text-thb-text-secondary">Position Closing Date</span><p className="text-sm font-medium text-thb-text-primary mt-0.5">{item.expectedJoiningDate ? new Date(item.expectedJoiningDate).toLocaleDateString() : '—'}</p></div>
-              </div>
-              {approvalHistory.length > 0 && (
-                <div className="mt-6 pt-4 border-t border-thb-border">
-                  <h3 className="text-sm font-semibold text-thb-text-primary mb-3 flex items-center gap-2"><FiClock className="w-4 h-4" />Approval History</h3>
-                  <div className="space-y-2 max-h-48 overflow-y-auto">
-                    {approvalHistory.map((h) => (
-                      <div key={h.id} className="text-xs flex items-start gap-2 p-2 rounded-lg bg-slate-50">
-                        <span className="text-thb-text-muted whitespace-nowrap">{new Date(h.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</span>
-                        <span className="text-thb-text-secondary flex-1"><span className="font-semibold text-thb-text-primary">{h.label || h.details}</span>{h.actorName ? ` — ${h.actorName}` : ''}{h.note ? ` — ${h.note}` : ''}</span>
-                      </div>
-                    ))}
                   </div>
                 </div>
-              )}
-              <div className="mt-6 pt-4 border-t border-thb-border">
-                <h3 className="text-sm font-semibold text-thb-text-primary mb-3">Actions</h3>
-                {getApprovalButtons(item)}
-              </div>
-            </div>
-          </div>
-        );
-      })()}
+                <div className="border-t border-slate-100 bg-emerald-50/40 px-3 py-2 text-[11px] font-semibold text-emerald-800">Click any row to open its Req Info — Req Info, Approval and History tabs fill with that requisition.</div>
+              </section>
+            )}
 
-      {/* Embedded Form */}
+            {/* ═══ REQ INFO TAB — the detail screen ═══ */}
+            {consoleTab === 'reqinfo' && (!selectedRequisition ? (
+              <section aria-label="No requisition selected" className="rounded-xl border border-emerald-100 bg-white px-4 py-16 text-center shadow-sm">
+                <FiFileText className="mx-auto h-8 w-8 text-slate-300" />
+                <p className="mt-2 text-sm font-bold text-slate-700">No requisition selected</p>
+                <p className="mt-1 text-xs text-slate-400">Go back to the Requisitions tab and click a row to open its full details here.</p>
+                <button type="button" onClick={() => setConsoleTab('requisitions')} className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700"><FiArrowLeft className="h-3.5 w-3.5" />Back to the list</button>
+              </section>
+            ) : (() => {
+              const r = selectedRequisition;
+              const skillList = (r.skillsRequired || '').split(',').map(s => s.trim()).filter(Boolean);
+              const rounds = parseInterviewPlan(r.interviewPlan || '[]');
+              const returned = r.approvalStatus === 'returned';
+              const budgetReturn = returned && isBudgetReturn(r.rejectionReason, 'budget');
+              const isRequester = r.hiringManagerId === user?.id;
+              return (
+                <section aria-label="Requisition info" className="overflow-hidden rounded-xl border border-emerald-100 bg-white shadow-sm">
+                  {/* Green header band */}
+                  <div className="flex flex-col gap-2 bg-emerald-600 px-4 py-3 text-white sm:flex-row sm:items-start sm:justify-between">
+                    <div className="flex min-w-0 items-start gap-2.5">
+                      <span className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/15 font-bold">3B</span>
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold uppercase tracking-wide text-emerald-100">{r.requisitionId || 'REQUISITION'}</p>
+                        <h2 className="break-words text-xl font-bold leading-tight">{r.designation?.title || r.positionTitle || 'Position not specified'}</h2>
+                        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-emerald-50">
+                          <span className="inline-flex items-center gap-1.5"><Avatar name={r.managerName || '?'} size="sm" />Requested by {r.managerName || '—'}</span>
+                          <span>{r.department?.name || 'Department not specified'}</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                      <span className="inline-flex items-center rounded-full bg-white/90 px-2.5 py-1 text-xs font-bold text-emerald-700">{getApprovalLabel(r.approvalStatus)}</span>
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 text-xs font-semibold capitalize"><span className={`h-2 w-2 rounded-full ${priorityDot(r.priority).cls}`} aria-hidden />{r.priority} Priority</span>
+                      {isReadyForJobCreation(r) && <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-xs font-bold text-emerald-700"><FiBriefcase className="h-3 w-3" />Ready for Job</span>}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-3 p-3">
+                    {/* Budget correction panel — Finance returned this mainly
+                        for the budget: previous figure vs. what it should be. */}
+                    {returned && (
+                      <div className="rounded-lg border-2 border-orange-300 bg-orange-50 px-3 py-3">
+                        <div className="flex items-start gap-2">
+                          <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-orange-500 text-white"><FiAlertTriangle className="h-4 w-4" /></span>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-bold text-orange-800">{budgetReturn ? 'Budget correction requested — Finance review' : 'Returned for correction'}</p>
+                            <p className="mt-0.5 break-words text-xs text-orange-700"><span className="font-semibold">Approver’s note:</span> {r.rejectionReason || 'No reason was provided.'}</p>
+                            {budgetReturn && (
+                              <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-white px-2.5 py-2">
+                                <span className="text-xs font-semibold text-slate-500">Previous budget:</span>
+                                <span className="rounded-md bg-slate-100 px-2 py-0.5 text-sm font-bold text-slate-600 line-through decoration-orange-400 decoration-2">{r.salaryBudget || 'not specified'}</span>
+                                <span className="text-slate-400">→</span>
+                                <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-sm font-bold text-emerald-700 ring-1 ring-emerald-200">corrected figure goes here</span>
+                                {isRequester && (
+                                  <button type="button" onClick={() => handleEdit(r)} className="ml-auto inline-flex items-center gap-1.5 rounded-lg bg-orange-500 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-orange-600">
+                                    <FiEdit2 className="h-3.5 w-3.5" />Edit budget &amp; resubmit
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                            {!budgetReturn && isRequester && (
+                              <button type="button" onClick={() => handleEdit(r)} className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-orange-500 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-orange-600">
+                                <FiEdit2 className="h-3.5 w-3.5" />Fix &amp; resubmit
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Mini stat tiles */}
+                    <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+                      <StatTile label="OPENINGS" value={String(r.numberOfOpenings)} icon={<FiUsers className="h-3.5 w-3.5 text-emerald-600" />} />
+                      <StatTile label="BUDGET" value={r.salaryBudget || 'Not specified'} icon={<FiDollarSign className={`h-3.5 w-3.5 ${budgetReturn ? 'text-orange-500' : 'text-amber-500'}`} />} alert={budgetReturn} />
+                      <StatTile label="CLOSING DATE" value={r.expectedJoiningDate ? new Date(r.expectedJoiningDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Not specified'} icon={<FiCalendar className="h-3.5 w-3.5 text-emerald-600" />} />
+                      <StatTile label="INTERVIEW ROUNDS" value={String(rounds.length)} icon={<FiLayers className="h-3.5 w-3.5 text-emerald-600" />} />
+                    </div>
+
+                    {/* Action row */}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {isHr && isReadyForJobCreation(r) && (
+                        <button type="button" onClick={() => handleCreateJobPosting(r)} className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700">
+                          <FiPlus className="h-4 w-4" />Create Job Posting
+                        </button>
+                      )}
+                      {(r.approvalStatus === 'draft' || r.approvalStatus === 'returned') && isRequester && (
+                        <button type="button" onClick={() => handleEdit(r)} className="inline-flex items-center gap-2 rounded-lg border border-emerald-300 bg-white px-4 py-2 text-sm font-bold text-emerald-700 transition hover:bg-emerald-50">
+                          <FiEdit2 className="h-4 w-4" />{r.approvalStatus === 'returned' ? 'Fix & Resubmit' : 'Edit draft'}
+                        </button>
+                      )}
+                      {r.approvalStatus === 'draft' && isRequester && (
+                        <button type="button" onClick={() => setDeleteConfirmId(r.id)} className="inline-flex items-center gap-2 rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-bold text-red-600 transition hover:bg-red-50">
+                          <FiTrash2 className="h-4 w-4" />Delete Draft
+                        </button>
+                      )}
+                      {r.jobPostingId && (
+                        <Link href="/recruitment?tab=jobs" className="inline-flex items-center gap-1.5 rounded-lg border border-thb-border bg-white px-3 py-2 text-xs font-bold text-slate-600 transition hover:bg-slate-50">
+                          <FiBriefcase className="h-3.5 w-3.5 text-emerald-600" />Job posting created — open Create Jobs
+                        </Link>
+                      )}
+                    </div>
+                    {deleteConfirmId === r.id && (
+                      <div className="flex flex-col gap-2 rounded-lg border border-red-200 bg-red-50 p-2.5 sm:flex-row sm:items-center sm:justify-between">
+                        <p className="text-xs font-semibold text-red-700">Delete this draft requisition permanently?</p>
+                        <div className="flex gap-1.5">
+                          <button type="button" onClick={() => setDeleteConfirmId(null)} className="rounded-md border border-thb-border bg-white px-2.5 py-1 text-xs font-semibold">Cancel</button>
+                          <button type="button" onClick={() => handleDelete(r.id)} disabled={deleting} className="rounded-md bg-red-600 px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-50">{deleting ? 'Deleting…' : 'Delete Draft'}</button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Required skills */}
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900">REQUIRED SKILLS</h3>
+                      <div className="mt-1.5 flex flex-wrap gap-1">
+                        {skillList.length > 0 ? skillList.map((skill) => <span key={skill} className="rounded-md bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">{skill}</span>) : <span className="text-xs text-slate-400">Not specified</span>}
+                      </div>
+                    </div>
+
+                    {/* Interview rounds */}
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900">INTERVIEW ROUNDS</h3>
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {rounds.length > 0 ? rounds.map((round, i) => (
+                          <span key={i} className="inline-flex items-center gap-1.5 rounded-lg border border-thb-border bg-white px-2.5 py-1 text-xs font-semibold text-slate-700">
+                            <span className="flex h-4 w-4 items-center justify-center rounded-full bg-emerald-600 text-[9px] font-bold text-white">{i + 1}</span>
+                            {round.name} <span className="capitalize text-slate-400">· {round.type}</span>
+                          </span>
+                        )) : <span className="text-xs text-slate-400">Not specified</span>}
+                      </div>
+                    </div>
+
+                    {/* Full details grid */}
+                    <div className="grid auto-rows-fr gap-2 border-t border-slate-100 pt-3 sm:grid-cols-2 lg:grid-cols-4">
+                      <DetailField label="Experience" value={r.experienceRequired || 'Not specified'} />
+                      <DetailField label="Qualification" value={r.qualification || 'Not specified'} />
+                      <DetailField label="Position Type" value={r.positionType || 'Not specified'} capitalize />
+                      <DetailField label="Employment Type" value={r.employmentType || 'Not specified'} capitalize />
+                      <DetailField label="Budget" value={r.salaryBudget || 'Not specified'} />
+                      <DetailField label="Grade" value={r.grade || 'Not specified'} />
+                      <DetailField label="Location" value={r.branch ? `${r.branch.name}${r.branch.city ? ` — ${r.branch.city}` : ''}` : 'Not specified'} />
+                      <DetailField label="Shift Timings" value={r.shift ? `${r.shift.name} · ${r.shift.startTime}–${r.shift.endTime}` : 'Not specified'} />
+                    </div>
+
+                    {/* Tip banner */}
+                    <p className="rounded-lg border border-emerald-100 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-900">
+                      <span className="font-bold">Tip:</span> drafts can be edited freely — once submitted, details are locked and changes happen only through the approval decisions.
+                    </p>
+                  </div>
+                </section>
+              );
+            })())}
+
+            {/* ═══ APPROVAL TAB — decision bar + timeline + stage guide ═══ */}
+            {consoleTab === 'approval' && (!selectedRequisition ? (
+              <section aria-label="No requisition selected" className="rounded-xl border border-emerald-100 bg-white px-4 py-16 text-center shadow-sm">
+                <FiCheckCircle className="mx-auto h-8 w-8 text-slate-300" />
+                <p className="mt-2 text-sm font-bold text-slate-700">No requisition selected</p>
+                <p className="mt-1 text-xs text-slate-400">Select a requisition first — its approval timeline and decision bar appear here.</p>
+                <button type="button" onClick={() => setConsoleTab('requisitions')} className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700"><FiArrowLeft className="h-3.5 w-3.5" />Back to the list</button>
+              </section>
+            ) : (() => {
+              const r = selectedRequisition;
+              const nextTier = r.nextTier || null;
+              const isRequester = r.hiringManagerId === user?.id;
+              // Stage position follows the tenant's configured chain.
+              const timelineLabels = ['Submitted', ...tierLabels, 'Job Posting'];
+              const lastStage = timelineLabels.length - 1;
+              const stageIndex = r.approvalStatus === 'budget_approved' ? lastStage : Math.min((STATUS_TO_TIER_INDEX[r.approvalStatus] ?? 0) + 1, lastStage);
+              const isFailed = r.approvalStatus === 'rejected';
+              const isReturned = r.approvalStatus === 'returned';
+              // Resolve the most relevant history entry per step (keyword match
+              // against the recorded audit trail, mock wording as fallback).
+              const findH = (keywords: string[]) => approvalHistory.find((h) => keywords.some((k) => `${h.action} ${h.module} ${h.details}`.toLowerCase().includes(k)));
+              return (
+                <div className="flex flex-col gap-2.5">
+                  {/* Decision bar — only for the current tier's approver */}
+                  {nextTier?.eligible ? (
+                    <div className="rounded-xl border-2 border-emerald-300 bg-emerald-50 px-3 py-3 shadow-sm">
+                      <p className="text-sm font-bold text-emerald-900">Your approval is required — {nextTier.label}</p>
+                      <p className="mt-0.5 text-xs text-emerald-800">Approve to send it to the next step, or Return for Changes to send it back to the requester with your note.</p>
+                      <textarea
+                        value={approvalNote}
+                        onChange={(e) => setApprovalNote(e.target.value)}
+                        placeholder="Approval note (optional — required for Return / Reject). For budget returns, say what the figure should be."
+                        rows={2}
+                        aria-label="Approval note"
+                        className="mt-2 w-full rounded-lg border border-emerald-200 bg-white px-3 py-2 text-sm text-thb-text-primary outline-none transition placeholder:text-slate-400 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/15"
+                      />
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <button type="button" disabled={acting} onClick={() => handleApproval(r.id, 'approve', approvalNote)} className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-50"><FiCheck className="h-4 w-4" />Approve</button>
+                        <button type="button" disabled={acting} onClick={() => handleApproval(r.id, 'return', approvalNote)} className="inline-flex items-center gap-2 rounded-lg border border-amber-300 bg-white px-4 py-2 text-sm font-bold text-amber-700 transition hover:bg-amber-50 disabled:opacity-50"><FiRotateCcw className="h-4 w-4" />Return for Changes</button>
+                        <button type="button" disabled={acting} onClick={() => handleApproval(r.id, 'reject', approvalNote)} className="inline-flex items-center gap-2 rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-bold text-red-600 transition hover:bg-red-50 disabled:opacity-50"><FiXCircle className="h-4 w-4" />Reject</button>
+                      </div>
+                      <p className="mt-1.5 text-[11px] text-emerald-700">This bar appears when the current step's approver role matches yours — your decision is recorded in History with your note.</p>
+                    </div>
+                  ) : isReturned && isRequester ? (
+                    <div className="rounded-xl border-2 border-orange-300 bg-orange-50 px-3 py-3 shadow-sm">
+                      <p className="text-sm font-bold text-orange-900">Returned for correction — action needed on your side</p>
+                      <p className="mt-0.5 break-words text-xs text-orange-800"><span className="font-semibold">Approver’s note:</span> {r.rejectionReason || 'No reason was provided.'}</p>
+                      <button type="button" onClick={() => handleEdit(r)} className="mt-2 inline-flex items-center gap-2 rounded-lg bg-orange-500 px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-orange-600">
+                        <FiEdit2 className="h-4 w-4" />{isBudgetReturn(r.rejectionReason, 'budget') ? 'Fix the budget & resubmit' : 'Fix & resubmit'}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 shadow-sm">
+                      <p className="text-sm font-bold text-slate-800">{r.nextTier ? `Waiting on ${r.nextTier.label}` : 'No approval action available for your role at this stage.'}</p>
+                      <p className="mt-0.5 text-xs text-slate-500">{r.nextTier ? 'It appears in the approver&rsquo;s queue — nothing for you to do right now.' : 'The stage guidance cards below explain where this requisition stands.'}</p>
+                    </div>
+                  )}
+
+                  {/* Vertical timeline */}
+                  <section aria-label="Approval timeline" className="rounded-xl border border-emerald-100 bg-white px-3 py-3 shadow-sm">
+                    <h3 className="text-sm font-bold text-slate-900">APPROVAL TIMELINE</h3>
+                    <ol className="mt-2 space-y-0">
+                      {timelineLabels.map((label, index) => {
+                        const done = index < stageIndex || (index === lastStage && r.approvalStatus === 'budget_approved');
+                        const current = index === stageIndex && r.approvalStatus !== 'budget_approved' && !isFailed && !isReturned;
+                        const failedHere = isFailed && current;
+                        const returnedHere = isReturned && index === 1;
+                        // Per-step history entry (Submitted step → submit entry;
+                        // tier i → tier/HR/Finance approval entries; last → job posting).
+                        const entry = index === 0
+                          ? findH(['submit', 'created'])
+                          : index === lastStage
+                            ? findH(['job posting', 'job_posting'])
+                            : findH(index === 1 ? ['hr', 'tier 1'] : index === 2 ? ['finance', 'budget', 'tier 2'] : [`tier ${index}`]);
+                        const when = entry?.createdAt ? new Date(entry.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : null;
+                        const desc = entry
+                          ? `${entry.note || entry.details}${entry.actorName ? ` — ${entry.actorName}` : ''}${when ? ` · ${when}` : ''}`
+                          : index === 0
+                            ? 'Requested by ' + (r.managerName || 'the requester') + ' — left the draft stage'
+                            : index === lastStage
+                              ? r.jobPostingId ? 'Created — see Create Jobs' : 'Unlocked by final approval'
+                              : done ? 'Approved' : current ? `Approver: ${label.includes('Finance') ? 'Finance Team' : label.includes('HR') ? 'HR Team' : label}` : 'Waiting';
+                        return (
+                          <li key={label + index} className="flex gap-2.5">
+                            <div className="flex flex-col items-center">
+                              <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[10px] font-bold ${failedHere ? 'border-red-500 bg-red-100 text-red-600' : returnedHere ? 'border-orange-500 bg-orange-100 text-orange-600' : done ? 'border-emerald-600 bg-emerald-600 text-white' : current ? 'border-emerald-500 bg-white text-emerald-600' : 'border-slate-200 bg-white text-slate-300'}`}>
+                                {done ? <FiCheck className="h-3 w-3" /> : failedHere ? <FiXCircle className="h-3 w-3" /> : returnedHere ? <FiRotateCcw className="h-3 w-3" /> : index + 1}
+                              </span>
+                              {index < timelineLabels.length - 1 && <span className={`w-px flex-1 ${done ? 'bg-emerald-400' : 'bg-slate-200'}`} />}
+                            </div>
+                            <div className={`min-w-0 pb-3 ${index === timelineLabels.length - 1 ? 'pb-0' : ''}`}>
+                              <p className={`text-sm font-bold ${current ? 'text-emerald-800' : done ? 'text-slate-900' : 'text-slate-500'}`}>{label}{failedHere ? ' — Rejected' : ''}{returnedHere ? ' — Returned' : ''}</p>
+                              <p className="break-words text-xs text-slate-500">{desc}</p>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  </section>
+
+                  {/* Stage guidance cards */}
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <div className="rounded-lg border border-thb-border bg-white px-3 py-2.5">
+                      <p className="flex items-center gap-1.5 text-xs font-bold text-slate-800"><span className={`${BADGE} bg-slate-100 text-slate-600`}>Draft</span></p>
+                      <p className="mt-1 text-xs leading-5 text-slate-600">Submit for Approval sends it to {tierLabels[0] || 'HR Review'}. Delete Draft removes it permanently.</p>
+                    </div>
+                    <div className="rounded-lg border border-thb-border bg-white px-3 py-2.5">
+                      <p className="flex items-center gap-1.5 text-xs font-bold text-slate-800"><span className={`${BADGE} bg-sky-100 text-sky-700`}>Waiting</span></p>
+                      <p className="mt-1 text-xs leading-5 text-slate-600">Waiting on {r.nextTier?.label || 'the current approver'} — it appears in their approval queue, nothing for you to do.</p>
+                    </div>
+                    <div className="rounded-lg border border-thb-border bg-white px-3 py-2.5">
+                      <p className="flex items-center gap-1.5 text-xs font-bold text-slate-800"><span className={`${BADGE} bg-emerald-100 text-emerald-700`}>Final approval</span></p>
+                      <p className="mt-1 text-xs leading-5 text-slate-600">Approving the last step marks it Approved and unlocks Create Job Posting.</p>
+                    </div>
+                    <div className="rounded-lg border border-thb-border bg-white px-3 py-2.5">
+                      <p className="flex items-center gap-1.5 text-xs font-bold text-slate-800"><span className={`${BADGE} bg-red-100 text-red-700`}>Rejected</span></p>
+                      <p className="mt-1 text-xs leading-5 text-slate-600">Requisition stops — the reviewer’s note is recorded in History for reference.</p>
+                    </div>
+                  </div>
+                </div>
+              );
+            })())}
+
+            {/* ═══ HISTORY TAB — the audit trail ═══ */}
+            {consoleTab === 'history' && (
+              <section aria-label="Requisition history" className="rounded-xl border border-emerald-100 bg-white shadow-sm">
+                <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2.5">
+                  <h3 className="text-sm font-bold text-slate-900">History {selectedRequisition ? `— ${selectedRequisition.requisitionId}` : ''}</h3>
+                  {selectedRequisition && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">{approvalHistory.length} EVENTS</span>}
+                </div>
+                <div className="max-h-[520px] space-y-1.5 overflow-y-auto p-2.5">
+                  {!selectedRequisition ? (
+                    <p className="px-2 py-8 text-center text-xs text-slate-400">Select a requisition in the Requisitions tab — its recorded events appear here.</p>
+                  ) : loading ? (
+                    Array.from({ length: 4 }).map((_, i) => <div key={i} className="h-12 animate-pulse rounded-lg bg-slate-100" />)
+                  ) : approvalHistory.length === 0 ? (
+                    <p className="px-2 py-8 text-center text-xs text-slate-400">No recorded events yet.</p>
+                  ) : approvalHistory.map((h) => {
+                    const ev = historyEventIcon(h.action);
+                    return (
+                      <div key={h.id} className="flex items-start gap-2 rounded-lg border border-slate-100 bg-white p-2.5">
+                        <span className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${ev.cls}`}>{ev.icon}</span>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-bold text-slate-800">{h.label || h.details}</p>
+                          {h.note && <p className="mt-0.5 break-words text-xs text-slate-600"><span className="font-semibold">Note:</span> {h.note}</p>}
+                          <p className="mt-0.5 text-[11px] text-slate-400">By <span className="font-medium text-slate-500">{h.actorName || h.user?.name || h.user?.email || 'System'}</span> · {new Date(h.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="border-t border-slate-100 bg-emerald-50/40 px-3 py-2 text-[11px] font-semibold text-emerald-800">Recorded automatically — created, submitted, approved, rejected, returned, job posting created — each with actor, optional note and timestamp.</div>
+              </section>
+            )}
+          </div>
+
+          {/* Live Activity — audit stream */}
+          <LiveActivityFeed items={feedItems} loading={feedLoading && canSeeAuditFeed} scopeLabel={feedScope} />
+        </div>
       </div>
     </div>
   );
