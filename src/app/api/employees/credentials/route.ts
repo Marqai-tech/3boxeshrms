@@ -50,6 +50,29 @@ function generateRandomPassword(length = 12): string {
   return pwd.split('').sort(() => Math.random() - 0.5).join('');
 }
 
+/**
+ * 2026-12: intended-role resolution. Employees POST records the chosen role as
+ * an EMPLOYEE_ROLE_SET audit entry ("intended role: <role>") because login
+ * credentials are created later via this route. New User accounts inherit that
+ * role so first-class roles like 'recruiter' survive the two-step
+ * Employees → Credentials flow (previously every new login was 'employee').
+ */
+async function resolveIntendedRole(db: Record<string, any>, employeeRowId: string, isManagement: boolean): Promise<string> {
+  if (isManagement) return 'ceo';
+  try {
+    const emp = await db.employee.findUnique({ where: { id: employeeRowId }, select: { employeeId: true } }).catch(() => null);
+    if (!emp?.employeeId) return 'employee';
+    const audit = await db.auditLog.findFirst({
+      where: { action: 'EMPLOYEE_ROLE_SET', details: { contains: emp.employeeId } },
+      orderBy: { createdAt: 'desc' },
+    }).catch(() => null);
+    const m = audit?.details?.match(/intended role:\s*([a-z_]+)/i);
+    return m?.[1] || 'employee';
+  } catch {
+    return 'employee';
+  }
+}
+
 /** GET — list all employees with their login credential status */
 export async function GET(request: Request) {
   try {
@@ -619,8 +642,10 @@ export async function POST(request: Request) {
               email: emp.email,
               password: hashedPwd,
               name: `${emp.firstName} ${emp.lastName}`,
-              // Task 129 — Management designees default to the CEO role
-              role: (emp as { isManagement?: boolean }).isManagement ? 'ceo' : 'employee',
+              // Task 129 — Management designees default to the CEO role.
+              // 2026-12 — otherwise inherit the intended role from the
+              // Employees POST audit entry (recruiter, finance_admin, …).
+              role: await resolveIntendedRole(db, emp.id, (emp as { isManagement?: boolean }).isManagement === true),
               tenantId: userTenantId,
               status: 'active',
             },
@@ -630,9 +655,7 @@ export async function POST(request: Request) {
             where: { id: emp.id },
             data: {
               userId: newUser.id,
-              // @ts-expect-error — credentialsStatus column exists in DB (via schema-sync)
               credentialsStatus: 'invited',
-              // @ts-expect-error — credentialsInvitedAt column exists in DB
               credentialsInvitedAt: new Date(),
               // @ts-expect-error — credentialsInvitedBy column exists in DB
               credentialsInvitedBy: decoded.userId,
@@ -919,8 +942,10 @@ export async function PUT(request: Request) {
             email: employee.email,
             password: hashedPwd,
             name: `${employee.firstName} ${employee.lastName}`,
-            // Task 129 — Management designees default to the CEO role
-            role: (employee as { isManagement?: boolean }).isManagement ? 'ceo' : 'employee',
+            // Task 129 — Management designees default to the CEO role.
+            // 2026-12 — otherwise inherit the intended role from the
+            // Employees POST audit entry (recruiter, finance_admin, …).
+            role: await resolveIntendedRole(db, employeeId, (employee as { isManagement?: boolean }).isManagement === true),
             tenantId: userTenantId,
             status: 'active',
           },

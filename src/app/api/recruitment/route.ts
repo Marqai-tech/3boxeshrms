@@ -130,6 +130,31 @@ export async function GET(request: Request) {
     if (status) where.status = status;
     if (departmentId) where.departmentId = departmentId;
 
+    // ─── 2026-12 recruiter ownership scoping ───
+    // Recruiters only see postings created from requisitions assigned to them,
+    // and only the applications stamped with their user id. HR/Admin keep the
+    // full company view. Column guards keep un-synced tenant DBs alive.
+    const isRecruiterView = decodedRec.role === 'recruiter' && !!decodedRec.userId;
+    if (isRecruiterView) {
+      try {
+        await db.$executeRawUnsafe(`ALTER TABLE "JobPosting" ADD COLUMN IF NOT EXISTS "requisitionId" TEXT`);
+        await db.$executeRawUnsafe(`ALTER TABLE "JobApplication" ADD COLUMN IF NOT EXISTS "recruiterId" TEXT`);
+        await db.$executeRawUnsafe(`ALTER TABLE "Requisition" ADD COLUMN IF NOT EXISTS "assignedRecruiterId" TEXT`);
+        const myReqs = await db.$queryRawUnsafe(
+          `SELECT "id", "jobPostingId" FROM "Requisition" WHERE "assignedRecruiterId" = $1`,
+          decodedRec.userId,
+        ).catch(() => []) as any[];
+        const myReqIds = myReqs.map((r) => r.id).filter(Boolean);
+        const myPostingIds = myReqs.map((r) => r.jobPostingId).filter(Boolean);
+        // Postings owned via requisition link OR older rows linked only through
+        // Requisition.jobPostingId (both directions covered).
+        where.OR = [
+          { requisitionId: { in: myReqIds.length > 0 ? myReqIds : ['__none__'] } },
+          { id: { in: myPostingIds.length > 0 ? myPostingIds : ['__none__'] } },
+        ];
+      } catch { /* un-synced DB — recruiter sees nothing rather than everything */ }
+    }
+
     const [jobPostings, total] = await Promise.all([
       db.jobPosting.findMany({
         where,
@@ -138,6 +163,9 @@ export async function GET(request: Request) {
             select: { id: true, name: true },
           },
           applications: {
+            // 2026-12 recruiter ownership: the assigned recruiter sees only the
+            // applications stamped with their user id; HR/Admin see all.
+            ...(isRecruiterView ? { where: { recruiterId: decodedRec.userId } } : {}),
             select: {
               id: true,
               // Phase 7 fix: PII masking — mask candidate email and phone for non-HR users
@@ -151,6 +179,7 @@ export async function GET(request: Request) {
               expectedSalary: true,
               notes: true,
               jobPostingId: true,
+              recruiterId: true,
               // RESUME FIX: the raw base64 data URL is no longer shipped in this
               // list — multi-MB strings per application blew past Vercel's 4.5 MB
               // response cap, so the whole recruitment page failed to load once
@@ -197,7 +226,10 @@ export async function GET(request: Request) {
     }
 
     // Phase 7 fix: Server-side PII masking for non-HR users
-    const HR_ROLES_FOR_PII = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin'];
+    // 2026-12: recruiters work their own candidates end-to-end (screening,
+    // interviews, offers) — they need the contact details of the applications
+    // they own (the applications list is already scoped to recruiterId above).
+    const HR_ROLES_FOR_PII = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin', 'recruiter'];
     const canSeePII = HR_ROLES_FOR_PII.includes(decodedRec.role as string);
     if (!canSeePII) {
       for (const job of jobPostings) {
@@ -211,7 +243,9 @@ export async function GET(request: Request) {
     }
 
     // ─── Dashboard aggregates (real data only — no fallbacks) ───
-    const appWhere = { jobPosting: where };
+    const appWhere: Record<string, unknown> = { jobPosting: where };
+    // Recruiters: aggregate stats count only the applications they own
+    if (isRecruiterView) appWhere.recruiterId = decodedRec.userId;
     const now = new Date();
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
     const sixMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 5, 1);
@@ -419,6 +453,26 @@ export async function POST(request: Request) {
         );
       }
 
+      // ─── 2026-12 recruiter ownership: stamp the assigned recruiter ───
+      // Every candidate who applies to a posting created from a requisition
+      // falls under that requisition's assigned recruiter — they own the whole
+      // flow (screening → interviews → offer → hire). Column guard keeps old
+      // tenant DBs working before the build-time schema sync reaches them.
+      let applicationRecruiterId: string | null = null;
+      try {
+        await db.$executeRawUnsafe(`ALTER TABLE "JobApplication" ADD COLUMN IF NOT EXISTS "recruiterId" TEXT`);
+        await db.$executeRawUnsafe(`ALTER TABLE "JobPosting" ADD COLUMN IF NOT EXISTS "requisitionId" TEXT`);
+        const freshPosting = await db.jobPosting.findUnique({ where: { id: jobPostingId }, select: { requisitionId: true } }).catch(() => null);
+        const reqId = (freshPosting as any)?.requisitionId || null;
+        if (reqId) {
+          const reqRow = await db.$queryRawUnsafe(
+            `SELECT "assignedRecruiterId" FROM "Requisition" WHERE "id" = $1 LIMIT 1`,
+            reqId,
+          ).catch(() => []) as any[];
+          applicationRecruiterId = reqRow[0]?.assignedRecruiterId || null;
+        }
+      } catch { /* non-fatal — application still created without ownership */ }
+
       const application = await db.jobApplication.create({
         data: {
           jobPostingId,
@@ -427,8 +481,9 @@ export async function POST(request: Request) {
           candidatePhone,
           source: source || 'website',
           expectedSalary,
+          recruiterId: applicationRecruiterId,
           status: 'applied',
-        },
+        } as any,
       });
 
       // ─── Notification Center (Task 36): recruiter alert + candidate acknowledgment ───
@@ -436,7 +491,12 @@ export async function POST(request: Request) {
         const tenantIdRec = decodedRec.tenantId as string;
         if (tenantIdRec) {
           const { dispatchNotification, resolveRoleRecipients } = await import('@/lib/notification-center');
-          const recruiterIds = await resolveRoleRecipients(db, ['admin', 'hr_admin', 'company_hr_admin', 'hr_manager', 'tenant_admin', 'ceo'], 10);
+          // 2026-12: notify the ASSIGNED recruiter first (they own this
+          // candidate), falling back to the HR/admin list when the posting
+          // has no requisition link or no recruiter assigned yet.
+          const recruiterIds = applicationRecruiterId
+            ? [applicationRecruiterId]
+            : await resolveRoleRecipients(db, ['admin', 'hr_admin', 'company_hr_admin', 'hr_manager', 'tenant_admin', 'ceo'], 10);
           await dispatchNotification({
             tenantId: tenantIdRec,
             module: 'recruitment',
@@ -601,6 +661,15 @@ export async function POST(request: Request) {
     // remains the single authorization point for requisition-driven posts.
     const requestedStatus = typeof status === 'string' && status ? status : 'open';
 
+    // 2026-12: requisitionId column on JobPosting — links the posting to its
+    // requisition so candidate applications can be stamped with the assigned
+    // recruiter at apply time (schema field exists; guard covers un-synced DBs).
+    if (requisitionId) {
+      try {
+        await db.$executeRawUnsafe(`ALTER TABLE "JobPosting" ADD COLUMN IF NOT EXISTS "requisitionId" TEXT`);
+      } catch { /* already exists */ }
+    }
+
     const jobPosting = await db.jobPosting.create({
       data: {
         title,
@@ -619,7 +688,9 @@ export async function POST(request: Request) {
         status: requestedStatus,
         jobApprovalStatus: null,
         jobApprovalChain: null,
-      },
+        // 2026-12: link the posting to its source requisition (recruiter ownership)
+        requisitionId: requisitionId || null,
+      } as any,
       include: {
         department: {
           select: { name: true },

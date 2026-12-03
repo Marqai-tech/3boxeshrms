@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getDb, getPlatformDb } from '@/lib/tenant-db';
 import { ensureSchemaSynced, withSchemaSync } from '@/lib/schema-sync';
 import { parseResumeFromDataUrl } from '@/lib/resume-parser';
+import { resolveAssignedRecruiterId } from '@/lib/recruiter-ownership';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -184,6 +185,9 @@ export async function POST(req: NextRequest) {
     }
 
     // ===== Persist the application =====
+    // ─── 2026-12 recruiter ownership: stamp the requisition's assigned
+    // recruiter so this candidate flows under that recruiter only ───
+    const applicationRecruiterId = await resolveAssignedRecruiterId(db, jobPostingId).catch(() => null);
     const application = await db.jobApplication.create({
       data: {
         jobPostingId,
@@ -194,12 +198,13 @@ export async function POST(req: NextRequest) {
         expectedSalary: expectedSalary ? String(expectedSalary).trim() : null,
         source: source || (referralToken ? 'referral' : 'website'),
         status: 'applied',
+        recruiterId: applicationRecruiterId || null,
         // Store the resume as a data URL — works on serverless (Vercel) since
         // it lives in the DB, not the filesystem. For large deployments you
         // would move this to S3/Cloudinary and store the URL here.
         resume: resumeDataUrl || null,
         notes: resumeFileName ? `Resume file: ${resumeFileName}` : null,
-      },
+      } as any,
       select: {
         id: true,
         candidateName: true,

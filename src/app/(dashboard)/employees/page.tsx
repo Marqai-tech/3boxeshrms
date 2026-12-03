@@ -2672,6 +2672,7 @@ const handleExperienceLetterPick = (
                         <option value="finance_admin">Finance Manager / Finance Admin</option>
                         <option value="it_admin">IT Admin</option>
                         <option value="manager">Manager</option>
+                        <option value="recruiter">Recruiter (Talent Acquisition)</option>
                         <option value="travel_admin">Travel Admin</option>
                         <option value="crm_admin">CRM Admin</option>
                         <option value="employee">Employee (Self-Service)</option>
@@ -2705,6 +2706,7 @@ const handleExperienceLetterPick = (
                                 {form.role === 'finance_admin' && 'Finance Access'}
                                 {form.role === 'it_admin' && 'IT Admin Access'}
                                 {form.role === 'manager' && 'Manager Access'}
+                                {form.role === 'recruiter' && 'Recruiter Access'}
                                 {form.role === 'travel_admin' && 'Travel Admin Access'}
                                 {form.role === 'crm_admin' && 'CRM Admin Access'}
                                 {form.role === 'employee' && 'Employee Access'}
@@ -2715,6 +2717,7 @@ const handleExperienceLetterPick = (
                                 {form.role === 'finance_admin' && 'Self-service access: My Profile, Leave Application, Attendance, Documents, and Helpdesk.'}
                                 {form.role === 'it_admin' && 'Self-service access: My Profile, Leave Application, Attendance, Documents, and Helpdesk.'}
                                 {form.role === 'manager' && 'Access to team operations: View employees, approve leaves/expenses/travel, manage performance reviews, and assign tasks.'}
+                                {form.role === 'recruiter' && 'Recruiter: owns requisitions assigned by HR and all candidates from their job postings — screening, interview scheduling, offers, until hired. Not part of approval chains.'}
                                 {form.role === 'travel_admin' && 'Full access to Travel management: Travel requests, approvals, policies, and expense settlements.'}
                                 {form.role === 'crm_admin' && 'Full access to CRM: Clients, vendors, CRM operations, and external relationship management.'}
                                 {form.role === 'employee' && 'Self-service access: My Profile, Leave Application, Attendance, Documents, and Helpdesk.'}

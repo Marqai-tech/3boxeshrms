@@ -774,6 +774,13 @@ model JobPosting {
   jobApprovalRemarks String?  // last approver remarks
   jobApprovedAt     DateTime?
 
+  // ─── 2026-12 recruiter ownership flow ───
+  // Set when the posting is created from an approved requisition. Candidate
+  // applications stamped with the requisition's assigned recruiter (via
+  // JobApplication.recruiterId) resolve their owner through this link.
+  requisitionId String?
+  requisition   Requisition? @relation(fields: [requisitionId], references: [id])
+
   applications JobApplication[]
   referrals    Referral[]
   boardPostings JobBoardPosting[]
@@ -786,6 +793,7 @@ model JobPosting {
 
   @@index([departmentId])
   @@index([status])
+  @@index([requisitionId])
 }
 
 model JobApplication {
@@ -795,6 +803,12 @@ model JobApplication {
 
   candidateId  String?
   candidate    Candidate? @relation(fields: [candidateId], references: [id], onDelete: SetNull)
+
+  // ─── 2026-12 recruiter ownership flow ───
+  // Stamped at apply time from the posting's requisition.assignedRecruiterId.
+  // The assigned recruiter owns this candidate through interviews, offer and
+  // hire; other recruiters never see the candidate in their pipeline.
+  recruiterId  String?
 
   candidateName  String
   candidateEmail String
@@ -822,6 +836,7 @@ model JobApplication {
   @@index([jobPostingId])
   @@index([candidateId])
   @@index([status])
+  @@index([recruiterId])
 }
 
 model Interview {
@@ -2743,9 +2758,25 @@ model Requisition {
   approvedAt        DateTime?
   rejectionReason   String?
 
+  // ─── 2026-12 recruiter assignment (approval → recruiter ownership flow) ───
+  // Once fully approved (budget_approved), HR/Admin assign a recruiter who
+  // then owns the whole downstream flow for this requisition: job posting,
+  // candidates, interviews, offer — until hired. assignedBy = User.id of the
+  // HR/Admin who made the assignment.
+  assignedRecruiterId String?
+  assignedAt        DateTime?
+  assignedBy        String?
+  // Finance return-for-correction payload (JSON string):
+  // { proposedBudget, proposedGrade, reason, returnedBy, returnedAt,
+  //   originalBudget, originalGrade } — shown as highlighted changes on the
+  // requisition detail until the requester resubmits.
+  returnFields      String?
+
   status            String @default("open") // open, approved, in_progress, filled, cancelled
 
   jobPostingId      String?
+  // Back-relation for JobPosting.requisitionId (2026-12 recruiter ownership)
+  jobPostings       JobPosting[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2753,6 +2784,7 @@ model Requisition {
   @@index([companyId])
   @@index([approvalStatus])
   @@index([status])
+  @@index([assignedRecruiterId])
 }
 
 // ============ OFFER MANAGEMENT ============

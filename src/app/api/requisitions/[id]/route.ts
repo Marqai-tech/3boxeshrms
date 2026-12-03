@@ -156,6 +156,39 @@ function parseSalaryBudget(raw: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+// ─── 2026-12 recruiter assignment + finance return fields ───
+// Runtime column guards: these additive columns ship in schema.prisma and are
+// created on tenant DBs by the build-time schema sync; the guards keep old
+// tenant DBs working even if sync hasn't run for them yet.
+async function ensureRecruiterColumns(db: Record<string, any>) {
+  try {
+    await db.$executeRawUnsafe(`ALTER TABLE "Requisition" ADD COLUMN IF NOT EXISTS "assignedRecruiterId" TEXT`);
+    await db.$executeRawUnsafe(`ALTER TABLE "Requisition" ADD COLUMN IF NOT EXISTS "assignedAt" TIMESTAMP(3)`);
+    await db.$executeRawUnsafe(`ALTER TABLE "Requisition" ADD COLUMN IF NOT EXISTS "assignedBy" TEXT`);
+    await db.$executeRawUnsafe(`ALTER TABLE "Requisition" ADD COLUMN IF NOT EXISTS "returnFields" TEXT`);
+  } catch { /* already exist */ }
+}
+
+// Resolve the recruiter's display info for a requisition (loose column — no
+// Prisma relation on User, so enrich via one raw lookup).
+async function resolveRecruiterInfo(db: Record<string, any>, recruiterUserId: string | null | undefined) {
+  if (!recruiterUserId) return null;
+  try {
+    const rows = await db.$queryRawUnsafe(
+      `SELECT u."id", u."name", u."email", e."firstName", e."lastName"
+         FROM "User" u LEFT JOIN "Employee" e ON e."userId" = u."id"
+        WHERE u."id" = $1 LIMIT 1`,
+      recruiterUserId,
+    ) as any[];
+    const row = rows[0];
+    if (!row) return null;
+    const name = row.name || [row.firstName, row.lastName].filter(Boolean).join(' ') || row.email;
+    return { id: row.id, name, email: row.email };
+  } catch {
+    return null;
+  }
+}
+
 // ─── Per-requisition history (audit trail) ───
 // The history is the generic AuditLog filtered to module 'requisitions' +
 // rows whose details mention the requisition's business id (REQ-xxxx). Every
@@ -167,6 +200,7 @@ function parseSalaryBudget(raw: unknown): number | null {
 const REQUISITION_EVENT_LABELS: Record<string, string> = {
   CREATE_REQUISITION: 'Requisition created & submitted for review',
   CREATE_REQUISITION_DRAFT: 'Requisition saved as draft',
+  REQUISITION_RECRUITER_ASSIGNED: 'Recruiter assigned — they now own this requisition',
   REQUISITION_SUBMITTED: 'Submitted for review',
   REQUISITION_RESUBMITTED: 'Resubmitted after changes',
   REQUISITION_TIER_APPROVED: 'Approved (tier)',
@@ -342,6 +376,15 @@ export async function GET(
       }
     } catch {}
 
+    // ─── 2026-12 recruiter assignment + finance return fields for the UI ───
+    await ensureRecruiterColumns(db);
+    try {
+      (requisition as any).assignedRecruiter = await resolveRecruiterInfo(db, (requisition as any).assignedRecruiterId);
+      if (typeof (requisition as any).returnFields === 'string' && (requisition as any).returnFields) {
+        try { (requisition as any).returnFields = JSON.parse((requisition as any).returnFields); } catch { /* keep raw */ }
+      }
+    } catch { /* non-fatal */ }
+
     return NextResponse.json({ requisition, approvalHistory, nextTier }, { headers: corsHeaders() });
   } catch (error) {
     console.error('Get requisition error:', error);
@@ -366,6 +409,9 @@ export async function PATCH(
             employmentType, skillsRequired, experienceRequired, qualification,
             salaryBudget, priority, expectedJoiningDate, reason, interviewPlan,
             grade, shiftTimings, branchId, shiftId } = body;
+    // 2026-12: Finance return-for-correction payload — the tier approver may
+    // attach the budget fields they want changed along with the return.
+    const returnFieldsInput = (body.returnFields && typeof body.returnFields === 'object') ? body.returnFields : null;
 
     // Task 164: fetch existing via RAW SQL fallback
     const existing = await db.requisition.findUnique({ where: { id } }).catch(async () => {
@@ -375,6 +421,8 @@ export async function PATCH(
     if (!existing) {
       return NextResponse.json({ error: 'Requisition not found' }, { status: 404, headers: corsHeaders() });
     }
+
+    await ensureRecruiterColumns(db);
 
     const userRole = (decoded.role as string) || '';
     const isHr = HR_ROLES.includes(userRole);
@@ -636,6 +684,54 @@ export async function PATCH(
         updateData.rejectionReason = String(comments).trim();
         updateData.approvedBy = decoded.userId;
         updateData.approvedAt = new Date();
+        // ─── 2026-12: store the tier approver's proposed field changes ───
+        // (typically Finance returning with the budget they want). Persisted
+        // as JSON so the requisition detail can HIGHLIGHT old → new values
+        // until the requester edits and resubmits.
+        if (returnFieldsInput) {
+          const payload = {
+            proposedBudget: String(returnFieldsInput.proposedBudget || '').trim() || null,
+            proposedGrade: String(returnFieldsInput.proposedGrade || '').trim() || null,
+            reason: String(returnFieldsInput.reason || comments || '').trim() || null,
+            returnedBy: decoded.name || decoded.email || 'Approver',
+            returnedById: decoded.userId,
+            returnedByRole: currentTier.label || currentTier.approverType,
+            returnedAt: new Date().toISOString(),
+            originalBudget: existing.salaryBudget || null,
+            originalGrade: (existing as any).grade || null,
+          };
+          updateData.returnFields = JSON.stringify(payload);
+          if (payload.reason) updateData.rejectionReason = payload.reason;
+        }
+      }
+
+      // ─── 2026-12: assign recruiter (HR/Admin only, after full approval) ───
+      // Once the requisition is fully approved (budget_approved), HR/Admin
+      // assign a recruiter to own the downstream flow: job posting, candidates,
+      // interviews, offer — until hired. The recruiter is stored on the
+      // requisition; candidate applications are stamped from it at apply time.
+      else if (action === 'assign_recruiter') {
+        const recruiterUserId = String(body.recruiterId || '').trim();
+        if (!recruiterUserId) {
+          return NextResponse.json({ error: 'recruiterId is required' }, { status: 400, headers: corsHeaders() });
+        }
+        // Only HR/Admin can assign (never the recruiter themselves, never finance)
+        if (!HR_ROLES.includes(userRole)) {
+          return NextResponse.json({ error: 'Only HR/Admin can assign a recruiter to a requisition' }, { status: 403, headers: corsHeaders() });
+        }
+        // The requisition must be fully approved before a recruiter can own it
+        if (existing.approvalStatus !== 'budget_approved') {
+          return NextResponse.json({ error: 'Requisition must be fully approved before assigning a recruiter' }, { status: 400, headers: corsHeaders() });
+        }
+        // Target must be an active recruiter
+        const recruiterUser = await db.user.findUnique({ where: { id: recruiterUserId }, select: { id: true, name: true, email: true, role: true, status: true } }).catch(() => null);
+        if (!recruiterUser || recruiterUser.role !== 'recruiter') {
+          return NextResponse.json({ error: 'Selected user is not a recruiter' }, { status: 400, headers: corsHeaders() });
+        }
+        updateData.assignedRecruiterId = recruiterUserId;
+        updateData.assignedAt = new Date();
+        updateData.assignedBy = decoded.userId;
+        // Keep approvedBy/approvedAt untouched — the approval record stays.
       }
 
       else {
@@ -712,6 +808,13 @@ export async function PATCH(
     } else if (action === 'return') {
       auditAction = 'REQUISITION_RETURNED';
       auditNote = String(updateData.rejectionReason || comments || '');
+    } else if (action === 'assign_recruiter') {
+      // 2026-12: recruiter assignment is a first-class workflow event
+      auditAction = 'REQUISITION_RECRUITER_ASSIGNED';
+      try {
+        const rc = await db.user.findUnique({ where: { id: String(updateData.assignedRecruiterId || '') }, select: { name: true, email: true } }).catch(() => null);
+        auditNote = rc ? `Recruiter: ${rc.name || rc.email}` : 'Recruiter assigned';
+      } catch { auditNote = 'Recruiter assigned'; }
     } else if (Object.keys(updateData).length > 0) {
       auditAction = 'REQUISITION_EDITED';
     }
@@ -729,6 +832,23 @@ export async function PATCH(
       try {
         const { dispatchNotification } = await import('@/lib/notification-center');
         const empName = decoded.name || decoded.email || 'Approver';
+
+        // ─── 2026-12: notify the assigned recruiter ───
+        if (action === 'assign_recruiter' && updateData.assignedRecruiterId) {
+          await dispatchNotification({
+            tenantId: decoded.tenantId as string,
+            module: 'recruitment',
+            eventKey: 'recruitment.requisition.submitted',
+            recipients: [{ userId: String(updateData.assignedRecruiterId) }],
+            vars: {
+              Requisition_Title: `${(requisition as any).designation?.title || existing.requisitionId} (${existing.requisitionId})`,
+              Department: (requisition as any).department?.name || '—',
+              Requested_By: empName,
+            },
+            entity: { type: 'requisition', id, link: '/requisitions' },
+            origin: request.headers.get('origin') || undefined,
+          }).catch(() => null);
+        }
 
         // Notify the requester (Manager) of any decision
         if (existing.hiringManagerId) {

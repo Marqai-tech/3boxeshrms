@@ -88,6 +88,10 @@ export async function GET(request: Request) {
     const designationId = searchParams.get('designationId');
     const status = searchParams.get('status');
     const search = searchParams.get('search');
+    // 2026-12: ?role=<role> narrows to employees whose login User has that
+    // role (recruiter-assignment dropdown in Requisitions). Applied AFTER the
+    // self/team scope enforcement so it can only narrow, never widen, scope.
+    const roleParam = searchParams.get('role');
     // Task 81: Employee List page asks to hide management-list members (the
     // Management List module is their directory). Same membership definition as
     // the Management List page: designated (isManagement), management-level
@@ -373,6 +377,13 @@ export async function GET(request: Request) {
       } else {
         if (departmentId) where.departmentId = departmentId;
         if (designationId) where.designationId = designationId;
+        // 2026-12: ?role=<role> narrows to employees whose login User has that
+        // role (recruiter-assignment dropdown in Requisitions). The scope
+        // enforcement block below still applies after this, so it can only
+        // ever narrow what the caller may see.
+        if (roleParam) {
+          where.user = { ...(typeof where.user === 'object' && where.user ? where.user : {}), role: roleParam };
+        }
         if (status) {
           where.status = status === 'inactive' ? { in: INACTIVE_STATUSES } : status;
         } else if (excludeInactive) {
@@ -536,7 +547,9 @@ export async function GET(request: Request) {
             where.id = '__never__';
           }
         } else if (userRole === 'admin') {
-          where.user = { role: { not: 'super_admin' } };
+          // 2026-12: merge — never clobber a ?role= filter set above
+          const prevUser = (typeof where.user === 'object' && where.user) ? where.user as Record<string, unknown> : {};
+          where.user = { ...prevUser, ...(prevUser.role ? {} : { role: { not: 'super_admin' } }) };
         }
       }
 

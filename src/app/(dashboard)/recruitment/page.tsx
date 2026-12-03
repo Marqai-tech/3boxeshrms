@@ -1085,6 +1085,11 @@ export default function RecruitmentPage() {
   // Create Job Posting buttons from company_hr_admin, hr_admin and hrhead, so
   // real HR users could not open the posting wizard at all.
   const isAdmin = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin', 'hrhead'].includes(user?.role || '');
+  // 2026-12: recruiters own requisitions assigned by HR — they create the job
+  // posting for their requisitions, move their candidates through the pipeline
+  // and schedule interviews. Same create/schedule surfaces as HR.
+  const isRecruiter = user?.role === 'recruiter';
+  const canManageRecruitment = isAdmin || isRecruiter;
   const scopeQuery = useCompanyContextStore(s => s.scopeQuery);
   const selectedTenantId = useCompanyContextStore(s => s.selectedTenantId);
 
@@ -2314,7 +2319,7 @@ export default function RecruitmentPage() {
             </Link>
           )}
         </div>
-        {isAdmin && (
+        {(isAdmin || isRecruiter) && (
           <div className="flex items-center gap-2">
             <button onClick={handleOpenAddJobForm} className="inline-flex items-center gap-2 px-4 py-2.5 bg-teal-600 text-white rounded-lg hover:bg-teal-700 font-medium text-sm shadow-sm shadow-teal-500/25 transition-colors">
               <FiPlus className="w-4 h-4" />
@@ -3080,7 +3085,7 @@ export default function RecruitmentPage() {
             <KanbanPipelineView
               applications={displayApplications}
               onMove={handleSaveAppStatus}
-              isAdmin={isAdmin}
+              isAdmin={isAdmin || isRecruiter}
               onSchedule={(app) => {
                 setScheduleAppId(app.id);
                 // Department auto-selected from the job the candidate applied to.

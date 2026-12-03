@@ -73,6 +73,21 @@ export async function GET(request: Request) {
     if (scope === 'mine' && decoded.userId) {
       where.hiringManagerId = decoded.userId;
     }
+    // ─── 2026-12: recruiters only see requisitions assigned to them ───
+    // The assigned recruiter owns everything downstream (posting, candidates,
+    // interviews, offer) — the requisition list is scoped accordingly.
+    if ((decoded.role as string) === 'recruiter' && decoded.userId) {
+      where.assignedRecruiterId = decoded.userId;
+    }
+
+    // 2026-12: runtime column guards for the recruiter-assignment fields
+    // (build-time schema sync covers tenant DBs; guards keep un-synced DBs alive)
+    try {
+      await db.$executeRawUnsafe(`ALTER TABLE "Requisition" ADD COLUMN IF NOT EXISTS "assignedRecruiterId" TEXT`);
+      await db.$executeRawUnsafe(`ALTER TABLE "Requisition" ADD COLUMN IF NOT EXISTS "assignedAt" TIMESTAMP(3)`);
+      await db.$executeRawUnsafe(`ALTER TABLE "Requisition" ADD COLUMN IF NOT EXISTS "assignedBy" TEXT`);
+      await db.$executeRawUnsafe(`ALTER TABLE "Requisition" ADD COLUMN IF NOT EXISTS "returnFields" TEXT`);
+    } catch { /* already exist */ }
 
     const [requisitions, total] = await Promise.all([
       db.requisition.findMany({
@@ -200,6 +215,24 @@ export async function GET(request: Request) {
         } catch {}
       }
       const userRoleL = (decoded.role as string) || '';
+      // 2026-12: resolve the current tier's approver NAME once per role type —
+      // the list shows "with <name> · <role>" for the pending step.
+      const tierUserName: Record<string, string> = {};
+      try {
+        const roleTypeRows = await db.$queryRawUnsafe(
+          `SELECT "role", "name", "email" FROM "User"
+            WHERE "role" IN ('admin','hr_admin','company_hr_admin','finance_admin','tenant_admin','ceo','super_admin') AND "status" = 'active'
+            LIMIT 200`,
+        ) as any[];
+        for (const row of roleTypeRows) {
+          const label = row.role === 'finance_admin' ? 'finance'
+            : ['admin', 'hr_admin', 'company_hr_admin'].includes(row.role) ? 'hr_admin'
+            : row.role === 'tenant_admin' ? 'tenant_admin'
+            : row.role === 'ceo' ? 'ceo'
+            : row.role === 'super_admin' ? 'super_admin' : '';
+          if (label && !tierUserName[label]) tierUserName[label] = row.name || row.email;
+        }
+      } catch { /* names stay empty — chips fall back to the tier label */ }
       for (const r of requisitions as any[]) {
         const s = r.approvalStatus || 'pending';
         if (['draft', 'rejected', 'returned', 'budget_approved'].includes(s)) { r.nextTier = null; continue; }
@@ -219,9 +252,34 @@ export async function GET(request: Request) {
         else if (tier.approverType === 'hr_admin') eligible = HR_ROLES.includes(userRoleL);
         else if (tier.approverType === 'tenant_admin') eligible = ['super_admin', 'tenant_admin'].includes(userRoleL);
         else if (tier.approverType === 'ceo') eligible = ['super_admin', 'ceo'].includes(userRoleL);
-        r.nextTier = { approverType: tier.approverType, label: tier.label || tier.approverType, eligible };
+        // 2026-12: attach the pending approver's name — "with Priya K. · HR"
+        const withName = tierUserName[tier.approverType] || null;
+        r.nextTier = { approverType: tier.approverType, label: tier.label || tier.approverType, eligible, withName };
       }
     }
+
+    // ─── 2026-12: enrich rows with recruiter assignment + finance return fields ───
+    try {
+      const recruiterIds = Array.from(new Set((requisitions as any[]).map((r: any) => r.assignedRecruiterId).filter(Boolean)));
+      const recruiterMap = new Map<string, { id: string; name: string; email: string }>();
+      if (recruiterIds.length > 0) {
+        const rows = await db.$queryRawUnsafe(
+          `SELECT u."id", u."name", u."email", e."firstName", e."lastName"
+             FROM "User" u LEFT JOIN "Employee" e ON e."userId" = u."id"
+            WHERE u."id" IN (${recruiterIds.map((_, i) => `$${i + 1}`).join(',')})`,
+          ...recruiterIds,
+        ) as any[];
+        for (const row of rows) {
+          recruiterMap.set(row.id, { id: row.id, name: row.name || [row.firstName, row.lastName].filter(Boolean).join(' ') || row.email, email: row.email });
+        }
+      }
+      for (const r of requisitions as any[]) {
+        r.assignedRecruiter = r.assignedRecruiterId ? (recruiterMap.get(r.assignedRecruiterId) || null) : null;
+        if (typeof r.returnFields === 'string' && r.returnFields) {
+          try { r.returnFields = JSON.parse(r.returnFields); } catch { /* keep raw */ }
+        }
+      }
+    } catch { /* non-fatal */ }
 
     return NextResponse.json({ requisitions, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } }, { headers: corsHeaders() });
   } catch (error) {

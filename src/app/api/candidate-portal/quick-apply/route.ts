@@ -23,6 +23,7 @@
  */
 import { getDb, getPlatformDb } from '@/lib/tenant-db';
 import { requireCandidate, ok, fail, OPTIONS, parseBody } from '@/lib/candidate-auth';
+import { resolveAssignedRecruiterId } from '@/lib/recruiter-ownership';
 
 export { OPTIONS };
 
@@ -104,6 +105,9 @@ export async function POST(request: Request) {
   }
 
   // 4. Create the new application, reusing the candidate's stored info
+  // ─── 2026-12 recruiter ownership: stamp the requisition's assigned
+  // recruiter so this candidate flows under that recruiter only ───
+  const applicationRecruiterId = await resolveAssignedRecruiterId(db, jobPostingId).catch(() => null);
   const application = await db.jobApplication.create({
     data: {
       jobPostingId,
@@ -118,8 +122,9 @@ export async function POST(request: Request) {
       expectedSalary: priorApp.expectedSalary,
       source: 'candidate_portal_quick_apply',
       status: 'applied',
+      recruiterId: applicationRecruiterId || null,
       notes: 'Quick-applied from candidate portal matching jobs section',
-    },
+    } as any,
     select: {
       id: true,
       candidateName: true,

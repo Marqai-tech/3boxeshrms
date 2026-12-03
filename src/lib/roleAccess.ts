@@ -92,7 +92,7 @@ export const MODULE_ACCESS: Record<string, string[]> = {
   // Admin-only sub-areas (Collaboration Settings, SMTP Email Config,
   // Collaboration Reports) are restricted via per-item `roles` in navData.
   collaboration: ['super_admin', 'tenant_admin', 'ceo', 'admin', 'manager', 'employee'],
-  requisitions: ['super_admin', 'tenant_admin', 'ceo', 'admin', 'manager', 'finance_admin'],
+  requisitions: ['super_admin', 'tenant_admin', 'ceo', 'admin', 'manager', 'finance_admin', 'recruiter'],
   offers: ['super_admin', 'tenant_admin', 'ceo', 'admin'],
   job_portal: ['super_admin', 'tenant_admin', 'ceo', 'admin', 'manager'],
   ai_interview: ['super_admin', 'tenant_admin', 'ceo', 'admin'],
@@ -154,6 +154,17 @@ export const ROLE_ACCESS_DETAILS: Record<string, {
     dashboardAccess: 'team',
     employeeAccess: 'team',
     reportAccess: 'team',
+    settingsAccess: 'none',
+  },
+  // 2026-12: first-class recruiter role — owns requisitions assigned to them
+  // and every candidate flowing from their requisitions' job postings
+  // (screening, interviews, offers) until hired. Not part of any approval chain.
+  recruiter: {
+    label: 'Recruiter',
+    description: 'Talent acquisition — owns requisitions assigned by HR and all candidates from their job postings: screening, interview scheduling, offers, until hired.',
+    dashboardAccess: 'self',
+    employeeAccess: 'self',
+    reportAccess: 'self',
     settingsAccess: 'none',
   },
   employee: {
@@ -466,7 +477,9 @@ export const LEGACY_ROLE_MAP: Record<string, string> = {
   it_admin: 'employee',
   manager: 'manager',
   employee: 'employee',
-  recruiter: 'admin',
+  // 2026-12: 'recruiter' is a first-class scoped role now (was previously
+  // mapped to 'admin' — that silently gave recruiters full company access).
+  recruiter: 'recruiter',
   candidate: 'employee',
   job_seeker: 'employee',
   admin: 'admin',
