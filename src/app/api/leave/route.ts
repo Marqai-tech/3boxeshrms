@@ -375,6 +375,7 @@ export async function GET(request: Request) {
     let appliedByMap: Record<string, string | null> = {};
     const holdMap: Record<string, { proposedHoldDates: unknown; holdComments: string | null }> = {};
     const dayStatusesMap: Record<string, any[]> = {};
+    const cancelledDaysMap: Record<string, any[]> = {};
     if (requestIds.length > 0) {
       try {
         const rows: any[] = await db.$queryRawUnsafe(
@@ -410,6 +411,21 @@ export async function GET(request: Request) {
           }
         }
       } catch { /* dayStatuses column may not exist yet — non-fatal */ }
+      // Per-day cancellation: fetch cancelledDays JSONB column (employee
+      // cancelled specific future days of an approved leave).
+      try {
+        const cdRows: Array<{ id: string; cancelledDays: any }> = await db.$queryRawUnsafe(
+          `SELECT id, "cancelledDays" FROM "LeaveRequest" WHERE id = ANY($1::text[])`,
+          requestIds
+        );
+        for (const r of cdRows) {
+          if (r.cancelledDays) {
+            try {
+              cancelledDaysMap[r.id] = typeof r.cancelledDays === 'string' ? JSON.parse(r.cancelledDays) : r.cancelledDays;
+            } catch { /* ignore parse errors */ }
+          }
+        }
+      } catch { /* cancelledDays column may not exist yet — non-fatal */ }
     }
 
     // Annotate each request with appliedByHR flag (true when the submitter's
@@ -427,6 +443,9 @@ export async function GET(request: Request) {
         // Per-day partial approval: attach the dayStatuses array so the
         // frontend can render the per-day breakdown for partially_approved leaves.
         dayStatuses: dayStatusesMap[lr.id] || null,
+        // Per-day cancellation: attach the cancelledDays array (employee
+        // cancelled specific future days of an approved leave).
+        cancelledDays: cancelledDaysMap[lr.id] || null,
       };
     });
 

@@ -728,6 +728,9 @@ function LeaveStatusTable({
   const [acceptingId, setAcceptingId] = useState<string | null>(null);
   const [suggestFor, setSuggestFor] = useState<LeaveRequest | null>(null);
   const [cancelReqFor, setCancelReqFor] = useState<LeaveRequest | null>(null);
+  // Per-day cancellation: employee picks specific future days to cancel from
+  // an approved leave. Only today + future days are selectable (past locked).
+  const [cancelDaysFor, setCancelDaysFor] = useState<LeaveRequest | null>(null);
   const [empPage, setEmpPage] = useState(1);
   const EMP_PAGE_SIZE = 10;
 
@@ -920,6 +923,23 @@ function LeaveStatusTable({
                         })}
                       </div>
                     )}
+                    {/* Cancelled days indicator — shows which days the employee cancelled after approval. */}
+                    {(lr as any).cancelledDays && Array.isArray((lr as any).cancelledDays) && (lr as any).cancelledDays.length > 0 && (
+                      <div className="mt-1 rounded bg-slate-50 border border-slate-200 p-1.5">
+                        <p className="text-[9px] font-bold text-slate-500 uppercase tracking-wide mb-0.5">Cancelled days</p>
+                        {((lr as any).cancelledDays as Array<{ date: string }>).map((day, i) => {
+                          const dt = new Date(day.date + 'T00:00:00Z');
+                          const label = dt.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+                          return (
+                            <div key={i} className="flex items-center gap-1 text-[10px] py-0.5">
+                              <span className="font-bold text-slate-400">✗</span>
+                              <span className="text-slate-500 flex-1 truncate">{label}</span>
+                              <span className="font-semibold text-slate-400">Cancelled</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </td>
                   <td className="px-3 py-3">
                     <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11.5px] font-bold border whitespace-nowrap ${pill.bg} ${pill.text}`}>
@@ -933,9 +953,33 @@ function LeaveStatusTable({
                       </button>
                     ) : null}
                     {lr.status === 'approved' && (
-                      <button onClick={() => setCancelReqFor(lr)} title="Ask the approver to cancel this approved leave" className="text-xs font-semibold text-orange-600 hover:text-orange-700">
-                        Request cancel
-                      </button>
+                      <>
+                        {/* Per-day cancellation: employee cancels specific future days.
+                            Only shows when the leave has future days remaining. */}
+                        {(() => {
+                          const todayStr = new Date().toISOString().split('T')[0];
+                          const end = new Date(lr.endDate).toISOString().split('T')[0];
+                          return end >= todayStr; // leave has at least one future/today day
+                        })() && (
+                          <button onClick={() => setCancelDaysFor(lr)} title="Cancel specific future days of this leave" className="text-xs font-semibold text-violet-600 hover:text-violet-700">
+                            Cancel days
+                          </button>
+                        )}
+                        <button onClick={() => setCancelReqFor(lr)} title="Ask the approver to cancel this approved leave" className="text-xs font-semibold text-orange-600 hover:text-orange-700">
+                          Request cancel
+                        </button>
+                      </>
+                    )}
+                    {lr.status === 'partially_approved' && (
+                      (() => {
+                        const todayStr = new Date().toISOString().split('T')[0];
+                        const end = new Date(lr.endDate).toISOString().split('T')[0];
+                        return end >= todayStr;
+                      })() && (
+                        <button onClick={() => setCancelDaysFor(lr)} title="Cancel specific future days of this leave" className="text-xs font-semibold text-violet-600 hover:text-violet-700">
+                          Cancel days
+                        </button>
+                      )
                     )}
                     {isOnHold && (
                       <button onClick={() => handleWithdraw(lr.id)} disabled={withdrawingId === lr.id} className="text-xs font-semibold text-blue-600 hover:text-blue-700 disabled:opacity-50">
@@ -998,6 +1042,7 @@ function LeaveStatusTable({
       )}
       {suggestFor && <SuggestDatesModal req={suggestFor} onClose={() => setSuggestFor(null)} onDone={onCancelled} />}
       {cancelReqFor && <CancelRequestModal req={cancelReqFor} onClose={() => setCancelReqFor(null)} onDone={onCancelled} />}
+      {cancelDaysFor && <CancelDaysModal req={cancelDaysFor} onClose={() => setCancelDaysFor(null)} onDone={onCancelled} />}
     </div>
   );
 }
@@ -1100,6 +1145,147 @@ function CancelRequestModal({ req, onClose, onDone }: { req: LeaveRequest; onClo
             {busy ? 'Submitting…' : 'Submit cancellation request'}
           </button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/* ── Cancel Specific Days Modal (employee, on an APPROVED leave) ──
+   The employee picks specific FUTURE days (today + later) to cancel from an
+   approved/partially_approved leave. Past dates are disabled. The leave stays
+   approved (with a cancelledDays array) unless ALL remaining days are
+   cancelled — in which case the whole leave flips to 'cancelled'. Balance is
+   restored for each cancelled working day. */
+function CancelDaysModal({ req, onClose, onDone }: { req: LeaveRequest; onClose: () => void; onDone: () => void }) {
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [comment, setComment] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  // Build the full date range from the leave.
+  const allDates: string[] = (() => {
+    const arr: string[] = [];
+    const s = new Date(req.startDate);
+    const e = new Date(req.endDate);
+    const c = new Date(s);
+    let g = 0;
+    while (c <= e && g < 400) { g++; arr.push(c.toISOString().split('T')[0]); c.setDate(c.getDate() + 1); }
+    return arr;
+  })();
+
+  const todayStr = new Date().toISOString().split('T')[0];
+
+  // Already-rejected days (from partial approval) — can't cancel those.
+  const rejectedDates = new Set(
+    Array.isArray((req as any).dayStatuses)
+      ? ((req as any).dayStatuses as Array<{ date: string; decision: string }>).filter(d => d.decision === 'rejected').map(d => d.date)
+      : []
+  );
+
+  // Already-cancelled days — show as cancelled, can't re-cancel.
+  const alreadyCancelledDates = new Set(
+    Array.isArray((req as any).cancelledDays)
+      ? ((req as any).cancelledDays as Array<{ date: string }>).map(d => d.date)
+      : []
+  );
+
+  // Cancelable dates: in range, not rejected, not already cancelled, and today/future.
+  const cancelableDates = allDates.filter(d => !rejectedDates.has(d) && !alreadyCancelledDates.has(d) && d >= todayStr);
+
+  const toggle = (date: string) => {
+    setSelected(prev => {
+      const next = new Set(prev);
+      if (next.has(date)) next.delete(date); else next.add(date);
+      return next;
+    });
+  };
+
+  const submit = async () => {
+    if (selected.size === 0) { toast.error('Select at least one day to cancel'); return; }
+    try {
+      setBusy(true);
+      const res = await fetch(`/api/leave/${req.id}`, {
+        method: 'PATCH', headers: getAuthHeaders(),
+        body: JSON.stringify({ status: 'cancel_specific_days', cancelDates: Array.from(selected), comments: comment.trim() }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || 'Failed to cancel days');
+      toast.success(d.message || `Cancelled ${selected.size} day(s)`);
+      onDone(); onClose();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed');
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={onClose}>
+      <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-5" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between mb-1">
+          <h3 className="text-base font-extrabold text-slate-900">Cancel specific days</h3>
+          <button onClick={onClose} className="text-slate-400 hover:text-slate-600"><FiX className="w-5 h-5" /></button>
+        </div>
+        <p className="text-xs text-slate-500 mb-4">
+          {req.leaveType?.name || 'Leave'} · {fmtRange(req.startDate, req.endDate)} — select the future day(s) you want to cancel. Past dates are locked. Balance is restored for each cancelled working day.
+        </p>
+
+        {cancelableDates.length === 0 ? (
+          <div className="text-center py-8 text-sm text-slate-500">
+            No future days available to cancel. All remaining days are either in the past, already cancelled, or rejected by the manager.
+          </div>
+        ) : (
+          <>
+            <div className="space-y-1 max-h-60 overflow-y-auto rounded-lg border border-slate-200 p-2 mb-3">
+              {allDates.map(dateStr => {
+                const d = new Date(dateStr + 'T00:00:00Z');
+                const dayLabel = d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+                const dow = d.getUTCDay();
+                const isWeekend = dow === 0 || dow === 6;
+                const isPast = dateStr < todayStr;
+                const isRejected = rejectedDates.has(dateStr);
+                const isCancelled = alreadyCancelledDates.has(dateStr);
+                const isCancelable = !isPast && !isRejected && !isCancelled;
+                const isSelected = selected.has(dateStr);
+
+                return (
+                  <div key={dateStr} className={`flex items-center gap-2 px-2 py-1.5 rounded-md ${isCancelled ? 'bg-slate-100' : isSelected ? 'bg-violet-50 border border-violet-200' : 'bg-slate-50'}`}>
+                    <span className={`text-xs font-medium flex-1 ${isWeekend ? 'text-slate-400' : 'text-slate-700'}`}>
+                      {dayLabel}{isWeekend ? ' (weekend)' : ''}
+                    </span>
+                    {isRejected && <span className="text-[10px] font-bold text-red-500">Rejected</span>}
+                    {isCancelled && <span className="text-[10px] font-bold text-slate-400">Cancelled</span>}
+                    {isPast && !isRejected && !isCancelled && <span className="text-[10px] font-bold text-slate-400">Past (locked)</span>}
+                    {isCancelable && (
+                      <button onClick={() => toggle(dateStr)} type="button"
+                        className={`text-[10px] font-bold px-2.5 py-1 rounded transition-colors ${isSelected ? 'bg-violet-600 text-white' : 'bg-slate-200 text-slate-600 hover:bg-slate-300'}`}>
+                        {isSelected ? '✓ Selected' : 'Cancel'}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <p className="text-[11px] text-slate-600 mb-3">
+              {selected.size} day(s) selected for cancellation.
+              {selected.size > 0 && <span className="text-violet-700"> Balance will be restored for each cancelled working day.</span>}
+              {selected.size === cancelableDates.length && cancelableDates.length > 0 && (
+                <span className="text-orange-600 font-semibold"> — all remaining days selected: leave will be fully cancelled.</span>
+              )}
+            </p>
+
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Comment (optional)</label>
+            <textarea value={comment} onChange={e => setComment(e.target.value)} rows={2}
+              placeholder="e.g. Project deadline moved, no longer need these days"
+              className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-400 mb-3" />
+
+            <div className="flex justify-end gap-2">
+              <button onClick={onClose} className="px-3 py-2 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-100">Keep all days</button>
+              <button onClick={submit} disabled={busy || selected.size === 0}
+                className="px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-bold hover:bg-violet-700 disabled:opacity-50 inline-flex items-center gap-1.5">
+                {busy ? 'Processing…' : `Cancel ${selected.size} day(s)`}
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

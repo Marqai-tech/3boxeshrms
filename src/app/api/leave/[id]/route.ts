@@ -260,8 +260,12 @@ export async function PATCH(
     // post-approval cancellation flow (needs approver sign-off).
     //
     // NEW (2026-12): hold/propose-dates/cancel-after-approval flows.
+    // cancel_specific_days: employee cancels SPECIFIC FUTURE days of an approved
+    // leave (not the whole leave). Only today + future dates can be cancelled;
+    // past dates are locked. Balance is restored for the cancelled days.
     const VALID_STATUSES = [
       'approved', 'rejected', 'cancelled', 'on_hold', 'withdrawn', 'cancel_requested',
+      'cancel_specific_days',
       'release_hold', 'accept_proposed_dates', 'counter_propose_dates',
       'apply_counter_dates', 'decline_counter_dates', 'decline_cancel_request',
     ];
@@ -324,7 +328,9 @@ export async function PATCH(
     }
 
     // ─── Company-scoped data visibility for approval/rejection ───
-    const EMPLOYEE_ALLOWED_STATUSES = ['cancelled', 'withdrawn', 'cancel_requested', 'accept_proposed_dates', 'counter_propose_dates'];
+    // cancel_specific_days is employee-initiated (cancel future days of an
+    // approved leave) — included in EMPLOYEE_ALLOWED_STATUSES.
+    const EMPLOYEE_ALLOWED_STATUSES = ['cancelled', 'withdrawn', 'cancel_requested', 'cancel_specific_days', 'accept_proposed_dates', 'counter_propose_dates'];
     if (scope.scope === 'self') {
       // Employees can only act on their own leave requests (cancel / withdraw /
       // cancel-after-approval / respond to proposed dates)
@@ -362,6 +368,10 @@ export async function PATCH(
       approved: ['pending'],
       rejected: ['pending'],
       cancelled: ['pending', 'approved', 'on_hold', 'cancel_requested'],
+      // cancel_specific_days: employee can cancel future days of an approved
+      // or partially_approved leave. The leave stays approved (with cancelledDays
+      // stored) unless ALL remaining days are cancelled.
+      cancel_specific_days: ['approved', 'partially_approved'],
       // BUG_265 fix: 'on_hold' is now legal FROM 'on_hold' — HR can propose
       // (or update) dates directly on an already-held request without
       // releasing it first. Release stays an optional, separate action.
@@ -1258,6 +1268,222 @@ export async function PATCH(
         return NextResponse.json({ leaveRequest: updatedLeave, partialApproval: true, approvedDays: approvedDays.length, rejectedDays: rejectedDays.length, totalDays: dayStatuses.length, daysDeducted: daysToDeduct, message: `Leave partially approved: ${approvedDays.length} of ${dayStatuses.length} day(s) approved.` }, { headers: corsHeaders() });
       }
       // If all days approved → fall through to normal approve flow below.
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    // ─── CANCEL SPECIFIC DAYS (employee, on an APPROVED leave) ───
+    // The employee picks specific FUTURE days (today + later) to cancel from
+    // an approved/partially_approved leave. Past dates are locked. The leave
+    // stays approved (with a cancelledDays JSON array) unless ALL remaining
+    // days are cancelled — in which case the whole leave flips to 'cancelled'.
+    // Balance is restored for each cancelled working day; attendance on_leave
+    // rows are deleted for cancelled days.
+    // ════════════════════════════════════════════════════════════════════
+    if (status === 'cancel_specific_days') {
+      const cancelDates: string[] = Array.isArray(body.cancelDates) ? body.cancelDates : [];
+      if (cancelDates.length === 0) {
+        return NextResponse.json({ error: 'No dates selected for cancellation.' }, { status: 400, headers: corsHeaders() });
+      }
+
+      // Only approved or partially_approved leaves can have specific days cancelled.
+      if (!['approved', 'partially_approved'].includes(existingLeave.status)) {
+        return NextResponse.json({ error: `Cannot cancel specific days of a ${existingLeave.status} leave. Only approved leaves support per-day cancellation.` }, { status: 400, headers: corsHeaders() });
+      }
+
+      // Build the full date range.
+      const rangeStart = new Date(existingLeave.startDate);
+      const rangeEnd = new Date(existingLeave.endDate);
+      const allDates: string[] = [];
+      const cursor = new Date(rangeStart);
+      let guard = 0;
+      while (cursor <= rangeEnd && guard < 400) { guard++; allDates.push(cursor.toISOString().split('T')[0]); cursor.setDate(cursor.getDate() + 1); }
+
+      // Validate: each cancelDate must be within the leave range.
+      const outOfRange = cancelDates.filter(d => !allDates.includes(d));
+      if (outOfRange.length > 0) {
+        return NextResponse.json({ error: `Date(s) ${outOfRange.join(', ')} are not within this leave's range (${allDates[0]} → ${allDates[allDates.length - 1]}).` }, { status: 400, headers: corsHeaders() });
+      }
+
+      // Validate: each cancelDate must be today or in the future (no past dates).
+      const todayStr = new Date().toISOString().split('T')[0];
+      const pastDates = cancelDates.filter(d => d < todayStr);
+      if (pastDates.length > 0) {
+        return NextResponse.json({ error: `Cannot cancel past date(s): ${pastDates.join(', ')}. Only today and future dates can be cancelled.` }, { status: 400, headers: corsHeaders() });
+      }
+
+      // If partially_approved, only APPROVED days can be cancelled (not already-rejected days).
+      let dayStatusesArr: Array<{ date: string; decision: string }> | null = null;
+      try {
+        const dsRows: any[] = await db.$queryRawUnsafe(`SELECT "dayStatuses" FROM "LeaveRequest" WHERE "id" = $1 LIMIT 1`, id);
+        if (dsRows?.[0]?.dayStatuses) {
+          dayStatusesArr = typeof dsRows[0].dayStatuses === 'string' ? JSON.parse(dsRows[0].dayStatuses) : dsRows[0].dayStatuses;
+        }
+      } catch { /* column might not exist */ }
+      if (dayStatusesArr && Array.isArray(dayStatusesArr)) {
+        const rejectedDates = new Set(dayStatusesArr.filter(d => d.decision === 'rejected').map(d => d.date));
+        const alreadyRejected = cancelDates.filter(d => rejectedDates.has(d));
+        if (alreadyRejected.length > 0) {
+          return NextResponse.json({ error: `Date(s) ${alreadyRejected.join(', ')} were already rejected by the manager — no need to cancel.` }, { status: 400, headers: corsHeaders() });
+        }
+      }
+
+      // Fetch existing cancelledDays (if any) and merge.
+      let existingCancelledDays: Array<{ date: string; cancelledAt: string; cancelledBy: string }> = [];
+      try {
+        const cdRows: any[] = await db.$queryRawUnsafe(`SELECT "cancelledDays" FROM "LeaveRequest" WHERE "id" = $1 LIMIT 1`, id);
+        if (cdRows?.[0]?.cancelledDays) {
+          existingCancelledDays = typeof cdRows[0].cancelledDays === 'string' ? JSON.parse(cdRows[0].cancelledDays) : cdRows[0].cancelledDays;
+        }
+      } catch {
+        // Column doesn't exist — create it.
+        try { await db.$executeRawUnsafe(`ALTER TABLE "LeaveRequest" ADD COLUMN IF NOT EXISTS "cancelledDays" JSONB`); } catch { /* non-fatal */ }
+      }
+      const alreadyCancelledDates = new Set(existingCancelledDays.map(d => d.date));
+      const newCancelDates = cancelDates.filter(d => !alreadyCancelledDates.has(d));
+      if (newCancelDates.length === 0) {
+        return NextResponse.json({ error: 'All selected date(s) have already been cancelled.' }, { status: 400, headers: corsHeaders() });
+      }
+
+      // Merge: add the new cancellations.
+      const nowISO = new Date().toISOString();
+      const mergedCancelledDays = [
+        ...existingCancelledDays,
+        ...newCancelDates.map(d => ({ date: d, cancelledAt: nowISO, cancelledBy: scope.userId || userId })),
+      ];
+      const mergedCancelledDates = new Set(mergedCancelledDays.map(d => d.date));
+
+      // Determine the effective remaining days (in range, not rejected, not cancelled).
+      const rejectedDatesSet = new Set(dayStatusesArr?.filter(d => d.decision === 'rejected').map(d => d.date) || []);
+      const remainingDays = allDates.filter(d => !rejectedDatesSet.has(d) && !mergedCancelledDates.has(d));
+
+      // Compute balance to restore: count working days among the newly cancelled dates.
+      let daysToRestore = 0;
+      try {
+        const { getWeekendDays, getHolidaysInRange } = await import('@/lib/working-days');
+        const weekendDow = await getWeekendDays(db, scope.tenantId, existingLeave.employee.companyId || undefined);
+        const holidayRows = await getHolidaysInRange(db, rangeStart, rangeEnd);
+        const holidaySet = new Set(holidayRows.map((h: any) => h.date));
+        let workingCancelledDays = 0;
+        for (const d of newCancelDates) {
+          const dt = new Date(d + 'T00:00:00Z');
+          const dow = dt.getUTCDay();
+          const dateStr = dt.toISOString().split('T')[0];
+          if (!weekendDow.includes(dow) && !holidaySet.has(dateStr)) workingCancelledDays++;
+        }
+        daysToRestore = existingLeave.halfDay ? workingCancelledDays * 0.5 : workingCancelledDays;
+      } catch {
+        daysToRestore = existingLeave.halfDay ? newCancelDates.length * 0.5 : newCancelDates.length;
+      }
+
+      // Determine the new status.
+      const newStatus = remainingDays.length === 0 ? 'cancelled' : existingLeave.status;
+
+      // Persist: update status (if fully cancelled) + store cancelledDays.
+      const cancelledDaysJson = JSON.stringify(mergedCancelledDays);
+      try {
+        if (newStatus === 'cancelled') {
+          // All days cancelled — flip to 'cancelled' and restore full balance.
+          await db.$executeRawUnsafe(
+            `UPDATE "LeaveRequest" SET "status" = 'cancelled', "cancelledDays" = $1, "approvedBy" = COALESCE("approvedBy", $2), "approvedAt" = COALESCE("approvedAt", NOW()), "comments" = $3, "updatedAt" = NOW() WHERE "id" = $4`,
+            cancelledDaysJson, scope.userId || userId, comments || `Cancelled remaining days by employee`, id,
+          );
+        } else {
+          // Partial cancellation — keep status, store cancelledDays.
+          await db.$executeRawUnsafe(
+            `UPDATE "LeaveRequest" SET "cancelledDays" = $1, "comments" = $2, "updatedAt" = NOW() WHERE "id" = $3`,
+            cancelledDaysJson, comments || `Cancelled ${newCancelDates.length} day(s) by employee`, id,
+          );
+        }
+      } catch (e) {
+        // cancelledDays column might not exist — retry with ALTER.
+        try {
+          await db.$executeRawUnsafe(`ALTER TABLE "LeaveRequest" ADD COLUMN IF NOT EXISTS "cancelledDays" JSONB`);
+          if (newStatus === 'cancelled') {
+            await db.$executeRawUnsafe(
+              `UPDATE "LeaveRequest" SET "status" = 'cancelled', "cancelledDays" = $1, "comments" = $2, "updatedAt" = NOW() WHERE "id" = $3`,
+              cancelledDaysJson, comments || `Cancelled remaining days by employee`, id,
+            );
+          } else {
+            await db.$executeRawUnsafe(
+              `UPDATE "LeaveRequest" SET "cancelledDays" = $1, "comments" = $2, "updatedAt" = NOW() WHERE "id" = $3`,
+              cancelledDaysJson, comments || `Cancelled ${newCancelDates.length} day(s) by employee`, id,
+            );
+          }
+        } catch (e2) {
+          console.error('[leave PATCH] cancel_specific_days UPDATE failed:', e2);
+          return NextResponse.json({ error: 'Failed to save cancellation.' }, { status: 500, headers: corsHeaders() });
+        }
+      }
+
+      // Restore balance for the cancelled days.
+      if (daysToRestore > 0) {
+        try {
+          const year = new Date(existingLeave.startDate).getFullYear();
+          await db.leaveBalance.updateMany({
+            where: { employeeId: existingLeave.employeeId, leaveTypeId: existingLeave.leaveTypeId, year },
+            data: { used: { decrement: daysToRestore }, remaining: { increment: daysToRestore } },
+          });
+        } catch (e) { console.warn('[leave PATCH] Balance restore failed (non-fatal):', e); }
+      }
+
+      // Delete attendance on_leave rows for cancelled days.
+      for (const d of newCancelDates) {
+        try {
+          await db.$executeRawUnsafe(
+            `DELETE FROM "Attendance" WHERE "employeeId" = $1 AND "date" = $2 AND "source" = 'leave_sync'`,
+            existingLeave.employeeId, d,
+          );
+        } catch { /* non-fatal */ }
+      }
+
+      // Notify the manager / approver.
+      try {
+        const { dispatchLeaveEvent } = await import('@/lib/leave-notify');
+        await dispatchLeaveEvent(
+          db, scope.tenantId, 'leave.cancelled', existingLeave, scope.userId,
+          `Employee cancelled ${newCancelDates.length} day(s): ${newCancelDates.join(', ')}. Balance restored: ${daysToRestore} day(s).${comments ? ' Reason: ' + comments : ''}`,
+          request,
+        ).catch(() => null);
+      } catch { /* non-fatal */ }
+
+      // In-app notification to HR/admins.
+      try {
+        const { createNotification } = await import('@/lib/notifications');
+        const admins = await db.user.findMany({
+          where: { tenantId: scope.tenantId, role: { in: ['tenant_admin', 'admin', 'hr_admin'] }, status: 'active' },
+          select: { id: true }, take: 20,
+        }).catch(() => []);
+        for (const a of admins) {
+          await createNotification({
+            tenantId: scope.tenantId, userId: a.id,
+            title: 'Leave Days Cancelled by Employee',
+            message: `${existingLeave.employee.firstName} ${existingLeave.employee.lastName} cancelled ${newCancelDates.length} day(s) from their approved ${existingLeave.leaveType?.name || 'leave'}.`,
+            type: 'info', category: 'leave', link: '/leave',
+          }).catch(() => null);
+        }
+      } catch { /* non-fatal */ }
+
+      await safeAuditLog(db, {
+        userId: scope.userId,
+        action: 'CANCEL_SPECIFIC_LEAVE_DAYS',
+        module: 'leave',
+        details: `Employee cancelled ${newCancelDates.length} day(s) from leave ${id}: ${newCancelDates.join(', ')}`,
+      });
+
+      const updatedLeave = await db.leaveRequest.findUnique({
+        where: { id },
+        include: { employee: { select: { firstName: true, lastName: true, userId: true } }, leaveType: true },
+      }).catch(() => existingLeave);
+
+      return NextResponse.json({
+        leaveRequest: updatedLeave,
+        cancelledDays: newCancelDates.length,
+        daysRestored: daysToRestore,
+        newStatus,
+        message: newStatus === 'cancelled'
+          ? `All remaining days cancelled — leave is now fully cancelled. Balance restored: ${daysToRestore} day(s).`
+          : `Cancelled ${newCancelDates.length} day(s). Balance restored: ${daysToRestore} day(s). The leave stays approved for the remaining days.`,
+      }, { headers: corsHeaders() });
     }
 
     // ─── Handle cancellation (no workflow involved) ───
