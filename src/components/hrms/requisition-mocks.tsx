@@ -1,23 +1,25 @@
 "use client";
 
 /**
- * Requisition Screen — 5 COMPLETELY DIFFERENT redesigns (not reskins).
+ * Recruitment Screen Mocks — 6 designs.
  *
- * Every mock keeps the EXACT same fields as the live screen — nothing changed,
- * nothing added, nothing removed. Overflowing info lives in sub-tabs INSIDE
- * each screen (Overview / Approval / History), shown in every mock.
+ * Mocks 1-5 are Requisition screen redesigns (not reskins) — every one keeps
+ * the EXACT same fields as the live screen. Mock 6 applies the approved Ops
+ * Console language to the Create Jobs tab (Ready Reqs → Create Job → edit
+ * Draft → Post locks + Portal Job Board).
  *
  * The difference is the INFORMATION ARCHITECTURE, not just colors/fonts:
  *   1. Gradient Hero        — hero band + glass KPIs + overlapping content card
  *   2. Split Workspace      — master list pane + detail pane (email-client style)
  *   3. Pipeline Board       — kanban columns per status + docked drawer with tabs
- *   4. Ops Console          — dark 3-pane: icon rail + dense table + activity feed
+ *   4. Ops Console          — green & white 3-pane: icon rail + dense table + activity feed
  *   5. Document Dossier     — paper sheet + folder tabs + sticky meta rail
+ *   6. Create Jobs Console  — Ops Console applied to Create Jobs (job lifecycle)
  *
  * Each mock uses only Tailwind utilities + lucide icons already in this project,
  * so the picked mock can be implemented 1:1 with zero deviation.
  *
- * Deep links for screenshots: #solo-1 … #solo-5 (chrome-less), #mock-N (tabs only).
+ * Deep links for screenshots: #solo-1 … #solo-6 (chrome-less), #mock-N (tabs only).
  */
 
 import * as React from "react";
@@ -31,13 +33,17 @@ import {
   CheckCircle2,
   ClipboardList,
   FileText,
+  Globe,
   History,
   IndianRupee,
   Layers,
   LayoutGrid,
   ListFilter,
+  Lock,
   MapPin,
   PanelRight,
+  Pencil,
+  Save,
   Search,
   Settings,
   ShieldCheck,
@@ -1459,6 +1465,799 @@ function MockDocumentDossier() {
   );
 }
 
+// ─────────────────────────────────────────────────────────────────────────────────────────────
+// MOCK 6 — CREATE JOBS CONSOLE (the approved Ops Console language, applied to Create Jobs)
+// Flow: approved requisitions land here automatically → HR creates the job (Draft,
+// fully editable) → Post puts it live on the Portal Job Board → posted jobs LOCK.
+// Sub-tabs: Ready Reqs / Jobs / Job Info / History + tips strip + Live Activity feed.
+// ─────────────────────────────────────────────────────────────────────────────────────────────
+
+const READY_ROWS = [
+  { reqNumber: "REQ-0016", title: "Senior QA Engineer", department: "Software Development", by: "Ravi Menon", initials: "RM", openings: 2, budget: "6-8 LPA", closes: "Jan 15, 2027" },
+  { reqNumber: "REQ-0013", title: "Marketing Lead", department: "Marketing", by: "Anita Kaur", initials: "AK", openings: 1, budget: "12-15 LPA", closes: "Jan 30, 2027" },
+];
+
+const CREATED_ROWS = [
+  { reqNumber: "REQ-0012", job: "JOB-0041", title: "Junior Software Trainee", department: "Software Development", by: "Shakir Sinaj", initials: "SS" },
+];
+
+const JOB_ROWS = [
+  { id: "JOB-0041", fromReq: "REQ-0012", title: "Junior Software Trainee", department: "Software Development", openings: 1, type: "Full-Time", location: "Bangalore-Head Office — Bangalore", grade: "Grade A — TechCorp Global", closes: "Dec 12, 2026", status: "Posted", applicants: 12, postedAt: "Dec 2, 2026, 04:30 pm", skills: ["React", "Python", "SQL"], about: "Entry-level trainee role. Work on production web features with the platform team, guided by senior engineers." },
+  { id: "JOB-0040", fromReq: "REQ-0011", title: "Data Engineer 2", department: "IT — TechCorp Global", openings: 2, type: "Full-Time", location: "Hyderabad-Head Office — Hyderabad", grade: "Grade B — TechCorp Global", closes: "Dec 30, 2026", status: "Draft", applicants: 0, postedAt: null, skills: ["Python", "SQL", "Spark", "Airflow"], about: "Own ingestion pipelines and warehouse models. Python + SQL daily, Spark and Airflow for orchestration at scale." },
+  { id: "JOB-0039", fromReq: "REQ-0007", title: "QA Engineer", department: "IT — HealthFirst Solutions", openings: 1, type: "Contract", location: "Bangalore-Head Office — Bangalore", grade: "Grade C — HealthFirst Solutions", closes: "Dec 20, 2026", status: "Posted", applicants: 7, postedAt: "Nov 28, 2026, 03:00 pm", skills: ["Manual QA", "Selenium", "Jira"], about: "Own test plans and regression cycles for the claims module. Selenium automation experience preferred." },
+];
+
+const JOB_HISTORY = [
+  { icon: Globe, title: "Job posted — JOB-0041 live on the Portal Job Board", actor: "Priya Sharma", at: "Dec 2, 2026, 04:30 pm" },
+  { icon: Pencil, title: "Job edited — JOB-0040 skills + closing date updated", actor: "Ravi Menon", at: "Dec 2, 2026, 10:05 am" },
+  { icon: FileText, title: "Job created — JOB-0040 from approved requisition REQ-0011", actor: "Priya Sharma", at: "Dec 1, 2026, 09:12 am" },
+  { icon: Globe, title: "Job posted — JOB-0039 live on the Portal Job Board", actor: "Ravi Menon", at: "Nov 28, 2026, 03:00 pm" },
+  { icon: CheckCircle2, title: "Requisition approved — REQ-0016 ready for job creation", actor: "Priya Sharma", at: "Nov 27, 2026, 05:12 pm" },
+];
+
+const READY_GRID = "grid grid-cols-[90px_minmax(0,1.2fr)_150px_76px_92px_100px_112px] items-center gap-3";
+const JOBS_GRID =
+  "grid grid-cols-[84px_minmax(0,1.25fr)_150px_64px_84px_minmax(0,1fr)_132px_104px] items-center gap-3";
+
+function JobsFormFields({
+  title,
+  department,
+  openings,
+  type,
+  location,
+  grade,
+  closes,
+  about,
+  skills,
+}: {
+  title: string;
+  department: string;
+  openings: number;
+  type: string;
+  location: string;
+  grade: string;
+  closes: string;
+  about: string;
+  skills: string[];
+}) {
+  const field =
+    "h-8 w-full rounded-md border border-slate-300 bg-white px-2.5 text-[11px] font-semibold text-slate-800 outline-none placeholder:font-normal placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20";
+  const label = "mb-1 block text-[9px] font-extrabold uppercase tracking-[0.08em] text-slate-400";
+  return (
+    <div className="overflow-hidden rounded-lg border border-emerald-100">
+      <div className="border-b border-emerald-50 bg-emerald-50/40 px-4 py-2 text-[9.5px] font-extrabold uppercase tracking-[0.08em] text-slate-500">
+        Job details — editable while Draft
+      </div>
+      <div className="grid grid-cols-1 gap-x-4 gap-y-3 px-4 py-3 sm:grid-cols-2">
+        <div>
+          <span className={label}>Job Title</span>
+          <input aria-label="Job title" defaultValue={title} className={field} />
+        </div>
+        <div>
+          <span className={label}>Department</span>
+          <input aria-label="Department" defaultValue={department} className={field} />
+        </div>
+        <div>
+          <span className={label}>Openings</span>
+          <input aria-label="Openings" defaultValue={openings} className={field} />
+        </div>
+        <div>
+          <span className={label}>Employment Type</span>
+          <select aria-label="Employment type" defaultValue={type} className={cn(field, "appearance-none")}>
+            <option>Full-Time</option>
+            <option>Part-Time</option>
+            <option>Contract</option>
+            <option>Internship</option>
+          </select>
+        </div>
+        <div>
+          <span className={label}>Location</span>
+          <input aria-label="Location" defaultValue={location} className={field} />
+        </div>
+        <div>
+          <span className={label}>Grade</span>
+          <input aria-label="Grade" defaultValue={grade} className={field} />
+        </div>
+        <div>
+          <span className={label}>Closing Date</span>
+          <input aria-label="Closing date" defaultValue={closes} className={field} />
+        </div>
+        <div className="flex items-end">
+          <div className="w-full">
+            <span className={label}>Skills</span>
+            <div className="flex flex-wrap gap-1.5">
+              {skills.map((s) => (
+                <span key={s} className="rounded-md bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-200">
+                  {s}
+                </span>
+              ))}
+              <button
+                type="button"
+                className="rounded-md border border-dashed border-emerald-300 px-2 py-1 text-[10px] font-bold text-emerald-600 hover:bg-emerald-50"
+              >
+                + Add skill
+              </button>
+            </div>
+          </div>
+        </div>
+        <div className="sm:col-span-2">
+          <span className={label}>Job Description</span>
+          <textarea
+            aria-label="Job description"
+            rows={3}
+            defaultValue={about}
+            className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-2 text-[11px] font-medium leading-relaxed text-slate-800 outline-none placeholder:font-normal placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function MockJobsConsole() {
+  type JobsTab = "ready" | "jobs" | "info" | "history";
+  const [tab, setTab] = React.useState<JobsTab>("ready");
+  const [jobFilter, setJobFilter] = React.useState<"all" | "draft" | "posted">("all");
+  const [selectedJobId, setSelectedJobId] = React.useState<string>(JOB_ROWS[1].id);
+  const [newFromReq, setNewFromReq] = React.useState<(typeof READY_ROWS)[number] | null>(null);
+
+  const tabs: { key: JobsTab; label: string }[] = [
+    { key: "ready", label: "Ready Reqs (2)" },
+    { key: "jobs", label: "Jobs (3)" },
+    { key: "info", label: "Job Info" },
+    { key: "history", label: "History" },
+  ];
+  const railIcons = [LayoutGrid, BriefcaseBusiness, Users, History, Settings];
+
+  // User guide — what happens / how to edit / when locked (the Create Jobs flow)
+  const tips = [
+    {
+      icon: Workflow,
+      title: "What happens",
+      text: "Approved requisition lands here → Create Job → edit the Draft → Post puts it live on the Portal Job Board.",
+    },
+    {
+      icon: Pencil,
+      title: "How to edit",
+      text: "Open a Draft job → Job Info → change any field → Save Draft. Click a job row to switch between jobs.",
+    },
+    {
+      icon: Lock,
+      title: "When locked",
+      text: "Once posted successfully the job locks — every field becomes read-only and only History keeps recording.",
+    },
+  ];
+
+  const selectedJob = JOB_ROWS.find((j) => j.id === selectedJobId) ?? JOB_ROWS[1];
+  const draftCount = JOB_ROWS.filter((j) => j.status === "Draft").length;
+  const postedCount = JOB_ROWS.filter((j) => j.status === "Posted").length;
+  const jobsShown = JOB_ROWS.filter((j) => jobFilter === "all" || jobFilter.toLowerCase() === j.status.toLowerCase());
+
+  const startCreate = (r: (typeof READY_ROWS)[number]) => {
+    setNewFromReq(r);
+    setTab("info");
+  };
+  const openJob = (id: string) => {
+    setNewFromReq(null);
+    setSelectedJobId(id);
+    setTab("info");
+  };
+
+  const BTN_PRIMARY =
+    "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-600 px-3.5 text-[11px] font-extrabold text-white shadow-sm transition-colors hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40 disabled:cursor-not-allowed disabled:opacity-50";
+  const BTN_SECONDARY =
+    "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3.5 text-[11px] font-extrabold text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40 disabled:cursor-not-allowed disabled:opacity-50";
+
+  return (
+    <div className="flex h-screen flex-col bg-white text-slate-800">
+      {/* command bar */}
+      <header className="flex h-12 flex-none items-center gap-3 border-b border-emerald-100 bg-white px-3">
+        <span className="flex h-7 w-7 items-center justify-center rounded-md bg-emerald-600 text-[10px] font-extrabold text-white">3B</span>
+        <span className="text-[12px] font-extrabold tracking-tight text-slate-900">Create Jobs Ops</span>
+        <div className="relative ml-4 hidden max-w-md flex-1 sm:block">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" aria-hidden />
+          <input
+            aria-label="Global search"
+            placeholder="Search job, REQ, department…"
+            className="h-8 w-full rounded-md border border-emerald-100 bg-emerald-50/70 pl-8 pr-2 text-[11.5px] text-slate-700 outline-none placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15"
+          />
+        </div>
+        <div className="ml-auto flex items-center gap-2">
+          <span className="hidden items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[10px] font-extrabold text-emerald-700 sm:inline-flex">
+            <span className="relative flex h-1.5 w-1.5">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" aria-hidden />
+              <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden />
+            </span>
+            LIVE
+          </span>
+          <button type="button" aria-label="Notifications" className="flex h-7 w-7 items-center justify-center rounded-md text-slate-500 hover:bg-emerald-50 hover:text-emerald-700">
+            <Bell className="h-4 w-4" aria-hidden />
+          </button>
+          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-600 text-[9px] font-extrabold text-white">PS</span>
+        </div>
+      </header>
+
+      <div className="flex min-h-0 flex-1">
+        {/* icon rail */}
+        <nav className="flex w-12 flex-none flex-col items-center gap-1 border-r border-emerald-100 bg-emerald-50/50 py-3" aria-label="Console sections">
+          {railIcons.map((Icon, i) => (
+            <button
+              key={i}
+              type="button"
+              aria-label={`Section ${i + 1}`}
+              className={cn(
+                "flex h-8 w-8 items-center justify-center rounded-lg transition",
+                i === 1 ? "bg-emerald-600 text-white shadow-sm" : "text-emerald-700/60 hover:bg-emerald-100 hover:text-emerald-800",
+              )}
+            >
+              <Icon className="h-4 w-4" aria-hidden />
+            </button>
+          ))}
+        </nav>
+
+        {/* center pane */}
+        <section className="flex min-w-0 flex-1 flex-col">
+          <div className="flex items-center justify-between border-b border-emerald-100 px-4 py-2.5">
+            <h1 className="text-[13px] font-extrabold text-slate-900">Create Jobs</h1>
+            <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-700">
+              {JOB_ROWS.length} jobs · {READY_ROWS.length} ready
+            </span>
+          </div>
+
+          {/* underline tabs */}
+          <div className="flex border-b border-emerald-100 px-4">
+            {tabs.map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setTab(t.key)}
+                aria-pressed={tab === t.key}
+                className={cn(
+                  "-mb-px border-b-2 px-3.5 py-2 text-[11.5px] font-extrabold transition",
+                  tab === t.key
+                    ? "border-emerald-600 text-emerald-700"
+                    : "border-transparent text-slate-400 hover:text-slate-600",
+                )}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          {/* user guide tips — always visible */}
+          <div className="grid grid-cols-1 gap-2 border-b border-emerald-100 bg-emerald-50/50 px-4 py-2.5 sm:grid-cols-3">
+            {tips.map((t) => (
+              <div key={t.title} className="flex min-w-0 items-start gap-2">
+                <span className="mt-0.5 flex h-5 w-5 flex-none items-center justify-center rounded-md bg-emerald-600 text-white">
+                  <t.icon className="h-3 w-3" aria-hidden />
+                </span>
+                <p className="min-w-0 text-[9.5px] leading-relaxed text-slate-600">
+                  <b className="font-extrabold text-emerald-800">{t.title}: </b>
+                  {t.text}
+                </p>
+              </div>
+            ))}
+          </div>
+
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {/* ══════════ TAB: READY REQS ══════════ */}
+            {tab === "ready" ? (
+              <div className="min-w-[780px]">
+                <div className="flex items-center gap-2 border-b border-emerald-50 bg-emerald-50/40 px-4 py-2.5">
+                  <Workflow className="h-3.5 w-3.5 flex-none text-emerald-600" aria-hidden />
+                  <p className="text-[10.5px] font-semibold leading-snug text-slate-600">
+                    <b className="font-extrabold text-emerald-800">Approved requisitions land here automatically.</b>{" "}
+                    Create the job, edit it while Draft, then Post — posting locks it and puts it live on the Portal Job Board.
+                  </p>
+                </div>
+                <div className={cn(READY_GRID, "border-b border-emerald-100 bg-emerald-50/40 px-4 py-2 text-[9px] font-extrabold uppercase tracking-[0.08em] text-slate-500")}>
+                  <span>Req ID</span>
+                  <span>Position</span>
+                  <span>Requested by</span>
+                  <span className="text-center">Openings</span>
+                  <span>Budget</span>
+                  <span>Closes</span>
+                  <span className="text-right">Action</span>
+                </div>
+                {READY_ROWS.map((r) => (
+                  <div key={r.reqNumber} className={cn(READY_GRID, "border-b border-emerald-50 px-4 py-2.5 transition hover:bg-emerald-50/60")}>
+                    <span className="font-mono text-[10.5px] font-bold tracking-wider text-emerald-600">{r.reqNumber}</span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-[12px] font-bold text-slate-900">{r.title}</span>
+                      <span className="block truncate text-[9.5px] text-slate-500">{r.department}</span>
+                    </span>
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span className="flex h-5 w-5 flex-none items-center justify-center rounded-full bg-emerald-100 text-[8px] font-extrabold text-emerald-700">{r.initials}</span>
+                      <span className="truncate text-[10.5px] text-slate-600">{r.by}</span>
+                    </span>
+                    <span className="text-center text-[11px] font-bold text-slate-700">{r.openings}</span>
+                    <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-slate-700">
+                      <IndianRupee className="h-3 w-3 text-slate-400" aria-hidden />
+                      {r.budget}
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-[10.5px] text-slate-600">
+                      <CalendarDays className="h-3 w-3 text-slate-400" aria-hidden />
+                      {r.closes}
+                    </span>
+                    <span className="text-right">
+                      <button type="button" onClick={() => startCreate(r)} className={BTN_PRIMARY}>
+                        <BriefcaseBusiness className="h-3.5 w-3.5" aria-hidden />
+                        Create Job
+                      </button>
+                    </span>
+                  </div>
+                ))}
+                {CREATED_ROWS.map((r) => (
+                  <div key={r.reqNumber} className={cn(READY_GRID, "border-b border-emerald-50 bg-slate-50/60 px-4 py-2.5")}>
+                    <span className="font-mono text-[10.5px] font-bold tracking-wider text-slate-400">{r.reqNumber}</span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-[12px] font-bold text-slate-500">{r.title}</span>
+                      <span className="block truncate text-[9.5px] text-slate-400">{r.department}</span>
+                    </span>
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span className="flex h-5 w-5 flex-none items-center justify-center rounded-full bg-slate-200 text-[8px] font-extrabold text-slate-500">{r.initials}</span>
+                      <span className="truncate text-[10.5px] text-slate-400">{r.by}</span>
+                    </span>
+                    <span className="text-center text-[11px] font-bold text-slate-400">1</span>
+                    <span className="text-[10.5px] text-slate-400">—</span>
+                    <span className="text-[10.5px] text-slate-400">—</span>
+                    <span className="text-right">
+                      <button
+                        type="button"
+                        onClick={() => openJob(r.job)}
+                        className="inline-flex items-center gap-1.5 text-[10.5px] font-extrabold text-emerald-700 hover:text-emerald-800"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
+                        Job created · {r.job}
+                      </button>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+
+            {/* ══════════ TAB: JOBS BOARD ══════════ */}
+            {tab === "jobs" ? (
+              <div className="min-w-[860px]">
+                <div className="flex flex-wrap items-center gap-1.5 border-b border-emerald-50 px-3 py-2.5">
+                  {([
+                    { key: "all", label: `All jobs (${JOB_ROWS.length})` },
+                    { key: "draft", label: `Draft — editable (${draftCount})` },
+                    { key: "posted", label: `Posted — locked (${postedCount})` },
+                  ] as const).map((c) => (
+                    <button
+                      key={c.key}
+                      type="button"
+                      onClick={() => setJobFilter(c.key)}
+                      className={cn(
+                        "whitespace-nowrap rounded-full border px-2.5 py-1 text-[10px] font-semibold transition-colors",
+                        jobFilter === c.key
+                          ? "border-emerald-700 bg-emerald-700 text-white shadow-sm"
+                          : "border-slate-300 bg-white text-slate-600 hover:border-slate-400 hover:text-slate-900",
+                      )}
+                    >
+                      {c.label}
+                    </button>
+                  ))}
+                </div>
+                <div className={cn(JOBS_GRID, "border-b border-emerald-100 bg-emerald-50/40 px-4 py-2 text-[9px] font-extrabold uppercase tracking-[0.08em] text-slate-500")}>
+                  <span>Job ID</span>
+                  <span>Position</span>
+                  <span>Department</span>
+                  <span className="text-center">Open.</span>
+                  <span>Type</span>
+                  <span>Location</span>
+                  <span>Status</span>
+                  <span className="text-right">Action</span>
+                </div>
+                {jobsShown.map((j) => {
+                  const posted = j.status === "Posted";
+                  return (
+                    <div
+                      key={j.id}
+                      className={cn(JOBS_GRID, "cursor-pointer border-b border-emerald-50 px-4 py-2.5 transition hover:bg-emerald-50/60")}
+                      onClick={() => openJob(j.id)}
+                    >
+                      <span className="font-mono text-[10.5px] font-bold tracking-wider text-emerald-600">{j.id}</span>
+                      <span className="min-w-0">
+                        <span className="block truncate text-[12px] font-bold text-slate-900">{j.title}</span>
+                        <span className="block truncate text-[9.5px] text-slate-500">from REQ · {j.fromReq}</span>
+                      </span>
+                      <span className="truncate text-[10.5px] text-slate-600">{j.department}</span>
+                      <span className="text-center text-[11px] font-bold text-slate-700">{j.openings}</span>
+                      <span className="text-[10.5px] text-slate-600">{j.type}</span>
+                      <span className="truncate text-[10.5px] text-slate-600">{j.location}</span>
+                      <span className="min-w-0">
+                        <span
+                          className={cn(
+                            "inline-flex rounded-full px-2 py-0.5 text-[9.5px] font-extrabold",
+                            posted ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200" : "bg-amber-50 text-amber-700 ring-1 ring-amber-200",
+                          )}
+                        >
+                          {posted ? "Posted" : "Draft"}
+                        </span>
+                        <span className={cn("mt-1 block truncate text-[9px] font-bold", posted ? "text-emerald-600" : "text-slate-400")}>
+                          {posted ? "Live on Portal Job Board" : "Not on portal yet"}
+                        </span>
+                      </span>
+                      <span className="text-right">
+                        {posted ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-400">
+                            <Lock className="h-3 w-3" aria-hidden />
+                            View only
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openJob(j.id);
+                            }}
+                            className={BTN_PRIMARY}
+                          >
+                            <Pencil className="h-3 w-3" aria-hidden />
+                            Edit
+                          </button>
+                        )}
+                      </span>
+                    </div>
+                  );
+                })}
+                <p className="px-4 py-3 text-[10px] font-semibold text-slate-400">
+                  Click any row to open its Job Info — Draft opens editable, Posted opens locked.
+                </p>
+              </div>
+            ) : null}
+
+            {/* ══════════ TAB: JOB INFO ══════════ */}
+            {tab === "info" ? (
+              newFromReq ? (
+                <div className="flex flex-col gap-4 px-4 py-4">
+                  {/* identity header — new job from an approved requisition */}
+                  <div className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-emerald-100 bg-emerald-50/40 px-4 py-3">
+                    <div className="min-w-0">
+                      <p className="font-mono text-[10px] font-bold tracking-wider text-emerald-600">
+                        New Job · from {newFromReq.reqNumber}
+                      </p>
+                      <h2 className="mt-0.5 text-[16px] font-extrabold tracking-[-0.01em] text-slate-900">{newFromReq.title}</h2>
+                      <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Building2 className="h-3.5 w-3.5" aria-hidden />
+                          {newFromReq.department}
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-100 text-[8.5px] font-extrabold text-emerald-700">
+                            {newFromReq.initials}
+                          </span>
+                          Requested by <b className="font-bold text-slate-700">{newFromReq.by}</b>
+                        </span>
+                      </p>
+                    </div>
+                    <div className="flex flex-none flex-col items-end gap-1.5">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-extrabold text-emerald-700 ring-1 ring-emerald-200">
+                        <CheckCircle2 className="h-3 w-3" aria-hidden />
+                        Approved requisition
+                      </span>
+                      <span className="inline-flex items-center rounded-full bg-amber-50 px-3 py-1 text-[11px] font-extrabold text-amber-700 ring-1 ring-amber-200">
+                        Saves as Draft
+                      </span>
+                    </div>
+                  </div>
+
+                  <JobsFormFields
+                    title={newFromReq.title}
+                    department={newFromReq.department}
+                    openings={newFromReq.openings}
+                    type="Full-Time"
+                    location="Bangalore-Head Office — Bangalore"
+                    grade="Grade B — TechCorp Global"
+                    closes={newFromReq.closes}
+                    about={`Role raised via ${newFromReq.reqNumber}. Describe responsibilities, must-have skills and interview rounds here.`}
+                    skills={["Communication"]}
+                  />
+
+                  {/* actions + lock explainer */}
+                  <div className="flex flex-wrap items-center gap-2 rounded-lg border border-emerald-100 px-4 py-3">
+                    <button type="button" className={BTN_SECONDARY}>
+                      <Save className="h-3.5 w-3.5" aria-hidden />
+                      Save Draft
+                    </button>
+                    <button type="button" className={BTN_PRIMARY}>
+                      <Globe className="h-3.5 w-3.5" aria-hidden />
+                      Post to Portal
+                    </button>
+                    <span className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold text-slate-500">
+                      <Lock className="h-3.5 w-3.5 text-amber-500" aria-hidden />
+                      Posting publishes it on the Portal Job Board and locks every field.
+                    </span>
+                  </div>
+                </div>
+              ) : selectedJob.status === "Draft" ? (
+                <div className="flex flex-col gap-4 px-4 py-4">
+                  {/* identity header — draft job */}
+                  <div className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-amber-100 bg-amber-50/50 px-4 py-3">
+                    <div className="min-w-0">
+                      <p className="font-mono text-[10px] font-bold tracking-wider text-emerald-600">
+                        {selectedJob.id} · from {selectedJob.fromReq}
+                      </p>
+                      <h2 className="mt-0.5 text-[16px] font-extrabold tracking-[-0.01em] text-slate-900">{selectedJob.title}</h2>
+                      <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Building2 className="h-3.5 w-3.5" aria-hidden />
+                          {selectedJob.department}
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <MapPin className="h-3.5 w-3.5" aria-hidden />
+                          {selectedJob.location}
+                        </span>
+                      </p>
+                    </div>
+                    <div className="flex flex-none flex-col items-end gap-1.5">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-[11px] font-extrabold text-amber-700 ring-1 ring-amber-200">
+                        <Pencil className="h-3 w-3" aria-hidden />
+                        Draft — editable
+                      </span>
+                      <span className="inline-flex items-center rounded-full bg-slate-100 px-3 py-1 text-[10px] font-extrabold text-slate-500 ring-1 ring-slate-200">
+                        Not on portal yet
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* stat tiles */}
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {[
+                      { icon: Users, label: "Openings", value: String(selectedJob.openings) },
+                      { icon: BriefcaseBusiness, label: "Employment", value: selectedJob.type },
+                      { icon: CalendarDays, label: "Closing Date", value: selectedJob.closes },
+                      { icon: IndianRupee, label: "Grade", value: selectedJob.grade.split(" — ")[0] },
+                    ].map((s) => (
+                      <div key={s.label} className="rounded-lg border border-emerald-100 px-3 py-2">
+                        <s.icon className="h-3.5 w-3.5 text-emerald-600" aria-hidden />
+                        <p className="mt-1 text-[9px] font-bold uppercase tracking-wide text-slate-400">{s.label}</p>
+                        <p className="text-[12px] font-extrabold text-slate-800">{s.value}</p>
+                      </div>
+                    ))}
+                  </div>
+
+                  <JobsFormFields
+                    title={selectedJob.title}
+                    department={selectedJob.department}
+                    openings={selectedJob.openings}
+                    type={selectedJob.type}
+                    location={selectedJob.location}
+                    grade={selectedJob.grade}
+                    closes={selectedJob.closes}
+                    about={selectedJob.about}
+                    skills={selectedJob.skills}
+                  />
+
+                  {/* actions + portal preview + lock playbook */}
+                  <div className="flex flex-wrap items-center gap-2 rounded-lg border border-emerald-100 px-4 py-3">
+                    <button type="button" className={BTN_SECONDARY}>
+                      <Save className="h-3.5 w-3.5" aria-hidden />
+                      Save Draft
+                    </button>
+                    <button type="button" className={BTN_PRIMARY}>
+                      <Globe className="h-3.5 w-3.5" aria-hidden />
+                      Post to Portal
+                    </button>
+                    <span className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold text-slate-500">
+                      <Lock className="h-3.5 w-3.5 text-amber-500" aria-hidden />
+                      Posting publishes it on the Portal Job Board and locks every field.
+                    </span>
+                  </div>
+
+                  <div className="grid gap-3 lg:grid-cols-2">
+                    {/* portal preview */}
+                    <div className="rounded-lg border border-emerald-100 bg-emerald-50/30 p-3">
+                      <p className="text-[9px] font-extrabold uppercase tracking-[0.08em] text-emerald-700">
+                        Portal preview — candidate view once posted
+                      </p>
+                      <div className="mt-2 rounded-lg border border-slate-200 bg-white p-3">
+                        <p className="text-[12px] font-extrabold text-slate-900">{selectedJob.title}</p>
+                        <p className="mt-0.5 text-[10px] text-slate-500">
+                          {selectedJob.department} · {selectedJob.type} · {selectedJob.location}
+                        </p>
+                        <div className="mt-2.5 flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[9.5px] font-extrabold text-emerald-700 ring-1 ring-emerald-200">
+                            <Globe className="h-2.5 w-2.5" aria-hidden />
+                            portal.3boxes.com/jobs
+                          </span>
+                          <span className="inline-flex h-7 items-center rounded-lg bg-emerald-600 px-3 text-[10.5px] font-extrabold text-white">
+                            Apply now
+                          </span>
+                        </div>
+                      </div>
+                      <p className="mt-2 text-[9.5px] leading-relaxed text-slate-500">
+                        The job appears on the Portal Job Board the moment it is posted. Before posting, it stays inside this console only.
+                      </p>
+                    </div>
+
+                    {/* state playbook */}
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {[
+                        { title: "Draft", text: "Fully editable — change any field and Save Draft as often as needed." },
+                        { title: "Posted", text: "Locked forever — fields freeze, History records who did what. Only posting status (Open / Paused / Closed) can still change." },
+                        { title: "Portal", text: "Posting publishes the job to the Portal Job Board instantly — candidates see the info and can apply." },
+                        { title: "History", text: "Every create, edit and post is recorded automatically with actor and timestamp." },
+                      ].map((c) => (
+                        <div key={c.title} className="rounded-lg border border-emerald-100 px-3 py-2.5">
+                          <p className="text-[10.5px] font-extrabold text-emerald-800">{c.title}</p>
+                          <p className="mt-0.5 text-[10px] leading-relaxed text-slate-600">{c.text}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-4 px-4 py-4">
+                  {/* identity header — posted job (locked) */}
+                  <div className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-emerald-100 bg-emerald-50/40 px-4 py-3">
+                    <div className="min-w-0">
+                      <p className="font-mono text-[10px] font-bold tracking-wider text-emerald-600">
+                        {selectedJob.id} · from {selectedJob.fromReq}
+                      </p>
+                      <h2 className="mt-0.5 text-[16px] font-extrabold tracking-[-0.01em] text-slate-900">{selectedJob.title}</h2>
+                      <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Building2 className="h-3.5 w-3.5" aria-hidden />
+                          {selectedJob.department}
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <MapPin className="h-3.5 w-3.5" aria-hidden />
+                          {selectedJob.location}
+                        </span>
+                      </p>
+                    </div>
+                    <div className="flex flex-none flex-col items-end gap-1.5">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-extrabold text-emerald-700 ring-1 ring-emerald-200">
+                        <Globe className="h-3 w-3" aria-hidden />
+                        Posted — Live on Portal
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-[10px] font-extrabold text-slate-500 ring-1 ring-slate-200">
+                        <Lock className="h-3 w-3" aria-hidden />
+                        Posted {selectedJob.postedAt}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* locked banner */}
+                  <div className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
+                    <Lock className="mt-0.5 h-4 w-4 flex-none text-amber-500" aria-hidden />
+                    <p className="text-[11px] font-semibold leading-relaxed text-amber-800">
+                      This job is posted successfully — <b className="font-extrabold">editing is locked</b>. All fields below are
+                      read-only; History keeps every change that was made before posting.
+                    </p>
+                  </div>
+
+                  {/* stat tiles */}
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {[
+                      { icon: Users, label: "Openings", value: String(selectedJob.openings) },
+                      { icon: BriefcaseBusiness, label: "Employment", value: selectedJob.type },
+                      { icon: CalendarDays, label: "Closing Date", value: selectedJob.closes },
+                      { icon: Users, label: "Applicants", value: String(selectedJob.applicants) },
+                    ].map((s) => (
+                      <div key={s.label} className="rounded-lg border border-emerald-100 px-3 py-2">
+                        <s.icon className="h-3.5 w-3.5 text-emerald-600" aria-hidden />
+                        <p className="mt-1 text-[9px] font-bold uppercase tracking-wide text-slate-400">{s.label}</p>
+                        <p className="text-[12px] font-extrabold text-slate-800">{s.value}</p>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* read-only details */}
+                  <div className="overflow-hidden rounded-lg border border-emerald-100">
+                    <div className="border-b border-emerald-50 bg-emerald-50/40 px-4 py-2 text-[9.5px] font-extrabold uppercase tracking-[0.08em] text-slate-500">
+                      Job details — read-only
+                    </div>
+                    {[
+                      { label: "Job Title", value: selectedJob.title },
+                      { label: "Department", value: selectedJob.department },
+                      { label: "Openings", value: String(selectedJob.openings) },
+                      { label: "Employment Type", value: selectedJob.type },
+                      { label: "Location", value: selectedJob.location },
+                      { label: "Grade", value: selectedJob.grade },
+                      { label: "Closing Date", value: selectedJob.closes },
+                    ].map((d, i) => (
+                      <div
+                        key={d.label}
+                        className={cn(
+                          "grid grid-cols-[150px_minmax(0,1fr)] items-center gap-3 px-4 py-2.5",
+                          i > 0 && "border-t border-emerald-50",
+                        )}
+                      >
+                        <span className="text-[9.5px] font-extrabold uppercase tracking-wide text-slate-400">{d.label}</span>
+                        <span className="text-[11.5px] font-bold text-slate-700">{d.value}</span>
+                      </div>
+                    ))}
+                    <div className="grid grid-cols-[150px_minmax(0,1fr)] items-center gap-3 border-t border-emerald-50 px-4 py-2.5">
+                      <span className="text-[9.5px] font-extrabold uppercase tracking-wide text-slate-400">Skills</span>
+                      <span className="flex flex-wrap gap-1.5">
+                        {selectedJob.skills.map((s) => (
+                          <span key={s} className="rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-200">
+                            {s}
+                          </span>
+                        ))}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* actions — view only */}
+                  <div className="flex flex-wrap items-center gap-2 rounded-lg border border-emerald-100 px-4 py-3">
+                    <button type="button" className={BTN_SECONDARY}>
+                      <Globe className="h-3.5 w-3.5" aria-hidden />
+                      View on Portal
+                    </button>
+                    <button type="button" disabled className={BTN_SECONDARY}>
+                      <Lock className="h-3.5 w-3.5" aria-hidden />
+                      Edit — locked
+                    </button>
+                    <span className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold text-slate-500">
+                      Posted jobs never change — applicants keep a stable view of the role.
+                    </span>
+                  </div>
+                </div>
+              )
+            ) : null}
+
+            {/* ══════════ TAB: HISTORY ══════════ */}
+            {tab === "history" ? (
+              <div className="flex flex-col">
+                {JOB_HISTORY.map((h, i) => (
+                  <div key={i} className={cn("flex gap-3 px-4 py-3", i > 0 && "border-t border-emerald-50")}>
+                    <span className="flex h-7 w-7 flex-none items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
+                      <h.icon className="h-3.5 w-3.5" aria-hidden />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-[12px] font-bold leading-snug text-slate-800">{h.title}</p>
+                      <p className="mt-0.5 text-[10px] text-slate-500">
+                        {h.actor} · {h.at}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+                <p className="mt-auto border-t border-emerald-100 bg-emerald-50/40 px-4 py-2.5 text-[9.5px] leading-relaxed text-slate-500">
+                  Recorded automatically — job created, job edited, job posted — each with actor, optional note and timestamp. Posted jobs
+                  are locked, so History is the only thing that still changes.
+                </p>
+              </div>
+            ) : null}
+          </div>
+        </section>
+
+        {/* right activity feed */}
+        <aside className="hidden w-[290px] flex-none flex-col border-l border-emerald-100 bg-emerald-50/40 xl:flex">
+          <div className="flex items-center gap-2 border-b border-emerald-100 px-4 py-2.5">
+            <Activity className="h-3.5 w-3.5 text-emerald-600" aria-hidden />
+            <h2 className="text-[11.5px] font-extrabold text-slate-900">Live Activity</h2>
+            <span className="ml-auto text-[9px] font-extrabold uppercase tracking-wider text-emerald-600/70">Audit stream</span>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+            {JOB_HISTORY.map((h, i) => (
+              <div key={i} className="relative flex gap-2.5 pb-4 last:pb-0">
+                {i < JOB_HISTORY.length - 1 ? (
+                  <span className="absolute left-[10px] top-6 h-full w-px bg-emerald-200/70" aria-hidden />
+                ) : null}
+                <span className="relative z-10 mt-0.5 h-2.5 w-2.5 flex-none rounded-full bg-emerald-500 ring-4 ring-emerald-50" aria-hidden />
+                <div className="min-w-0">
+                  <p className="text-[11px] font-bold leading-snug text-slate-700">{h.title}</p>
+                  <p className="mt-0.5 text-[9.5px] text-slate-500">
+                    {h.actor} · {h.at}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className="border-t border-emerald-100 px-4 py-2 text-[9.5px] font-semibold text-slate-500">
+            Showing audit trail for all jobs
+          </p>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
 // ───────────────────────────────────────────────────────────── gallery shell ─────────────────────────────────────────────────────────────
 
 const MOCKS: { id: string; name: string; structure: string; Component: React.ComponentType }[] = [
@@ -1467,6 +2266,7 @@ const MOCKS: { id: string; name: string; structure: string; Component: React.Com
   { id: "pipeline-board", name: "3 · Pipeline Board", structure: "Kanban columns per status + docked drawer tabs", Component: MockPipelineBoard },
   { id: "ops-console", name: "4 · Ops Console", structure: "Green & white console: guide tips + Req Info screen + code-accurate approval + audit feed", Component: MockOpsConsole },
   { id: "document-dossier", name: "5 · Document Dossier", structure: "Paper sheet + folder tabs + meta rail ledger", Component: MockDocumentDossier },
+  { id: "jobs-console", name: "6 · Create Jobs Console", structure: "Create Jobs in the approved Ops Console style: Ready Reqs → Create Job → edit Draft → Post locks + Portal Job Board", Component: MockJobsConsole },
 ];
 
 export function RequisitionMockGallery({ onOpenApp }: { onOpenApp: () => void }) {
@@ -1477,10 +2277,10 @@ export function RequisitionMockGallery({ onOpenApp }: { onOpenApp: () => void })
   React.useEffect(() => {
     const sync = () => {
       const m =
-        window.location.hash.match(/^#(?:solo-|mock-)([1-5])$/) ??
-        window.location.search.match(/[?&]solo=([1-5])/);
+        window.location.hash.match(/^#(?:solo-|mock-)([1-6])$/) ??
+        window.location.search.match(/[?&]solo=([1-6])/);
       if (m) setActive(Number(m[1]) - 1);
-      setSolo(window.location.hash.startsWith("#solo-") || /[?&]solo=[1-5]/.test(window.location.search));
+      setSolo(window.location.hash.startsWith("#solo-") || /[?&]solo=[1-6]/.test(window.location.search));
     };
     sync();
     window.addEventListener("hashchange", sync);
@@ -1503,8 +2303,8 @@ export function RequisitionMockGallery({ onOpenApp }: { onOpenApp: () => void })
               3B
             </span>
             <div className="min-w-0">
-              <p className="text-[13px] font-extrabold leading-tight text-white">Requisition Screen — 5 Different Designs</p>
-              <p className="text-[10px] text-slate-400">Same fields, zero changes · sub-tabs inside · completely different structures</p>
+              <p className="text-[13px] font-extrabold leading-tight text-white">Recruitment Screen Mocks — 6 Designs</p>
+              <p className="text-[10px] text-slate-400">1-5 · Requisition redesigns · 6 · Create Jobs Ops Console · sub-tabs inside · same fields</p>
             </div>
           </div>
           <button
