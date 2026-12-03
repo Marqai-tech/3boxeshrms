@@ -224,7 +224,7 @@ export function Sidebar({
         <NavItem
           active={active === "req-list"}
           icon={<ClipboardList className={ICON_CLS} aria-hidden />}
-          label="Requisition"
+          label="Requisition List"
           onClick={() => onNavigate({ kind: "req-list" })}
         />
         <NavItem

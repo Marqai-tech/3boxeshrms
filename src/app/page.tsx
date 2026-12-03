@@ -6,8 +6,7 @@ import { Palette, RefreshCcw } from "lucide-react";
 import { RequisitionMockGallery } from "@/components/hrms/requisition-mocks";
 import { Sidebar, type GroupKey, type Screen } from "@/components/hrms/sidebar";
 import { RequisitionForm } from "@/components/hrms/requisition-form";
-import { RequisitionsList } from "@/components/hrms/requisitions-list";
-import { RequisitionDetail } from "@/components/hrms/requisition-detail";
+import { RequisitionConsole } from "@/components/hrms/requisition-console";
 import { MyApproval } from "@/components/hrms/my-approval";
 import { Interviews } from "@/components/hrms/interviews";
 import { OffersListScreen, OfferDetailScreen, NewOfferScreen } from "@/components/hrms/offers";
@@ -383,9 +382,14 @@ function HrmsApp() {
     switch (screen.kind) {
       case "req-list":
         content = (
-          <RequisitionsList
+          <RequisitionConsole
+            key="req-list"
             requisitions={data.requisitions}
-            onOpen={(id) => navigate({ kind: "req-detail", id })}
+            postings={data.postings}
+            onAction={(id, action, note) => patchRequisition(id, action, note)}
+            onSubmit={(id) => patchRequisition(id, "submit")}
+            onDelete={(id) => deleteDraft(id)}
+            onCreatePosting={(id) => patchRequisition(id, "createPosting")}
             onBack={goBack}
             showBack={hist.length > 0}
           />
@@ -398,20 +402,24 @@ function HrmsApp() {
           content = (
             <Card className="flex flex-col items-start gap-3 p-6">
               <p className="text-[13px] font-extrabold text-slate-900">Requisition not found</p>
-              <BackBtn onClick={goBack} label="Back to Requisitions" />
+              <BackBtn onClick={goBack} label="Back to Requisition List" />
             </Card>
           );
         } else {
-          const posting = data.postings.find((p) => p.requisitionId === r.id) ?? null;
+          // The Ops Console doubles as the detail screen — opens on the Req Info tab.
           content = (
-            <RequisitionDetail
-              requisition={r}
-              posting={posting}
+            <RequisitionConsole
+              key={`req-detail-${screen.id}`}
+              requisitions={data.requisitions}
+              postings={data.postings}
+              initialTab="info"
+              initialId={screen.id}
+              onAction={(id, action, note) => patchRequisition(id, action, note)}
+              onSubmit={(id) => patchRequisition(id, "submit")}
+              onDelete={(id) => deleteDraft(id)}
+              onCreatePosting={(id) => patchRequisition(id, "createPosting")}
               onBack={goBack}
-              onAction={(action, note) => patchRequisition(r.id, action, note)}
-              onSubmit={() => patchRequisition(r.id, "submit")}
-              onDelete={() => deleteDraft(r.id)}
-              onCreatePosting={() => patchRequisition(r.id, "createPosting")}
+              showBack={hist.length > 0}
             />
           );
         }
@@ -659,7 +667,7 @@ function HrmsApp() {
                   Offers v2 live
                 </span>
               </p>
-              <p className="text-[10px] text-slate-400">Recruitment · Requisition module</p>
+              <p className="text-[10px] text-slate-400">Recruitment · Requisition List</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -699,14 +707,14 @@ function HrmsApp() {
 }
 
 // ─────────────────────────── design lab (mock screens) ───────────────────────────
-// "/" opens the 5-mock redesign gallery; "/#app" opens the live HRMS workspace.
-// A floating pill inside the workspace switches back to the gallery.
+// "/" opens the live HRMS workspace (the approved Ops Console design is now the
+// real Requisition screen); "/#mocks" opens the 5-mock redesign gallery.
 
 export default function Home() {
-  const [view, setView] = React.useState<"mocks" | "app">("mocks");
+  const [view, setView] = React.useState<"mocks" | "app">("app");
 
   React.useEffect(() => {
-    const sync = () => setView(window.location.hash === "#app" ? "app" : "mocks");
+    const sync = () => setView(window.location.hash === "#mocks" ? "mocks" : "app");
     sync();
     window.addEventListener("hashchange", sync);
     return () => window.removeEventListener("hashchange", sync);
@@ -723,7 +731,7 @@ export default function Home() {
         <button
           type="button"
           onClick={() => {
-            window.location.hash = "";
+            window.location.hash = "mocks";
           }}
           className="fixed bottom-5 right-5 z-50 inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2.5 text-[12px] font-extrabold text-slate-700 shadow-lg shadow-slate-900/10 transition hover:border-green-500 hover:text-green-700"
         >
@@ -734,5 +742,5 @@ export default function Home() {
     );
   }
 
-  return <RequisitionMockGallery onOpenApp={() => { window.location.hash = "app"; }} />;
+  return <RequisitionMockGallery onOpenApp={() => { window.location.hash = ""; }} />;
 }
