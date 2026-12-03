@@ -542,11 +542,25 @@ export async function POST(request: Request) {
     }
 
     // Handle job posting creation
-    // Phase 2 fix: Enforce HR/Admin role check for job posting creation
+    // Phase 2 fix: Enforce HR/Admin role check for job posting creation.
+    // 2026-12: the requisition's ASSIGNED recruiter may also create the
+    // posting for their own requisition — they own the whole downstream flow.
     const HR_ROLES = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin'];
-    if (!HR_ROLES.includes(decodedRec.role as string)) {
+    const recruiterOwnsRequisition = decodedRec.role === 'recruiter' && !!decodedRec.userId && !!body?.requisitionId
+      ? await (async () => {
+          try {
+            await db.$executeRawUnsafe(`ALTER TABLE "Requisition" ADD COLUMN IF NOT EXISTS "assignedRecruiterId" TEXT`);
+            const rows = await db.$queryRawUnsafe(
+              `SELECT 1 FROM "Requisition" WHERE "id" = $1 AND "assignedRecruiterId" = $2 LIMIT 1`,
+              String(body.requisitionId), String(decodedRec.userId),
+            ) as any[];
+            return rows.length > 0;
+          } catch { return false; }
+        })()
+      : false;
+    if (!HR_ROLES.includes(decodedRec.role as string) && !recruiterOwnsRequisition) {
       return NextResponse.json(
-        { error: 'Only HR/Admin can create job postings' },
+        { error: 'Only HR/Admin or the requisition\'s assigned recruiter can create job postings' },
         { status: 403, headers: corsHeaders() }
       );
     }
