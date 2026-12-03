@@ -7,6 +7,7 @@ import {
   FiChevronRight, FiChevronLeft, FiDownload, FiUsers, FiSettings, FiBarChart2,
   FiFileText, FiRefreshCw, FiAlertCircle, FiLayers, FiActivity, FiBriefcase,
   FiInfo, FiInbox, FiLoader, FiChevronDown, FiPauseCircle, FiPlay,
+  FiMoreVertical, FiEye, FiRotateCw,
 } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 import { useAuthStore } from '@/store/authStore';
@@ -731,6 +732,8 @@ function LeaveStatusTable({
   // Per-day cancellation: employee picks specific future days to cancel from
   // an approved leave. Only today + future days are selectable (past locked).
   const [cancelDaysFor, setCancelDaysFor] = useState<LeaveRequest | null>(null);
+  // Kebab action menu: tracks which row's dropdown is open
+  const [menuOpenFor, setMenuOpenFor] = useState<string | null>(null);
   const [empPage, setEmpPage] = useState(1);
   const EMP_PAGE_SIZE = 10;
 
@@ -946,48 +949,111 @@ function LeaveStatusTable({
                       <span className={`inline-block w-1.5 h-1.5 rounded-full ${pill.dot}`} /> {pill.label}
                     </span>
                   </td>
-                  <td className="px-3 py-3 text-right whitespace-nowrap">
-                    {isPending ? (
-                      <button onClick={() => handleCancel(lr.id)} disabled={cancellingId === lr.id} className="text-xs font-semibold text-blue-600 hover:text-blue-700 disabled:opacity-50">
-                        {cancellingId === lr.id ? 'Cancelling…' : 'Cancel'}
-                      </button>
-                    ) : null}
-                    {lr.status === 'approved' && (
+                  <td className="px-3 py-3 text-right whitespace-nowrap relative">
+                    {/* Three-dot kebab action menu — replaces inline buttons */}
+                    <button
+                      onClick={(e) => { e.stopPropagation(); setMenuOpenFor(menuOpenFor === lr.id ? null : lr.id); }}
+                      className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700"
+                      aria-label="Actions"
+                    >
+                      <FiMoreVertical className="w-4 h-4" />
+                    </button>
+                    {menuOpenFor === lr.id && (
                       <>
-                        {/* Per-day cancellation: employee cancels specific future days.
-                            Only shows when the leave has future days remaining. */}
-                        {(() => {
-                          const todayStr = new Date().toISOString().split('T')[0];
-                          const end = new Date(lr.endDate).toISOString().split('T')[0];
-                          return end >= todayStr; // leave has at least one future/today day
-                        })() && (
-                          <button onClick={() => setCancelDaysFor(lr)} title="Cancel specific future days of this leave" className="text-xs font-semibold text-violet-600 hover:text-violet-700">
-                            Cancel days
+                        {/* Click-away overlay */}
+                        <div className="fixed inset-0 z-40" onClick={() => setMenuOpenFor(null)} />
+                        {/* Dropdown menu */}
+                        <div className="absolute right-0 top-full mt-1 z-50 bg-white border border-slate-200 rounded-lg shadow-lg py-1 min-w-[200px] text-left">
+                          <button
+                            onClick={() => { setMenuOpenFor(null); toast('Viewing details...', { icon: 'ℹ️' }); }}
+                            className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                          >
+                            <FiEye className="w-3.5 h-3.5 text-slate-400" /> View details
                           </button>
-                        )}
-                        <button onClick={() => setCancelReqFor(lr)} title="Ask the approver to cancel this approved leave" className="text-xs font-semibold text-orange-600 hover:text-orange-700">
-                          Request cancel
-                        </button>
+                          {isPending && (
+                            <button
+                              onClick={() => { setMenuOpenFor(null); handleCancel(lr.id); }}
+                              disabled={cancellingId === lr.id}
+                              className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-orange-600 hover:bg-orange-50 disabled:opacity-50"
+                            >
+                              <FiX className="w-3.5 h-3.5" /> {cancellingId === lr.id ? 'Cancelling…' : 'Cancel request'}
+                            </button>
+                          )}
+                          {lr.status === 'approved' && (() => {
+                            const todayStr = new Date().toISOString().split('T')[0];
+                            const end = new Date(lr.endDate).toISOString().split('T')[0];
+                            return end >= todayStr;
+                          })() && (
+                            <button
+                              onClick={() => { setMenuOpenFor(null); setCancelDaysFor(lr); }}
+                              className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-violet-600 hover:bg-violet-50"
+                            >
+                              <FiCalendar className="w-3.5 h-3.5" /> Cancel specific days
+                            </button>
+                          )}
+                          {lr.status === 'approved' && (
+                            <button
+                              onClick={() => { setMenuOpenFor(null); setCancelReqFor(lr); }}
+                              className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-orange-600 hover:bg-orange-50"
+                            >
+                              <FiX className="w-3.5 h-3.5" /> Request cancel
+                            </button>
+                          )}
+                          {lr.status === 'partially_approved' && (() => {
+                            const todayStr = new Date().toISOString().split('T')[0];
+                            const end = new Date(lr.endDate).toISOString().split('T')[0];
+                            return end >= todayStr;
+                          })() && (
+                            <button
+                              onClick={() => { setMenuOpenFor(null); setCancelDaysFor(lr); }}
+                              className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-violet-600 hover:bg-violet-50"
+                            >
+                              <FiCalendar className="w-3.5 h-3.5" /> Cancel specific days
+                            </button>
+                          )}
+                          {isOnHold && (
+                            <>
+                              <button
+                                onClick={() => { setMenuOpenFor(null); handleWithdraw(lr.id); }}
+                                disabled={withdrawingId === lr.id}
+                                className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-orange-600 hover:bg-orange-50 disabled:opacity-50"
+                              >
+                                <FiX className="w-3.5 h-3.5" /> {withdrawingId === lr.id ? 'Withdrawing…' : 'Withdraw'}
+                              </button>
+                              {proposed?.startDate && proposed?.endDate && proposedBy === 'approver' && (
+                                <button
+                                  onClick={() => { setMenuOpenFor(null); acceptProposedDates(lr.id); }}
+                                  disabled={acceptingId === lr.id}
+                                  className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-blue-600 hover:bg-blue-50 disabled:opacity-50"
+                                >
+                                  <FiCheck className="w-3.5 h-3.5" /> {acceptingId === lr.id ? 'Accepting…' : 'Accept new dates'}
+                                </button>
+                              )}
+                              {proposed?.startDate && proposed?.endDate && proposedBy === 'approver' && (
+                                <button
+                                  onClick={() => { setMenuOpenFor(null); setSuggestFor(lr); }}
+                                  className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-violet-600 hover:bg-violet-50"
+                                >
+                                  <FiCalendar className="w-3.5 h-3.5" /> Suggest different dates
+                                </button>
+                              )}
+                            </>
+                          )}
+                          {lr.status === 'rejected' && (
+                            <button
+                              onClick={() => { setMenuOpenFor(null); onApply(lr.leaveType?.code); }}
+                              className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-blue-600 hover:bg-blue-50"
+                            >
+                              <FiRotateCw className="w-3.5 h-3.5" /> Re-apply
+                            </button>
+                          )}
+                          {lr.status === 'cancel_requested' && (
+                            <div className="px-3.5 py-2 text-xs font-medium text-orange-600">
+                              Awaiting sign-off
+                            </div>
+                          )}
+                        </div>
                       </>
-                    )}
-                    {lr.status === 'partially_approved' && (
-                      (() => {
-                        const todayStr = new Date().toISOString().split('T')[0];
-                        const end = new Date(lr.endDate).toISOString().split('T')[0];
-                        return end >= todayStr;
-                      })() && (
-                        <button onClick={() => setCancelDaysFor(lr)} title="Cancel specific future days of this leave" className="text-xs font-semibold text-violet-600 hover:text-violet-700">
-                          Cancel days
-                        </button>
-                      )
-                    )}
-                    {isOnHold && (
-                      <button onClick={() => handleWithdraw(lr.id)} disabled={withdrawingId === lr.id} className="text-xs font-semibold text-blue-600 hover:text-blue-700 disabled:opacity-50">
-                        {withdrawingId === lr.id ? 'Withdrawing…' : 'Withdraw'}
-                      </button>
-                    )}
-                    {lr.status === 'cancel_requested' && (
-                      <span className="text-xs font-semibold text-orange-600" title="The approver will approve or decline this cancellation">Awaiting sign-off</span>
                     )}
                   </td>
                 </tr>
@@ -1351,15 +1417,16 @@ function TeamActionsTable({ leaveRequests, onCancelled }: {
           <thead className="border-b border-slate-100 bg-slate-50/40 sticky top-0 z-10">
             <tr>
               <th className={`text-left ${th}`}>Employee</th>
-              <th className={`text-left ${th}`}>Type · Dates</th>
+              <th className={`text-left ${th}`}>Leave Type</th>
+              <th className={`text-left ${th}`}>Dates</th>
               <th className={`text-left ${th}`}>Status</th>
-              <th className={`text-left ${th}`}>Hold / Request info</th>
-              <th className={`text-right ${th}`}>Actions</th>
+              <th className={`text-left ${th}`}>Details</th>
+              <th className={`text-right ${th}`}>Action</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {actionable.length === 0 ? (
-              <tr><td colSpan={5} className="px-4 py-10 text-center">
+              <tr><td colSpan={6} className="px-4 py-10 text-center">
                 <FiCheck className="w-8 h-8 text-emerald-400 mx-auto mb-2" />
                 <p className="text-slate-500 font-medium text-sm">Nothing needs your action right now</p>
               </td></tr>
@@ -1379,6 +1446,8 @@ function TeamActionsTable({ leaveRequests, onCancelled }: {
                   </td>
                   <td className="px-3 py-2.5 whitespace-nowrap">
                     <p className="text-xs font-semibold text-slate-700">{lr.leaveType?.name || 'Leave'}</p>
+                  </td>
+                  <td className="px-3 py-2.5 whitespace-nowrap">
                     <p className="text-[11px] text-slate-400">{fmtRange(lr.startDate, lr.endDate)}</p>
                   </td>
                   <td className="px-3 py-2.5">
@@ -1740,6 +1809,10 @@ function ManagerView({ loading, leaveRequests, leaveTypes, holidays, teamCalenda
     { label: 'Team LOP · ' + now.toLocaleDateString('en-US', { month: 'short' }), value: fmtNum(lopDays), tone: lopDays > 0 ? 'err' as const : 'neutral' as const, icon: <FiAlertCircle className="w-4 h-4" />, foot: lopDays > 0 ? 'Feeds payroll' : 'None this month' },
   ];
 
+  // Sub-tab state: Needs approval vs Holds & cancellations
+  const [teamSubTab, setTeamSubTab] = useState<'approvals' | 'holds'>('approvals');
+  const holdsCount = leaveRequests.filter(r => r.status === 'on_hold' || r.status === 'cancel_requested').length;
+
   return (
     <div className="space-y-4">
       {/* 4 KPI cards */}
@@ -1747,9 +1820,33 @@ function ManagerView({ loading, leaveRequests, leaveTypes, holidays, teamCalenda
         {kpis.map(k => <KpiCard key={k.label} {...k} />)}
       </div>
 
-      <ApproveLeavesTable pendingApprovals={pendingApprovals} holidays={holidays} onCancelled={onCancelled} />
+      {/* Sub-tab navigation: Needs approval / Holds & cancellations */}
+      <div className="border-b border-slate-200">
+        <div className="flex gap-1">
+          <button
+            onClick={() => setTeamSubTab('approvals')}
+            className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${teamSubTab === 'approvals' ? 'border-blue-500 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
+          >
+            <FiCheck className="w-4 h-4" /> Needs approval
+            {pendingApprovals.length > 0 && <span className="ml-1 px-1.5 py-0.5 bg-amber-100 text-amber-700 rounded-full text-[10px] font-bold">{pendingApprovals.length}</span>}
+          </button>
+          <button
+            onClick={() => setTeamSubTab('holds')}
+            className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${teamSubTab === 'holds' ? 'border-blue-500 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
+          >
+            <FiPauseCircle className="w-4 h-4" /> Holds &amp; cancellations
+            {holdsCount > 0 && <span className="ml-1 px-1.5 py-0.5 bg-violet-100 text-violet-700 rounded-full text-[10px] font-bold">{holdsCount}</span>}
+          </button>
+        </div>
+      </div>
 
-      <TeamActionsTable leaveRequests={leaveRequests} onCancelled={onCancelled} />
+      {teamSubTab === 'approvals' && (
+        <ApproveLeavesTable pendingApprovals={pendingApprovals} holidays={holidays} onCancelled={onCancelled} />
+      )}
+
+      {teamSubTab === 'holds' && (
+        <TeamActionsTable leaveRequests={leaveRequests} onCancelled={onCancelled} />
+      )}
 
       {/* ─── Team Leaves button + collapsible table ─── */}
       <TeamLeavesSection
@@ -1944,10 +2041,11 @@ function ApproveLeavesTable({ pendingApprovals, holidays, onCancelled }: {
                     </div>
                   </td>
                   <td className="px-3 py-3 text-right whitespace-nowrap">
-                    <div className="inline-flex gap-1.5">
-                      <button onClick={() => approveOne(a.id)} disabled={approvingId === a.id} title="Approve all days"
-                        className="w-7 h-7 rounded-lg border border-slate-200 bg-white inline-flex items-center justify-center text-slate-500 hover:bg-emerald-50 hover:border-emerald-200 hover:text-emerald-700 disabled:opacity-50">
-                        {approvingId === a.id ? <FiLoader className="w-3.5 h-3.5 animate-spin" /> : <FiCheck className="w-4 h-4" />}
+                    <div className="inline-flex gap-1.5 items-center">
+                      <button onClick={() => approveOne(a.id)} disabled={approvingId === a.id}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 disabled:opacity-50">
+                        {approvingId === a.id ? <FiLoader className="w-3.5 h-3.5 animate-spin" /> : <FiCheck className="w-3.5 h-3.5" />}
+                        Approve
                       </button>
                       {/* Per-day partial approval: only show for multi-day leaves.
                           Opens a modal where the manager can approve some days
