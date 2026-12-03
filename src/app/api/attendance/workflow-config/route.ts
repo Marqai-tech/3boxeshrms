@@ -14,7 +14,16 @@ import {
 
 export { OPTIONS };
 
-const VALID = new Set<string>(REQUEST_TYPES);
+/* ─── Approval-workflow groups (route-local — engine untouched) ───
+ * The 4 wizard cards on /attendance/approval-workflows each configure one
+ * group. REGULARIZATION + the UNIFIED members exist in the engine's union;
+ * ON_DUTY / OVERTIME / COMP_OFF are served + persisted here only, using the
+ * REGULARIZATION blueprint as their default shape. Engine consumers
+ * (requests API, SLA sweep) resolve only engine types and are unaffected. */
+const GROUP_TYPES = ['ON_DUTY', 'OVERTIME', 'COMP_OFF'] as const;
+type RouteType = AttendanceRequestType | (typeof GROUP_TYPES)[number];
+const ROUTE_TYPES: RouteType[] = [...REQUEST_TYPES, ...GROUP_TYPES];
+const VALID = new Set<string>(ROUTE_TYPES);
 
 export async function GET(request: Request) {
   const db = await getDb(request);
@@ -25,7 +34,7 @@ export async function GET(request: Request) {
     const companyId = (q.companyId as string) || null;
 
     const configs: Record<string, unknown> = {};
-    for (const type of REQUEST_TYPES) {
+    for (const type of ROUTE_TYPES) {
       // Resolution order: company-scoped → tenant-wide → blueprint defaults
       let row: Record<string, unknown> | null = null;
       let scope = 'default';
@@ -37,7 +46,9 @@ export async function GET(request: Request) {
         if (row) scope = (row as any).companyId ? 'company' : 'tenant';
       } catch { /* table may not exist yet */ }
 
-      const defaults = DEFAULT_WORKFLOW_CONFIGS[type as AttendanceRequestType];
+      // engine types use their own blueprint; route-local group types
+      // (ON_DUTY / OVERTIME / COMP_OFF) fall back to the REGULARIZATION shape
+      const defaults = DEFAULT_WORKFLOW_CONFIGS[type as AttendanceRequestType] ?? DEFAULT_WORKFLOW_CONFIGS.REGULARIZATION;
       if (row) {
         let levels = defaults.levels;
         let rules = defaults.rules;
@@ -64,7 +75,7 @@ export async function GET(request: Request) {
         };
       }
     }
-    return ok({ configs, requestTypes: REQUEST_TYPES });
+    return ok({ configs, requestTypes: ROUTE_TYPES });
   } catch (e: unknown) {
     return fail(e instanceof Error ? e.message : 'Failed to load workflow configs', 500);
   }
@@ -79,7 +90,7 @@ export async function PUT(request: Request) {
   if (!body) return fail('Invalid JSON');
   try {
     const requestType = body.requestType as string;
-    if (!VALID.has(requestType)) return fail('Valid requestType is required (REGULARIZATION, WFH, HOURLY_PERMISSION, GATE_PASS)');
+    if (!VALID.has(requestType)) return fail('Valid requestType is required (REGULARIZATION, WFH, HOURLY_PERMISSION, GATE_PASS, HOLIDAY_WORK, ON_DUTY, OVERTIME, COMP_OFF)');
     const companyId = (body.companyId as string) || null;
     const levels = Array.isArray(body.levels) ? body.levels : null;
     const rules = body.rules && typeof body.rules === 'object' ? body.rules : null;
