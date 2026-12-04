@@ -344,7 +344,12 @@ export async function GET(
     // user can act on it, so the UI renders correct buttons for every tier
     // state (not just the legacy 2-tier statuses).
     let nextTier: { tierIdx: number; approverType: string; label: string; eligible: boolean; withName?: string | null; approverRoleLabel?: string; approverRole?: string } | null = null;
-    try {
+    // Req-fix (issue 4): retry the tier resolution once — a transient DB hiccup
+    // (serverless cold-start, pooled-connection blip) must NEVER silently null
+    // the decision bar the UI pins to the top of the requisition detail.
+    // Reads only + idempotent → safe to run twice.
+    for (let ntAttempt = 0; ntAttempt < 2 && nextTier === null; ntAttempt++) {
+      try {
       const status = (requisition as any).approvalStatus || 'pending';
       if (!['draft', 'rejected', 'returned', 'budget_approved'].includes(status)) {
         const wfConfig: RequisitionWorkflowConfig = await resolveRequisitionConfig(
@@ -414,7 +419,8 @@ export async function GET(
           };
         }
       }
-    } catch {}
+      } catch { /* attempt 2 runs if a transient error killed attempt 1 */ }
+    }
 
     // ─── 2026-12 recruiter assignment + finance return fields for the UI ───
     await ensureRecruiterColumns(db);

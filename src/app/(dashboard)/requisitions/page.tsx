@@ -139,6 +139,10 @@ function RequisitionsInner() {
   const [viewingId, setViewingId] = useState<string | null>(null);
   const [approvalHistory, setApprovalHistory] = useState<ApprovalHistoryEntry[]>([]);
   const [detailRequisition, setDetailRequisition] = useState<Requisition | null>(null);
+  // Req-fix (issue 3): while the FRESH detail is being fetched we render a
+  // fixed skeleton — never the stale list-row cache. This is what removed the
+  // "content loads, then suddenly changes" flash when opening a requisition.
+  const [detailLoading, setDetailLoading] = useState(false);
   const [form, setForm] = useState(initialForm);
   const [skillChips, setSkillChips] = useState<string[]>([]);
   const [skillInput, setSkillInput] = useState('');
@@ -431,17 +435,28 @@ function RequisitionsInner() {
         const data = await res.json();
         setApprovalHistory(data.approvalHistory || []);
         if (data.requisition) {
-          setDetailRequisition(data.requisition);
           const listRow = requisitions.find(r => r.id === id);
-          if (listRow) setRequisitions(prev => prev.map(r => (r.id === id ? { ...r, ...data.requisition } : r)));
+          // Req-fix (issue 4): the detail API resolves nextTier with retries,
+          // but if a transient error still nulls it while the list row had an
+          // eligible tier, keep the list's tier so the top decision bar never
+          // silently disappears right after opening.
+          const fresh = data.requisition as Requisition;
+          if (!fresh.nextTier && listRow?.nextTier) fresh.nextTier = listRow.nextTier;
+          setDetailRequisition(fresh);
+          if (listRow) setRequisitions(prev => prev.map(r => (r.id === id ? { ...r, ...fresh } : r)));
         }
       }
     } catch { /* non-fatal */ }
+    finally { setDetailLoading(false); }
   };
 
   const openDetailById = async (id: string) => {
+    // Req-fix (issue 3): do NOT paint the list-cache row into the full-screen
+    // detail — show the skeleton until the fresh detail arrives so nothing on
+    // screen "changes" a second later.
     setViewingId(id);
-    setDetailRequisition(requisitions.find(r => r.id === id) || null);
+    setDetailRequisition(null);
+    setDetailLoading(true);
     setShowAssignPicker(false);
     fetchDetail(id);
     router.replace(`/requisitions?detail=${encodeURIComponent(id)}`);
@@ -670,6 +685,8 @@ function RequisitionsInner() {
 .rq-note2{font-size:10.5px;color:var(--rqink2);font-style:italic;margin-top:3px;}
 .rq-actions{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap;}
 .rq-actbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;flex-wrap:nowrap;border-radius:12px;padding:12px 16px;margin-bottom:14px;border:1px solid #f3dfb6;background:linear-gradient(90deg,var(--rqwarnsoft),#fffdf6);box-shadow:0 4px 14px rgba(180,83,9,.10);overflow-x:auto;}
+.rq-skel{border-radius:9px;background:linear-gradient(100deg,#eef0fb 40%,#f7f8ff 50%,#eef0fb 60%);background-size:200% 100%;animation:rqSkelPulse 1.2s ease-in-out infinite;}
+@keyframes rqSkelPulse{0%{background-position:120% 0}100%{background-position:-40% 0}}
 .rq-actbar .t{font-size:12.5px;font-weight:700;color:var(--rqwarn);margin-right:auto;}
 .rq-actbar.approve-mode{border-color:#bfe8d7;background:linear-gradient(90deg,var(--rqoksoft),#f7fdfa);}
 .rq-actbar.approve-mode .t{color:var(--rqok);}
@@ -928,6 +945,35 @@ function RequisitionsInner() {
   // Req-fix (issue 1): the highlighted "awaiting YOUR approval" bar at the top
   // of the LIST view was removed per user request. Approvals happen from the
   // requisition DETAIL view's top decision bar (one line, role-labelled).
+
+  // ═══ DETAIL LOADING SKELETON (Req-fix issue 3) ═══
+  // Fixed shell rendered while the fresh detail is fetched — identical layout
+  // to the real detail (back row + highlighted top bar slot + content blocks)
+  // so when data arrives nothing visually "changes": content simply appears
+  // in place. No list-cache paint, no reflow, no flash.
+  if (viewingId && detailLoading && !detailRequisition) {
+    return (
+      <div className="rq-page" aria-busy="true" aria-label="Loading requisition details">
+        <style dangerouslySetInnerHTML={{ __html: rqCss }} />
+        <div className="rq-backrow">
+          <button type="button" className="rq-btn" onClick={closeDetail}><FiArrowLeft style={{ display: 'inline', marginRight: 6 }} />Back to Requisitions</button>
+          <span className="rq-fchip on" style={{ opacity: .6 }}>…</span>
+        </div>
+        <div className="rq-actbar" style={{ minHeight: 54 }}>
+          <span className="t" style={{ opacity: .5 }}>Loading approval status…</span>
+        </div>
+        <div className="rq-card" style={{ display: 'grid', gap: 10 }}>
+          <div className="rq-skel" style={{ height: 26, width: '42%' }} />
+          <div className="rq-skel" style={{ height: 13, width: '28%' }} />
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
+            {[0, 1, 2].map(i => <div key={i} className="rq-skel" style={{ height: 64 }} />)}
+          </div>
+          <div className="rq-skel" style={{ height: 120 }} />
+          <div className="rq-skel" style={{ height: 120 }} />
+        </div>
+      </div>
+    );
+  }
 
   // ═══ FULL-SCREEN DETAIL ═══
   if (viewingId && detailRequisition) {

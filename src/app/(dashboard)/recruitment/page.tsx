@@ -2301,6 +2301,15 @@ export default function RecruitmentPage() {
     return <FindCandidates />;
   }
 
+  // Create Jobs — dedicated "Jobs to post" flow. The sidebar entry links to
+  // /recruitment?tab=jobs&single=jobs; in that single mode render the
+  // JobsToPostFlow implementing the five approved HTML screens (01 assigned,
+  // 02 post wizard, 03 preview, 04 publish, 05 published — indigo theme)
+  // instead of the ATS Jobs console.
+  if (urlSingle === 'jobs') {
+    return <JobsToPostFlow />;
+  }
+
   return (
     <div className="space-y-6">
       {/* Header — hidden on the Create Jobs flow (?single=jobs): that screen
