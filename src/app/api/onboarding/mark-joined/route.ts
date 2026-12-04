@@ -29,6 +29,18 @@ export async function POST(req: NextRequest) {
     const isAdmin = ['super_admin','tenant_admin','ceo','admin','hr_admin','company_hr_admin'].includes(auth.role);
     if (!isAdmin) return NextResponse.json({ error: 'Forbidden' }, { status: 403, headers: CORS });
 
+    // ─── RETIRED (2026-12) ───
+    // "Mark as Joined" (provisional employee) is no longer a path to becoming
+    // an employee. The ONE conversion is Onboarding Review → Create Employee
+    // (Hired): documents reviewed & accepted by HR → employee created with an
+    // auto Employee ID, HR-set password and an invitation emailed to the
+    // candidate. A BGV-pending hire gets view-only Leave & Attendance until
+    // BGV is approved (src/lib/bgv-access.ts).
+    return NextResponse.json({
+      error: 'Mark as Joined (provisional employee) has been retired. Once documents are reviewed and accepted, create the employee from Onboarding Review → "Create Employee (Hired)".',
+      code: 'RETIRED_USE_CONVERT_TO_EMPLOYEE',
+    }, { status: 409, headers: CORS });
+
     const body = await req.json();
     const { preboardingCandidateId } = body || {};
     if (!preboardingCandidateId) return NextResponse.json({ error: 'preboardingCandidateId required' }, { status: 400, headers: CORS });

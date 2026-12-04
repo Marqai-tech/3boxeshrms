@@ -401,6 +401,23 @@ export async function GET(request: Request) {
       // Continue without employee data — user can still be authenticated
     }
 
+    // ─── BGV-based access restriction (2026-12) ───
+    // A new hire whose background verification is still IN PROCESS gets
+    // view-only access to Leave & Attendance ONLY; once BGV is approved and
+    // passed (backgroundCheckStatus='cleared') they receive full employee
+    // access automatically. Resolved from Employee.preboardingCandidateId →
+    // PreboardingCandidate.backgroundCheckStatus (see src/lib/bgv-access.ts).
+    if (employeeData && user.role !== 'super_admin') {
+      try {
+        const { getBgvAccessForUser } = await import('@/lib/bgv-access');
+        const bgvInfo = await getBgvAccessForUser(dataDb, user.id);
+        (employeeData as Record<string, unknown>).bgvStatus = bgvInfo.bgvStatus;
+        (employeeData as Record<string, unknown>).bgvAccessRestricted = bgvInfo.restricted;
+      } catch (bgvErr) {
+        console.warn('[Auth/Me] BGV access lookup skipped (non-fatal):', bgvErr instanceof Error ? bgvErr.message : bgvErr);
+      }
+    }
+
     // ─── Cross-DB fallback for non-super_admin ───
     // If employeeData is still null (employee not found in dataDb), try
     // the platform DB and all tenant DBs. This handles the case where a

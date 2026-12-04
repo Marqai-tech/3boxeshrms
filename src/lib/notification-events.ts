@@ -562,6 +562,18 @@ export const NOTIFICATION_MODULES: NotificationModuleDef[] = [
         sms: '{{Company_Name}}: Your employee account is active — {{Login_Url}}',
       },
       {
+        eventKey: 'onboarding.employee.hired_invitation',
+        name: 'Hired — Employee Login Invitation',
+        description: 'Invitation with the HRMS login details (Employee ID, login email, HR-set password) emailed to the candidate when HR converts them to a hired employee.',
+        defaultChannels: ['email'],
+        recipients: 'New Hire (candidate email)',
+        placeholders: [...STD, 'Employee_Name', 'Employee_Id', 'Login_Email', 'Login_Password', 'Login_Url'],
+        subject: 'You are hired! Your employee login — {{Company_Name}}',
+        body: 'Hi {{Employee_Name}},\n\nCongratulations — you are now a full-time employee of {{Company_Name}}!\n\nYour HRMS portal login details:\n\n• Employee ID: {{Employee_Id}}\n• Login email: {{Login_Email}}\n• Password: {{Login_Password}}\n• Login URL: {{Login_Url}}\n\nLog in with your Employee ID or login email. Until your background verification (BGV) is approved you have view-only access to Leave and Attendance; full access opens automatically once BGV is passed.\n\nWelcome aboard!',
+        slack: '',
+        sms: '{{Company_Name}}: You are hired! Employee ID {{Employee_Id}} — login: {{Login_Url}}',
+      },
+      {
         eventKey: 'onboarding.bgv.initiated',
         name: 'Onboarding BGV Initiated',
         description: 'HR notification when a background check is initiated from the onboarding module.',

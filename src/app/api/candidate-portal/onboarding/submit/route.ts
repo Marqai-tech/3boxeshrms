@@ -18,7 +18,8 @@ const SECTION_REQUIRED: Record<string, string[]> = {
   address: ['permanentAddressLine1', 'permanentCity', 'permanentState', 'permanentPincode'],
   family: ['emergencyContactName', 'emergencyContactRelation', 'emergencyContactMobile'],
   education: [],
-  bank: ['accountHolderName', 'bankName', 'accountNumber', 'ifscCode'],
+  // NOTE (2026-12): bank details are no longer collected in the candidate
+  // portal — the employee fills them later in the HRMS My Profile.
 };
 
 /**

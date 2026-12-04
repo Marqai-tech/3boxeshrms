@@ -208,7 +208,18 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ message: 'Request cancelled.', status: 'cancelled' }, { headers: CORS });
     }
 
-    // ─── action === 'authorize' — validate BRD 6.3, then create ATOMICALLY ───
+    // ─── RETIRED (2026-12): the approval-workflow employee creation is no
+    // longer a path to becoming an employee. The ONE conversion is
+    // Onboarding Review → "Create Employee (Hired)"
+    // (POST /api/onboarding/convert-to-employee). ───
+    if (action === 'authorize') {
+      return NextResponse.json({
+        error: 'The employee-creation approval workflow has been retired. Create the employee from Onboarding Review → "Create Employee (Hired)".',
+        code: 'RETIRED_USE_CONVERT_TO_EMPLOYEE',
+      }, { status: 409, headers: CORS });
+    }
+
+// ─── action === 'authorize' — validate BRD 6.3, then create ATOMICALLY ───
     const docs = await db.$queryRawUnsafe(
       `SELECT "documentType","documentLabel","status" FROM "OnboardingDocument" WHERE "preboardingCandidateId"=$1`, candidateId,
     ).catch(() => []) as any[];

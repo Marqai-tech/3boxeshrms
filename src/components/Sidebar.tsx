@@ -26,6 +26,19 @@ interface SidebarProps {
   onModuleSelect: (key: string | null) => void;
 }
 
+// Modules a BGV-pending (view-only) employee may see — Leave & Attendance ONLY.
+const BGV_ALLOWED_MODULE_KEYS = new Set(['leave', 'attendance']);
+// …and within them, only VIEW routes (no apply/request actions).
+const BGV_DENIED_HREF_PREFIXES = [
+  '/leave/apply',
+  '/attendance/regularize',
+  '/attendance/wfh',
+  '/attendance/permission',
+  '/attendance/gatepass',
+  '/attendance/overtime',
+  '/attendance/apply-by-hr',
+];
+
 export default function Sidebar({ collapsed, onToggle, isMobileMenu = false, currentModuleKey, onModuleSelect }: SidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
@@ -87,6 +100,12 @@ export default function Sidebar({ collapsed, onToggle, isMobileMenu = false, cur
     return Array.from(new Set([userRole, migrated])).filter(Boolean);
   }, [userRole]);
 
+  // ─── BGV view-only restriction (2026-12) ───
+  // An employee whose background verification is still in process sees ONLY
+  // the Leave and Attendance modules (view-only). Full access unlocks
+  // automatically once BGV is approved and passed.
+  const bgvRestricted = user?.employee?.bgvAccessRestricted === true;
+
   const filteredSections = useMemo(() => {
     const tabAccessInput = { permissions: rbacPermissions, user, permissionsLoaded };
     return navSections
@@ -95,6 +114,14 @@ export default function Sidebar({ collapsed, onToggle, isMobileMenu = false, cur
         ...section,
         items: section.items.filter(
           (item) => {
+            // 0. BGV restriction: only Leave & Attendance survive, and only
+            //    the view routes (no apply/request actions).
+            if (bgvRestricted && (!item.moduleKey || !BGV_ALLOWED_MODULE_KEYS.has(item.moduleKey))) {
+              return false;
+            }
+            if (bgvRestricted && BGV_DENIED_HREF_PREFIXES.some((p) => (item.href || '').split('?')[0].startsWith(p))) {
+              return false;
+            }
             // 1. Module-level check (sidebar visibility for the whole module)
             if (item.moduleKey && !canRoleAccessModule(userRole, item.moduleKey)) {
               // Interviewer toggle: HR/Admin can mark a user as an interviewer
@@ -139,13 +166,15 @@ export default function Sidebar({ collapsed, onToggle, isMobileMenu = false, cur
         ),
       }))
       .filter((section) => section.items.length > 0);
-  }, [userRole, tenantSlug, effectiveRoles, enabledModules, user, rbacPermissions, permissionsLoaded]);
+  }, [userRole, tenantSlug, effectiveRoles, enabledModules, user, rbacPermissions, permissionsLoaded, bgvRestricted]);
 
   // Filter pinned items based on role (same logic as above)
   const visiblePinnedItems = useMemo(() => {
     return PINNED_ITEMS.map(item => item.href === '/dashboard'
       ? { ...item, href: dashboardHrefForRole(userRole) }
       : item).filter((item) => {
+      if (bgvRestricted && (!item.moduleKey || !BGV_ALLOWED_MODULE_KEYS.has(item.moduleKey))) return false;
+      if (bgvRestricted && BGV_DENIED_HREF_PREFIXES.some((p) => (item.href || '').split('?')[0].startsWith(p))) return false;
       if (item.moduleKey && !canRoleAccessModule(userRole, item.moduleKey)) return false;
       if (item.roles) {
         const hasRole = effectiveRoles.some(r => item.roles!.includes(r));
@@ -157,7 +186,7 @@ export default function Sidebar({ collapsed, onToggle, isMobileMenu = false, cur
       }
       return true;
     });
-  }, [userRole, effectiveRoles]);
+  }, [userRole, effectiveRoles, bgvRestricted]);
 
   // Find the current section
   const currentSection = currentModuleKey

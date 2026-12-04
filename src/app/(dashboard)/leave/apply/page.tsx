@@ -132,6 +132,8 @@ function ApplyLeaveContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user } = useAuthStore();
+  // BGV view-only restriction (2026-12): no leave application while BGV is in process
+  const bgvViewOnly = user?.employee?.bgvAccessRestricted === true;
   const scopeQuery = useCompanyContextStore(s => s.scopeQuery);
   const selectedTenantId = useCompanyContextStore(s => s.selectedTenantId);
   const selectedCompanyId = useCompanyContextStore(s => s.selectedCompanyId);
@@ -1012,6 +1014,22 @@ function ApplyLeaveContent() {
     return (
       <div className="flex items-center justify-center py-20">
         <div className="animate-spin w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full" />
+      </div>
+    );
+  }
+
+  if (bgvViewOnly) {
+    return (
+      <div className="max-w-xl mx-auto py-16 px-4">
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-6 py-8 text-center">
+          <h2 className="text-lg font-bold text-amber-800">BGV In Progress — View-Only Access</h2>
+          <p className="mt-2 text-sm text-amber-700">
+            Your background verification is still in process. You can view your leave records and balances, but applying for leave is disabled. Full access is enabled automatically once your BGV is approved and passed.
+          </p>
+          <button onClick={() => router.push('/leave')} className="mt-4 px-4 py-2 rounded-lg bg-amber-600 text-white text-sm font-medium hover:bg-amber-700">
+            Back to My Leave
+          </button>
+        </div>
       </div>
     );
   }

@@ -3,7 +3,7 @@
 /**
  * BRD 5.4 — Candidate Preboarding Portal (New Joiner View)
  * 9-step wizard: Welcome → Personal → Address → Family & Emergency →
- * Education & Experience → Bank & Statutory → Document Upload →
+ * Education & Experience → Document Upload →
  * Review & Declaration → Submit to HR
  *
  * Wired to existing backend contracts:
@@ -19,7 +19,7 @@ import {
   FiCheckCircle, FiClock, FiUpload, FiFileText, FiAlertCircle,
   FiLoader, FiEye, FiArrowLeft, FiArrowRight, FiLock,
   FiHelpCircle, FiUser, FiBriefcase, FiCalendar, FiMapPin, FiPhone,
-  FiCreditCard, FiAward, FiEdit3, FiCheck, FiSend, FiAlertTriangle, FiHome,
+  FiAward, FiEdit3, FiCheck, FiSend, FiAlertTriangle, FiHome,
   FiUsers, FiChevronRight, FiBookOpen,
 } from 'react-icons/fi';
 import toast from 'react-hot-toast';
@@ -130,7 +130,6 @@ const STEPS = [
   { id: 'address', label: 'Address Information', short: 'Address' },
   { id: 'family', label: 'Family & Emergency Contact', short: 'Family' },
   { id: 'education', label: 'Education & Experience', short: 'Education' },
-  { id: 'bank', label: 'Bank & Statutory Details', short: 'Bank' },
   { id: 'documents', label: 'Document Upload', short: 'Documents' },
   { id: 'review', label: 'Review & Declaration', short: 'Review' },
   { id: 'submit', label: 'Submit to HR', short: 'Submit' },
@@ -148,9 +147,6 @@ const DOC_STATUS: Record<string, { label: string; color: string }> = {
 const EMAIL_RE = /^\S+@\S+\.\S+$/;
 const PHONE_RE = /^\+?[0-9][0-9\s-]{6,14}$/;
 const PIN_RE = /^\d{4,10}$/;
-const PAN_RE = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
-const IFSC_RE = /^[A-Z]{4}0[A-Z0-9]{6}$/;
-const UAN_RE = /^\d{12}$/;
 
 function isNumericOnly(v: string) { return /^[0-9\s.+-]+$/.test(v.trim()) && /\d/.test(v.trim()); }
 function isValidDob(v: string): boolean {
@@ -183,10 +179,6 @@ const EMPTY_FAMILY: FamilyForm = {
 };
 const EMPTY_CURRENT_EMPLOYMENT: CurrentEmploymentForm = {
   currentlyEmployed: '', currentCompany: '', currentDesignation: '', noticePeriod: '', lastWorkingDate: '', noticeBuyout: '',
-};
-const EMPTY_BANK: BankForm = {
-  accountHolderName: '', bankName: '', accountNumber: '', confirmAccountNumber: '',
-  ifscCode: '', branchName: '', accountType: '', panNumber: '', uanNumber: '', pfNumber: '', esiNumber: '',
 };
 const NEW_EDU_RECORD: EduRecord = { qualification: '', specialization: '', institutionName: '', universityBoard: '', startYear: '', endYear: '', percentage: '' };
 const NEW_PREV_EMPLOYMENT: PrevEmploymentRecord = { companyName: '', designation: '', employmentType: 'Full-Time', dateOfJoining: '', lastWorkingDate: '', totalExperience: '', reasonForLeaving: '' };
@@ -222,7 +214,6 @@ export default function CandidatePreboardingWizardPage() {
   const [noEducationRecords, setNoEducationRecords] = useState(false);
   const [prevEmployments, setPrevEmployments] = useState<PrevEmploymentRecord[]>([]);
   const [currentEmployment, setCurrentEmployment] = useState<CurrentEmploymentForm>(EMPTY_CURRENT_EMPLOYMENT);
-  const [bank, setBank] = useState<BankForm>(EMPTY_BANK);
   const [declarationAccepted, setDeclarationAccepted] = useState(false);
   const [declarationName, setDeclarationName] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -237,7 +228,6 @@ export default function CandidatePreboardingWizardPage() {
     setNoEducationRecords(!!edu.noEducationRecords);
     setPrevEmployments(Array.isArray(pd.previousEmployment?.records) ? pd.previousEmployment.records : []);
     setCurrentEmployment({ ...EMPTY_CURRENT_EMPLOYMENT, ...(pd.currentEmployment || {}) });
-    setBank({ ...EMPTY_BANK, ...(pd.bank || {}) });
     setDeclarationName(d.declarationName || d.candidateName || '');
     setDeclarationAccepted(!!d.declarationAcceptedAt);
   }, []);
@@ -296,7 +286,6 @@ export default function CandidatePreboardingWizardPage() {
       sec('address'),
       sec('family'),
       sec('education', Array.isArray(pd.education?.records) && (pd.education?.records?.length || 0) > 0 ? true : !!pd.education?.noEducationRecords),
-      sec('bank'),
       docStatus,
       data.declarationAcceptedAt ? 'submitted' : 'not_started',
       data.portalSubmittedAt ? 'submitted' : 'not_started',
@@ -388,22 +377,6 @@ export default function CandidatePreboardingWizardPage() {
     return e;
   }
 
-  function validateBank(): Record<string, string> {
-    const e: Record<string, string> = {};
-    if (!bank.accountHolderName.trim()) e['bank.accountHolderName'] = 'Account holder name is required';
-    else if (isNumericOnly(bank.accountHolderName)) e['bank.accountHolderName'] = 'Name cannot be only numbers';
-    if (!bank.bankName.trim()) e['bank.bankName'] = 'Bank name is required';
-    if (!bank.accountNumber.trim()) e['bank.accountNumber'] = 'Account number is required';
-    else if (!/^[0-9A-Z]{6,24}$/.test(bank.accountNumber)) e['bank.accountNumber'] = 'Enter a valid account number';
-    if (!bank.confirmAccountNumber.trim()) e['bank.confirmAccountNumber'] = 'Please confirm the account number';
-    else if (bank.accountNumber && bank.confirmAccountNumber !== bank.accountNumber) e['bank.confirmAccountNumber'] = 'Account numbers do not match';
-    if (!bank.ifscCode.trim()) e['bank.ifscCode'] = 'IFSC code is required';
-    else if (!IFSC_RE.test(bank.ifscCode.toUpperCase())) e['bank.ifscCode'] = 'Invalid IFSC format (e.g. HDFC0001234)';
-    if (bank.panNumber && !PAN_RE.test(bank.panNumber.toUpperCase())) e['bank.panNumber'] = 'Invalid PAN format (e.g. ABCDE1234F)';
-    if (bank.uanNumber && !UAN_RE.test(bank.uanNumber)) e['bank.uanNumber'] = 'UAN must be exactly 12 digits';
-    return e;
-  }
-
   function educationPayload(): Record<string, unknown> {
     return {
       records: noEducationRecords ? [] : eduRecords,
@@ -470,8 +443,8 @@ export default function CandidatePreboardingWizardPage() {
   };
 
   async function handleSubmitToHr() {
-    if (!declarationAccepted) { toast.error('Please accept the declaration first (Review & Declaration step)'); setActiveStep(7); return; }
-    if (declarationName.trim().length < 3) { toast.error('Please type your full name to sign the declaration'); setActiveStep(7); return; }
+    if (!declarationAccepted) { toast.error('Please accept the declaration first (Review & Declaration step)'); setActiveStep(6); return; }
+    if (declarationName.trim().length < 3) { toast.error('Please type your full name to sign the declaration'); setActiveStep(6); return; }
     setSubmitting(true);
     try {
       const res = await fetch('/api/candidate-portal/onboarding/submit', {
@@ -486,7 +459,7 @@ export default function CandidatePreboardingWizardPage() {
         return;
       }
       toast.success('Submitted to HR successfully!');
-      setActiveStep(8);
+      setActiveStep(7);
       await fetchData(true);
     } finally { setSubmitting(false); }
   }
@@ -647,15 +620,14 @@ export default function CandidatePreboardingWizardPage() {
                 const st = stepStatuses[i];
                 const done = st === 'submitted' || st === 'approved';
                 const isCurrent = !done && st !== 'rejected' && (i === 0 || stepStatuses.slice(0, i).some((x) => x === 'submitted' || x === 'approved'));
-                const locked = i === STEPS.length - 1 && !(stepStatuses.slice(0, 8).every((x) => x === 'submitted' || x === 'approved'));
-                const icons = [<FiCheckCircle key="a" />, <FiUser key="b" />, <FiMapPin key="c" />, <FiUsers key="d" />, <FiBookOpen key="e" />, <FiCreditCard key="f" />, <FiUpload key="g" />, <FiFileText key="h" />, <FiLock key="i" />];
+                const locked = i === STEPS.length - 1 && !(stepStatuses.slice(0, 7).every((x) => x === 'submitted' || x === 'approved'));
+                const icons = [<FiCheckCircle key="a" />, <FiUser key="b" />, <FiMapPin key="c" />, <FiUsers key="d" />, <FiBookOpen key="e" />, <FiUpload key="g" />, <FiFileText key="h" />, <FiLock key="i" />];
                 const descriptions = [
                   'A quick overview of what to expect in your preboarding journey.',
                   'Provide your basic personal details as per official records.',
                   'Add your current and permanent address details.',
                   'Share your family details and emergency contact information.',
                   'Provide your education qualifications and relevant work experience.',
-                  'Add your bank account details and statutory information (e.g., PAN, Aadhaar, etc.).',
                   'Upload the required documents as per the checklist.',
                   'Review your provided information and agree to the declaration.',
                   'Submit your completed preboarding details to HR for verification.',
@@ -698,7 +670,7 @@ export default function CandidatePreboardingWizardPage() {
                 <FiArrowLeft className="w-4 h-4" /> Back to applications
               </button>
               <button
-                onClick={() => { const next = STEPS.findIndex((_, i) => { const st = stepStatuses[i]; return st !== 'submitted' && st !== 'approved'; }); setActiveStep(next === -1 ? 8 : next); setViewMode('step'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+                onClick={() => { const next = STEPS.findIndex((_, i) => { const st = stepStatuses[i]; return st !== 'submitted' && st !== 'approved'; }); setActiveStep(next === -1 ? 7 : next); setViewMode('step'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
                 className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700"
               >
                 Continue preboarding <FiArrowRight className="w-4 h-4" />
@@ -773,26 +745,23 @@ export default function CandidatePreboardingWizardPage() {
                 errors={errors} locked={locked} />
             )}
             {activeStep === 5 && (
-              <BankStep bank={bank} setBank={setBank} errors={errors} locked={locked} />
-            )}
-            {activeStep === 6 && (
               <DocumentsStep docs={data.documents} uploadingDocId={uploadingDocId} savingDocId={savingDocId} nowMs={nowMs}
                 onUpload={handleFileUpload} onSaveDetails={saveDocDetails} onView={viewDocument} locked={locked}
-                onNext={() => setActiveStep(7)} />
+                onNext={() => setActiveStep(6)} />
             )}
-            {activeStep === 7 && (
+            {activeStep === 6 && (
               <ReviewStep data={data} declarationAccepted={declarationAccepted}
                 setDeclarationAccepted={setDeclarationAccepted}
                 declarationName={declarationName} setDeclarationName={setDeclarationName}
                 locked={locked}
                 onSubmit={() => { handleSubmitToHr(); }} submitting={submitting} />
             )}
-            {activeStep === 8 && (
+            {activeStep === 7 && (
               <SubmitStep data={data} completionPct={completionPct} onSubmit={handleSubmitToHr} submitting={submitting} locked={locked} />
             )}
           </div>
           {/* Bottom nav (BRD: Previous / Save Draft / Next) */}
-          {activeStep >= 1 && activeStep <= 6 && (
+          {activeStep >= 1 && activeStep <= 5 && (
             <div className="px-5 sm:px-6 py-4 border-t border-slate-200 flex items-center justify-between gap-3">
               <button onClick={() => { setActiveStep(s => s - 1); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
                 className="px-4 py-2 rounded-lg border border-slate-300 text-slate-600 text-sm hover:bg-slate-50 inline-flex items-center gap-2">
@@ -802,9 +771,8 @@ export default function CandidatePreboardingWizardPage() {
               {activeStep === 2 && <SaveNext locked={locked} saving={savingSection === 'address'} onNext={() => handleSaveAndNext('address', validateAddress, { ...address })} />}
               {activeStep === 3 && <SaveNext locked={locked} saving={savingSection === 'family'} onNext={() => handleSaveAndNext('family', validateFamily, { ...family })} />}
               {activeStep === 4 && <SaveNext locked={locked} saving={savingSection === 'education'} onNext={() => handleSaveAndNext('education', validateEducation, educationPayload())} />}
-              {activeStep === 5 && <SaveNext locked={locked} saving={savingSection === 'bank'} onNext={() => handleSaveAndNext('bank', validateBank, { ...bank })} />}
-              {activeStep === 6 && (
-                <button onClick={() => setActiveStep(7)} className="px-5 py-2 rounded-lg bg-emerald-500 text-white text-sm font-medium hover:bg-emerald-600 inline-flex items-center gap-2">
+              {activeStep === 5 && (
+                <button onClick={() => setActiveStep(6)} className="px-5 py-2 rounded-lg bg-emerald-500 text-white text-sm font-medium hover:bg-emerald-600 inline-flex items-center gap-2">
                   Next <FiArrowRight className="h-4 w-4" />
                 </button>
               )}
@@ -1123,43 +1091,6 @@ function EducationStep({ eduRecords, setEduRecords, noEducationRecords, setNoEdu
   );
 }
 
-// ─────────────────── Step 6: Bank & Statutory Details ───────────────────
-function BankStep({ bank, setBank, errors, locked }:
-  { bank: BankForm; setBank: React.Dispatch<React.SetStateAction<BankForm>>; errors: Record<string, string>; locked: boolean }) {
-  const set = (k: keyof BankForm) => (v: string) => setBank(b => ({ ...b, [k]: v }));
-  return (
-    <div className="space-y-6">
-      <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-700 flex items-start gap-2">
-        <FiLock className="h-4 w-4 mt-0.5 shrink-0" />
-        <span>Your bank and statutory details are confidential. They are visible only to authorised HR Payroll and Finance users and are stored securely. Cancelled cheque / bank proof can be uploaded in the Document Upload step.</span>
-      </div>
-      <div>
-        <h3 className="text-sm font-semibold text-slate-700 mb-3 flex items-center gap-2"><FiCreditCard className="h-4 w-4 text-emerald-600" /> Bank Details (for payroll)</h3>
-        <div className="grid sm:grid-cols-3 gap-4">
-          <TextField label="Account Holder Name" required value={bank.accountHolderName} onChange={set('accountHolderName')} error={err(errors, 'bank.accountHolderName')} disabled={locked} />
-          <TextField label="Bank Name" required value={bank.bankName} onChange={set('bankName')} error={err(errors, 'bank.bankName')} disabled={locked} />
-          <TextField label="Account Number" required value={bank.accountNumber} onChange={set('accountNumber')} error={err(errors, 'bank.accountNumber')} disabled={locked} />
-          <TextField label="Confirm Account Number" required value={bank.confirmAccountNumber} onChange={set('confirmAccountNumber')} error={err(errors, 'bank.confirmAccountNumber')} disabled={locked} />
-          <TextField label="IFSC Code" required value={bank.ifscCode} onChange={v => set('ifscCode')(v.toUpperCase())} error={err(errors, 'bank.ifscCode')} placeholder="HDFC0001234" disabled={locked} maxLength={11} />
-          <TextField label="Branch Name" value={bank.branchName} onChange={set('branchName')} disabled={locked} />
-          <SelectField label="Account Type" value={bank.accountType} onChange={set('accountType')} disabled={locked}
-            options={[{ value: 'savings', label: 'Savings' }, { value: 'current', label: 'Current' }]} />
-        </div>
-      </div>
-      <div>
-        <h3 className="text-sm font-semibold text-slate-700 mb-3 flex items-center gap-2"><FiFileText className="h-4 w-4 text-emerald-600" /> Statutory Details (India)</h3>
-        <div className="grid sm:grid-cols-2 gap-4">
-          <TextField label="PAN Number" value={bank.panNumber} onChange={v => set('panNumber')(v.toUpperCase())} error={err(errors, 'bank.panNumber')} placeholder="ABCDE1234F" maxLength={10} disabled={locked} />
-          <TextField label="UAN Number" value={bank.uanNumber} onChange={v => set('uanNumber')(v.replace(/\D/g, ''))} error={err(errors, 'bank.uanNumber')} placeholder="12-digit Universal Account Number" maxLength={12} disabled={locked} />
-          <TextField label="PF Membership Number" value={bank.pfNumber} onChange={set('pfNumber')} disabled={locked} />
-          <TextField label="ESI Number (if applicable)" value={bank.esiNumber} onChange={set('esiNumber')} disabled={locked} />
-        </div>
-        <p className="text-[11px] text-slate-400 mt-3">Aadhaar is collected only where there is a valid legal basis, via the Aadhaar document in the Document Upload step — never as a universal mandatory field.</p>
-      </div>
-    </div>
-  );
-}
-
 // ─────────────────── Step 7: Document Upload ───────────────────
 function DocumentsStep({ docs, uploadingDocId, savingDocId, nowMs, onUpload, onSaveDetails, onView, locked, onNext }:
   { docs: OnboardingDocument[]; uploadingDocId: string | null; savingDocId: string | null; nowMs: number; onUpload: (id: string, f: File, meta?: { documentNumber?: string; issueDate?: string; expiryDate?: string }) => void; onSaveDetails: (id: string, meta: { documentNumber?: string; issueDate?: string; expiryDate?: string }) => void; onView: (d: OnboardingDocument) => void; locked: boolean; onNext: () => void }) {
@@ -1314,7 +1245,7 @@ function ReviewRow({ label, value }: { label: string; value: string }) {
 function ReviewStep({ data, declarationAccepted, setDeclarationAccepted, declarationName, setDeclarationName, locked, onSubmit, submitting }:
   { data: WizardData; declarationAccepted: boolean; setDeclarationAccepted: (v: boolean) => void; declarationName: string; setDeclarationName: (v: string) => void; locked: boolean; onSubmit: () => void; submitting: boolean }) {
   const pd = data.portalDetails || {};
-  const p = pd.personal || {}, a = pd.address || {}, f = pd.family || {}, b = pd.bank || {};
+  const p = pd.personal || {}, a = pd.address || {}, f = pd.family || {};
   const edu = pd.education || {};
   const eduRecs = Array.isArray(edu.records) ? edu.records : [];
   const prevRecs = pd.previousEmployment?.records || [];
@@ -1341,12 +1272,6 @@ function ReviewStep({ data, declarationAccepted, setDeclarationAccepted, declara
           <ReviewRow label="Education Records" value={edu.noEducationRecords ? 'Fresher (none declared)' : eduRecs.length ? `${eduRecs.length} record(s)` : ''} />
           <ReviewRow label="Previous Employers" value={prevRecs.length ? `${prevRecs.length} record(s)` : 'None'} />
           <ReviewRow label="Currently Employed" value={pd.currentEmployment?.currentlyEmployed === 'yes' ? 'Yes' : pd.currentEmployment?.currentlyEmployed === 'no' ? 'No' : ''} />
-        </div>
-        <div className="border border-slate-200 rounded-lg p-4">
-          <h4 className="text-sm font-semibold text-slate-700 mb-2">Bank & Statutory (masked)</h4>
-          <ReviewRow label="Account Number" value={maskValue(b.accountNumber)} />
-          <ReviewRow label="IFSC" value={b.ifscCode || ''} />
-          <ReviewRow label="PAN" value={b.panNumber ? `${b.panNumber.slice(0, 3)}••••${b.panNumber.slice(-1)}` : ''} />
         </div>
       </div>
 
@@ -1389,7 +1314,7 @@ function ReviewStep({ data, declarationAccepted, setDeclarationAccepted, declara
 function SubmitStep({ data, completionPct, onSubmit, submitting, locked }:
   { data: WizardData; completionPct: number; onSubmit: () => void; submitting: boolean; locked: boolean }) {
   const pd = data.portalDetails || {};
-  const sectionsDone = ['personal', 'address', 'family', 'education', 'bank'].every(s => pd[s] && Object.keys(pd[s] as object).length > 0);
+  const sectionsDone = ['personal', 'address', 'family', 'education'].every(s => pd[s] && Object.keys(pd[s] as object).length > 0);
   const docsPending = data.documents.some(d => !d.fileUrl);
   const submitted = !!data.portalSubmittedAt;
   return (

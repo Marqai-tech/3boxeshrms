@@ -1,11 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/tenant-db';
-import { resolveEmployeeCompanyId } from '@/lib/employee-company';
 import { getAuthInfo } from '@/lib/companyScope';
-import { hashPassword } from '@/lib/auth';
-import { sendConfiguredEmail } from '@/lib/configured-email';
 import { findJoiningBlockers } from '@/lib/onboarding-documents';
-import { randomBytes } from 'node:crypto';
 
 const CORS = { 'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'PATCH, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, Authorization' };
 export async function OPTIONS() { return NextResponse.json({}, { headers: CORS }); }
@@ -37,158 +33,83 @@ export async function PATCH(req: NextRequest) {
     }
 
     if (bgvStatus === 'approved') {
-      if (pb.onboardingStatus === 'active_employee') return NextResponse.json({ error: 'Already activated' }, { status: 409, headers: CORS });
-
-      // BRD 5.9/6.2 — employee activation requires every required document
-      // approved; rejected/pending required docs block BGV approval.
+      // BRD 5.9/6.2 — approving BGV requires every required document approved;
+      // rejected/pending required docs block BGV approval.
       const blockers = await findJoiningBlockers(db, preboardingCandidateId);
       if (blockers.length) {
         return NextResponse.json({
-          error: `Cannot approve BGV / activate employee — ${blockers.length} required document${blockers.length > 1 ? 's are' : ' is'} not approved: ${blockers.map((b) => `${b.documentLabel} (${b.status})`).join(', ')}. Resolve document verification first (BRD 5.9).`,
+          error: `Cannot approve BGV — ${blockers.length} required document${blockers.length > 1 ? 's are' : ' is'} not approved: ${blockers.map((b) => `${b.documentLabel} (${b.status})`).join(', ')}. Resolve document verification first (BRD 5.9).`,
           code: 'DOCUMENTS_NOT_APPROVED', blockers,
         }, { status: 409, headers: CORS });
       }
 
-      // ─── Generate sequential MarqNNN employee code ───
-      let empCode = 'Marq001';
-      try {
-        // Only consider Marq-prefixed codes (ignore PROV- placeholders). Sort by numeric suffix DESC.
-        const existingCodes = await db.$queryRawUnsafe(
-          `SELECT "employeeId" FROM "Employee"
-           WHERE "employeeId" ~ '^Marq[0-9]+$'
-           ORDER BY CAST(SUBSTRING("employeeId" FROM 'Marq([0-9]+)') AS INTEGER) DESC
-           LIMIT 1`
-        ) as any[];
-        if (existingCodes.length > 0 && existingCodes[0]?.employeeId) {
-          const match = existingCodes[0].employeeId.match(/^Marq(\d+)$/i);
-          if (match) { const next = parseInt(match[1],10)+1; empCode = `Marq${next<1000?String(next).padStart(3,'0'):String(next)}`; }
-        }
-      } catch (e:any) { console.warn('[BGV approve] Could not query latest Marq code:', e.message); }
-
-      let deptId = pb.departmentId;
-      if (!deptId) { const d = await db.$queryRawUnsafe(`SELECT id FROM "Department" ORDER BY "createdAt" ASC LIMIT 1`).catch(() => []) as any[]; deptId = d[0]?.id || null; }
-      let desigId = pb.designationId;
-      if (!desigId) { const d = await db.$queryRawUnsafe(`SELECT id FROM "Designation" ORDER BY "createdAt" ASC LIMIT 1`).catch(() => []) as any[]; desigId = d[0]?.id || null; }
-
-      // Stamp the company — employees without companyId are invisible in the
-      // company-scoped Employee List (the "Marq001 not found" bug).
-      const companyId = await resolveEmployeeCompanyId(db, deptId, pb.reportingManagerId);
-
-      const firstName = (pb.candidateName||'New').split(' ')[0];
-      const lastName = (pb.candidateName||'Employee').split(' ').slice(1).join(' ') || 'Employee';
-      const userEmail = (pb.companyEmail || pb.candidateEmail || '').toLowerCase();
-      const temporaryPassword = `Marq!${randomBytes(9).toString('base64url')}`;
-
-      // ─── Ensure User row exists (created at convert-to-draft time) ───
-      let user = await db.user.findUnique({ where: { email: userEmail }, select: { id: true, role: true, status: true } }).catch(() => null);
-      if (!user) {
-        const hashed = await hashPassword(temporaryPassword);
-        user = await db.user.create({ data: { email: userEmail, password: hashed, name: pb.candidateName, role: 'employee', status: 'active', tenantId: auth.tenantId || null } }).catch((e:any) => { throw new Error(`User create failed: ${e.message}`); }) as any;
-      } else {
-        const hashed = await hashPassword(temporaryPassword);
-        await db.user.update({ where: { id: user.id }, data: { password: hashed, role: 'employee', status: 'active' } }).catch(() => null);
-      }
-      if (!user) {
-        return NextResponse.json({ error: 'Unable to resolve or create the employee account' }, { status: 500, headers: CORS });
-      }
-
-      // ─── Determine if there's already a provisional Employee to upgrade ───
-      const existingEmpRows = await db.$queryRawUnsafe(
-        `SELECT id, "employeeId" FROM "Employee" WHERE "id" = $1 OR "email" = $2 LIMIT 1`,
-        pb.employeeId || '__none__', userEmail,
+      // ─── BGV approved = ONLY the verification outcome changes. ───
+      // Employee creation is a separate HR action: Onboarding Review →
+      // "Create Employee (Hired)" (docs must be reviewed & accepted first).
+      // This route never creates logins, resets passwords or issues employee
+      // IDs anymore — those happen exclusively in
+      // POST /api/onboarding/convert-to-employee.
+      const linkedEmpRows = await db.$queryRawUnsafe(
+        `SELECT e."id", e."employeeId", e."userId", e."firstName", e."email"
+           FROM "Employee" e
+          WHERE e."id" = $1 OR e."preboardingCandidateId" = $2
+          LIMIT 1`,
+        pb.employeeId || '__none__', preboardingCandidateId,
       ).catch(() => []) as any[];
+      const linkedEmp = linkedEmpRows[0] || null;
 
-      let employeeId: string;
-      let isUpgrade = false;
-
-      if (existingEmpRows.length > 0) {
-        // UPDATE existing provisional Employee — assign Marq code + activate
-        const existingEmp = existingEmpRows[0];
-        employeeId = existingEmp.id;
-        isUpgrade = true;
+      if (linkedEmp) {
+        // The employee already exists (created via Create Employee while BGV
+        // was in process) → BGV passing now unlocks FULL employee access.
         await db.$executeRawUnsafe(
-          `UPDATE "Employee" SET "employeeId" = $1, "status" = 'active', "employeeStatus" = 'probation',
-                                  "userId" = COALESCE("userId", $2),
-                                  "companyId" = COALESCE("companyId", $11),
-                                  "departmentId" = $3, "designationId" = $4,
-                                  "reportingManagerId" = $5,
-                                  "dateOfJoining" = $6,
-                                  "firstName" = $7, "lastName" = $8,
-                                  "phone" = COALESCE("phone", $9),
-                                  "credentialsStatus" = 'active',
-                                  "updatedAt" = NOW()
-           WHERE "id" = $10`,
-          empCode, user.id, deptId, desigId, pb.reportingManagerId||null,
-          pb.joiningDate ? new Date(pb.joiningDate) : new Date(),
-          firstName, lastName, pb.candidatePhone||null,
-          employeeId, companyId,
-        ).catch((e:any) => { throw new Error(`Employee upgrade failed: ${e.message}`); });
-      } else {
-        // CREATE a new Employee (fallback for legacy flow without mark-joined)
-        const empData: Record<string, unknown> = {
-          employeeId: empCode, firstName, lastName, email: userEmail,
-          phone: pb.candidatePhone || null,
-          userId: user.id,
-          companyId,
-          departmentId: deptId, designationId: desigId,
-          reportingManagerId: pb.reportingManagerId || null,
-          dateOfJoining: pb.joiningDate ? new Date(pb.joiningDate) : new Date(),
-          employeeStatus: 'probation', employeeType: 'full_time',
-          status: 'active', credentialsStatus: 'active',
-        };
-        const employee = await db.employee.create({ data: empData as any }).catch((e:any) => { throw new Error(`Employee create failed: ${e.message}`); });
-        employeeId = employee.id;
+          `UPDATE "PreboardingCandidate" SET "backgroundCheckStatus"='cleared', "bgvNotes"=$1, "updatedAt"=NOW() WHERE "id"=$2`,
+          notes || 'BGV approved — full employee access enabled', preboardingCandidateId,
+        ).catch(() => 0);
+        if (pb.jobApplicationId) {
+          await db.$executeRawUnsafe(`UPDATE "JobApplication" SET "status"='hired', "updatedAt"=NOW() WHERE "id"=$1`, pb.jobApplicationId).catch(() => 0);
+        }
+        if (linkedEmp.userId) {
+          try {
+            await db.notification.create({ data: {
+              userId: linkedEmp.userId, tenantId: auth.tenantId || '',
+              title: 'BGV approved — full access enabled',
+              message: `Your background verification is approved. You now have full employee access to the HRMS portal.`,
+              type: 'success', category: 'onboarding', isRead: false, isEmailSent: false,
+            } }).catch(() => null);
+          } catch {}
+        }
+        await db.auditLog.create({ data: { userId: auth.userId, action: 'BGV_APPROVED_FULL_ACCESS_ENABLED', module: 'onboarding', details: `BGV approved for ${pb.candidateName}. Employee ${linkedEmp.employeeId} now has full employee access (view-only Leave/Attendance restriction lifted).` } }).catch(() => null);
+
+        return NextResponse.json({
+          message: `BGV Approved! ${linkedEmp.employeeId} now has full employee access (Leave & Attendance are no longer view-only).`,
+          bgvStatus: 'approved',
+          onboardingStatus: pb.onboardingStatus || 'active_employee',
+          employeeId: linkedEmp.id,
+          employeeCode: linkedEmp.employeeId,
+        }, { headers: CORS });
       }
 
+      // No employee yet → park at BGV cleared. HR creates the employee (with
+      // login details) from Onboarding Review whenever ready.
       await db.$executeRawUnsafe(
-        `UPDATE "PreboardingCandidate" SET "onboardingStatus"='active_employee',"status"='joined',"employeeId"=$1,"activatedAt"=NOW(),"backgroundCheckStatus"='cleared',"updatedAt"=NOW() WHERE "id"=$2`,
-        employeeId, preboardingCandidateId,
+        `UPDATE "PreboardingCandidate" SET "onboardingStatus"='bgv_cleared', "backgroundCheckStatus"='cleared', "updatedAt"=NOW() WHERE "id"=$1`,
+        preboardingCandidateId,
       ).catch(() => 0);
       if (pb.jobApplicationId) {
-        await db.$executeRawUnsafe(`UPDATE "JobApplication" SET "status"='hired', "updatedAt"=NOW() WHERE "id"=$1`, pb.jobApplicationId).catch(() => 0);
+        await db.$executeRawUnsafe(`UPDATE "JobApplication" SET "status"='bgv_passed', "updatedAt"=NOW() WHERE "id"=$1`, pb.jobApplicationId).catch(() => 0);
       }
-
-      // ─── Send activation email to personal email — template-driven (Notification Center) ───
-      try {
-        await sendConfiguredEmail({
-          db, tenantId: auth.tenantId || '',
-          module: 'onboarding', eventKey: 'onboarding.employee.account_activated',
-          to: pb.candidateEmail || userEmail,
-          toName: firstName || undefined,
-          vars: {
-            Employee_Name: firstName || 'there',
-            Employee_Id: empCode,
-            Company_Email: pb.companyEmail || pb.candidateEmail,
-            Temporary_Password: temporaryPassword,
-            Login_Url: 'https://3boxes-hrms-beta.vercel.app/login',
-          },
-          entityType: 'preboarding_candidate', entityId: pb.id, entityLink: '/preboarding',
-          status: 'welcome',
-        }).catch(() => null);
-      } catch (e:any) { console.warn('[BGV approve] Email send failed:', e.message); }
-
-      // ─── In-app notification ───
-      if (user && auth.tenantId) {
-        try {
-          await db.notification.create({ data: {
-            userId: user.id, tenantId: auth.tenantId,
-            title: 'Welcome to the team!',
-            message: `Account active. Employee ID: ${empCode}. A temporary password was sent to your email.`,
-            type: 'success', category: 'onboarding', isRead: false, isEmailSent: false,
-          } }).catch(() => null);
-        } catch {}
-      }
-
-      await db.auditLog.create({ data: { userId: auth.userId, action: 'BGV_APPROVED_EMPLOYEE_ACTIVATED', module: 'onboarding', details: `BGV approved for ${pb.candidateName}. Employee ID: ${empCode} (upgrade=${isUpgrade})` } }).catch(() => null);
+      await db.$executeRawUnsafe(
+        `INSERT INTO "CandidateMessage" ("id","candidateEmail","senderRole","message","createdAt","updatedAt")
+         VALUES ($1,$2,'system',$3,NOW(),NOW())`,
+        `msg-${Date.now()}-${Math.random().toString(36).slice(2,6)}`, pb.candidateEmail,
+        `Your background verification has been approved. HR will now create your employee login — you will receive the details by email.`,
+      ).catch(() => 0);
+      await db.auditLog.create({ data: { userId: auth.userId, action: 'BGV_APPROVED_PARKED', module: 'onboarding', details: `BGV approved for ${pb.candidateName}. Candidate parked at BGV Cleared — create the employee via Onboarding Review → Create Employee.` } }).catch(() => null);
 
       return NextResponse.json({
-        message: `BGV Approved! Employee ID: ${empCode}.`,
+        message: 'BGV Approved. Candidate parked at "BGV Cleared" — create the employee (login details + auto Employee ID) from Onboarding Review → Create Employee.',
         bgvStatus: 'approved',
-        onboardingStatus: 'active_employee',
-        employeeId,
-        employeeCode: empCode,
-        loginEmail: pb.companyEmail || pb.candidateEmail || '',
-        isUpgrade,
+        onboardingStatus: 'bgv_cleared',
       }, { headers: CORS });
 
     } else if (bgvStatus === 'failed') {

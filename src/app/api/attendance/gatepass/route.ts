@@ -51,6 +51,17 @@ export async function POST(request: Request) {
   const body = await parseBody(request);
   if (!body) return fail('Invalid JSON');
   try {
+
+    // ─── BGV view-only gate (2026-12) ───
+    // Employees whose background verification is still in process have
+    // VIEW-ONLY Leave & Attendance access — no request submission.
+    if (!isAdminRole(user.role)) {
+      const { getBgvAccessForUser } = await import('@/lib/bgv-access');
+      const bgvInfo = await getBgvAccessForUser(db, user.userId || user.id);
+      if (bgvInfo.restricted) {
+        return fail('Your background verification (BGV) is still in process — Attendance is view-only until BGV is approved.', 403);
+      }
+    }
     const type = body.type as string;
     if (!['early_departure', 'late_arrival', 'visitor', 'contractor'].includes(type)) {
       return fail('Invalid gatepass type');

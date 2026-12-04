@@ -184,6 +184,20 @@ export async function PATCH(
       );
     }
 
+    // ─── BGV view-only gate (2026-12) ───
+    // Employees whose background verification is still in process have
+    // VIEW-ONLY Leave & Attendance access — no applying/cancelling.
+    {
+      const { getBgvAccessForUser } = await import('@/lib/bgv-access');
+      const bgvInfo = await getBgvAccessForUser(db, scope.userId);
+      if (bgvInfo.restricted) {
+        return NextResponse.json(
+          { error: 'Your background verification (BGV) is still in process — Leave and Attendance are view-only until BGV is approved.', code: 'BGV_RESTRICTED' },
+          { status: 403, headers: corsHeaders() }
+        );
+      }
+    }
+
     const { id } = await params;
     const body = await request.json();
     const { status } = body;

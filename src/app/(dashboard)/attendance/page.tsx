@@ -310,6 +310,10 @@ export default function AttendancePage() {
   // regularize page) — include it so Tenant Admins get the Admin View roster
   // with the Present/Absent/Late/On-Leaves counters.
   const isAdmin = getDataScope(user?.role || '') === 'all';
+  // ─── BGV view-only restriction (2026-12) ───
+  // Employees whose background verification is still in process can VIEW
+  // Attendance only — no check-in/out, breaks or regularization.
+  const bgvViewOnly = user?.employee?.bgvAccessRestricted === true;
   const scopeQuery = useCompanyContextStore(s => s.scopeQuery);
   const selectedTenantId = useCompanyContextStore(s => s.selectedTenantId);
 
@@ -1231,7 +1235,7 @@ export default function AttendancePage() {
                                 >
                                   <FiEye className="w-3.5 h-3.5" /> View
                                 </button>
-                                {!isAdmin && <Link href={`/attendance/regularize?date=${encodeURIComponent(recordDateKey(a.date))}`} className="text-xs text-amber-600 hover:text-amber-700 font-medium">Regularize</Link>}
+                                {!isAdmin && !bgvViewOnly && <Link href={`/attendance/regularize?date=${encodeURIComponent(recordDateKey(a.date))}`} className="text-xs text-amber-600 hover:text-amber-700 font-medium">Regularize</Link>}
                               </div>
                             )}
                           </td>
@@ -1584,7 +1588,12 @@ export default function AttendancePage() {
               {/* Punch controls — Task 108 gating preserved: web check-in needs
                   a WFH pre-approval; office employees use the biometric device. */}
               <div className="flex flex-col items-stretch sm:items-end gap-2 shrink-0">
-                {webCheckInLocked ? (
+                {bgvViewOnly ? (
+                  <div className="inline-flex items-center gap-2 px-3 py-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg max-w-xs">
+                    <FiInfo className="w-4 h-4 shrink-0" />
+                    <span>BGV in progress — attendance is view-only until your background verification is approved.</span>
+                  </div>
+                ) : webCheckInLocked ? (
                   <div className="inline-flex items-center gap-2 px-3 py-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg max-w-xs">
                     <FiInfo className="w-4 h-4 shrink-0" />
                     <span>Web check-in is not enabled for your account — please use the office biometric device.</span>
@@ -1982,7 +1991,7 @@ export default function AttendancePage() {
                                   <span className={`w-1.5 h-1.5 rounded-full ${statusConfig.dotColor}`} />
                                   {statusConfig.label}
                                 </span>
-                                {lowHours && <div className="mt-1 text-[11px] text-amber-700 font-medium">Below 8 hours — <Link href={`/attendance/regularize?date=${encodeURIComponent(row.dateKey)}`} className="underline">Apply for regularization</Link></div>}
+                                {lowHours && !bgvViewOnly && <div className="mt-1 text-[11px] text-amber-700 font-medium">Below 8 hours — <Link href={`/attendance/regularize?date=${encodeURIComponent(row.dateKey)}`} className="underline">Apply for regularization</Link></div>}
                               </td>
                               <td className="px-4 py-3 text-sm text-thb-text-secondary">{a ? formatTime(a.checkIn) : '—'}</td>
                               <td className="px-4 py-3 text-sm text-thb-text-secondary">{a ? formatTime(a.checkOut) : '—'}</td>
@@ -2053,7 +2062,7 @@ export default function AttendancePage() {
               <div className="thb-card p-4">
                 <h3 className="text-xs font-semibold text-thb-text-secondary uppercase tracking-wider mb-3">Quick Links</h3>
                 <div className="space-y-1.5">
-                  <QuickLinkSmall href="/attendance/regularize" icon={<FiAlertTriangle className="w-3.5 h-3.5" />} label="Regularize" color="text-amber-600" />
+                  {!bgvViewOnly && <QuickLinkSmall href="/attendance/regularize" icon={<FiAlertTriangle className="w-3.5 h-3.5" />} label="Regularize" color="text-amber-600" />}
                   <QuickLinkSmall href="/attendance/permission" icon={<FiClock className="w-3.5 h-3.5" />} label="Permission" color="text-green-600" />
                   <QuickLinkSmall href="/attendance/gatepass" icon={<FiList className="w-3.5 h-3.5" />} label="Gatepass" color="text-cyan-600" />
                   <QuickLinkSmall href="/attendance/comp-off" icon={<FiCalendar className="w-3.5 h-3.5" />} label="Comp-Off" color="text-emerald-600" />

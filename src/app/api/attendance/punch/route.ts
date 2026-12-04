@@ -225,6 +225,20 @@ export async function POST(request: NextRequest) {
     const scope = await resolveCompanyScope(request);
     if (!scope) return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers: corsHeaders() });
 
+    // ─── BGV view-only gate (2026-12) ───
+    // Employees whose background verification is still in process have
+    // VIEW-ONLY Leave & Attendance access — no punching.
+    {
+      const { getBgvAccessForUser } = await import('@/lib/bgv-access');
+      const bgvInfo = await getBgvAccessForUser(db, scope.userId);
+      if (bgvInfo.restricted) {
+        return NextResponse.json(
+          { error: 'Your background verification (BGV) is still in process — Attendance is view-only until BGV is approved.', code: 'BGV_RESTRICTED' },
+          { status: 403, headers: corsHeaders() }
+        );
+      }
+    }
+
     const body = await request.json();
     let { employeeId, action, date, localTime, utcTimestamp, gps, notes, mode } = body;
 

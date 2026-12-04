@@ -510,7 +510,6 @@ export const navSections: NavSection[] = [
       { label: 'Joining Readiness', href: '/preboarding/readiness', icon: <FiCheckSquare className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
       { label: 'Joining Formalities', href: '/preboarding/joining-formalities', icon: <FiCalendar className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
       { label: 'Activity & History', href: '/preboarding/activity', icon: <FiClock className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
-      { label: 'Employee Creation', href: '/preboarding/employee-creation', icon: <FiUserPlus className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
 
       // ── Settings ──
       { label: 'Settings', href: '#settings-divider', icon: <FiSettings className="w-3.5 h-3.5" />, moduleKey: 'onboarding', isDivider: true },

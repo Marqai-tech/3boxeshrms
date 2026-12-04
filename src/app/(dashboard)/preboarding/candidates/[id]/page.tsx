@@ -1266,7 +1266,9 @@ export default function PreboardingCandidateDetailsPage() {
                     ]}
                   />
                 ) : (
-                  <NotSubmitted what="Bank & statutory details" />
+                  <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-500">
+                    Bank details are no longer collected in the candidate portal. The employee fills them in the HRMS portal My Profile (Bank &amp; Statutory) after joining.
+                  </div>
                 )}
               </SectionCard>
             </div>

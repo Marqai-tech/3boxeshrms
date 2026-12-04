@@ -36,6 +36,12 @@ export type SelfEditEmployeeValues = {
   emergencyContactName?: string | null;
   emergencyContactPhone?: string | null;
   emergencyContactRelation?: string | null;
+  // Bank fields (2026-12): the candidate portal no longer collects bank
+  // details, so employees self-FILL their bank info here when it is EMPTY.
+  // Once a value exists it is HR-managed (Update Requests).
+  bankName?: string | null;
+  bankAccountNo?: string | null;
+  bankIfscCode?: string | null;
 };
 
 type FieldDef = { key: keyof SelfEditEmployeeValues; label: string; type?: 'text' | 'email' | 'tel'; placeholder?: string; full?: boolean };
@@ -53,6 +59,14 @@ const FIELDS: FieldDef[] = [
   { key: 'emergencyContactRelation', label: 'Emergency Contact Relation', placeholder: 'e.g. Spouse / Parent' },
 ];
 
+// Bank fields are only self-fillable while EMPTY (the new-hire flow leaves
+// them blank because bank details are not collected in the candidate portal).
+const BANK_FIELDS: FieldDef[] = [
+  { key: 'bankName', label: 'Bank Name', placeholder: 'e.g. HDFC Bank' },
+  { key: 'bankAccountNo', label: 'Bank Account Number', placeholder: 'Account number for payroll' },
+  { key: 'bankIfscCode', label: 'Bank IFSC Code', placeholder: 'e.g. HDFC0001234' },
+];
+
 export default function SelfEditProfileModal({
   employee,
   onClose,
@@ -64,14 +78,18 @@ export default function SelfEditProfileModal({
 }) {
   const initial = useMemo<Record<string, string>>(() => {
     const out: Record<string, string> = {};
-    for (const f of FIELDS) out[f.key as string] = String((employee as Record<string, unknown>)?.[f.key as string] ?? '');
+    for (const f of [...FIELDS, ...BANK_FIELDS]) out[f.key as string] = String((employee as Record<string, unknown>)?.[f.key as string] ?? '');
     return out;
   }, [employee]);
 
   const [values, setValues] = useState<Record<string, string>>(initial);
   const [saving, setSaving] = useState(false);
 
-  const changed = FIELDS.filter((f) => (values[f.key as string] ?? '') !== (initial[f.key as string] ?? ''));
+  const changed = [...FIELDS, ...BANK_FIELDS].filter((f) => (values[f.key as string] ?? '') !== (initial[f.key as string] ?? ''));
+  // Bank fields can only be FILLED (not changed) — an existing value is
+  // HR-managed and goes through the Update Requests channel instead.
+  const bankLockedFields = BANK_FIELDS.filter((f) => String(initial[f.key as string] ?? '').trim() !== '');
+  const bankEditable = BANK_FIELDS.filter((f) => String(initial[f.key as string] ?? '').trim() === '');
 
   const handleSave = async () => {
     if (!changed.length) {
@@ -81,6 +99,16 @@ export default function SelfEditProfileModal({
     const emailField = changed.find((f) => f.key === 'personalEmail' && String(values.personalEmail || '').trim());
     if (emailField && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(values.personalEmail).trim())) {
       toast.error('Personal Email is not valid.');
+      return;
+    }
+    // A bank field that already has a value cannot be changed here.
+    if (changed.some((f) => BANK_FIELDS.some((b) => b.key === f.key) && bankLockedFields.some((b) => b.key === f.key))) {
+      toast.error('Bank details that are already on file are managed by HR — raise an Update Request to change them.');
+      return;
+    }
+    const changedBank = changed.filter((f) => BANK_FIELDS.some((b) => b.key === f.key));
+    if (changedBank.length > 0 && changedBank.length < BANK_FIELDS.length && bankEditable.length === BANK_FIELDS.length) {
+      toast.error('Fill all three bank fields (Bank Name, Account Number, IFSC) together.');
       return;
     }
     setSaving(true);
@@ -144,8 +172,40 @@ export default function SelfEditProfileModal({
               </div>
             ))}
           </div>
+          {/* ─── Bank details (self-fill when empty — 2026-12) ─── */}
+          <div className="mt-5">
+            <h4 className="text-xs font-semibold text-slate-700 uppercase tracking-wide mb-1">Bank Details (Payroll)</h4>
+            {bankEditable.length > 0 ? (
+              <>
+                <p className="text-[11px] text-slate-500 mb-2.5">
+                  Bank details were not collected during preboarding — fill them below. Once saved they are managed by HR.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  {BANK_FIELDS.map((f) => (
+                    <div key={f.key as string}>
+                      <label className="block text-xs font-medium text-slate-600 mb-1.5" htmlFor={`self-edit-${f.key as string}`}>{f.label}</label>
+                      <input
+                        id={`self-edit-${f.key as string}`}
+                        type="text"
+                        value={values[f.key as string] ?? ''}
+                        placeholder={f.placeholder}
+                        onChange={(e) => setValues((v) => ({ ...v, [f.key as string]: e.target.value }))}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500 transition"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-100 rounded-lg px-3 py-2">
+                Your bank details are on file and are managed by HR — raise changes from
+                <span className="font-medium text-slate-700"> Employees → Update Requests</span>.
+              </p>
+            )}
+          </div>
+
           <p className="mt-4 text-[11px] leading-relaxed text-slate-500 bg-slate-50 border border-slate-100 rounded-lg px-3 py-2">
-            Name, date of birth, bank & KYC details are managed by HR — raise them from
+            Name and date of birth are managed by HR — raise them from
             <span className="font-medium text-slate-700"> Employees → Update Requests</span>. Your profile photo can be changed from the header avatar menu.
           </p>
         </div>

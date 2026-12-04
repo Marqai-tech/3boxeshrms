@@ -4,8 +4,11 @@ import { verifyToken, getTokenFromHeaders } from '@/lib/auth';
 
 const CORS = { 'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET, PUT, OPTIONS','Access-Control-Allow-Headers':'Content-Type, Authorization' };
 
-// Wizard sections (BRD 5.4 portal stepper — steps 2–6 collect form data)
-const PORTAL_SECTIONS = ['personal', 'address', 'family', 'education', 'bank'] as const;
+// Wizard sections (BRD 5.4 portal stepper — steps 2–6 collect form data).
+// NOTE (2026-12): 'bank' was REMOVED from the candidate portal — bank details
+// are not collected from candidates anymore. The new hire fills them later in
+// the HRMS portal My Profile (Bank & Statutory section stays there, empty).
+const PORTAL_SECTIONS = ['personal', 'address', 'family', 'education'] as const;
 type PortalSection = typeof PORTAL_SECTIONS[number];
 
 function parsePortalDetails(raw: unknown): Record<string, any> {
@@ -20,7 +23,6 @@ const SECTION_REQUIRED: Record<PortalSection, string[]> = {
   address: ['permanentAddressLine1', 'permanentCity', 'permanentState', 'permanentPincode'],
   family: ['emergencyContactName', 'emergencyContactRelation', 'emergencyContactMobile'],
   education: [],            // education records list — validated separately (at least one record OR fresher flag)
-  bank: ['accountHolderName', 'bankName', 'accountNumber', 'ifscCode'],
 };
 export async function OPTIONS() { return NextResponse.json({}, { headers: CORS }); }
 

@@ -27,6 +27,7 @@ import {
   FiTrendingUp,
   FiStar,
   FiHash,
+  FiCheck,
   FiCheckCircle,
   FiXCircle,
   FiCreditCard,
@@ -1825,6 +1826,9 @@ export default function EmployeeDetailPage({ selfEmployeeId }: { selfEmployeeId?
             emergencyContactName: employee.emergencyContactName,
             emergencyContactPhone: employee.emergencyContactPhone,
             emergencyContactRelation: employee.emergencyContactRelation,
+            bankName: employee.bankName,
+            bankAccountNo: employee.bankAccountNo,
+            bankIfscCode: employee.bankIfscCode,
           }}
           onClose={() => setShowSelfEdit(false)}
           onSaved={() => { fetchEmployee(); }}

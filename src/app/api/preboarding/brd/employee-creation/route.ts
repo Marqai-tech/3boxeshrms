@@ -179,6 +179,20 @@ export async function POST(req: NextRequest) {
     const mgrId = employment.reportingManagerId || pb.reportingManagerId || null;
     const doj = employment.dateOfJoining || pb.actualJoiningDate || pb.joiningDate || pb.startDate || null;
 
+    // ─── RETIRED (2026-12) ───
+    // This BRD-6 employee-creation path is no longer the conversion used by
+    // HR. The ONE path is Onboarding Review → "Create Employee (Hired)"
+    // (POST /api/onboarding/convert-to-employee): documents reviewed &
+    // accepted → auto Employee ID (continues from the last Marq number),
+    // HR-set password, invitation emailed to the candidate, My Profile
+    // auto-populated from the candidate portal.
+    if (action === 'create') {
+      return NextResponse.json({
+        error: 'This employee-creation path has been retired. Create the employee from Onboarding Review → "Create Employee (Hired)" (documents must be reviewed and accepted first).',
+        code: 'RETIRED_USE_CONVERT_TO_EMPLOYEE',
+      }, { status: 409, headers: CORS });
+    }
+
     // ─── BRD 6.3 business rules (hard) ───
     const errors: string[] = [];
     if (!pb.joiningConfirmed && !doj) errors.push('Actual joining date must be confirmed (BRD 6.3 rule 3)');

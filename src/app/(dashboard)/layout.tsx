@@ -57,6 +57,12 @@ export default function DashboardLayout({
   // Task 153 — footer is always [2 left] + raised CENTER AI button + [2 right]
   // so the AI Assistant dock button sits perfectly centered (PhonePe-style).
   const leftNavItems = useMemo(() => {
+    // ─── BGV view-only restriction (2026-12) ───
+    // A BGV-pending employee only has Leave & Attendance (view-only); the
+    // footer "Dashboard / Me" shortcuts would both be blocked routes.
+    if (user?.employee?.bgvAccessRestricted === true) {
+      return [{ label: 'Leave', href: '/leave', icon: FiCalendar }] as { label: string; href: string; icon: typeof FiGrid }[];
+    }
     // Task 163 — admins get the Admin Dashboard (/home); everyone else lands
     // on the Employee Dashboard (/dashboard).
     const homeHref = homeHrefForRole(userRole);
@@ -69,7 +75,7 @@ export default function DashboardLayout({
       items.push({ label: 'Me', href: '/employees?view=self', icon: FiUser });
     }
     return items;
-  }, [userRole]);
+  }, [userRole, user]);
 
   const rightNavItems = useMemo(() => {
     const items: { label: string; href: string; icon: typeof FiGrid }[] = [];
@@ -91,10 +97,22 @@ export default function DashboardLayout({
   }, [userRole]);
 
   const filteredSections = useMemo(() => {
+    // ─── BGV view-only restriction (2026-12) — mirrors Sidebar.tsx ───
+    const bgvRestricted = user?.employee?.bgvAccessRestricted === true;
+    const bgvAllowedKeys = new Set(['leave', 'attendance']);
+    const bgvDeniedHrefs = ['/leave/apply', '/attendance/regularize', '/attendance/wfh', '/attendance/permission', '/attendance/gatepass', '/attendance/overtime', '/attendance/apply-by-hr'];
     return navSections
       .map((section) => ({
         ...section,
         items: section.items.filter((item) => {
+          // 0. BGV restriction: only Leave & Attendance survive, and only
+          //    the view routes (no apply/request actions).
+          if (bgvRestricted && (!item.moduleKey || !bgvAllowedKeys.has(item.moduleKey))) {
+            return false;
+          }
+          if (bgvRestricted && bgvDeniedHrefs.some((p) => (item.href || '').split('?')[0].startsWith(p))) {
+            return false;
+          }
           // 1. Module-level check
           if (item.moduleKey && !canRoleAccessModule(userRole, item.moduleKey)) {
             // Interviewer toggle: a flagged employee (User.isInterviewer —
@@ -183,6 +201,21 @@ export default function DashboardLayout({
       router.replace('/my-profile');
     }
   }, [user?.role, pathname, searchParams, router, isLoading]);
+
+  // ─── BGV view-only guard (2026-12) ───
+  // An employee whose background verification is still in process may open
+  // ONLY the Leave and Attendance modules; every other route redirects to
+  // Leave. Full access unlocks automatically once BGV is approved & passed.
+  useEffect(() => {
+    if (isLoading || !user?.role || !pathname) return;
+    if (user?.employee?.bgvAccessRestricted !== true) return;
+    const allowed =
+      pathname === '/leave' || pathname.startsWith('/leave/') ||
+      pathname === '/attendance' || pathname.startsWith('/attendance/');
+    if (!allowed) {
+      router.replace('/leave');
+    }
+  }, [user, pathname, router, isLoading]);
 
   // ─── Req-5: direct-URL guard for Recruitment tabs ───
   // Hiding a sidebar link is not sufficient: entering a restricted tab URL

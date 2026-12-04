@@ -886,6 +886,12 @@ export async function PATCH(request: Request) {
             try { return new Date(v as string).toISOString().slice(0, 10); } catch { return ''; }
           };
 
+          // 2026-12: BANK SELF-FILL — bank details are no longer collected in
+          // the candidate portal, so new hires' bank fields are EMPTY. An
+          // employee may fill an empty bank field directly here; values
+          // already on file stay HR-managed (Update Requests workflow).
+          const BANK_SELF_FILL_COLS = new Set(['bankName', 'bankAccountNo', 'bankIfscCode']);
+
           for (const [col, value] of stringFields) {
             if (value === undefined) continue;
             const before = norm((current as Record<string, unknown> | null)?.[col]);
@@ -893,6 +899,23 @@ export async function PATCH(request: Request) {
             if (before === after) continue;
             const meta = FIELD_SENSITIVITY[col];
             if (!meta || meta.sensitivity === 'restricted') { skippedFields.push(meta?.label || col); continue; }
+            if (BANK_SELF_FILL_COLS.has(col) && before === '') {
+              // Empty → filled by the employee themselves: direct write + audit.
+              try {
+                await empDb.$executeRawUnsafe(
+                  `UPDATE "Employee" SET "${col}" = $1, "updatedAt" = NOW() WHERE "id" = $2`,
+                  after, empId,
+                );
+                appliedFields.push(meta.label);
+                try {
+                  await empDb.auditLog.create({ data: { userId, action: 'EMPLOYEE_SELF_FILL_BANK', module: 'employees', details: `Self-filled ${col} (was empty)` } }).catch(() => null);
+                } catch { /* audit best-effort */ }
+              } catch (e) {
+                console.error(`[Profile PATCH] bank self-fill failed (${col}):`, e);
+                errors.push(`Could not save ${meta.label}`);
+              }
+              continue;
+            }
             // Task 137 — names are identity fields: an employee cannot change
             // them from self-service, even if a tenant's field-rules still
             // mark them 'high' (the UI locks the input; this is the guard).

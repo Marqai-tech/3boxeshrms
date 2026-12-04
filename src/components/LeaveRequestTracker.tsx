@@ -99,10 +99,13 @@ export default function LeaveRequestTracker({
   leaveRequests,
   employee,
   onCancelled,
+  viewOnly,
 }: {
   leaveRequests: LeaveRequest[];
   employee: EmployeeProfile | null;
   onCancelled?: () => void;
+  /** BGV-pending employees are view-only — hide the Cancel button. */
+  viewOnly?: boolean;
 }) {
   const [approvalSteps, setApprovalSteps] = useState<ApprovalStep[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -286,6 +289,7 @@ export default function LeaveRequestTracker({
             {inProgressLeave.reason ? ` · ${inProgressLeave.reason.slice(0, 60)}${inProgressLeave.reason.length > 60 ? '…' : ''}` : ''}
           </p>
         </div>
+        {!viewOnly && (
         <button
           onClick={handleCancel}
           disabled={cancelling}
@@ -294,6 +298,7 @@ export default function LeaveRequestTracker({
           {cancelling ? <FiLoader className="w-3.5 h-3.5 animate-spin" /> : <FiX className="w-3.5 h-3.5" />}
           Cancel request
         </button>
+        )}
       </div>
 
       {/* 5-step progress bar */}

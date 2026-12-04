@@ -167,6 +167,10 @@ function LeavePageContent() {
   const { user } = useAuthStore();
   const isAdmin = ['super_admin', 'tenant_admin', 'admin', 'hr_admin'].includes(user?.role || '');
   const isManager = user?.role === 'manager' || isAdmin;
+  // ─── BGV view-only restriction (2026-12) ───
+  // Employees whose background verification is still in process can VIEW
+  // Leave & Attendance only — no applying, cancelling or editing.
+  const bgvViewOnly = user?.employee?.bgvAccessRestricted === true;
   const actionParam = searchParams.get('action');
   const scopeQuery = useCompanyContextStore(s => s.scopeQuery);
   const selectedTenantId = useCompanyContextStore(s => s.selectedTenantId);
@@ -416,7 +420,7 @@ function LeavePageContent() {
   }, [user?.email, scopeQuery, selectedTenantId, selectedCompanyId, isAdmin, isManager]);
 
   useEffect(() => { queueMicrotask(() => fetchData()); }, [fetchData]);
-  useEffect(() => { if (actionParam === 'apply') router.push('/leave/apply'); }, [actionParam, router]);
+  useEffect(() => { if (actionParam === 'apply' && !bgvViewOnly) router.push('/leave/apply'); }, [actionParam, router, bgvViewOnly]);
 
   const blocked = isActiveProbation(employee);
   const order = ['casual leave', 'sick leave', 'earned leave', 'compensatory off', 'comp off', 'maternity leave', 'paternity leave', 'personal leave', 'loss of pay'];
@@ -486,6 +490,12 @@ function LeavePageContent() {
 
   return (
     <div className="space-y-6">
+      {bgvViewOnly && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-5 py-4">
+          <h2 className="font-bold text-amber-800">BGV In Progress — View-Only Access</h2>
+          <p className="mt-1 text-sm text-amber-700">Your background verification is still in process. You can view your leave records, balances and attendance, but editing is disabled. Full employee access is enabled automatically once your BGV is approved and passed.</p>
+        </div>
+      )}
       {/* Page header — portal replica */}
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div className="min-w-0">
@@ -534,12 +544,14 @@ function LeavePageContent() {
               <FiUsers className="w-4 h-4" /> Team Leave
             </button>
           )}
+          {!bgvViewOnly && (
           <button
             onClick={() => router.push(isAdmin ? '/leave/apply-by-hr' : '/leave/apply')}
             className="inline-flex items-center gap-1.5 h-[38px] px-4 rounded-[9px] bg-blue-600 hover:bg-blue-700 text-white text-[13.5px] font-semibold shadow-sm shadow-blue-600/30"
           >
             <FiPlus className="w-4 h-4" /> {isAdmin ? 'Apply on behalf' : 'Apply leave'}
           </button>
+          )}
         </div>
       </div>
 
@@ -581,6 +593,7 @@ function LeavePageContent() {
           onApply={(code) => router.push(`/leave/apply${code ? `?type=${code}` : ''}`)}
           onCancelled={fetchData}
           scopeQuery={scopeQuery()}
+          viewOnly={bgvViewOnly}
         />
       )}
 
@@ -621,7 +634,7 @@ function LeavePageContent() {
    EMPLOYEE VIEW — 5 balance cards + tracker + table + side panel
    ════════════════════════════════════════════════════════════════════ */
 function EmployeeView({
-  loading, leaveRequests, cardBalances, leaveTypes, employee, holidays, blocked, pendingDaysFor, onApply, onCancelled, scopeQuery,
+  loading, leaveRequests, cardBalances, leaveTypes, employee, holidays, blocked, pendingDaysFor, onApply, onCancelled, scopeQuery, viewOnly,
 }: {
   loading: boolean;
   leaveRequests: LeaveRequest[];
@@ -634,6 +647,7 @@ function EmployeeView({
   onApply: (code?: string) => void;
   onCancelled: () => void;
   scopeQuery: string;
+  viewOnly?: boolean;
 }) {
   return (
     <>
@@ -645,6 +659,7 @@ function EmployeeView({
             leaveRequests={leaveRequests}
             employee={employee ? { id: employee.id, reportingManager: employee.reportingManager || null } : null}
             onCancelled={onCancelled}
+            viewOnly={viewOnly}
           />
           <LeaveStatusTable
             requests={leaveRequests}
@@ -652,6 +667,7 @@ function EmployeeView({
             holidays={holidays}
             onApply={onApply}
             onCancelled={onCancelled}
+            viewOnly={viewOnly}
           />
         </div>
 
@@ -719,9 +735,9 @@ function BalanceCardSkeleton() {
 
 /* ── Leave Status Table with filter pills ── */
 function LeaveStatusTable({
-  requests, loading, holidays, onApply, onCancelled,
+  requests, loading, holidays, onApply, onCancelled, viewOnly,
 }: {
-  requests: LeaveRequest[]; loading: boolean; holidays: Holiday[]; onApply: (code?: string) => void; onCancelled: () => void;
+  requests: LeaveRequest[]; loading: boolean; holidays: Holiday[]; onApply: (code?: string) => void; onCancelled: () => void; viewOnly?: boolean;
 }) {
   const [filterStatus, setFilterStatus] = useState<'all' | 'pending' | 'approved' | 'partially_approved' | 'rejected' | 'cancelled' | 'on_hold' | 'cancel_requested'>('all');
   const [cancellingId, setCancellingId] = useState<string | null>(null);
@@ -952,7 +968,7 @@ function LeaveStatusTable({
                           >
                             <FiEye className="w-3.5 h-3.5 text-slate-400" /> View details
                           </button>
-                          {isPending && (
+                          {isPending && !viewOnly && (
                             <button
                               onClick={() => { setMenuOpenFor(null); handleCancel(lr.id); }}
                               disabled={cancellingId === lr.id}
@@ -965,7 +981,7 @@ function LeaveStatusTable({
                             const todayStr = new Date().toISOString().split('T')[0];
                             const end = new Date(lr.endDate).toISOString().split('T')[0];
                             return end >= todayStr;
-                          })() && (
+                          })() && !viewOnly && (
                             <button
                               onClick={() => { setMenuOpenFor(null); setCancelDaysFor(lr); }}
                               className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-violet-600 hover:bg-violet-50"
@@ -973,7 +989,7 @@ function LeaveStatusTable({
                               <FiCalendar className="w-3.5 h-3.5" /> Cancel specific days
                             </button>
                           )}
-                          {lr.status === 'approved' && (
+                          {lr.status === 'approved' && !viewOnly && (
                             <button
                               onClick={() => { setMenuOpenFor(null); setCancelReqFor(lr); }}
                               className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-orange-600 hover:bg-orange-50"
@@ -985,7 +1001,7 @@ function LeaveStatusTable({
                             const todayStr = new Date().toISOString().split('T')[0];
                             const end = new Date(lr.endDate).toISOString().split('T')[0];
                             return end >= todayStr;
-                          })() && (
+                          })() && !viewOnly && (
                             <button
                               onClick={() => { setMenuOpenFor(null); setCancelDaysFor(lr); }}
                               className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-violet-600 hover:bg-violet-50"
@@ -993,7 +1009,7 @@ function LeaveStatusTable({
                               <FiCalendar className="w-3.5 h-3.5" /> Cancel specific days
                             </button>
                           )}
-                          {isOnHold && (
+                          {isOnHold && !viewOnly && (
                             <>
                               <button
                                 onClick={() => { setMenuOpenFor(null); handleWithdraw(lr.id); }}
@@ -1021,7 +1037,7 @@ function LeaveStatusTable({
                               )}
                             </>
                           )}
-                          {lr.status === 'rejected' && (
+                          {lr.status === 'rejected' && !viewOnly && (
                             <button
                               onClick={() => { setMenuOpenFor(null); onApply(lr.leaveType?.code); }}
                               className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-blue-600 hover:bg-blue-50"

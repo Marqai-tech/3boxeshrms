@@ -55,6 +55,8 @@ export default function RegularizePage() {
   const scopeQuery = useCompanyContextStore(s => s.scopeQuery);
   const selectedTenantId = useCompanyContextStore(s => s.selectedTenantId);
   const isAdmin = ['super_admin', 'tenant_admin', 'ceo', 'admin'].includes(user?.role || '');
+  // BGV view-only restriction (2026-12): no regularization while BGV is in process
+  const bgvViewOnly = user?.employee?.bgvAccessRestricted === true;
 
   const [items, setItems] = useState<Regularization[]>([]);
   const [loading, setLoading] = useState(true);
@@ -192,6 +194,12 @@ export default function RegularizePage() {
 
   return (
     <div className="space-y-6">
+      {bgvViewOnly && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-5 py-4">
+          <h2 className="font-bold text-amber-800">BGV In Progress — View-Only Access</h2>
+          <p className="mt-1 text-sm text-amber-700">Your background verification is still in process. You can view your attendance but cannot submit regularization requests. Full access is enabled automatically once your BGV is approved and passed.</p>
+        </div>
+      )}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
@@ -201,8 +209,8 @@ export default function RegularizePage() {
           <p className="text-sm text-slate-500 mt-1">Submit missed-punch requests · AI-assisted · manager approval</p>
         </div>
         <button
-          onClick={() => (windowClosedForMe ? toast.error('The regularization window is currently closed. You will be notified when HR releases it.') : setShowForm(!showForm))}
-          disabled={windowClosedForMe}
+          onClick={() => (windowClosedForMe || bgvViewOnly ? (bgvViewOnly ? toast.error('View-only access — regularization is disabled until your BGV is approved.') : toast.error('The regularization window is currently closed. You will be notified when HR releases it.')) : setShowForm(!showForm))}
+          disabled={windowClosedForMe || bgvViewOnly}
           className={`3boxes-btn-primary flex items-center gap-2 ${windowClosedForMe ? 'opacity-50 cursor-not-allowed' : ''}`}
           title={windowClosedForMe ? 'Regularization window is closed' : undefined}
         >
@@ -297,7 +305,7 @@ export default function RegularizePage() {
           <ApproverChainPreview module="regularize" compact />
           <div className="flex justify-end gap-2 mt-4">
             <button onClick={() => setShowForm(false)} className="3boxes-btn-secondary">Cancel</button>
-            <button onClick={handleSubmit} disabled={submitting} className="3boxes-btn-primary flex items-center gap-2">
+            <button onClick={handleSubmit} disabled={submitting || bgvViewOnly} className="3boxes-btn-primary flex items-center gap-2">
               {submitting ? <FiRefreshCw className="w-4 h-4 animate-spin" /> : <FiPlus className="w-4 h-4" />}
               Submit Request
             </button>

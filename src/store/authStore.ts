@@ -84,6 +84,11 @@ interface EmployeeInfo {
   companyLogo?: string | null;
   companyName?: string | null;
   avatar?: string | null;
+  // BGV-based access restriction (populated by /api/auth/me): employees whose
+  // background verification is still in process get view-only Leave &
+  // Attendance ONLY until BGV is approved and passed.
+  bgvStatus?: string | null;
+  bgvAccessRestricted?: boolean;
 }
 
 interface UserInfo {
