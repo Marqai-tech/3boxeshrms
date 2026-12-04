@@ -2599,38 +2599,30 @@ function HRView({ loading, leaveRequests, leaveTypes, onLeaveTodayCount }: { loa
 
   // ─── Module Set-up checklist (corrected sequence) ───
   // Status is computed from actual backend configuration data.
+  // Detail text removed per user request — only step titles are shown.
   const setupItems = [
     {
       step: '1. Leave Types Creation',
-      detail: `${leaveTypes.length} leave type(s) configured`,
       state: leaveTypes.length > 0 ? 'done' as const : 'todo' as const,
       screen: '/leave/setup',
     },
     {
       step: '2. Leave Policy Creation',
-      detail: `${configStatus.policiesCount} active leave polic${configStatus.policiesCount === 1 ? 'y' : 'ies'}`,
       state: configStatus.policiesCount > 0 ? 'done' as const : 'todo' as const,
       screen: '/leave/setup',
     },
     {
       step: '3. Leave Rules Configuration',
-      detail: `${configStatus.rulesCount} active rule(s) · ${configStatus.mappingsCount} type-policy mapping(s)`,
       state: configStatus.rulesCount > 0 ? 'done' as const : configStatus.policiesCount > 0 ? 'warn' as const : 'todo' as const,
       screen: '/leave/setup',
     },
     {
       step: '4. Employee Policy Assignment',
-      detail: `${configStatus.employeesWithPolicy} employee(s) with assigned policy · via Bulk Policy Mapping or individual profile`,
       state: configStatus.employeesWithPolicy > 0 ? 'done' as const : configStatus.rulesCount > 0 ? 'warn' as const : 'todo' as const,
       screen: '/leave/bulk-policy-mapping',
     },
-    // Bug 2 fix: "Upload Opening Balance" step REMOVED — the page it
-    // navigates to (/leave/adjustments) no longer exists in the current UI.
-    // Bug 3/4 fix: "Verify Sample Employee" renumbered to step 5, shows the
-    // REAL leave request count, and navigates to /leave?view=self.
     {
       step: '5. Verify Sample Employee',
-      detail: `${configStatus.leaveRequestsCount} leave request(s) on record — test end-to-end flow`,
       state: configStatus.leaveRequestsCount > 0 ? 'done' as const : configStatus.employeesWithPolicy > 0 ? 'warn' as const : 'todo' as const,
       screen: '/leave?view=self',
     },
@@ -2743,7 +2735,6 @@ function HRView({ loading, leaveRequests, leaveTypes, onLeaveTodayCount }: { loa
                         <span className={`w-6 h-6 flex-none rounded-full inline-grid place-content-center ${toneClasses.bg}`}>{toneClasses.icon}</span>
                         <div className="flex-1 min-w-0">
                           <p className="text-[13px] font-semibold text-slate-800">{s.step}</p>
-                          <p className="text-[11.5px] text-slate-500">{s.detail}</p>
                         </div>
                         <FiChevronRight className="w-4 h-4 text-slate-300 flex-none mt-1" />
                       </button>
