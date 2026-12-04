@@ -154,7 +154,7 @@ export function ProxyManagementTab({ employees, leaveTypes, registerRefresh, onL
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
               <div>
                 <h2 className="text-xl font-semibold text-slate-900">Proxy Delegations</h2>
-                <p className="text-sm text-slate-500 mt-0.5">Delegate approval authority when the original approver is unavailable or misses SLA.</p>
+                <p className="text-sm text-slate-500 mt-0.5">Delegate approval authority when the original approver is unavailable or misses the escalation matrix.</p>
               </div>
               <button onClick={() => { setEditingProxy(null); setShowProxyModal(true); }} className="h-9 px-4 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 flex items-center gap-1.5">
                 <FiPlus className="w-4 h-4" /> Assign Proxy
@@ -200,7 +200,7 @@ export function ProxyManagementTab({ employees, leaveTypes, registerRefresh, onL
                       // BUG_006: Build scope text from leave types, max days, activation condition
                       const ltNames = (p.leaveTypeNames || []).length > 0 ? p.leaveTypeNames.join(', ') : 'All types';
                       const maxDays = p.maxLeaveDays > 0 ? `up to ${p.maxLeaveDays} days` : 'unlimited';
-                      const condLabel = p.activationCondition === 'on_leave' ? 'when on leave' : p.activationCondition === 'always' ? 'always' : `after ${p.slaHours || 24}h SLA`;
+                      const condLabel = p.activationCondition === 'on_leave' ? 'when on leave' : p.activationCondition === 'always' ? 'always' : `after ${p.slaHours || 24}h escalation matrix`;
                       const scopeText = `${ltNames} · ${maxDays} · ${condLabel}`;
                       // BUG_007: Avatar initials
                       const initials = (name: string) => (name || '?').split(' ').map((p: string) => p[0]).filter(Boolean).slice(0, 2).join('').toUpperCase();
@@ -274,13 +274,13 @@ export function ProxyManagementTab({ employees, leaveTypes, registerRefresh, onL
                 {/* BUG_003: Show actual overdue count from leave requests */}
                 <span className="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-red-100 text-red-700">{overdueRequests.length} overdue</span>
               </div>
-              <p className="text-[11.5px] text-slate-500 mt-1">Requests stuck with an approver past SLA. Route them to the configured proxy, or pick another one.</p>
+              <p className="text-[11.5px] text-slate-500 mt-1">Requests stuck with an approver past the escalation matrix. Route them to the configured proxy, or pick another one.</p>
             </div>
             <div className="p-4 space-y-3">
               {overdueRequests.length === 0 ? (
                 <div className="text-center py-8 text-slate-400">
                   <FiCheckCircle className="w-10 h-10 mx-auto mb-2 text-slate-300" />
-                  <p className="text-xs">No overdue requests. All approvals are within SLA.</p>
+                  <p className="text-xs">No overdue requests. All approvals are within the escalation matrix.</p>
                 </div>
               ) : (
                 /* BUG_003: Show leave request details (employee, leave type, days, waiting time) */
@@ -481,7 +481,7 @@ function ProxyForm({ editing, employees, leaveTypes, onSave, onClose, saving }: 
       <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
         <div>
           <h3 className="text-lg font-bold text-slate-900">{editing ? 'Edit Proxy Approver' : 'Assign Proxy Approver'}</h3>
-          <p className="text-sm text-slate-500 mt-0.5">Delegate approval authority when the original approver is unavailable or misses SLA.</p>
+          <p className="text-sm text-slate-500 mt-0.5">Delegate approval authority when the original approver is unavailable or misses the escalation matrix.</p>
         </div>
         <button onClick={onClose} className="h-9 px-4 rounded-lg border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50 flex items-center gap-1.5">
           <FiX className="w-4 h-4" /> Close
@@ -608,12 +608,12 @@ function ProxyForm({ editing, employees, leaveTypes, onSave, onClose, saving }: 
               {/* BUG_005: Three activation options with clear labels */}
               <option value="on_leave">When approver is on leave</option>
               <option value="always">Always during this period</option>
-              <option value="sla_timeout">After SLA of N hours</option>
+              <option value="sla_timeout">After escalation matrix of N hours</option>
             </select>
           </div>
           {form.activationCondition === 'sla_timeout' && (
             <div>
-              <label className="block text-[12.5px] font-semibold text-slate-700 mb-1.5">SLA Hours (auto-escalate after)</label>
+              <label className="block text-[12.5px] font-semibold text-slate-700 mb-1.5">Escalation Hours (auto-escalate after)</label>
               <input type="number" min={1} value={form.slaHours} onChange={e => set('slaHours', parseInt(e.target.value) || 24)} className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm" />
             </div>
           )}

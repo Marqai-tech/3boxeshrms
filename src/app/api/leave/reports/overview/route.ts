@@ -31,19 +31,31 @@ export async function GET(req: NextRequest) {
     if (departmentId) empFilter.departmentId = departmentId;
     if (branchId) empFilter.branchId = branchId;
 
-    // Fetch all leave requests for the year
+    // Fetch all leave requests that OVERLAP the year (not just those fully
+    // contained within it). A leave starting in Nov 2025 and ending in Jan
+    // 2026 should appear in the 2026 chart for its January portion.
+    // BUG FIX (2026-12-03): previously used startDate >= yearStart AND
+    // endDate <= yearEnd, which excluded any leave crossing the year
+    // boundary. Now uses overlap: startDate <= yearEnd AND endDate >= yearStart.
     const leaveRequests = await db.leaveRequest.findMany({
-      where: { startDate: { gte: yearStart }, endDate: { lte: yearEnd }, employee: empFilter },
-      select: { id: true, employeeId: true, leaveTypeId: true, startDate: true, endDate: true, halfDay: true, status: true, reason: true,
+      where: {
+        startDate: { lte: yearEnd },
+        endDate: { gte: yearStart },
+        employee: empFilter,
+      },
+      select: { id: true, employeeId: true, leaveTypeId: true, startDate: true, endDate: true, halfDay: true, status: true, reason: true, chargeableDays: true,
         employee: { select: { firstName: true, lastName: true, employeeId: true, department: { select: { name: true } }, branch: { select: { name: true } } } },
         leaveType: { select: { name: true, code: true, isPaid: true } },
       },
       orderBy: { startDate: 'desc' },
     }).catch(() => []);
 
-    // Helper: number of leave days for a single request (1 day min, half-day aware)
+    // Helper: number of leave days for a single request.
+    // Uses chargeableDays (working-day count, holiday-aware) when available,
+    // falling back to calendar-day computation.
     const daysOf = (l: any): number => {
       if (!l) return 0;
+      if (l.chargeableDays != null && !isNaN(Number(l.chargeableDays))) return Number(l.chargeableDays);
       if (l.halfDay) return 0.5;
       const s = new Date(l.startDate);
       const e = new Date(l.endDate);
@@ -95,11 +107,11 @@ export async function GET(req: NextRequest) {
       monthlyTrend[MONTH_SHORT[mIdx]] = (monthlyTrend[MONTH_SHORT[mIdx]] || 0) + daysOf(l);
     }
 
-    // Top takers
+    // Top takers — uses the shared daysOf helper (chargeableDays when available)
     const byEmp: Record<string, { name: string; days: number; dept: string }> = {};
     for (const l of approved) {
       const name = `${l.employee?.firstName || ''} ${l.employee?.lastName || ''}`.trim();
-      const days = l.halfDay ? 0.5 : Math.ceil((new Date(l.endDate).getTime() - new Date(l.startDate).getTime()) / 86400000) + 1;
+      const days = daysOf(l);
       if (!byEmp[name]) byEmp[name] = { name, days: 0, dept: l.employee?.department?.name || '—' };
       byEmp[name].days += days;
     }
@@ -131,7 +143,7 @@ export async function GET(req: NextRequest) {
         leaveType: l.leaveType?.name || '—',
         startDate: l.startDate,
         endDate: l.endDate,
-        days: l.halfDay ? 0.5 : Math.ceil((new Date(l.endDate).getTime() - new Date(l.startDate).getTime()) / 86400000) + 1,
+        days: daysOf(l),
         status: l.status,
         department: l.employee?.department?.name || '—',
       })),

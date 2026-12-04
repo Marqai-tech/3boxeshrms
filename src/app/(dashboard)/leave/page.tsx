@@ -218,7 +218,7 @@ function LeavePageContent() {
 
   // The Team tab is visible to managers/admins OR active proxies.
   // When proxyStatus.isActive is false (delegation disabled / expired /
-  // approver not on leave / SLA not exceeded), the proxy person does NOT
+  // approver not on leave / escalation matrix not exceeded), the proxy person does NOT
   // see the Team tab. Managers always see it (for their own team).
   const canSeeTeamTab = isManager || proxyStatus.isActive;
 

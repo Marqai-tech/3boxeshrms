@@ -35,7 +35,7 @@ export interface WorkflowConfig {
   skipDuplicateApprovers: boolean;
   rejectRequiresReason: boolean;
   notifyEmployeeEachStep: boolean;
-  autoApproveOnTimeout: boolean; // auto-approve if SLA exceeded
+  autoApproveOnTimeout: boolean; // auto-approve if escalation matrix exceeded
   timeoutAutoApproveHours: number; // hours before auto-approve kicks in
   // ─── Interconnected workflow toggles (QA spec Sections 5 & 7) ───
   // These map to the existing backend flags in lib/leave-workflow.ts:

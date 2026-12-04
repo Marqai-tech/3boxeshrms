@@ -329,7 +329,7 @@ export function WorkflowTab({ employees, leaveTypes, registerRefresh, onLoadingC
                 return (
                   <div key={idx} className="flex items-center gap-3 bg-slate-50 rounded-lg p-3">
                     <div className="w-8 h-8 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center text-sm font-bold flex-shrink-0">{tier.tier}</div>
-                    {/* Role dropdown + employee picker based on selected role (SLA removed per user request) */}
+                    {/* Role dropdown + employee picker based on selected role (escalation matrix removed per user request) */}
                     <div className="flex-1 grid grid-cols-2 gap-2">
                       <div>
                         <label className="block text-[10px] font-bold uppercase text-slate-400 mb-0.5">Role</label>
@@ -398,7 +398,7 @@ export function WorkflowTab({ employees, leaveTypes, registerRefresh, onLoadingC
               {[
                 { key: 'requireAllTiers', label: 'Require all tiers to approve', desc: 'Every tier must approve before the leave is finalized' },
                 { key: 'autoApproveShortLeave', label: 'Auto-approve short leave', desc: `Leaves ≤ ${editConfig.shortLeaveMaxDays} day(s) skip the approval chain` },
-                { key: 'autoApproveOnTimeout', label: 'Auto-approve on SLA timeout', desc: `If an approver doesn't act within ${editConfig.timeoutAutoApproveHours}h, the request auto-approves and moves to the next tier` },
+                { key: 'autoApproveOnTimeout', label: 'Auto-approve on escalation matrix timeout', desc: `If an approver doesn't act within ${editConfig.timeoutAutoApproveHours}h, the request auto-approves and moves to the next tier` },
                 { key: 'skipDuplicateApprovers', label: 'Skip duplicate approvers', desc: 'If the same person appears in multiple tiers, approve only once' },
                 { key: 'rejectRequiresReason', label: 'Reject requires reason', desc: 'Approvers must enter a reason when rejecting' },
                 { key: 'notifyEmployeeEachStep', label: 'Notify employee at each step', desc: 'Send notification to the employee after each tier action' },

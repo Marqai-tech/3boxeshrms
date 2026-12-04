@@ -167,7 +167,7 @@ export default function ApprovalWorkflowsPage() {
             Proxy Management
             {/* Hover tooltip */}
             <div className="absolute bottom-full right-0 mb-2 px-3 py-2 bg-slate-800 text-white text-xs rounded-lg whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none shadow-lg z-50">
-              Manage proxy approvers — delegate leave approval authority during absences, set activation dates, SLA limits, and scope
+              Manage proxy approvers — delegate leave approval authority during absences, set activation dates, escalation matrix limits, and scope
               <div className="absolute top-full right-4 w-2 h-2 bg-slate-800 rotate-45 -mt-1" />
             </div>
           </button>
