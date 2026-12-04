@@ -278,9 +278,9 @@ export default function RecruitmentInterviewWorkflowSettings() {
         </div>
       </div>
 
-      <div className="thb-card p-6 bg-blue-50 border-blue-200">
+      <div className="thb-card p-6 bg-green-50 border-green-200">
         <div className="flex items-start gap-2">
-          <FiInfo className="w-5 h-5 text-blue-500 mt-0.5 flex-shrink-0" />
+          <FiInfo className="w-5 h-5 text-green-500 mt-0.5 flex-shrink-0" />
           <p className="text-xs text-thb-text-secondary">
             These settings are tenant-specific and apply to all interviews scheduled within your organization.
             Changes take effect immediately for new interviews. Existing interviews retain their original configuration.

@@ -137,7 +137,7 @@ const STEPS = [
 
 const DOC_STATUS: Record<string, { label: string; color: string }> = {
   pending: { label: 'Not Uploaded', color: 'text-slate-600 bg-slate-50 border-slate-200' },
-  submitted: { label: 'Submitted — Awaiting HR', color: 'text-blue-600 bg-blue-50 border-blue-200' },
+  submitted: { label: 'Submitted — Awaiting HR', color: 'text-green-600 bg-green-50 border-green-200' },
   approved: { label: 'Approved', color: 'text-emerald-600 bg-emerald-50 border-emerald-200' },
   rejected: { label: 'Rejected — Re-upload Required', color: 'text-red-600 bg-red-50 border-red-200' },
   resubmission_requested: { label: 'Correction Requested', color: 'text-amber-600 bg-amber-50 border-amber-200' },
@@ -655,7 +655,7 @@ export default function CandidatePreboardingWizardPage() {
                     ) : isCurrent ? (
                       <span className="text-[11px] px-3 py-1.5 rounded-full bg-emerald-600 text-white font-semibold shrink-0">Start</span>
                     ) : st === 'in_progress' ? (
-                      <span className="text-[11px] px-2.5 py-1 rounded-full bg-blue-100 text-blue-700 font-semibold shrink-0">In progress</span>
+                      <span className="text-[11px] px-2.5 py-1 rounded-full bg-green-100 text-green-700 font-semibold shrink-0">In progress</span>
                     ) : (
                       <span className="text-[11px] px-2.5 py-1 rounded-full bg-slate-100 text-slate-500 font-medium shrink-0">Not started</span>
                     )}
@@ -697,7 +697,7 @@ export default function CandidatePreboardingWizardPage() {
                     <span className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-semibold border-2 ${
                       done ? 'bg-emerald-500 border-emerald-500 text-white'
                         : st === 'rejected' ? 'bg-red-500 border-red-500 text-white'
-                        : st === 'in_progress' ? 'bg-blue-500 border-blue-500 text-white'
+                        : st === 'in_progress' ? 'bg-green-500 border-green-500 text-white'
                         : isActive ? 'border-emerald-500 text-emerald-600 bg-white' : 'border-slate-300 text-slate-400 bg-white'}`}>
                       {done ? <FiCheck className="h-4 w-4" /> : st === 'rejected' ? '!' : i + 1}
                     </span>
@@ -803,7 +803,7 @@ function InfoTile({ icon, label, value, accent }: { icon: React.ReactNode; label
 function StepStatusChip({ status }: { status: StepStatus }) {
   const map: Record<StepStatus, { label: string; cls: string }> = {
     not_started: { label: 'Not Started', cls: 'text-slate-500 bg-slate-50 border-slate-200' },
-    in_progress: { label: 'In Progress', cls: 'text-blue-600 bg-blue-50 border-blue-200' },
+    in_progress: { label: 'In Progress', cls: 'text-green-600 bg-green-50 border-green-200' },
     submitted: { label: 'Submitted', cls: 'text-emerald-600 bg-emerald-50 border-emerald-200' },
     approved: { label: 'Approved', cls: 'text-emerald-700 bg-emerald-100 border-emerald-300' },
     rejected: { label: 'Correction Required', cls: 'text-red-600 bg-red-50 border-red-200' },
@@ -871,9 +871,9 @@ function WelcomeStep({ data, onNext }: { data: WizardData; onNext: () => void })
         <div className="border border-slate-200 rounded-lg p-3"><div className="text-xs text-slate-500 flex items-center gap-1"><FiCalendar className="h-3.5 w-3.5" /> Joining Date</div><div className="font-medium text-slate-800 mt-0.5">{data.joiningDate ? new Date(data.joiningDate).toLocaleDateString('en-IN') : '—'}</div></div>
         <div className="border border-slate-200 rounded-lg p-3"><div className="text-xs text-slate-500 flex items-center gap-1"><FiMapPin className="h-3.5 w-3.5" /> Work Location</div><div className="font-medium text-slate-800 mt-0.5">{data.workLocation || '—'}</div></div>
       </div>
-      <div className="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800">
+      <div className="rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-green-800">
         <strong>Important Information</strong>
-        <ul className="list-disc ml-5 mt-2 space-y-1 text-blue-700">
+        <ul className="list-disc ml-5 mt-2 space-y-1 text-green-700">
           <li>Complete all steps before your joining date.</li>
           <li>Upload clear and valid documents (PDF, JPG or PNG, max 10MB).</li>
           <li>Contact HR in case of any issues — use the Help button above.</li>
@@ -1155,7 +1155,7 @@ function DocumentsStep({ docs, uploadingDocId, savingDocId, nowMs, onUpload, onS
         return (
           <div key={doc.id} className={`p-3 rounded-lg border ${doc.status === 'rejected' || doc.status === 'resubmission_requested' ? 'border-amber-300 bg-amber-50/40 border-l-4 border-l-amber-400' : 'border-slate-200'}`}>
             <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-              <div className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${doc.status === 'approved' ? 'bg-emerald-100 text-emerald-600' : doc.status === 'rejected' || doc.status === 'resubmission_requested' ? 'bg-red-100 text-red-600' : doc.status === 'submitted' ? 'bg-blue-100 text-blue-600' : 'bg-slate-100 text-slate-500'}`}>
+              <div className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${doc.status === 'approved' ? 'bg-emerald-100 text-emerald-600' : doc.status === 'rejected' || doc.status === 'resubmission_requested' ? 'bg-red-100 text-red-600' : doc.status === 'submitted' ? 'bg-green-100 text-green-600' : 'bg-slate-100 text-slate-500'}`}>
                 <FiFileText className="h-5 w-5" />
               </div>
               <div className="flex-1 min-w-0">

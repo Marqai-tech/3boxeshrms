@@ -47,7 +47,7 @@ const BOARD_COLORS: Record<string, string> = {
   glassdoor: '#0caa41',
   stepstone: '#7a1fa2',
   naukri: '#ff7555',
-  internal_careers: '#2563eb',
+  internal_careers: '#16a34a',
 };
 
 interface BoardPosting {
@@ -215,8 +215,8 @@ export default function JobBoardsAdminPage() {
           <Link href="/recruitment?tab=jobs" className="inline-flex items-center gap-2 text-sm font-semibold text-emerald-700 hover:text-emerald-800 mb-2">
             <FiArrowLeft className="w-4 h-4" /> Back to Job Postings
           </Link>
-          <h1 className="text-3xl font-bold tracking-tight text-thb-text-primary flex items-center gap-2">
-            <FiExternalLink className="w-6 h-6 text-blue-500" />
+          <h1 className="text-2xl font-bold tracking-tight text-thb-text-primary flex items-center gap-2">
+            <FiExternalLink className="w-6 h-6 text-green-500" />
             Job Boards
           </h1>
           <p className="text-thb-text-secondary mt-1">
@@ -227,7 +227,7 @@ export default function JobBoardsAdminPage() {
           <button
             onClick={handleSync}
             disabled={syncing}
-            className="inline-flex items-center gap-2 px-3 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-600 disabled:opacity-50 transition-colors"
+            className="inline-flex items-center gap-2 px-3 py-2 bg-green-600 text-white rounded-lg text-sm font-medium hover:bg-green-600 disabled:opacity-50 transition-colors"
             title="Auto-close board postings for filled jobs (REQ-SRC-03)"
           >
             <FiZap className={`w-4 h-4 ${syncing ? 'animate-pulse' : ''}`} />
@@ -244,15 +244,15 @@ export default function JobBoardsAdminPage() {
       </div>
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <div className="rounded-2xl border border-emerald-100 bg-emerald-50/60 p-4"><p className="text-xs font-bold uppercase tracking-wider text-emerald-700">Connected Channels</p><p className="mt-1 text-3xl font-extrabold text-slate-950">{boardOverview.filter((board) => board.connected).length}</p></div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-4"><p className="text-xs font-bold uppercase tracking-wider text-slate-500">Active Postings</p><p className="mt-1 text-3xl font-extrabold text-slate-950">{stats.posted + stats.pending}</p></div>
-        <div className="rounded-2xl border border-red-100 bg-red-50/60 p-4"><p className="text-xs font-bold uppercase tracking-wider text-red-600">Sync Issues</p><p className="mt-1 text-3xl font-extrabold text-slate-950">{stats.failed}</p></div>
+        <div className="rounded-2xl border border-emerald-100 bg-emerald-50/60 p-4"><p className="text-xs font-bold uppercase tracking-wider text-emerald-700">Connected Channels</p><p className="mt-1 text-2xl font-bold text-slate-950">{boardOverview.filter((board) => board.connected).length}</p></div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-4"><p className="text-xs font-bold uppercase tracking-wider text-slate-500">Active Postings</p><p className="mt-1 text-2xl font-bold text-slate-950">{stats.posted + stats.pending}</p></div>
+        <div className="rounded-2xl border border-red-100 bg-red-50/60 p-4"><p className="text-xs font-bold uppercase tracking-wider text-red-600">Sync Issues</p><p className="mt-1 text-2xl font-bold text-slate-950">{stats.failed}</p></div>
       </div>
 
       <section>
         <div className="mb-3 flex items-center justify-between"><h2 className="text-lg font-bold text-slate-900">Publishing Channels</h2><span className="text-xs text-slate-500">Channels appear after their first posting is configured.</span></div>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
-          {boardOverview.map((board) => <article key={board.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="flex items-start justify-between gap-2"><span className="flex h-10 w-10 items-center justify-center rounded-xl text-sm font-extrabold text-white" style={{ backgroundColor: BOARD_COLORS[board.id] }}>{board.label.slice(0, 2).toUpperCase()}</span><span className={`rounded-full px-2 py-1 text-[10px] font-bold ${board.connected ? board.failed ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>{board.connected ? board.failed ? 'Needs attention' : 'Connected' : 'Not connected'}</span></div><h3 className="mt-3 font-bold text-slate-900">{board.label}</h3><p className="mt-1 text-xs text-slate-500">{board.active} active posting{board.active === 1 ? '' : 's'}</p></article>)}
+          {boardOverview.map((board) => <article key={board.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="flex items-start justify-between gap-2"><span className="flex h-10 w-10 items-center justify-center rounded-xl text-sm font-bold text-white" style={{ backgroundColor: BOARD_COLORS[board.id] }}>{board.label.slice(0, 2).toUpperCase()}</span><span className={`rounded-full px-2 py-1 text-[10px] font-bold ${board.connected ? board.failed ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>{board.connected ? board.failed ? 'Needs attention' : 'Connected' : 'Not connected'}</span></div><h3 className="mt-3 font-bold text-slate-900">{board.label}</h3><p className="mt-1 text-xs text-slate-500">{board.active} active posting{board.active === 1 ? '' : 's'}</p></article>)}
         </div>
       </section>
 
@@ -283,7 +283,7 @@ export default function JobBoardsAdminPage() {
                 placeholder="Search by job title, board, or external ID..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="w-full pl-9 pr-3 py-2 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400"
+                className="w-full pl-9 pr-3 py-2 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-400"
               />
             </div>
           </div>
@@ -291,7 +291,7 @@ export default function JobBoardsAdminPage() {
             <select
               value={filterBoard}
               onChange={(e) => setFilterBoard(e.target.value)}
-              className="px-3 py-2 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+              className="px-3 py-2 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-green-500/20"
             >
               <option value="">All Boards</option>
               {Object.entries(BOARD_LABELS).map(([id, label]) => (
@@ -301,7 +301,7 @@ export default function JobBoardsAdminPage() {
             <select
               value={filterStatus}
               onChange={(e) => setFilterStatus(e.target.value)}
-              className="px-3 py-2 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+              className="px-3 py-2 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-green-500/20"
             >
               <option value="">All Statuses</option>
               <option value="pending">Pending</option>
@@ -316,7 +316,7 @@ export default function JobBoardsAdminPage() {
 
       {/* Bulk action bar */}
       {selectedIds.length > 0 && (
-        <div className="thb-card p-3 flex items-center justify-between bg-blue-50 border-blue-200">
+        <div className="thb-card p-3 flex items-center justify-between bg-green-50 border-green-200">
           <p className="text-sm text-thb-text-primary font-medium">
             {selectedIds.length} selected ({selectedOpenCount} closeable)
           </p>
@@ -389,13 +389,13 @@ export default function JobBoardsAdminPage() {
                   const boardColor = BOARD_COLORS[p.board] || '#94a3b8';
                   const isCloseable = p.status === 'posted' || p.status === 'pending';
                   return (
-                    <tr key={p.id} className={`border-b border-thb-border/50 hover:bg-slate-50/50 ${selected[p.id] ? 'bg-blue-50/40' : ''}`}>
+                    <tr key={p.id} className={`border-b border-thb-border/50 hover:bg-slate-50/50 ${selected[p.id] ? 'bg-green-50/40' : ''}`}>
                       <td className="px-4 py-3">
                         <button
                           onClick={() => setSelected((prev) => ({ ...prev, [p.id]: !prev[p.id] }))}
-                          className="text-thb-text-muted hover:text-blue-500"
+                          className="text-thb-text-muted hover:text-green-500"
                         >
-                          {selected[p.id] ? <FiCheckSquare className="w-4 h-4 text-blue-500" /> : <FiSquare className="w-4 h-4" />}
+                          {selected[p.id] ? <FiCheckSquare className="w-4 h-4 text-green-500" /> : <FiSquare className="w-4 h-4" />}
                         </button>
                       </td>
                       <td className="px-4 py-3">
@@ -403,7 +403,7 @@ export default function JobBoardsAdminPage() {
                           <div>
                             <Link
                               href={`/recruitment/${p.jobPostingId}`}
-                              className="text-sm font-medium text-thb-text-primary hover:text-blue-600"
+                              className="text-sm font-medium text-thb-text-primary hover:text-green-600"
                             >
                               {p.jobPosting.title}
                             </Link>
@@ -412,7 +412,7 @@ export default function JobBoardsAdminPage() {
                             </p>
                           </div>
                         ) : (
-                          <Link href={`/recruitment/${p.jobPostingId}`} className="text-sm text-thb-text-secondary hover:text-blue-600">
+                          <Link href={`/recruitment/${p.jobPostingId}`} className="text-sm text-thb-text-secondary hover:text-green-600">
                             View job {p.jobPostingId.substring(0, 8)}...
                           </Link>
                         )}
@@ -441,7 +441,7 @@ export default function JobBoardsAdminPage() {
                               href={p.externalUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="p-1.5 rounded text-thb-text-muted hover:text-green-500 hover:bg-blue-50 transition-colors"
+                              className="p-1.5 rounded text-thb-text-muted hover:text-green-500 hover:bg-green-50 transition-colors"
                               title="Open external URL"
                             >
                               <FiExternalLink className="w-3.5 h-3.5" />

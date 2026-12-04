@@ -29,15 +29,15 @@ function formatINR(amount: number): string {
 }
 
 const FUNNEL_STAGES = [
-  { key: 'applied', label: 'Applied', color: '#3b82f6' },
+  { key: 'applied', label: 'Applied', color: '#10b981' },
   { key: 'screening', label: 'Screening', color: '#f59e0b' },
   { key: 'interview', label: 'Interview', color: '#f97316' },
-  { key: 'offered', label: 'Offered', color: '#3b82f6' },
+  { key: 'offered', label: 'Offered', color: '#10b981' },
   { key: 'hired', label: 'Hired', color: '#10b981' },
 ];
 
 const SOURCE_COLORS: Record<string, string> = {
-  website: '#3b82f6',
+  website: '#10b981',
   referral: '#10b981',
   linkedin: '#0a66c2',
   indeed: '#2164f3',
@@ -45,7 +45,7 @@ const SOURCE_COLORS: Record<string, string> = {
   stepstone: '#7a1fa2',
   naukri: '#ff7555',
   other: '#94a3b8',
-  internal_careers: '#2563eb',
+  internal_careers: '#16a34a',
 };
 
 interface AnalyticsData {
@@ -138,8 +138,8 @@ export default function RecruitmentAnalyticsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-slate-500"><Link href="/recruitment?tab=jobs" className="hover:text-emerald-700">Recruitment</Link><span>/</span><span>Post Jobs</span><span>/</span><span className="text-emerald-700">Analytics</span></div>
-          <h1 className="text-3xl font-bold tracking-tight text-thb-text-primary flex items-center gap-2">
-            <FiBarChart2 className="w-6 h-6 text-blue-500" />
+          <h1 className="text-2xl font-bold tracking-tight text-thb-text-primary flex items-center gap-2">
+            <FiBarChart2 className="w-6 h-6 text-green-500" />
             Job Posting Analytics
           </h1>
           <p className="text-thb-text-secondary mt-1">
@@ -162,7 +162,7 @@ export default function RecruitmentAnalyticsPage() {
           <button
             onClick={() => fetchData(true)}
             disabled={refreshing}
-            className="inline-flex items-center gap-2 px-3 py-2 bg-blue-500 text-white rounded-lg text-sm font-medium hover:bg-blue-600 disabled:opacity-50 transition-colors"
+            className="inline-flex items-center gap-2 px-3 py-2 bg-green-500 text-white rounded-lg text-sm font-medium hover:bg-green-600 disabled:opacity-50 transition-colors"
           >
             <FiRefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
             {refreshing ? 'Refreshing...' : 'Refresh'}
@@ -208,11 +208,11 @@ export default function RecruitmentAnalyticsPage() {
               accent="bg-green-50"
             />
             <KpiCard
-              icon={<FiTrendingUp className="w-5 h-5 text-blue-600" />}
+              icon={<FiTrendingUp className="w-5 h-5 text-green-600" />}
               label="Offer Acceptance Rate"
               value={`${data.offerAcceptanceRate ?? 0}%`}
               sublabel={`${data.offersAccepted ?? 0} accepted / ${data.offersRejected ?? 0} rejected`}
-              accent="bg-blue-50"
+              accent="bg-green-50"
             />
             <KpiCard
               icon={<FiBriefcase className="w-5 h-5 text-amber-600" />}
@@ -282,7 +282,7 @@ export default function RecruitmentAnalyticsPage() {
             {/* Source breakdown */}
             <div className="thb-card p-5">
               <h2 className="text-base font-semibold text-thb-text-primary mb-4 flex items-center gap-2">
-                <FiUsers className="w-4 h-4 text-blue-500" /> Application Sources
+                <FiUsers className="w-4 h-4 text-green-500" /> Application Sources
               </h2>
               {sourceData.length > 0 ? (
                 <>
@@ -377,11 +377,11 @@ export default function RecruitmentAnalyticsPage() {
             <div className="thb-card p-5 lg:col-span-2">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-base font-semibold text-thb-text-primary flex items-center gap-2">
-                  <FiTrendingUp className="w-4 h-4 text-blue-500" /> 6-Month Trend
+                  <FiTrendingUp className="w-4 h-4 text-green-500" /> 6-Month Trend
                 </h2>
                 <div className="flex items-center gap-4 text-xs">
                   <span className="flex items-center gap-1.5">
-                    <span className="w-3 h-1.5 rounded-sm bg-blue-500" />
+                    <span className="w-3 h-1.5 rounded-sm bg-green-500" />
                     <span className="text-thb-text-secondary">Applications</span>
                   </span>
                   <span className="flex items-center gap-1.5">
@@ -396,8 +396,8 @@ export default function RecruitmentAnalyticsPage() {
                     <AreaChart data={trendData} margin={{ left: -10, right: 10, top: 10, bottom: 0 }}>
                       <defs>
                         <linearGradient id="appsGrad" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.3} />
-                          <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
+                          <stop offset="5%" stopColor="#10b981" stopOpacity={0.3} />
+                          <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
                         </linearGradient>
                         <linearGradient id="hiresGrad" x1="0" y1="0" x2="0" y2="1">
                           <stop offset="5%" stopColor="#10b981" stopOpacity={0.3} />
@@ -410,7 +410,7 @@ export default function RecruitmentAnalyticsPage() {
                       <Tooltip
                         contentStyle={{ borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12 }}
                       />
-                      <Area type="monotone" dataKey="applications" stroke="#3b82f6" strokeWidth={2} fill="url(#appsGrad)" />
+                      <Area type="monotone" dataKey="applications" stroke="#10b981" strokeWidth={2} fill="url(#appsGrad)" />
                       <Area type="monotone" dataKey="hires" stroke="#10b981" strokeWidth={2} fill="url(#hiresGrad)" />
                     </AreaChart>
                   </ResponsiveContainer>
@@ -440,7 +440,7 @@ export default function RecruitmentAnalyticsPage() {
                         contentStyle={{ borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12 }}
                         formatter={((v: number) => [`${v} days`, 'Avg TTF']) as never}
                       />
-                      <Bar dataKey="avgDays" fill="#3b82f6" radius={[6, 6, 0, 0]} />
+                      <Bar dataKey="avgDays" fill="#10b981" radius={[6, 6, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
@@ -497,7 +497,7 @@ export default function RecruitmentAnalyticsPage() {
             <div className="thb-card p-5">
               <p className="text-xs font-medium text-thb-text-secondary uppercase tracking-wider">Board Postings</p>
               <div className="flex items-center gap-3 mt-2">
-                <FiExternalLink className="w-7 h-7 text-blue-500" />
+                <FiExternalLink className="w-7 h-7 text-green-500" />
                 <div>
                   <span className="text-2xl font-bold text-thb-text-primary">{data.boardPostings?.total ?? 0}</span>
                   <span className="text-xs text-thb-text-muted ml-2">
@@ -507,7 +507,7 @@ export default function RecruitmentAnalyticsPage() {
               </div>
               <Link
                 href="/recruitment/job-boards"
-                className="text-xs text-blue-600 hover:text-blue-700 font-medium mt-2 inline-block"
+                className="text-xs text-green-600 hover:text-green-700 font-medium mt-2 inline-block"
               >
                 Manage board postings →
               </Link>

@@ -136,9 +136,9 @@ export default function PreboardingSettingsPage() {
               onChange={e => setNewLabel(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter') addItem(); }}
               placeholder="Add a document (e.g. Degree Certificate)"
-              className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-400 focus:outline-none"
+              className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-green-400 focus:outline-none"
             />
-            <button onClick={addItem} className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700">
+            <button onClick={addItem} className="inline-flex items-center gap-1 rounded-lg bg-green-600 px-3 py-2 text-xs font-semibold text-white hover:bg-green-700">
               <FiPlus className="h-3.5 w-3.5" /> Add
             </button>
           </div>
@@ -146,27 +146,27 @@ export default function PreboardingSettingsPage() {
 
         {/* BGV timing */}
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-800"><FiShield className="h-4 w-4 text-blue-500" /> BGV Timing</h3>
+          <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-800"><FiShield className="h-4 w-4 text-green-500" /> BGV Timing</h3>
           <p className="mt-0.5 text-xs text-slate-500">Can HR create the employee while the background check is still running?</p>
 
           <div className="mt-3 space-y-2">
             <button
               onClick={() => setBgvTiming('parallel')}
-              className={`w-full rounded-lg border p-3 text-left transition ${bgvTiming === 'parallel' ? 'border-blue-400 bg-blue-50 ring-1 ring-blue-300' : 'border-slate-200 hover:bg-slate-50'}`}
+              className={`w-full rounded-lg border p-3 text-left transition ${bgvTiming === 'parallel' ? 'border-green-400 bg-green-50 ring-1 ring-green-300' : 'border-slate-200 hover:bg-slate-50'}`}
             >
               <div className="flex items-center justify-between">
                 <span className="text-sm font-bold text-slate-800">Parallel (recommended)</span>
-                {bgvTiming === 'parallel' && <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-bold text-white">ACTIVE</span>}
+                {bgvTiming === 'parallel' && <span className="rounded-full bg-green-600 px-2 py-0.5 text-[10px] font-bold text-white">ACTIVE</span>}
               </div>
               <p className="mt-0.5 text-xs text-slate-500">Create employee once all documents are approved — even if BGV is in process. The hire gets view-only Leave &amp; Attendance until BGV passes.</p>
             </button>
             <button
               onClick={() => setBgvTiming('strict')}
-              className={`w-full rounded-lg border p-3 text-left transition ${bgvTiming === 'strict' ? 'border-blue-400 bg-blue-50 ring-1 ring-blue-300' : 'border-slate-200 hover:bg-slate-50'}`}
+              className={`w-full rounded-lg border p-3 text-left transition ${bgvTiming === 'strict' ? 'border-green-400 bg-green-50 ring-1 ring-green-300' : 'border-slate-200 hover:bg-slate-50'}`}
             >
               <div className="flex items-center justify-between">
                 <span className="text-sm font-bold text-slate-800">Strict</span>
-                {bgvTiming === 'strict' && <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-bold text-white">ACTIVE</span>}
+                {bgvTiming === 'strict' && <span className="rounded-full bg-green-600 px-2 py-0.5 text-[10px] font-bold text-white">ACTIVE</span>}
               </div>
               <p className="mt-0.5 text-xs text-slate-500">Employee creation is blocked until BGV is passed. Enforced on the server, not just the screen.</p>
             </button>
@@ -175,43 +175,43 @@ export default function PreboardingSettingsPage() {
 
         {/* Process gates */}
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-800"><FiAlertTriangle className="h-4 w-4 text-blue-500" /> Process Gates</h3>
+          <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-800"><FiAlertTriangle className="h-4 w-4 text-green-500" /> Process Gates</h3>
           <p className="mt-0.5 text-xs text-slate-500">Switch the module's built-in requirements on or off. All are ON by default (the code's original rules).</p>
           <ul className="mt-3 space-y-2">
-            <li className={`flex items-center justify-between rounded-lg border p-3 ${joiningDateRequired ? 'border-blue-200 bg-blue-50/60' : 'border-slate-200'}`}>
+            <li className={`flex items-center justify-between rounded-lg border p-3 ${joiningDateRequired ? 'border-green-200 bg-green-50/60' : 'border-slate-200'}`}>
               <div className="min-w-0 pr-3">
                 <div className="text-sm font-semibold text-slate-800">Joining date required to invite</div>
                 <p className="text-xs text-slate-500">HR must set an expected joining date before Send Invitation.</p>
               </div>
               <button
                 onClick={() => setJoiningDateRequired(v => !v)}
-                className={`relative h-6 w-11 shrink-0 rounded-full transition ${joiningDateRequired ? 'bg-blue-600' : 'bg-slate-300'}`}
+                className={`relative h-6 w-11 shrink-0 rounded-full transition ${joiningDateRequired ? 'bg-green-600' : 'bg-slate-300'}`}
                 aria-pressed={joiningDateRequired}
               >
                 <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition ${joiningDateRequired ? 'left-[22px]' : 'left-0.5'}`} />
               </button>
             </li>
-            <li className={`flex items-center justify-between rounded-lg border p-3 ${ctcRequired ? 'border-blue-200 bg-blue-50/60' : 'border-slate-200'}`}>
+            <li className={`flex items-center justify-between rounded-lg border p-3 ${ctcRequired ? 'border-green-200 bg-green-50/60' : 'border-slate-200'}`}>
               <div className="min-w-0 pr-3">
                 <div className="text-sm font-semibold text-slate-800">CTC required to invite</div>
                 <p className="text-xs text-slate-500">HR must enter the CTC before Send Invitation.</p>
               </div>
               <button
                 onClick={() => setCtcRequired(v => !v)}
-                className={`relative h-6 w-11 shrink-0 rounded-full transition ${ctcRequired ? 'bg-blue-600' : 'bg-slate-300'}`}
+                className={`relative h-6 w-11 shrink-0 rounded-full transition ${ctcRequired ? 'bg-green-600' : 'bg-slate-300'}`}
                 aria-pressed={ctcRequired}
               >
                 <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition ${ctcRequired ? 'left-[22px]' : 'left-0.5'}`} />
               </button>
             </li>
-            <li className={`flex items-center justify-between rounded-lg border p-3 ${fullAccessRequiresBgv ? 'border-blue-200 bg-blue-50/60' : 'border-slate-200'}`}>
+            <li className={`flex items-center justify-between rounded-lg border p-3 ${fullAccessRequiresBgv ? 'border-green-200 bg-green-50/60' : 'border-slate-200'}`}>
               <div className="min-w-0 pr-3">
                 <div className="text-sm font-semibold text-slate-800">Full access requires BGV passed</div>
                 <p className="text-xs text-slate-500">ON: hires without cleared BGV see Leave &amp; Attendance view-only. OFF: every hire gets full access immediately.</p>
               </div>
               <button
                 onClick={() => setFullAccessRequiresBgv(v => !v)}
-                className={`relative h-6 w-11 shrink-0 rounded-full transition ${fullAccessRequiresBgv ? 'bg-blue-600' : 'bg-slate-300'}`}
+                className={`relative h-6 w-11 shrink-0 rounded-full transition ${fullAccessRequiresBgv ? 'bg-green-600' : 'bg-slate-300'}`}
                 aria-pressed={fullAccessRequiresBgv}
               >
                 <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition ${fullAccessRequiresBgv ? 'left-[22px]' : 'left-0.5'}`} />
@@ -222,19 +222,19 @@ export default function PreboardingSettingsPage() {
 
         {/* Fixed rules */}
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-800"><FiInfo className="h-4 w-4 text-blue-500" /> Fixed module rules (guaranteed by the code)</h3>
+          <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-800"><FiInfo className="h-4 w-4 text-green-500" /> Fixed module rules (guaranteed by the code)</h3>
           <div className="mt-3 grid gap-2.5">
-            <div className="rounded-lg bg-blue-50 p-3">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-blue-700"><FiHash className="h-3.5 w-3.5" /> Employee ID</div>
-              <p className="mt-1 text-xs text-blue-600">Auto-generated and continues from the last employee number (Marq018 → Marq019). Not editable.</p>
+            <div className="rounded-lg bg-green-50 p-3">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-green-700"><FiHash className="h-3.5 w-3.5" /> Employee ID</div>
+              <p className="mt-1 text-xs text-green-600">Auto-generated and continues from the last employee number (Marq018 → Marq019). Not editable.</p>
             </div>
-            <div className="rounded-lg bg-blue-50 p-3">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-blue-700"><FiMail className="h-3.5 w-3.5" /> Invitation</div>
-              <p className="mt-1 text-xs text-blue-600">One standard mail with the portal link. Department is always required before sending.</p>
+            <div className="rounded-lg bg-green-50 p-3">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-green-700"><FiMail className="h-3.5 w-3.5" /> Invitation</div>
+              <p className="mt-1 text-xs text-green-600">One standard mail with the portal link. Department is always required before sending.</p>
             </div>
-            <div className="rounded-lg bg-blue-50 p-3">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-blue-700"><FiAlertTriangle className="h-3.5 w-3.5" /> Rejections</div>
-              <p className="mt-1 text-xs text-blue-600">Rejecting a document always needs remarks — the candidate is notified and re-uploads.</p>
+            <div className="rounded-lg bg-green-50 p-3">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-green-700"><FiAlertTriangle className="h-3.5 w-3.5" /> Rejections</div>
+              <p className="mt-1 text-xs text-green-600">Rejecting a document always needs remarks — the candidate is notified and re-uploads.</p>
             </div>
           </div>
         </div>
@@ -243,7 +243,7 @@ export default function PreboardingSettingsPage() {
       {/* Save */}
       <div className="sticky bottom-4 flex justify-end">
         <button onClick={save} disabled={saving}
-          className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-lg hover:bg-blue-700 disabled:opacity-60">
+          className="inline-flex items-center gap-2 rounded-lg bg-green-600 px-5 py-2.5 text-sm font-semibold text-white shadow-lg hover:bg-green-700 disabled:opacity-60">
           <FiSave className="h-4 w-4" /> {saving ? 'Saving…' : 'Save Settings'}
         </button>
       </div>

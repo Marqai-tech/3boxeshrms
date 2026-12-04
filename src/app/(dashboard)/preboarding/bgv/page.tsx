@@ -134,7 +134,7 @@ export default function InitiateBgvPage() {
   const chip = (key: Filter, label: string, count: number) => (
     <button key={key} onClick={() => setFilter(key)}
       className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition
-        ${filter === key ? 'bg-blue-600 text-white shadow-sm' : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50'}`}>
+        ${filter === key ? 'bg-green-600 text-white shadow-sm' : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50'}`}>
       {label}
       <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${filter === key ? 'bg-white/25' : 'bg-slate-100'}`}>{count}</span>
     </button>
@@ -161,7 +161,7 @@ export default function InitiateBgvPage() {
         <div className="relative ml-auto">
           <FiSearch className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
           <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search name, case no…"
-            className="w-56 rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100" />
+            className="w-56 rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm focus:border-green-400 focus:outline-none focus:ring-2 focus:ring-green-100" />
         </div>
       </div>
 
@@ -184,7 +184,7 @@ export default function InitiateBgvPage() {
             ) : !filtered.length ? (
               <tr><td colSpan={6} className="px-4 py-10 text-center text-slate-400">No candidates{filter !== 'all' ? ' in this filter' : ''}.</td></tr>
             ) : filtered.map(r => (
-              <tr key={r.key} className="hover:bg-blue-50/40">
+              <tr key={r.key} className="hover:bg-green-50/40">
                 <td className="px-4 py-3">
                   <div className="flex items-center gap-2.5">
                     <Avatar name={r.candidateName} />
@@ -216,10 +216,10 @@ export default function InitiateBgvPage() {
                 <td className="px-4 py-3 text-right">
                   {r.bgvPassed ? <span className="text-xs font-medium text-emerald-600">Passed</span>
                     : r.bgvFailed ? <span className="text-xs font-medium text-rose-600">Failed — see BGV dashboard</span>
-                      : r.bgvInitiated ? <span className="text-xs font-medium text-blue-600">In process</span>
+                      : r.bgvInitiated ? <span className="text-xs font-medium text-green-600">In process</span>
                         : eligible(r) ? (
                           <button onClick={() => openInitiate(r)}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700">
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-green-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-green-700">
                             <FiShield className="h-3 w-3" /> Initiate BGV
                           </button>
                         ) : (
@@ -247,7 +247,7 @@ export default function InitiateBgvPage() {
             <label className="block text-xs font-semibold text-slate-600">
               Verification vendor <span className="text-rose-500">*</span>
               <select value={vendorId} onChange={e => setVendorId(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm focus:border-blue-400 focus:outline-none">
+                className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm focus:border-green-400 focus:outline-none">
                 <option value="">Select vendor…</option>
                 {(data?.meta.vendors || []).map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
               </select>
@@ -262,7 +262,7 @@ export default function InitiateBgvPage() {
                 {(data?.meta.standardChecks || []).map(c => (
                   <label key={c.type} className="flex items-center gap-2 text-xs text-slate-600">
                     <input type="checkbox" checked={!!checks[c.type]} onChange={e => setChecks(s => ({ ...s, [c.type]: e.target.checked }))}
-                      className="h-3.5 w-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-200" />
+                      className="h-3.5 w-3.5 rounded border-slate-300 text-green-600 focus:ring-green-200" />
                     <span className="truncate">{c.label}</span>
                   </label>
                 ))}
@@ -271,14 +271,14 @@ export default function InitiateBgvPage() {
 
             <div className="mt-3">
               <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-600">
-                <FiFileText className="h-3.5 w-3.5 text-blue-500" /> Approved documents to share ({sharedDocs.length})
+                <FiFileText className="h-3.5 w-3.5 text-green-500" /> Approved documents to share ({sharedDocs.length})
               </div>
               {sharedDocs.length ? (
                 <div className="grid max-h-32 grid-cols-2 gap-1.5 overflow-y-auto rounded-lg border border-slate-200 p-2.5">
                   {sharedDocs.map(d => (
                     <label key={d.id} className="flex items-center gap-2 text-xs text-slate-600">
                       <input type="checkbox" checked={!!docSel[d.id]} onChange={e => setDocSel(s => ({ ...s, [d.id]: e.target.checked }))}
-                        className="h-3.5 w-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-200" />
+                        className="h-3.5 w-3.5 rounded border-slate-300 text-green-600 focus:ring-green-200" />
                       <span className="truncate">{d.documentLabel || d.documentType}</span>
                     </label>
                   ))}
@@ -292,19 +292,19 @@ export default function InitiateBgvPage() {
               <label className="text-xs font-semibold text-slate-600">
                 Due date (optional)
                 <input type="date" value={dueDate} onChange={e => setDueDate(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm focus:border-blue-400 focus:outline-none" />
+                  className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm focus:border-green-400 focus:outline-none" />
               </label>
               <label className="text-xs font-semibold text-slate-600">
                 Instructions (optional)
                 <input value={instructions} onChange={e => setInstructions(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm focus:border-blue-400 focus:outline-none" />
+                  className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm focus:border-green-400 focus:outline-none" />
               </label>
             </div>
 
             <div className="mt-4 flex justify-end gap-2">
               <button onClick={() => setActive(null)} className="rounded-lg px-3 py-2 text-sm font-medium text-slate-500 hover:bg-slate-100">Cancel</button>
               <button onClick={initiate} disabled={initiating}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60">
+                className="inline-flex items-center gap-1.5 rounded-lg bg-green-600 px-4 py-2 text-sm font-semibold text-white hover:bg-green-700 disabled:opacity-60">
                 <FiShield className="h-3.5 w-3.5" /> {initiating ? 'Initiating…' : 'Initiate BGV'}
               </button>
             </div>

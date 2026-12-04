@@ -48,9 +48,9 @@ const STANDARD_CHECKS = [
 
 const CASE_STATUS_META: Record<string, { label: string; chip: string }> = {
   awaiting_assignment: { label: 'Awaiting Assignment', chip: 'bg-amber-100 text-amber-800' },
-  assigned: { label: 'Assigned', chip: 'bg-blue-100 text-blue-800' },
-  in_progress: { label: 'In Progress', chip: 'bg-blue-100 text-blue-800' },
-  submitted_for_hr_review: { label: 'Submitted for HR Review', chip: 'bg-blue-100 text-blue-800' },
+  assigned: { label: 'Assigned', chip: 'bg-green-100 text-green-800' },
+  in_progress: { label: 'In Progress', chip: 'bg-green-100 text-green-800' },
+  submitted_for_hr_review: { label: 'Submitted for HR Review', chip: 'bg-green-100 text-green-800' },
   awaiting_information: { label: 'Awaiting Information', chip: 'bg-amber-100 text-amber-800' },
   rework_required: { label: 'Rework Required', chip: 'bg-orange-100 text-orange-800' },
   approved_by_hr: { label: 'Approved by HR', chip: 'bg-emerald-100 text-emerald-800' },
@@ -319,9 +319,9 @@ export default function BgvPanel({
     <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden" data-testid="bgv-panel">
       <div className="px-4 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50/60">
         <h2 className="text-sm font-semibold text-slate-800 inline-flex items-center gap-2">
-          <FiShield className="text-blue-600" /> Background Verification (BGV)
+          <FiShield className="text-green-600" /> Background Verification (BGV)
         </h2>
-        <button onClick={() => { loadCases(); if (activeCase?.id) loadDetail(activeCase.id); }} className="text-blue-700 hover:text-blue-800 text-xs font-medium inline-flex items-center gap-1">
+        <button onClick={() => { loadCases(); if (activeCase?.id) loadDetail(activeCase.id); }} className="text-green-700 hover:text-green-800 text-xs font-medium inline-flex items-center gap-1">
           <FiRefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
         </button>
       </div>
@@ -362,7 +362,7 @@ export default function BgvPanel({
                   <span className="text-slate-700 font-medium">{detail.progress.completed} of {detail.progress.total} checks completed · {detail.progressPercent}%</span>
                 </div>
                 <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
-                  <div className="h-full bg-blue-500 rounded-full transition-all" style={{ width: `${detail.progressPercent}%` }} />
+                  <div className="h-full bg-green-500 rounded-full transition-all" style={{ width: `${detail.progressPercent}%` }} />
                 </div>
               </div>
 
@@ -385,7 +385,7 @@ export default function BgvPanel({
                           {latestSubmitted.submittedAt ? ` · submitted ${new Date(latestSubmitted.submittedAt).toLocaleString('en-GB')}` : ''}
                         </p>
                       </div>
-                      <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${latestSubmitted.hrDecision === 'approved' ? 'bg-emerald-100 text-emerald-700' : latestSubmitted.hrDecision === 'rejected' ? 'bg-red-100 text-red-700' : latestSubmitted.hrDecision === 'rework_required' ? 'bg-orange-100 text-orange-700' : 'bg-blue-100 text-blue-700'}`}>
+                      <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${latestSubmitted.hrDecision === 'approved' ? 'bg-emerald-100 text-emerald-700' : latestSubmitted.hrDecision === 'rejected' ? 'bg-red-100 text-red-700' : latestSubmitted.hrDecision === 'rework_required' ? 'bg-orange-100 text-orange-700' : 'bg-green-100 text-green-700'}`}>
                         {latestSubmitted.hrDecision || 'Awaiting decision'}
                       </span>
                     </div>
@@ -434,7 +434,7 @@ export default function BgvPanel({
                                 </td>
                                 <td className="px-4 py-3">
                                   <button onClick={() => setExpandedCheck(expanded ? null : c.checkId)}
-                                    className="inline-flex items-center gap-1 text-xs font-medium border border-blue-600 text-blue-700 hover:bg-blue-50 px-2.5 py-1.5 rounded-lg">
+                                    className="inline-flex items-center gap-1 text-xs font-medium border border-green-600 text-green-700 hover:bg-green-50 px-2.5 py-1.5 rounded-lg">
                                     {expanded ? <><FiChevronUp /> Hide</> : <><FiChevronDown /> Details & proof</>}
                                   </button>
                                   <p className="text-[10px] text-slate-400 mt-1">
@@ -475,13 +475,13 @@ export default function BgvPanel({
                                           <div className="space-y-1.5">
                                             {typedEvidence.map((e) => (
                                               <div key={e.id} className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
-                                                <FiFileText className="text-blue-600 shrink-0" />
+                                                <FiFileText className="text-green-600 shrink-0" />
                                                 <div className="min-w-0 flex-1">
                                                   <p className="text-xs font-medium text-slate-700 truncate">{String(e.evidenceType).replace(/_/g, ' ')}</p>
                                                   <p className="text-[10px] text-slate-400 truncate">{e.fileName}</p>
                                                 </div>
                                                 <button onClick={() => viewEvidence(e.id)}
-                                                  className="text-xs text-blue-700 hover:underline inline-flex items-center gap-1 shrink-0">
+                                                  className="text-xs text-green-700 hover:underline inline-flex items-center gap-1 shrink-0">
                                                   <FiEye className="w-3.5 h-3.5" /> View
                                                 </button>
                                               </div>
@@ -491,7 +491,7 @@ export default function BgvPanel({
                                                 <FiFileText className="text-slate-400 shrink-0" />
                                                 <p className="text-xs text-slate-600 truncate flex-1">{e.fileName}</p>
                                                 <button onClick={() => viewEvidence(e.id)}
-                                                  className="text-xs text-blue-700 hover:underline inline-flex items-center gap-1 shrink-0">
+                                                  className="text-xs text-green-700 hover:underline inline-flex items-center gap-1 shrink-0">
                                                   <FiEye className="w-3.5 h-3.5" /> View
                                                 </button>
                                               </div>
@@ -582,7 +582,7 @@ export default function BgvPanel({
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-32 overflow-y-auto border rounded-md p-2">
                                   {detail.reports[detail.reports.length - 1]?.checks.map((c) => (
                                     <label key={c.checkId} className="flex items-center gap-2 text-xs cursor-pointer">
-                                      <input type="checkbox" className="accent-blue-600"
+                                      <input type="checkbox" className="accent-green-600"
                                         checked={reworkCheckIds.includes(c.checkId)}
                                         onChange={() => setReworkCheckIds((p) => (p.includes(c.checkId) ? p.filter((x) => x !== c.checkId) : [...p, c.checkId]))} />
                                       {c.checkLabel || c.checkType}
@@ -617,7 +617,7 @@ export default function BgvPanel({
             </div>
           ) : (
             <div className="flex items-center gap-2 text-sm text-slate-600 py-3">
-              <FiLoader className="animate-spin text-blue-600" /> Loading case {activeCase.caseNumber || ''}…
+              <FiLoader className="animate-spin text-green-600" /> Loading case {activeCase.caseNumber || ''}…
             </div>
           )
         ) : bgvSettled ? (
@@ -676,7 +676,7 @@ export default function BgvPanel({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 border border-slate-200 rounded-lg p-2.5 max-h-40 overflow-y-auto">
                     {STANDARD_CHECKS.map((c) => (
                       <label key={c.type} className="flex items-center gap-2 text-xs cursor-pointer text-slate-700">
-                        <input type="checkbox" className="accent-blue-600" checked={selChecks.includes(c.type)}
+                        <input type="checkbox" className="accent-green-600" checked={selChecks.includes(c.type)}
                           onChange={() => setSelChecks((p) => (p.includes(c.type) ? p.filter((x) => x !== c.type) : [...p, c.type]))} />
                         {c.label}
                       </label>
@@ -703,7 +703,7 @@ export default function BgvPanel({
                       <p className="text-xs text-slate-400 py-2 text-center">No approved documents yet.</p>
                     ) : approvedDocs.map((d) => (
                       <label key={d.id} className="flex items-center gap-2 text-xs cursor-pointer text-slate-700">
-                        <input type="checkbox" className="accent-blue-600" checked={selectedDocIds.includes(d.id)}
+                        <input type="checkbox" className="accent-green-600" checked={selectedDocIds.includes(d.id)}
                           onChange={() => setSelDocs((p) => {
                             const cur = p ?? approvedDocs.map((x) => x.id);
                             return cur.includes(d.id) ? cur.filter((x) => x !== d.id) : [...cur, d.id];
@@ -714,7 +714,7 @@ export default function BgvPanel({
                     ))}
                   </div>
                 </div>
-                <div className="bg-blue-50 border border-blue-200 rounded-lg p-2.5 text-xs text-blue-800 flex items-start gap-2">
+                <div className="bg-green-50 border border-green-200 rounded-lg p-2.5 text-xs text-green-800 flex items-start gap-2">
                   <FiInfo className="mt-0.5 shrink-0" />
                   <span>The request goes to the selected vendor company&apos;s <b>admin</b> unassigned queue — they assign one of their active employees. HR never picks the investigator.</span>
                 </div>
@@ -727,7 +727,7 @@ export default function BgvPanel({
                   onClick={() => setConfirmOpen(true)}
                   disabled={!canInitiate}
                   title={canInitiate ? 'Open confirmation — the case goes to the vendor admin' : `Cannot initiate yet: ${initiateDisabledReasons.join(', ')}`}
-                  className="w-full inline-flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-4 py-2.5 rounded-lg disabled:opacity-40 disabled:cursor-not-allowed">
+                  className="w-full inline-flex items-center justify-center gap-2 bg-green-600 hover:bg-green-700 text-white text-sm font-semibold px-4 py-2.5 rounded-lg disabled:opacity-40 disabled:cursor-not-allowed">
                   <FiShield /> Initiate BGV
                 </button>
               </div>
@@ -748,7 +748,7 @@ export default function BgvPanel({
                   </div>
                   <div className="px-4 py-3 border-t flex justify-end gap-2">
                     <button onClick={() => setConfirmOpen(false)} disabled={initiating} className="px-3.5 py-2 text-sm border rounded-lg hover:bg-slate-50">Cancel</button>
-                    <button onClick={initiate} disabled={initiating} className="px-4 py-2 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 inline-flex items-center gap-2">
+                    <button onClick={initiate} disabled={initiating} className="px-4 py-2 text-sm bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 inline-flex items-center gap-2">
                       {initiating ? <FiLoader className="animate-spin" /> : <FiShield />} Confirm & Send
                     </button>
                   </div>

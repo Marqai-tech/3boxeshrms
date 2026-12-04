@@ -233,7 +233,7 @@ export default function TalentPoolPage() {
                     <tr key={app.id} className="border-b border-thb-border/50 hover:bg-slate-50/50 transition-colors">
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2">
-                          <div className="w-8 h-8 rounded-full bg-gradient-to-br from-blue-400 to-cyan-500 flex items-center justify-center text-white text-xs font-bold">
+                          <div className="w-8 h-8 rounded-full bg-gradient-to-br from-green-400 to-teal-500 flex items-center justify-center text-white text-xs font-bold">
                             {getInitials(app.candidateName)}
                           </div>
                           <div>
@@ -260,7 +260,7 @@ export default function TalentPoolPage() {
                         <button
                           onClick={() => handleMoveToTalentPool(app)}
                           disabled={isMoving}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-green-600 text-white text-xs font-medium hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                           title="Move this candidate to the Talent Pool"
                         >
                           {isMoving ? (
@@ -364,12 +364,13 @@ export default function TalentPoolPage() {
 
   return (
     <>
-      <BackButton fallbackHref="/recruitment" />
+      <BackButton fallbackHref="/recruitment" green />
     <ModuleDashboardShell
       moduleKey="recruitment"
       moduleLabel="Recruitment"
       title="Talent Pool"
       subtitle="Move applicants to the talent pool for future opportunities"
+      theme="green"
       tabs={[
         { label: 'Applicants', key: 'applicants', icon: <FiUserPlus className="w-4 h-4" /> },
         { label: 'Talent Pool Candidates', key: 'talent_pool', icon: <FiUsers className="w-4 h-4" /> },

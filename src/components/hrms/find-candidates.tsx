@@ -121,12 +121,12 @@ interface FeedbackNote { id: string; message: string; senderName: string; sender
 
 /* Filter-bar controls: fixed height, NO w-full — explicit widths below must
    win, otherwise every dropdown stretches to 100% and stacks vertically. */
-const FILTER_CLS = 'h-[30px] rounded-[7px] border border-slate-300 bg-white px-2 text-[11.5px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-green-500 focus:ring-2 focus:ring-green-500/15';
+const FILTER_CLS = 'h-[30px] rounded-[7px] border border-slate-300 bg-white px-2 text-[11px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-green-500 focus:ring-2 focus:ring-green-500/15';
 const CARD_CLS = 'rounded-xl border border-slate-200 bg-white shadow-sm';
-const SECTION_TITLE = 'text-[12.5px] font-bold text-slate-800';
+const SECTION_TITLE = 'text-xs font-bold text-slate-800';
 
 const STATUS_META: Record<string, { label: string; badge: string; next?: string; nextLabel?: string }> = {
-  applied: { label: 'Applied', badge: 'bg-blue-50 text-blue-700 border-blue-200', next: 'screening', nextLabel: 'Move to Screening' },
+  applied: { label: 'Applied', badge: 'bg-green-50 text-green-700 border-green-200', next: 'screening', nextLabel: 'Move to Screening' },
   screening: { label: 'Screening', badge: 'bg-amber-50 text-amber-700 border-amber-200', next: 'shortlisted', nextLabel: 'Shortlist' },
   shortlisted: { label: 'Shortlisted', badge: 'bg-green-50 text-green-700 border-green-200', next: 'interview', nextLabel: 'Move to Interview' },
   rejected: { label: 'Rejected', badge: 'bg-red-50 text-red-700 border-red-200' },
@@ -235,7 +235,7 @@ function InfoCell({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="min-w-0">
       <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{label}</div>
-      <p className="mt-0.5 break-words text-[11.5px] font-semibold text-slate-700">{value}</p>
+      <p className="mt-0.5 break-words text-[11px] font-semibold text-slate-700">{value}</p>
     </div>
   );
 }
@@ -571,7 +571,7 @@ export function FindCandidates() {
   /* ═════════════════════════ shared small pieces ══════════════════════════ */
 
   const statusBadge = (status?: string, extra?: string) => (
-    <span className={`inline-flex h-[22px] items-center gap-1 rounded-full border px-2 text-[10.5px] font-bold ${statusBadgeCls(status)} ${extra || ''}`}>
+    <span className={`inline-flex h-[22px] items-center gap-1 rounded-full border px-2 text-[10px] font-bold ${statusBadgeCls(status)} ${extra || ''}`}>
       {status === 'shortlisted' && <CheckCircle2 className="h-3 w-3" />}
       {statusLabel(status)}
     </span>
@@ -617,7 +617,7 @@ export function FindCandidates() {
         <button
           onClick={() => transitionStatus(app, next, name)}
           disabled={busy}
-          className="inline-flex h-[34px] w-full items-center justify-center gap-1 rounded-md bg-green-600 px-3 text-[11.5px] font-bold text-white shadow-sm shadow-green-600/20 transition hover:bg-green-700 disabled:opacity-60"
+          className="inline-flex h-[34px] w-full items-center justify-center gap-1 rounded-md bg-green-600 px-3 text-[11px] font-bold text-white shadow-sm shadow-green-600/20 transition hover:bg-green-700 disabled:opacity-60"
           title={hint}
         >
           {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
@@ -630,7 +630,7 @@ export function FindCandidates() {
       <button
         onClick={() => transitionStatus(app, next, name)}
         disabled={busy}
-        className="inline-flex h-[28px] items-center gap-1 rounded-md bg-green-600 px-2.5 text-[10.5px] font-bold text-white shadow-sm shadow-green-600/20 transition hover:bg-green-700 disabled:opacity-60"
+        className="inline-flex h-[28px] items-center gap-1 rounded-md bg-green-600 px-2.5 text-[10px] font-bold text-white shadow-sm shadow-green-600/20 transition hover:bg-green-700 disabled:opacity-60"
         title={hint}
       >
         {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
@@ -650,15 +650,15 @@ export function FindCandidates() {
     if (confirmRejectApp === app.id) {
       return (
         <span className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50 px-1.5 py-1">
-          <span className="text-[10.5px] font-bold text-red-700">Reject?</span>
+          <span className="text-[10px] font-bold text-red-700">Reject?</span>
           <button
             onClick={() => rejectCandidate(app, name)}
             disabled={busy}
-            className="inline-flex h-[26px] items-center rounded bg-red-600 px-2 text-[10.5px] font-bold text-white transition hover:bg-red-700 disabled:opacity-60"
+            className="inline-flex h-[26px] items-center rounded bg-red-600 px-2 text-[10px] font-bold text-white transition hover:bg-red-700 disabled:opacity-60"
           >{busy ? '…' : 'Yes'}</button>
           <button
             onClick={() => setConfirmRejectApp(null)}
-            className="inline-flex h-[26px] items-center rounded border border-slate-200 bg-white px-2 text-[10.5px] font-bold text-slate-600 transition hover:bg-slate-50"
+            className="inline-flex h-[26px] items-center rounded border border-slate-200 bg-white px-2 text-[10px] font-bold text-slate-600 transition hover:bg-slate-50"
           >No</button>
         </span>
       );
@@ -667,7 +667,7 @@ export function FindCandidates() {
       <button
         onClick={() => setConfirmRejectApp(app.id)}
         disabled={busy}
-        className="inline-flex h-[28px] items-center gap-1 rounded-md border border-red-200 bg-white px-2.5 text-[10.5px] font-bold text-red-600 transition hover:bg-red-50 disabled:opacity-60"
+        className="inline-flex h-[28px] items-center gap-1 rounded-md border border-red-200 bg-white px-2.5 text-[10px] font-bold text-red-600 transition hover:bg-red-50 disabled:opacity-60"
         title="Reject candidate"
       >
         <X className="h-3 w-3" /> Reject
@@ -697,15 +697,15 @@ export function FindCandidates() {
       <div key={e.candidateEmail} className="flex min-w-0 flex-col rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-green-200 hover:shadow">
         {/* identity row — avatar + name/role left, status badge right */}
         <div className="flex items-start gap-2.5">
-          <span className="flex h-10 w-10 flex-none items-center justify-center rounded-full bg-green-50 text-[12px] font-extrabold text-green-700">
+          <span className="flex h-10 w-10 flex-none items-center justify-center rounded-full bg-green-50 text-xs font-bold text-green-700">
             {initials(e.candidateName)}
           </span>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[12px] font-extrabold text-slate-900" title={e.candidateName}>{e.candidateName || 'Unknown'}</p>
+            <p className="truncate text-xs font-bold text-slate-900" title={e.candidateName}>{e.candidateName || 'Unknown'}</p>
             <p className="line-clamp-2 break-words text-[11px] leading-4 text-slate-500" title={roleLine}>{roleLine || '—'}</p>
           </div>
           <span
-            className={`inline-flex h-[22px] flex-none items-center rounded-full border px-2 text-[10.5px] font-bold capitalize ${statusBadgeCls(status)}`}
+            className={`inline-flex h-[22px] flex-none items-center rounded-full border px-2 text-[10px] font-bold capitalize ${statusBadgeCls(status)}`}
             title={statusLabel(status)}
           >
             {statusLabel(status)}
@@ -784,12 +784,12 @@ export function FindCandidates() {
               >
                 <ArrowLeft className="h-3.5 w-3.5" /> Back
               </button>
-              <span className="flex h-11 w-11 flex-none items-center justify-center rounded-full bg-green-50 text-[14px] font-extrabold text-green-700">
+              <span className="flex h-11 w-11 flex-none items-center justify-center rounded-full bg-green-50 text-sm font-bold text-green-700">
                 {initials(e.candidateName)}
               </span>
               <div className="min-w-0">
-                <h1 className="truncate text-[17px] font-bold text-slate-900">{e.candidateName || 'Unknown'}</h1>
-                <p className="mt-0.5 break-words text-[11.5px] text-slate-500">
+                <h1 className="truncate text-base font-bold text-slate-900">{e.candidateName || 'Unknown'}</h1>
+                <p className="mt-0.5 break-words text-[11px] text-slate-500">
                   {[roleLine, expLine].filter(Boolean).join(' · ') || '—'}
                 </p>
               </div>
@@ -798,7 +798,7 @@ export function FindCandidates() {
               <div className="flex flex-none flex-wrap items-center gap-2">
                 {statusBadge(primary.status || e.latestStatus)}
                 {e.matchScore != null && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10.5px] font-bold text-amber-700">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700">
                     <Star className="h-3 w-3" /> {Math.round(e.matchScore)}% AI match
                   </span>
                 )}
@@ -810,7 +810,7 @@ export function FindCandidates() {
 
           {/* pipeline stepper — Applied → Screening → Shortlisted → Interview → Offer → Hired */}
           <div className="mt-3 flex w-full flex-wrap items-center gap-1.5 border-t border-slate-100 pt-3">
-            <span className="mr-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Pipeline</span>
+            <span className="mr-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Pipeline</span>
             {PIPELINE_STAGES.map((s, i) => (
               <React.Fragment key={s.key}>
                 {i > 0 && <ChevronRight className="h-3 w-3 flex-none text-slate-300" aria-hidden />}
@@ -839,7 +839,7 @@ export function FindCandidates() {
             <div className="mt-3 flex items-start justify-between gap-2 rounded-lg border border-green-200 bg-green-50 px-3 py-2.5">
               <div className="flex items-start gap-2">
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-green-600" />
-                <p className="text-[12px] font-semibold text-green-800">
+                <p className="text-xs font-semibold text-green-800">
                   {guidance.headline} <span className="font-normal text-green-700">{guidance.hint}</span>
                 </p>
               </div>
@@ -873,7 +873,7 @@ export function FindCandidates() {
                       <Download className="h-3.5 w-3.5" /> Download
                     </button>
                     {primary.resumeName && (
-                      <span className="max-w-[180px] truncate text-[10.5px] text-slate-400" title={primary.resumeName}>{primary.resumeName}</span>
+                      <span className="max-w-[180px] truncate text-[10px] text-slate-400" title={primary.resumeName}>{primary.resumeName}</span>
                     )}
                   </div>
                 ) : undefined}
@@ -883,18 +883,18 @@ export function FindCandidates() {
                   primary.resumeIsPdf === false ? (
                     <div className="flex h-40 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 text-center">
                       <FileText className="h-8 w-8 text-slate-400" />
-                      <p className="text-[12px] font-semibold text-slate-600">Resume on file (non-PDF)</p>
+                      <p className="text-xs font-semibold text-slate-600">Resume on file (non-PDF)</p>
                       <p className="text-[11px] text-slate-400">Use the Download button above to open it.</p>
                     </div>
                   ) : (
                     <div className="space-y-2">
                       {resumeError && (
-                        <p className="rounded-md border border-red-200 bg-red-50 px-2.5 py-2 text-[11.5px] font-semibold text-red-600">{resumeError}</p>
+                        <p className="rounded-md border border-red-200 bg-red-50 px-2.5 py-2 text-[11px] font-semibold text-red-600">{resumeError}</p>
                       )}
                       <div className="relative">
                         {resumeLoading && (
                           <div className="absolute inset-0 z-10 flex items-center justify-center rounded-lg border border-slate-200 bg-slate-50">
-                            <div className="flex items-center gap-2 text-[11.5px] text-slate-500">
+                            <div className="flex items-center gap-2 text-[11px] text-slate-500">
                               <Loader2 className="h-4 w-4 animate-spin" /> Loading resume preview…
                             </div>
                           </div>
@@ -907,7 +907,7 @@ export function FindCandidates() {
                             onLoad={() => setResumeLoading(false)}
                           />
                         ) : !resumeLoading && !resumeError ? (
-                          <div className="flex h-40 items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 text-[11.5px] text-slate-500">
+                          <div className="flex h-40 items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 text-[11px] text-slate-500">
                             Preparing preview…
                           </div>
                         ) : null}
@@ -915,12 +915,12 @@ export function FindCandidates() {
                     </div>
                   )
                 ) : (
-                  <p className="text-[11.5px] text-slate-500">Resume on file — click “View Resume” to preview it here, or download a copy.</p>
+                  <p className="text-[11px] text-slate-500">Resume on file — click “View Resume” to preview it here, or download a copy.</p>
                 )
               ) : (
                 <div className="flex h-40 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 text-center">
                   <FileText className="h-8 w-8 text-slate-300" />
-                  <p className="text-[12px] font-semibold text-slate-500">No resume uploaded</p>
+                  <p className="text-xs font-semibold text-slate-500">No resume uploaded</p>
                   <p className="text-[11px] text-slate-400">The candidate did not attach a resume to this application.</p>
                 </div>
               )}
@@ -937,10 +937,10 @@ export function FindCandidates() {
                   <div key={a.id} className="rounded-lg border border-slate-200 p-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="truncate text-[12.5px] font-bold text-slate-800" title={a.jobTitle || a.position || 'Position not specified'}>
+                        <div className="truncate text-xs font-bold text-slate-800" title={a.jobTitle || a.position || 'Position not specified'}>
                           {a.jobTitle || a.position || 'Position not specified'}
                         </div>
-                        <div className="truncate text-[10.5px] text-slate-500">
+                        <div className="truncate text-[10px] text-slate-500">
                           {a.department || '—'}{a.company ? ` · ${a.company}` : ''} · Applied {fmtDate(a.appliedDate)} · Source: {sourceLabel(a.source)}
                         </div>
                       </div>
@@ -953,7 +953,7 @@ export function FindCandidates() {
                   </div>
                 ))}
                 {(!e.applications || e.applications.length === 0) && (
-                  <p className="text-[11.5px] text-slate-400">No linked applications.</p>
+                  <p className="text-[11px] text-slate-400">No linked applications.</p>
                 )}
               </div>
             </div>
@@ -976,7 +976,7 @@ export function FindCandidates() {
                 rows={3}
                 maxLength={4000}
                 placeholder="e.g. Thank you for applying — we were impressed by your background and would like to move you to the next round. Watch for the interview invite."
-                className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-[12px] leading-relaxed text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-green-500 focus:ring-2 focus:ring-green-500/15"
+                className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs leading-relaxed text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-green-500 focus:ring-2 focus:ring-green-500/15"
               />
               <div className="mt-2 flex items-center justify-between gap-2">
                 <span className="text-[10px] text-slate-400">{fbDraft.length}/4000</span>
@@ -1000,10 +1000,10 @@ export function FindCandidates() {
                     {fbHistory.map(f => (
                       <div key={f.id} className="rounded-lg border border-slate-200 bg-slate-50/60 px-2.5 py-2">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="truncate text-[10.5px] font-bold text-slate-600">{f.senderName || 'HR Team'}</span>
+                          <span className="truncate text-[10px] font-bold text-slate-600">{f.senderName || 'HR Team'}</span>
                           <span className="flex-none text-[10px] text-slate-400">{fmtDate(f.createdAt)}</span>
                         </div>
-                        <p className="mt-1 whitespace-pre-wrap text-[11.5px] leading-relaxed text-slate-700">{f.message}</p>
+                        <p className="mt-1 whitespace-pre-wrap text-[11px] leading-relaxed text-slate-700">{f.message}</p>
                       </div>
                     ))}
                   </div>
@@ -1037,7 +1037,7 @@ export function FindCandidates() {
                       </span>
                     ))}
                   </div>
-                ) : <p className="text-[11.5px] text-slate-400">No skills parsed from the resume yet.</p>}
+                ) : <p className="text-[11px] text-slate-400">No skills parsed from the resume yet.</p>}
               </div>
 
               {/* experience */}
@@ -1045,18 +1045,18 @@ export function FindCandidates() {
                 <CardHead
                   icon={<Briefcase className="h-4 w-4 text-green-600" />}
                   title="Experience"
-                  right={<span className="text-[10.5px] font-semibold text-slate-400">Total {e.totalExperienceYears ? `${Number(e.totalExperienceYears).toFixed(1)} yrs` : '—'}</span>}
+                  right={<span className="text-[10px] font-semibold text-slate-400">Total {e.totalExperienceYears ? `${Number(e.totalExperienceYears).toFixed(1)} yrs` : '—'}</span>}
                 />
                 {(parsed?.experience || []).length ? (
                   <div className="space-y-2">
                     {(parsed?.experience || []).map((x, i) => (
                       <div key={i} className="rounded-lg border border-slate-200 px-2.5 py-2">
-                        <div className="text-[12px] font-bold text-slate-800">{x.role || 'Role'}</div>
-                        <div className="text-[10.5px] text-slate-500">{x.company || 'Company'} · {x.duration || 'Duration N/A'}</div>
+                        <div className="text-xs font-bold text-slate-800">{x.role || 'Role'}</div>
+                        <div className="text-[10px] text-slate-500">{x.company || 'Company'} · {x.duration || 'Duration N/A'}</div>
                       </div>
                     ))}
                   </div>
-                ) : <p className="text-[11.5px] text-slate-400">No experience entries parsed from the resume.</p>}
+                ) : <p className="text-[11px] text-slate-400">No experience entries parsed from the resume.</p>}
               </div>
 
               {/* education */}
@@ -1066,12 +1066,12 @@ export function FindCandidates() {
                   <div className="space-y-2">
                     {(parsed?.education || []).map((x, i) => (
                       <div key={i} className="rounded-lg border border-slate-200 px-2.5 py-2">
-                        <div className="text-[12px] font-bold text-slate-800">{x.degree || 'Degree'}</div>
-                        <div className="text-[10.5px] text-slate-500">{x.institution || 'Institution'}{x.year ? ` · ${x.year}` : ''}</div>
+                        <div className="text-xs font-bold text-slate-800">{x.degree || 'Degree'}</div>
+                        <div className="text-[10px] text-slate-500">{x.institution || 'Institution'}{x.year ? ` · ${x.year}` : ''}</div>
                       </div>
                     ))}
                   </div>
-                ) : <p className="text-[11.5px] text-slate-400">No education entries parsed from the resume.</p>}
+                ) : <p className="text-[11px] text-slate-400">No education entries parsed from the resume.</p>}
               </div>
 
               {/* certifications */}
@@ -1080,7 +1080,7 @@ export function FindCandidates() {
                   <CardHead icon={<Award className="h-4 w-4 text-green-600" />} title={`Certifications (${(parsed?.certifications || []).length})`} />
                   <div className="flex flex-wrap gap-1.5">
                     {(parsed?.certifications || []).map((c, i) => (
-                      <span key={i} title={c} className="inline-flex h-[22px] max-w-[240px] items-center truncate rounded-md border border-blue-200 bg-blue-50 px-2 text-[11px] font-semibold text-blue-700">{c}</span>
+                      <span key={i} title={c} className="inline-flex h-[22px] max-w-[240px] items-center truncate rounded-md border border-green-200 bg-green-50 px-2 text-[11px] font-semibold text-green-700">{c}</span>
                     ))}
                   </div>
                 </div>
@@ -1090,11 +1090,11 @@ export function FindCandidates() {
               <div className={CARD_CLS + ' p-4'}>
                 <CardHead icon={<StickyNote className="h-4 w-4 text-green-600" />} title="Screening Answers" />
                 {primary?.coverLetter ? (
-                  <div className="max-h-44 overflow-y-auto whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 text-[11.5px] leading-relaxed text-slate-700">
+                  <div className="max-h-44 overflow-y-auto whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 text-[11px] leading-relaxed text-slate-700">
                     {primary.coverLetter}
                   </div>
                 ) : (
-                  <p className="text-[11.5px] text-slate-400">No screening answers on file for this application.</p>
+                  <p className="text-[11px] text-slate-400">No screening answers on file for this application.</p>
                 )}
               </div>
 
@@ -1106,12 +1106,12 @@ export function FindCandidates() {
                     {timeline.map((ev, i) => (
                       <div key={i} className="relative">
                         <span className="absolute -left-[21px] top-1 flex h-3 w-3 items-center justify-center rounded-full border-2 border-white bg-green-500" />
-                        <div className="text-[11.5px] font-semibold text-slate-700">{ev.title}</div>
-                        <div className="text-[10.5px] text-slate-400">{fmtDate(ev.at as string)}{ev.sub ? ` · ${ev.sub}` : ''}</div>
+                        <div className="text-[11px] font-semibold text-slate-700">{ev.title}</div>
+                        <div className="text-[10px] text-slate-400">{fmtDate(ev.at as string)}{ev.sub ? ` · ${ev.sub}` : ''}</div>
                       </div>
                     ))}
                   </div>
-                ) : <p className="text-[11.5px] text-slate-400">No activity recorded yet.</p>}
+                ) : <p className="text-[11px] text-slate-400">No activity recorded yet.</p>}
               </div>
             </div>
           </div>
@@ -1124,7 +1124,7 @@ export function FindCandidates() {
 
   const kpiCards = [
     { key: 'all', label: 'Total Candidates', value: kpis.total, icon: Users, tone: 'text-slate-700', ring: 'bg-slate-100 text-slate-600' },
-    { key: 'applied', label: 'New Applications', value: kpis.applied, icon: UserPlus, tone: 'text-blue-600', ring: 'bg-blue-50 text-blue-600' },
+    { key: 'applied', label: 'New Applications', value: kpis.applied, icon: UserPlus, tone: 'text-green-600', ring: 'bg-green-50 text-green-600' },
     { key: 'screening', label: 'In Screening', value: kpis.screening, icon: UserCheck, tone: 'text-amber-600', ring: 'bg-amber-50 text-amber-600' },
     { key: 'shortlisted', label: 'Shortlisted', value: kpis.shortlisted, icon: CheckCircle2, tone: 'text-green-600', ring: 'bg-green-50 text-green-600' },
     { key: 'interview', label: 'In Interview', value: kpis.interview, icon: Calendar, tone: 'text-purple-600', ring: 'bg-purple-50 text-purple-600' },
@@ -1154,14 +1154,14 @@ export function FindCandidates() {
               <button
                 onClick={() => fetchData()}
                 disabled={loading}
-                className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-[11.5px] font-bold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:opacity-60"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
               </button>
               <button
                 onClick={handleExport}
                 disabled={exporting || visibleEntries.length === 0}
-                className="inline-flex items-center gap-1.5 rounded-md bg-green-600 px-3 py-1.5 text-[11.5px] font-bold text-white shadow-sm shadow-green-600/25 transition hover:bg-green-700 disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 rounded-md bg-green-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm shadow-green-600/25 transition hover:bg-green-700 disabled:opacity-60"
               >
                 {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />} Export
               </button>
@@ -1181,8 +1181,8 @@ export function FindCandidates() {
                   <k.icon className="h-5 w-5" />
                 </span>
                 <span className="min-w-0">
-                  <span className="block text-[10.5px] font-semibold uppercase tracking-wide text-slate-400">{k.label}</span>
-                  <span className={`block text-[18px] font-bold leading-tight ${k.tone}`}>{loading ? '…' : k.value}</span>
+                  <span className="block text-[10px] font-semibold uppercase tracking-wide text-slate-400">{k.label}</span>
+                  <span className={`block text-lg font-bold leading-tight ${k.tone}`}>{loading ? '…' : k.value}</span>
                 </span>
               </button>
             ))}
@@ -1190,7 +1190,7 @@ export function FindCandidates() {
 
           {/* compact filter bar — every field on one row; wraps gracefully below ~1200px */}
           <div className={CARD_CLS + ' flex flex-wrap items-center gap-1.5 px-2.5 py-2'}>
-            <span className="hidden text-[9px] font-extrabold uppercase tracking-wider text-slate-400 sm:inline">Filter</span>
+            <span className="hidden text-[10px] font-bold uppercase tracking-wider text-slate-400 sm:inline">Filter</span>
             <select
               value={filters.jobId}
               onChange={ev => setFilters(f => ({ ...f, jobId: ev.target.value }))}
@@ -1218,7 +1218,7 @@ export function FindCandidates() {
               <option value="all">All sources</option>
               {Object.entries(SOURCE_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>
-            <span className="hidden text-[9px] font-extrabold uppercase tracking-wider text-slate-400 md:inline">Exp</span>
+            <span className="hidden text-[10px] font-bold uppercase tracking-wider text-slate-400 md:inline">Exp</span>
             <input
               type="number" min="0" placeholder="Min"
               value={filters.minExp}
@@ -1272,7 +1272,7 @@ export function FindCandidates() {
 
           {/* error */}
           {error && (
-            <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-[12px] text-red-800">
+            <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               <div className="min-w-0">
                 <p className="font-semibold">{error}</p>
@@ -1310,7 +1310,7 @@ export function FindCandidates() {
               <div className="flex flex-col items-center justify-center gap-2 py-14 text-center">
                 <Users className="h-9 w-9 text-slate-300" />
                 <p className="text-[13px] font-bold text-slate-700">No candidates yet</p>
-                <p className="max-w-sm text-[11.5px] text-slate-400">
+                <p className="max-w-sm text-[11px] text-slate-400">
                   Candidates appear here as soon as they apply to your job postings. Share your postings or connect the careers page to start receiving applications.
                 </p>
               </div>
@@ -1320,7 +1320,7 @@ export function FindCandidates() {
               <div className="flex flex-col items-center justify-center gap-2 py-14 text-center">
                 <Search className="h-9 w-9 text-slate-300" />
                 <p className="text-[13px] font-bold text-slate-700">No candidates match these filters</p>
-                <p className="text-[11.5px] text-slate-400">Try widening the search or clearing a filter or two.</p>
+                <p className="text-[11px] text-slate-400">Try widening the search or clearing a filter or two.</p>
                 <button
                   onClick={clearFilters}
                   className="mt-1 inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-bold text-green-700 transition hover:bg-green-50"

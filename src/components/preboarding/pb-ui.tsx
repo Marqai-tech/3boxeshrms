@@ -125,11 +125,11 @@ export function stepOfRow(r: PbRow): 'to_invite' | 'awaiting_candidate' | 'pendi
 
 const PILL_STYLES: Record<string, string> = {
   // invitation
-  sent: 'bg-blue-50 text-blue-700 ring-1 ring-blue-200',
+  sent: 'bg-green-50 text-green-700 ring-1 ring-green-200',
   'not_sent': 'bg-amber-50 text-amber-700 ring-1 ring-amber-200',
   // documents
   approved: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200',
-  in_review: 'bg-blue-50 text-blue-700 ring-1 ring-blue-200',
+  in_review: 'bg-green-50 text-green-700 ring-1 ring-green-200',
   rejected: 'bg-rose-50 text-rose-700 ring-1 ring-rose-200',
   resubmission: 'bg-orange-50 text-orange-700 ring-1 ring-orange-200',
   awaiting_upload: 'bg-slate-100 text-slate-600 ring-1 ring-slate-200',
@@ -137,19 +137,19 @@ const PILL_STYLES: Record<string, string> = {
   // bgv
   bgv_passed: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200',
   bgv_failed: 'bg-rose-50 text-rose-700 ring-1 ring-rose-200',
-  bgv_in_process: 'bg-blue-50 text-blue-700 ring-1 ring-blue-200',
+  bgv_in_process: 'bg-green-50 text-green-700 ring-1 ring-green-200',
   bgv_not_initiated: 'bg-slate-100 text-slate-600 ring-1 ring-slate-200',
   // employee / access
   hired: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200',
-  full_access: 'bg-blue-50 text-blue-700 ring-1 ring-blue-200',
+  full_access: 'bg-green-50 text-green-700 ring-1 ring-green-200',
   not_full_access: 'bg-amber-50 text-amber-700 ring-1 ring-amber-200',
   not_created: 'bg-slate-100 text-slate-600 ring-1 ring-slate-200',
   // pipeline steps
   to_invite: 'bg-amber-50 text-amber-700 ring-1 ring-amber-200',
-  awaiting_candidate: 'bg-blue-50 text-blue-700 ring-1 ring-blue-200',
-  pending_review: 'bg-blue-50 text-blue-700 ring-1 ring-blue-200',
-  bgv_to_initiate: 'bg-blue-50 text-blue-700 ring-1 ring-blue-200',
-  employee_to_create: 'bg-blue-50 text-blue-700 ring-1 ring-blue-200',
+  awaiting_candidate: 'bg-green-50 text-green-700 ring-1 ring-green-200',
+  pending_review: 'bg-green-50 text-green-700 ring-1 ring-green-200',
+  bgv_to_initiate: 'bg-green-50 text-green-700 ring-1 ring-green-200',
+  employee_to_create: 'bg-green-50 text-green-700 ring-1 ring-green-200',
   cancelled: 'bg-slate-100 text-slate-500 ring-1 ring-slate-200',
   did_not_join: 'bg-rose-50 text-rose-600 ring-1 ring-rose-200',
 };
@@ -217,8 +217,8 @@ export function StepTracker({ current, done = [] }: { current?: string; done?: s
             key={s.key}
             href={s.href}
             className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition
-              ${isCurrent ? 'bg-blue-600 text-white shadow-sm'
-                : isDone ? 'bg-blue-100 text-blue-700 hover:bg-blue-200'
+              ${isCurrent ? 'bg-green-600 text-white shadow-sm'
+                : isDone ? 'bg-green-100 text-green-700 hover:bg-green-200'
                   : 'bg-white text-slate-500 ring-1 ring-slate-200 hover:bg-slate-50'}`}
           >
             {isDone && !isCurrent ? <FiCheck className="w-3 h-3" /> : <s.icon className="w-3 h-3" />}
@@ -244,11 +244,11 @@ export function PbShell({
 }) {
   return (
     <div className="space-y-4">
-      <div className="rounded-xl bg-gradient-to-r from-blue-600 via-blue-600 to-blue-500 px-5 py-4 text-white shadow">
+      <div className="rounded-xl bg-gradient-to-r from-green-600 via-green-600 to-green-500 px-5 py-4 text-white shadow">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-lg font-bold tracking-tight">{title}</h1>
-            <p className="mt-0.5 text-sm text-blue-100">{subtitle}</p>
+            <p className="mt-0.5 text-sm text-green-100">{subtitle}</p>
           </div>
           <div className="flex items-center gap-2">
             {actions}
@@ -271,7 +271,7 @@ export function PbShell({
 export function Avatar({ name }: { name: string }) {
   const initials = String(name || '?').trim().split(/\s+/).slice(0, 2).map(p => p[0]?.toUpperCase() || '').join('');
   return (
-    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-blue-700">
+    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-green-100 text-xs font-bold text-green-700">
       {initials || '?'}
     </div>
   );

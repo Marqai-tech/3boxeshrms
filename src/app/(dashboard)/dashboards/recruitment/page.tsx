@@ -74,11 +74,11 @@ const INITIAL_STATS = [
 /* Task 156-b — rotating SmartHR pastel accents for the KPI row
    (royal → emerald → orange → rose → info → violet), keyed by stat key. */
 const STAT_ACCENTS: Record<string, { bg: string; ring: string }> = {
-  openPositions:       { bg: 'bg-[#3A57C4]/10 text-[#3A57C4]', ring: 'ring-[#3A57C4]/20' },
+  openPositions:       { bg: 'bg-[#16a34a]/10 text-[#16a34a]', ring: 'ring-[#16a34a]/20' },
   totalApplications:   { bg: 'bg-[#10B981]/10 text-[#10B981]', ring: 'ring-[#10B981]/20' },
   interviewsScheduled: { bg: 'bg-[#FF9B44]/15 text-[#FF9B44]', ring: 'ring-[#FF9B44]/20' },
   offersPending:       { bg: 'bg-[#F43F5E]/10 text-[#F43F5E]', ring: 'ring-[#F43F5E]/20' },
-  hiresThisMonth:      { bg: 'bg-[#009EFB]/10 text-[#009EFB]', ring: 'ring-[#009EFB]/20' },
+  hiresThisMonth:      { bg: 'bg-[#10b981]/10 text-[#10b981]', ring: 'ring-[#10b981]/20' },
   avgTimeToHire:       { bg: 'bg-[#6C4FD6]/10 text-[#6C4FD6]', ring: 'ring-[#6C4FD6]/20' },
 };
 
@@ -222,7 +222,7 @@ function AppStatusBadge({ status }: { status: string }) {
   const map: Record<string, { bg: string; text: string }> = {
     New:         { bg: 'bg-slate-50', text: 'text-slate-600' },
     Screening:   { bg: 'bg-green-50', text: 'text-green-700' },
-    Shortlisted: { bg: 'bg-cyan-50', text: 'text-cyan-700' },
+    Shortlisted: { bg: 'bg-teal-50', text: 'text-teal-700' },
     Interview:   { bg: 'bg-amber-50', text: 'text-amber-700' },
     'Offer Sent':{ bg: 'bg-emerald-50', text: 'text-emerald-700' },
     Rejected:    { bg: 'bg-red-50', text: 'text-red-600' },
@@ -242,7 +242,7 @@ function InterviewTypeBadge({ type }: { type: string }) {
   const map: Record<string, { bg: string; text: string; icon: React.ComponentType<{ className?: string }> }> = {
     Technical:  { bg: 'bg-emerald-50', text: 'text-emerald-700', icon: FiLayers },
     Behavioral: { bg: 'bg-pink-50', text: 'text-pink-700', icon: FiStar },
-    Video:      { bg: 'bg-cyan-50', text: 'text-cyan-700', icon: FiVideo },
+    Video:      { bg: 'bg-teal-50', text: 'text-teal-700', icon: FiVideo },
     Phone:      { bg: 'bg-amber-50', text: 'text-amber-700', icon: FiPhone },
     Panel:      { bg: 'bg-teal-50', text: 'text-teal-700', icon: FiUsers },
   };
@@ -270,7 +270,8 @@ function RecruitmentPageContent() {
       title="Recruitment Dashboard"
       trail={['Recruitment', 'Dashboard']}
       moduleIcon={<FiUserPlus className="w-5 h-5 text-white" />}
-      gradientColor="from-teal-500 to-teal-600"
+      gradientColor="from-green-500 to-green-600"
+      theme="green"
       tabs={recruitmentTabs}
       overviewContent={<RecruitmentContent />}
     />
@@ -279,7 +280,7 @@ function RecruitmentPageContent() {
 
 export default function RecruitmentDashboardPage() {
   return (
-    <Suspense fallback={<div className="flex items-center justify-center py-20"><div className="animate-spin w-8 h-8 border-2 border-teal-500 border-t-transparent rounded-full" /></div>}>
+    <Suspense fallback={<div className="flex items-center justify-center py-20"><div className="animate-spin w-8 h-8 border-2 border-green-500 border-t-transparent rounded-full" /></div>}>
       <RecruitmentPageContent />
     </Suspense>
   );
@@ -416,7 +417,7 @@ function RecruitmentContent() {
           <Panel
             title="Recruitment Pipeline"
             icon={<FiBarChart2 className="w-4 h-4" />}
-            accent="text-[#3A57C4]"
+            accent="text-[#16a34a]"
             action={<span className="text-[11px] text-slate-400 font-medium">Current Quarter</span>}
           >
             <ResponsiveContainer width="100%" height={280}>
@@ -440,7 +441,7 @@ function RecruitmentContent() {
                   <p className="text-[10px] font-bold" style={{ color: [COLORS.indigo, COLORS.cyan, COLORS.amber, COLORS.pink, COLORS.emerald][index % 5] }}>
                     {stage.rate}%
                   </p>
-                  <p className="text-[9px] text-thb-text-muted">{stage.stage}</p>
+                  <p className="text-[10px] text-thb-text-muted">{stage.stage}</p>
                 </div>
               ))}
             </div>
@@ -454,7 +455,7 @@ function RecruitmentContent() {
           <Panel
             title="Source Distribution"
             icon={<FiPieChart className="w-4 h-4" />}
-            accent="text-[#009EFB]"
+            accent="text-[#10b981]"
             action={<span className="text-[11px] text-slate-400 font-medium">All Applications</span>}
           >
             <div className="flex items-center gap-6">
@@ -548,7 +549,7 @@ function RecruitmentContent() {
               icon={<FiFileText className="w-4 h-4" />}
               accent="text-[#10B981]"
               action={
-                <button onClick={() => router.push('/recruitment?tab=candidates&single=candidates')} className="text-xs text-[#3A57C4] font-semibold hover:underline flex items-center gap-1 cursor-pointer">
+                <button onClick={() => router.push('/recruitment?tab=candidates&single=candidates')} className="text-xs text-[#16a34a] font-semibold hover:underline flex items-center gap-1 cursor-pointer">
                   View All <FiChevronRight className="w-3 h-3" />
                 </button>
               }
@@ -596,7 +597,7 @@ function RecruitmentContent() {
               accent="text-[#FF9B44]"
               action={
                 <div className="flex items-center gap-2">
-                  <button onClick={() => router.push('/interviews')} className="text-xs text-[#3A57C4] font-semibold hover:underline flex items-center gap-1 cursor-pointer">
+                  <button onClick={() => router.push('/interviews')} className="text-xs text-[#16a34a] font-semibold hover:underline flex items-center gap-1 cursor-pointer">
                     View All <FiChevronRight className="w-3 h-3" />
                   </button>
                   <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-[#10B981]/10 text-[#10B981] text-[10px] font-bold">
@@ -623,7 +624,7 @@ function RecruitmentContent() {
                           <span className="text-[10px] font-bold text-emerald-600 leading-none">
                             {dateObj.toLocaleDateString('en-US', { weekday: 'short' })}
                           </span>
-                          <span className="text-sm font-extrabold text-emerald-700 leading-tight">
+                          <span className="text-sm font-bold text-emerald-700 leading-tight">
                             {dateObj.getDate()}
                           </span>
                         </div>

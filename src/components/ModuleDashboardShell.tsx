@@ -27,6 +27,9 @@ interface ModuleDashboardShellProps {
   trail?: string[];
   /** Task 156 — extra right-slot content for the banner (defaults to a DateChip). */
   headerRight?: ReactNode;
+  /** Optional module accent — 'green' swaps the royal banner pill/CTA for the
+      green module theme (recruitment/preboarding). Default keeps royal. */
+  theme?: 'default' | 'green';
 }
 
 export default function ModuleDashboardShell({
@@ -40,7 +43,9 @@ export default function ModuleDashboardShell({
   title,
   trail,
   headerRight,
+  theme = 'default',
 }: ModuleDashboardShellProps) {
+  const green = theme === 'green';
   const searchParams = useSearchParams();
   const router = useRouter();
   const tabFromUrl = searchParams.get('tab');
@@ -93,7 +98,7 @@ export default function ModuleDashboardShell({
           {moduleLabel} {tabLabel} — view and manage {tabKey === 'reports' ? 'analytics and reports' : tabKey === 'settings' ? 'configuration and preferences' : 'details'}.
         </p>
         {navLink && (
-          <a href={navLink} className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#3A57C4] hover:bg-[#2C43A3] text-white rounded-lg text-sm font-medium transition-colors">
+          <a href={navLink} className={`inline-flex items-center gap-2 px-5 py-2.5 ${green ? 'bg-[#16a34a] hover:bg-[#15803d]' : 'bg-[#3A57C4] hover:bg-[#2C43A3]'} text-white rounded-lg text-sm font-medium transition-colors`}>
             Go to {tabLabel}
           </a>
         )}
@@ -114,7 +119,8 @@ export default function ModuleDashboardShell({
         <PageBreadcrumbs
           title={title ?? moduleLabel}
           trail={trail ?? [moduleLabel]}
-          right={headerRight ?? <DateChip value={todayChip} />}
+          right={headerRight ?? <DateChip value={todayChip} theme={theme} />}
+          theme={theme}
         />
 
         {/* Tab Bar (hidden entirely for single-tab dashboards) */}
@@ -128,7 +134,7 @@ export default function ModuleDashboardShell({
                 onClick={() => handleTabChange(tab.key)}
                 className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-all duration-200 ${
                   isActive
-                    ? 'bg-[#3A57C4] text-white shadow-sm'
+                    ? `${green ? 'bg-[#16a34a]' : 'bg-[#3A57C4]'} text-white shadow-sm`
                     : 'text-thb-text-secondary hover:text-thb-text-primary hover:bg-white/50'
                 }`}
               >

@@ -22,9 +22,11 @@ interface BackButtonProps {
   onClick?: () => void;
   className?: string;
   label?: string;
+  /** Opt-in green module accent (recruitment/preboarding). Default keeps the blue hover. */
+  green?: boolean;
 }
 
-export function BackButton({ fallbackHref = '/dashboard', onClick, className = '', label = 'Back' }: BackButtonProps) {
+export function BackButton({ fallbackHref = '/dashboard', onClick, className = '', label = 'Back', green = false }: BackButtonProps) {
   const router = useRouter();
   return (
     <button
@@ -34,7 +36,7 @@ export function BackButton({ fallbackHref = '/dashboard', onClick, className = '
         if (typeof window !== 'undefined' && window.history.length > 1) router.back();
         else router.push(fallbackHref);
       }}
-      className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-600 shadow-sm transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 ${className}`}
+      className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-600 shadow-sm transition ${green ? 'hover:border-green-300 hover:bg-green-50 hover:text-green-700' : 'hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700'} ${className}`}
       aria-label="Go back"
       title="Go back"
     >

@@ -60,21 +60,26 @@ export function PageBreadcrumbs({
   title,
   trail,
   right,
+  theme = 'default',
 }: {
   title: string;
   /** e.g. ['Dashboard', 'Employee Dashboard'] — rendered after the home icon */
   trail?: string[];
   /** right-side slot: date chip, collapse toggle, etc. */
   right?: React.ReactNode;
+  /** Optional module accent — 'green' swaps the royal/violet banner for the
+      green module theme (recruitment/preboarding). Default keeps royal. */
+  theme?: 'default' | 'green';
 }) {
   /* Colourful heading banner — royal→violet gradient replaces the old flat
      white strip, with warm orange / info / emerald glows so the top of the
      dashboard reads as a distinct coloured header band. */
+  const green = theme === 'green';
   return (
-    <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#3A57C4] via-[#4C51D6] to-[#6C4FD6] px-5 sm:px-7 py-5 mb-6 shadow-lg shadow-[#4C51D6]/25">
+    <div className={`relative overflow-hidden rounded-2xl bg-gradient-to-r ${green ? 'from-[#16a34a] via-[#059669] to-[#0d9488]' : 'from-[#3A57C4] via-[#4C51D6] to-[#6C4FD6]'} px-5 sm:px-7 py-5 mb-6 shadow-lg ${green ? 'shadow-[#059669]/25' : 'shadow-[#4C51D6]/25'}`}>
       {/* decorative colour glows */}
-      <div className="absolute top-0 right-0 w-44 h-44 bg-[#FF9B44]/30 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute -bottom-10 left-1/4 w-40 h-40 bg-[#009EFB]/25 rounded-full blur-3xl pointer-events-none" />
+      <div className={`absolute top-0 right-0 w-44 h-44 rounded-full blur-3xl pointer-events-none ${green ? 'bg-[#34d399]/30' : 'bg-[#FF9B44]/30'}`} />
+      <div className={`absolute -bottom-10 left-1/4 w-40 h-40 rounded-full blur-3xl pointer-events-none ${green ? 'bg-[#10b981]/25' : 'bg-[#009EFB]/25'}`} />
       <div className="absolute -bottom-8 right-1/3 w-28 h-28 bg-[#10B981]/25 rounded-full blur-2xl pointer-events-none" />
       <div className="relative flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div>
@@ -102,10 +107,10 @@ export function PageBreadcrumbs({
 }
 
 /* SmartHR-style date chip + collapse toggle for the breadcrumb right slot */
-export function DateChip({ value }: { value: string }) {
+export function DateChip({ value, theme = 'default' }: { value: string; theme?: 'default' | 'green' }) {
   return (
     <span className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-600 shadow-sm">
-      <FiCalendar className="w-3.5 h-3.5 text-[#3A57C4]" />
+      <FiCalendar className={`w-3.5 h-3.5 ${theme === 'green' ? 'text-[#16a34a]' : 'text-[#3A57C4]'}`} />
       {value}
     </span>
   );
