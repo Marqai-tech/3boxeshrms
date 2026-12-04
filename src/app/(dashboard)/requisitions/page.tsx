@@ -32,7 +32,7 @@ interface Requisition {
   jobPostingId?: string | null;
   // Resolved server-side (Req-4): the requesting manager's display name
   managerName?: string | null;
-  nextTier?: { approverType: string; label: string; eligible: boolean; withName?: string | null; approverRoleLabel?: string } | null;
+  nextTier?: { approverType: string; label: string; eligible: boolean; withName?: string | null; approverRoleLabel?: string; approverRole?: string } | null;
   department?: { id?: string; name: string } | null; designation?: { id?: string; title: string } | null;
   branch?: { id: string; name: string; city?: string | null } | null;
   shift?: { id: string; name: string; startTime: string; endTime: string } | null;
@@ -669,7 +669,7 @@ function RequisitionsInner() {
 .rq-hs-returned,.rq-hs-submitted,.rq-hs-updated{background:#f1f0f8;color:var(--rqink2);}
 .rq-note2{font-size:10.5px;color:var(--rqink2);font-style:italic;margin-top:3px;}
 .rq-actions{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap;}
-.rq-actbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-radius:12px;padding:12px 16px;margin-bottom:14px;border:1px solid #f3dfb6;background:linear-gradient(90deg,var(--rqwarnsoft),#fffdf6);box-shadow:0 4px 14px rgba(180,83,9,.10);}
+.rq-actbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;flex-wrap:nowrap;border-radius:12px;padding:12px 16px;margin-bottom:14px;border:1px solid #f3dfb6;background:linear-gradient(90deg,var(--rqwarnsoft),#fffdf6);box-shadow:0 4px 14px rgba(180,83,9,.10);overflow-x:auto;}
 .rq-actbar .t{font-size:12.5px;font-weight:700;color:var(--rqwarn);margin-right:auto;}
 .rq-actbar.approve-mode{border-color:#bfe8d7;background:linear-gradient(90deg,var(--rqoksoft),#f7fdfa);}
 .rq-actbar.approve-mode .t{color:var(--rqok);}
@@ -918,32 +918,16 @@ function RequisitionsInner() {
     return (
       <span>
         <span className="rq-chip" style={{ background: 'var(--rqwarnsoft)', color: 'var(--rqwarn)' }}>Step {idx + 1} · {stages[idx]}</span>
-        {tier && <span className="rq-sub">with {tier.withName ? `${tier.withName} · ` : ''}{tier.label}</span>}
-      </span>
-    );
-  };
-
-  const progressDots = (r: Requisition) => {
-    const idx = stageIndexOf(r, tierLabels.length, stages.length);
-    const total = stages.length;
-    const rejected = r.approvalStatus === 'rejected';
-    return (
-      <span className="rq-pdots">
-        {Array.from({ length: total }).map((_, i) => {
-          const cls = rejected && i === idx ? 'rej' : i < idx ? 'on' : i === idx && !rejected ? 'cur on' : '';
-          return <span key={i} className={`rq-pd ${cls}`} />;
-        })}
+        {tier && <span className="rq-sub">next approval: {tier.approverRole || tier.label}</span>}
       </span>
     );
   };
 
   const raisedSub = (r: Requisition) => r.createdAt ? new Date(r.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '';
 
-  // 2026-12: requisitions awaiting MY approval — shown in a highlighted bar
-  // pinned at the TOP of the screen (user requirement: Approve / Return /
-  // Reject must be highlighted at the top, never buried at the bottom).
-  const pendingApprovals = requisitions.filter((r) => r.nextTier?.eligible);
-  const approverSelf = user?.name || 'you';
+  // Req-fix (issue 1): the highlighted "awaiting YOUR approval" bar at the top
+  // of the LIST view was removed per user request. Approvals happen from the
+  // requisition DETAIL view's top decision bar (one line, role-labelled).
 
   // ═══ FULL-SCREEN DETAIL ═══
   if (viewingId && detailRequisition) {
@@ -955,9 +939,10 @@ function RequisitionsInner() {
     const isRequester = isRequesterOf(r);
     const rf = (r.returnFields && typeof r.returnFields === 'object') ? r.returnFields : null;
     const nextTier = r.nextTier;
-    // 2026-12: "approval by whom" — the eligible current user IS the approver;
-    // their name goes ON the Approve button so the attribution is explicit.
-    const approverName = user?.name || nextTier?.withName || 'you';
+    // Req-fix (issue 2): buttons are labelled with the approving ROLE
+    // ("Approve (HR)" / "(Finance)" / "(Manager)" / "(CEO)") — never a
+    // person's name.
+    const approverRoleLabel = nextTier?.approverRole || nextTier?.approverRoleLabel || nextTier?.label || 'Approver';
     const isApprovedStage = s === 'budget_approved';
     const skillList = (r.skillsRequired || '').split(',').map(x => x.trim()).filter(Boolean);
     const histOf = (h: ApprovalHistoryEntry) => {
@@ -986,7 +971,7 @@ function RequisitionsInner() {
           <div className={`rq-actbar ${nextTier?.eligible ? 'approve-mode' : ''}`}>
             <span className="t">
               {nextTier?.eligible
-                ? `⏳ Your approval is needed — ${nextTier.label}${nextTier.approverRoleLabel ? ` (${nextTier.approverRoleLabel})` : ''}`
+                ? `⏳ Your approval is needed — ${nextTier.label} (as ${approverRoleLabel})`
                 : isReturned && isRequester
                   ? "↩ Returned to you for correction — review Finance's highlighted changes below, then edit & resubmit"
                   : isAssignedRecruiter
@@ -995,8 +980,8 @@ function RequisitionsInner() {
             </span>
             {nextTier?.eligible && (
               <>
-                <button className="rq-btn ok" onClick={() => handleApproval(r.id, 'approve')}>✓ Approve — {approverName}{nextTier.approverRoleLabel ? ` (${nextTier.approverRoleLabel})` : ''}</button>
-                <button className="rq-btn warnb" onClick={() => openReturnDialog(r)}>↩ Return for correction</button>
+                <button className="rq-btn ok" onClick={() => handleApproval(r.id, 'approve')}>✓ Approve ({approverRoleLabel})</button>
+                <button className="rq-btn warnb" onClick={() => openReturnDialog(r)}>↩ Return for changes</button>
                 <button className="rq-btn bad" onClick={() => rejectWithPrompt(r)}>✕ Reject</button>
               </>
             )}
@@ -1048,7 +1033,7 @@ function RequisitionsInner() {
           {nextTier && !nextTier.eligible && !isRejected && !isReturned && (
             <div className="rq-approver">
               <div className="pulse" />
-              <div>Waiting on <b>{nextTier.withName ? `${nextTier.withName} — ` : ''}{nextTier.label}</b>
+              <div>Waiting on <b>{nextTier.approverRole || nextTier.label}</b>
                 <span className="rq-sub" style={{ fontWeight: 400 }}>They were notified · the requester can nudge from the history below.</span>
               </div>
             </div>
@@ -1213,21 +1198,8 @@ function RequisitionsInner() {
         </div>
       )}
 
-      {/* ═══ PENDING-YOUR-APPROVAL — highlighted bar pinned at the TOP of the screen ═══ */}
-      {pendingApprovals.length > 0 && (
-        <div className="rq-actbar approve-mode">
-          <span className="t">⏳ {pendingApprovals.length} requisition(s) awaiting YOUR approval — you approve as {approverSelf}{pendingApprovals[0]?.nextTier?.approverRoleLabel ? ` (${pendingApprovals[0].nextTier.approverRoleLabel})` : ''}</span>
-          {pendingApprovals.slice(0, 3).map((pr) => (
-            <span key={pr.id} style={{ display: 'flex', gap: 6, alignItems: 'center', background: '#fff', border: '1px solid #bfe8d7', borderRadius: 10, padding: '6px 9px', flexWrap: 'wrap' }}>
-              <b style={{ fontSize: 12 }}>{pr.requisitionId || 'REQ'} · {pr.designation?.title || pr.positionTitle || 'Position'}</b>
-              <button className="rq-btn ok sm" onClick={() => handleApproval(pr.id, 'approve')}>✓ Approve — {approverSelf}</button>
-              <button className="rq-btn warnb sm" onClick={() => openReturnDialog(pr)}>↩ Return</button>
-              <button className="rq-btn bad sm" onClick={() => rejectWithPrompt(pr)}>✕ Reject</button>
-            </span>
-          ))}
-          {pendingApprovals.length > 3 && <span className="rq-hint2">+{pendingApprovals.length - 3} more below — every pending row also carries ✓ Approve / ↩ Return / ✕ Reject</span>}
-        </div>
-      )}
+      {/* Req-fix (issue 1): the "awaiting YOUR approval" bar that used to sit
+          at the top of the list view was REMOVED per user request. */}
 
       {/* Title row */}
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
@@ -1291,16 +1263,14 @@ function RequisitionsInner() {
           <table className="rq-tbl">
             <thead><tr>
               <th>REQ ID</th><th>Department · Designation</th><th>Openings</th><th>Type</th><th>Priority</th>
-              <th>Current step</th><th>Progress</th><th style={{ textAlign: 'right' }}>Actions</th>
+              <th style={{ textAlign: 'left' }}>Current step</th>
             </tr></thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={8} style={{ padding: 24, textAlign: 'center', color: 'var(--rqmut)' }}>Loading requisitions…</td></tr>
+                <tr><td colSpan={6} style={{ padding: 24, textAlign: 'center', color: 'var(--rqmut)' }}>Loading requisitions…</td></tr>
               ) : filteredRequisitions.length === 0 ? (
-                <tr><td colSpan={8} style={{ padding: 24, textAlign: 'center' }}><span className="rq-mut">No matching requisitions — try another search or clear the step filter.</span></td></tr>
+                <tr><td colSpan={6} style={{ padding: 24, textAlign: 'center' }}><span className="rq-mut">No matching requisitions — try another search or clear the step filter.</span></td></tr>
               ) : filteredRequisitions.map((r) => {
-                const rejected = r.approvalStatus === 'rejected';
-                const closed = (r.status === 'filled' || r.status === 'closed');
                 return (
                   <tr key={r.id} className={`rq-row ${viewingId === r.id ? 'sel' : ''}`} onClick={() => openDetailById(r.id)}>
                     <td><span className="rq-rid">{r.requisitionId || '—'}</span><span className="rq-sub">raised {raisedSub(r)}</span></td>
@@ -1309,21 +1279,6 @@ function RequisitionsInner() {
                     <td style={{ textTransform: 'capitalize' }}>{r.employmentType}</td>
                     <td>{r.priority === 'critical' ? <span className="rq-chip rq-c-p">Critical</span> : r.priority === 'high' ? <span className="rq-chip rq-c-h">High</span> : r.priority === 'medium' ? <span className="rq-chip rq-c-m">Medium</span> : <span className="rq-chip rq-c-l">Low</span>}</td>
                     <td>{stageChip(r)}</td>
-                    <td>{progressDots(r)}</td>
-                    <td style={{ textAlign: 'right' }}>
-                      {r.nextTier?.eligible ? (
-                        // 2026-12: Approve / Return / Reject right on the row —
-                        // "approval by whom" is on the button itself.
-                        <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', flexWrap: 'wrap' }} onClick={(e) => e.stopPropagation()}>
-                          <button className="rq-btn sm ok" onClick={() => handleApproval(r.id, 'approve')}>✓ Approve — {user?.name || r.nextTier.withName || 'you'}</button>
-                          <button className="rq-btn sm warnb" onClick={() => openReturnDialog(r)}>↩ Return</button>
-                          <button className="rq-btn sm bad" onClick={() => rejectWithPrompt(r)}>✕ Reject</button>
-                        </div>
-                      )
-                        : r.approvalStatus === 'budget_approved' && !closed && canPost(r)
-                          ? <button className="rq-btn sm pri" onClick={(e) => { e.stopPropagation(); handleCreateJobPosting(r); }}>Continue → posting</button>
-                          : <button className="rq-btn sm" onClick={(e) => { e.stopPropagation(); openDetailById(r.id); }}>Open</button>}
-                    </td>
                   </tr>
                 );
               })}

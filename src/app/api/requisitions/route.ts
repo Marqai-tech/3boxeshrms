@@ -216,8 +216,28 @@ export async function GET(request: Request) {
         } catch {}
       }
       const userRoleL = (decoded.role as string) || '';
-      // 2026-12: resolve the current tier's approver NAME once per role type —
-      // the list shows "with <name> · <role>" for the pending step.
+      // Req-fix (issue 2): approval attribution shows the approving ROLE
+      // ("HR" / "Finance" / "Manager" / "CEO") — never a person's name.
+      const ROLE_DISPLAY: Record<string, string> = {
+        hr_admin: 'HR', company_hr_admin: 'HR', finance: 'Finance', finance_admin: 'Finance',
+        department_head: 'Manager', reporting_manager: 'Manager', ceo: 'CEO',
+        tenant_admin: 'Admin', super_admin: 'Admin', admin: 'Admin',
+      };
+      // Resolve the real role of any specific_user tier approver (one batched
+      // query) so even named approvers display as their ROLE, not their name.
+      const approverUserIds = Array.from(new Set((wfTiers as Array<{ approverType: string; approverUserId?: string | null }>)
+        .filter((t) => t.approverType === 'specific_user' && t.approverUserId)
+        .map((t) => t.approverUserId as string)));
+      const roleByUser = new Map<string, string>();
+      if (approverUserIds.length > 0) {
+        try {
+          const uRows = await db.$queryRawUnsafe(
+            `SELECT "id", "role" FROM "User" WHERE "id" IN (${approverUserIds.map((_, i) => `$${i + 1}`).join(',')})`,
+            ...approverUserIds,
+          ) as Array<{ id: string; role: string }>;
+          uRows.forEach((row) => roleByUser.set(row.id, ROLE_DISPLAY[row.role] || (row.role ? String(row.role).replace(/_/g, ' ') : 'Approver')));
+        } catch { /* non-fatal — falls back to 'Approver' */ }
+      }
       const tierUserName: Record<string, string> = {};
       try {
         const roleTypeRows = await db.$queryRawUnsafe(
@@ -253,9 +273,10 @@ export async function GET(request: Request) {
         else if (tier.approverType === 'hr_admin') eligible = HR_ROLES.includes(userRoleL);
         else if (tier.approverType === 'tenant_admin') eligible = ['super_admin', 'tenant_admin'].includes(userRoleL);
         else if (tier.approverType === 'ceo') eligible = ['super_admin', 'ceo'].includes(userRoleL);
-        // 2026-12: attach the pending approver's name — "with Priya K. · HR"
-        const withName = tierUserName[tier.approverType] || null;
-        r.nextTier = { approverType: tier.approverType, label: tier.label || tier.approverType, eligible, withName };
+        const approverRole = tier.approverType === 'specific_user'
+          ? (roleByUser.get(tier.approverUserId || '') || 'Approver')
+          : (ROLE_DISPLAY[tier.approverType] || tier.label || 'Approver');
+        r.nextTier = { approverType: tier.approverType, label: tier.label || tier.approverType, eligible, withName: tierUserName[tier.approverType] || null, approverRole };
       }
     }
 

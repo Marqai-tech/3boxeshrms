@@ -343,7 +343,7 @@ export async function GET(
     // NEW-8/NEW-9: expose the next pending approval tier + whether the current
     // user can act on it, so the UI renders correct buttons for every tier
     // state (not just the legacy 2-tier statuses).
-    let nextTier: { tierIdx: number; approverType: string; label: string; eligible: boolean; withName?: string | null; approverRoleLabel?: string } | null = null;
+    let nextTier: { tierIdx: number; approverType: string; label: string; eligible: boolean; withName?: string | null; approverRoleLabel?: string; approverRole?: string } | null = null;
     try {
       const status = (requisition as any).approvalStatus || 'pending';
       if (!['draft', 'rejected', 'returned', 'budget_approved'].includes(status)) {
@@ -370,6 +370,23 @@ export async function GET(
           // "approval by whom" right on the Approve / Return / Reject buttons.
           const ROLE_LABELS: Record<string, string> = { hr_admin: 'HR Admin', finance: 'Finance', department_head: 'Dept Head', reporting_manager: 'Hiring Manager', specific_user: 'Named Approver', tenant_admin: 'Tenant Admin', ceo: 'CEO' };
           const ROLE_USERS: Record<string, string[]> = { hr_admin: ['admin', 'hr_admin', 'company_hr_admin'], finance: ['admin', 'finance_admin'], tenant_admin: ['tenant_admin'], ceo: ['ceo', 'super_admin'] };
+          // Req-fix (issue 2): the Approve / Return / Reject buttons show the
+          // approving ROLE ("Approve (HR)") — never a person's name. Even when
+          // a tier targets a specific user, we display that user's ROLE.
+          const ROLE_DISPLAY: Record<string, string> = {
+            hr_admin: 'HR', company_hr_admin: 'HR', finance: 'Finance', finance_admin: 'Finance',
+            department_head: 'Manager', reporting_manager: 'Manager', ceo: 'CEO',
+            tenant_admin: 'Admin', super_admin: 'Admin', admin: 'Admin',
+          };
+          let approverRole = ROLE_DISPLAY[tier.approverType] || tier.label || 'Approver';
+          if (tier.approverType === 'specific_user' && tier.approverUserId) {
+            try {
+              const uRows = await db.$queryRawUnsafe(
+                `SELECT "role" FROM "User" WHERE "id" = $1 LIMIT 1`, tier.approverUserId,
+              ) as Array<{ role: string }>;
+              approverRole = ROLE_DISPLAY[uRows[0]?.role] || (uRows[0]?.role ? String(uRows[0].role).replace(/_/g, ' ') : 'Approver');
+            } catch { /* non-fatal */ }
+          }
           let withName: string | null = null;
           try {
             if (tier.approverType === 'department_head' && headUserId) {
@@ -393,6 +410,7 @@ export async function GET(
             eligible: canApproveAtTier(tier, (decoded.role as string) || '', String(decoded.userId || ''), (requisition as any).hiringManagerId || null, headUserId),
             withName,
             approverRoleLabel: ROLE_LABELS[tier.approverType] || tier.approverType,
+            approverRole,
           };
         }
       }
