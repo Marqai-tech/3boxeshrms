@@ -82,7 +82,7 @@ const SEC_TITLE = 'text-[10px] font-extrabold uppercase tracking-[0.8px] text-sl
 /* ── Helpers ── */
 const AVATAR_COLORS = [
   'from-violet-500 to-blue-600', 'from-cyan-500 to-blue-600', 'from-amber-500 to-orange-600',
-  'from-green-500 to-emerald-600', 'from-rose-500 to-red-600', 'from-sky-500 to-blue-600',
+  'from-green-500 to-emerald-600', 'from-rose-500 to-red-600', 'from-blue-500 to-blue-600',
 ];
 function initials(name?: string | null): string {
   return (name || '?').split(' ').filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase() || '?';
@@ -264,7 +264,7 @@ export default function CandidateProfilePage() {
                 </p>
                 <div className="flex flex-wrap items-center gap-1.5 mt-2">
                   {profile?.appliedRole && (
-                    <span className="inline-flex items-center rounded-md border border-teal-200 bg-teal-50 px-2 py-0.5 text-[10.5px] font-extrabold text-teal-700">Applied: {profile.appliedRole}</span>
+                    <span className="inline-flex items-center rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10.5px] font-extrabold text-blue-700">Applied: {profile.appliedRole}</span>
                   )}
                   {profile?.totalExperience != null && Number(profile.totalExperience) >= 0 && (
                     <span className="inline-flex rounded-md border border-green-200 bg-green-50 px-2 py-0.5 text-[10.5px] font-extrabold text-green-700">{fmtExp(profile.totalExperience)}</span>
@@ -510,7 +510,7 @@ export default function CandidateProfilePage() {
                       </div>
                     )
                   ) : (
-                    <button onClick={toggleResume} className="flex h-[160px] w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-white text-slate-500 hover:border-green-400 hover:text-blue-700 transition">
+                    <button onClick={toggleResume} className="flex h-[160px] w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-white text-slate-500 hover:border-blue-400 hover:text-blue-700 transition">
                       <FiArrowUp className="w-3 h-3" />
                       <span className="text-[12.5px] font-bold">Click to view the resume</span>
                       <span className="text-[10.5px]">{profile.resumeFormat || 'PDF'}</span>

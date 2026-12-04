@@ -425,21 +425,21 @@ export default function OffersPage() {
       {/* Filters — one compact row */}
       <div className="bg-white border border-slate-200 rounded-xl px-2.5 py-2 flex items-center gap-2 flex-wrap">
         <span className="text-[9px] font-extrabold tracking-wider text-slate-400">FILTER</span>
-        <select value={positionFilter} onChange={e => setPositionFilter(e.target.value)} className="h-[30px] w-[160px] border border-slate-300 rounded-md bg-white text-xs text-slate-700 px-2 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-green-500/15">
+        <select value={positionFilter} onChange={e => setPositionFilter(e.target.value)} className="h-[30px] w-[160px] border border-slate-300 rounded-md bg-white text-xs text-slate-700 px-2 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15">
           <option value="all">Position: All ({positions.length})</option>
           {positions.map(p => <option key={p} value={p}>{p}</option>)}
         </select>
         <div className="relative flex-1 min-w-[180px]">
           <FiSearch className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search candidate name, email or position…" className="w-full h-[30px] pl-8 pr-2 border border-slate-300 rounded-md text-xs focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-green-500/15" />
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search candidate name, email or position…" className="w-full h-[30px] pl-8 pr-2 border border-slate-300 rounded-md text-xs focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15" />
         </div>
-        <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="h-[30px] w-[160px] border border-slate-300 rounded-md bg-white text-xs text-slate-700 px-2 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-green-500/15">
+        <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="h-[30px] w-[160px] border border-slate-300 rounded-md bg-white text-xs text-slate-700 px-2 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15">
           <option value="all">Status: All ({offers.length})</option>
           {STATUS_ORDER.filter(s => counts[s]).map(s => (
             <option key={s} value={s}>{STATUS_BADGE[s].label} ({counts[s]})</option>
           ))}
         </select>
-        <select value={sortBy} onChange={e => setSortBy(e.target.value)} className="h-[30px] w-[130px] border border-slate-300 rounded-md bg-white text-xs text-slate-700 px-2 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-green-500/15">
+        <select value={sortBy} onChange={e => setSortBy(e.target.value)} className="h-[30px] w-[130px] border border-slate-300 rounded-md bg-white text-xs text-slate-700 px-2 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15">
           <option value="newest">Sort: Newest first</option>
           <option value="status">Sort: Status</option>
           <option value="ctc">Sort: CTC high→low</option>
@@ -580,7 +580,7 @@ export default function OffersPage() {
                                 <>
                                   <button onClick={() => viewLetter(o)} className="h-[26px] px-2.5 rounded-md border border-slate-200 text-slate-600 text-[10.5px] font-bold hover:bg-slate-50 inline-flex items-center gap-1"><FiFileText className="w-3 h-3" /> View Letter</button>
                                   <ConvertCandidateButton offerId={o.id} defaultJoiningDate={o.joiningDate} defaultProbationDays={o.probationPeriod} className="h-[26px] px-2.5 rounded-md bg-blue-600 text-white text-[10.5px] font-bold hover:bg-blue-700 inline-flex items-center gap-1" label="Convert" />
-                                  <button onClick={() => { window.location.href = `/preboarding/initiation?offerId=${o.id}`; }} className="h-[26px] px-2.5 rounded-md border border-teal-200 text-teal-700 text-[10.5px] font-bold hover:bg-blue-50 inline-flex items-center gap-1" title="Start the onboarding initiation"><FiExternalLink className="w-3 h-3" /> Initiate</button>
+                                  <button onClick={() => { window.location.href = `/preboarding/initiation?offerId=${o.id}`; }} className="h-[26px] px-2.5 rounded-md border border-blue-200 text-blue-700 text-[10.5px] font-bold hover:bg-blue-50 inline-flex items-center gap-1" title="Start the onboarding initiation"><FiExternalLink className="w-3 h-3" /> Initiate</button>
                                 </>
                               )}
                               {/* rejected / withdrawn / any letter available */}

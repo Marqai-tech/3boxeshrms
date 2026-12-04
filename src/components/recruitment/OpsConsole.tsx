@@ -24,8 +24,8 @@ import { FiActivity, FiArrowRight, FiInfo, FiZap, FiList, FiNavigation } from 'r
 /* ─────────────────────────── Avatar ─────────────────────────── */
 
 const AVATAR_COLORS = [
-  'bg-teal-100 text-teal-700', 'bg-purple-100 text-purple-700', 'bg-amber-100 text-amber-700',
-  'bg-rose-100 text-rose-700', 'bg-lime-100 text-lime-700', 'bg-sky-100 text-sky-700',
+  'bg-blue-100 text-blue-700', 'bg-purple-100 text-purple-700', 'bg-amber-100 text-amber-700',
+  'bg-rose-100 text-rose-700', 'bg-lime-100 text-lime-700', 'bg-blue-100 text-blue-700',
   'bg-orange-100 text-orange-700', 'bg-emerald-100 text-emerald-700',
 ];
 export function avatarColor(seed: string): string {
@@ -71,8 +71,8 @@ export function priorityDot(priority: string): { cls: string; label: string } {
 export const STATUS_PILL: Record<string, string> = {
   draft: 'bg-slate-100 text-slate-600',
   pending: 'bg-amber-100 text-amber-700',
-  hr_approved: 'bg-sky-100 text-sky-700',
-  tier_approved: 'bg-sky-100 text-sky-700',
+  hr_approved: 'bg-blue-100 text-blue-700',
+  tier_approved: 'bg-blue-100 text-blue-700',
   budget_approved: 'bg-emerald-100 text-emerald-700',
   approved: 'bg-emerald-100 text-emerald-700',
   rejected: 'bg-red-100 text-red-700',
@@ -96,13 +96,13 @@ export function OpsGuideTips({ tips }: { tips: GuideTipDef[] }) {
   return (
     <div className="grid grid-cols-1 gap-2 md:grid-cols-3" aria-label="Guide tips">
       {tips.map((t, i) => (
-        <div key={i} className="flex items-start gap-2 rounded-lg border border-emerald-100 bg-emerald-50/70 px-3 py-2.5">
-          <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-emerald-600 text-white">
+        <div key={i} className="flex items-start gap-2 rounded-lg border border-blue-100 bg-blue-50/70 px-3 py-2.5">
+          <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-blue-600 text-white">
             {i === 0 ? <FiZap className="h-3 w-3" /> : i === 1 ? <FiInfo className="h-3 w-3" /> : <FiList className="h-3 w-3" />}
           </span>
-          <p className="text-xs leading-5 text-emerald-900">
+          <p className="text-xs leading-5 text-blue-900">
             <span className="font-bold">{t.title}</span>{' '}
-            <span className="text-emerald-800">{t.body}</span>
+            <span className="text-blue-800">{t.body}</span>
           </p>
         </div>
       ))}
@@ -130,14 +130,14 @@ export function NextStepGuideBar({ guide }: { guide: NextStepGuide | null }) {
   if (!guide) return null;
   const tone = guide.tone || 'info';
   const tones: Record<string, string> = {
-    action: 'border-emerald-300 bg-emerald-50',
-    waiting: 'border-sky-200 bg-sky-50',
+    action: 'border-blue-300 bg-blue-50',
+    waiting: 'border-blue-200 bg-blue-50',
     info: 'border-slate-200 bg-slate-50',
     alert: 'border-orange-300 bg-orange-50',
   };
   const iconCls: Record<string, string> = {
-    action: 'bg-emerald-600',
-    waiting: 'bg-sky-500',
+    action: 'bg-blue-600',
+    waiting: 'bg-blue-500',
     info: 'bg-slate-500',
     alert: 'bg-orange-500',
   };
@@ -173,7 +173,7 @@ export interface AuditFeedItem { id: string; title: string; actor: string | null
  */
 export function LiveActivityFeed({ items, loading, scopeLabel }: { items: AuditFeedItem[]; loading?: boolean; scopeLabel: string }) {
   return (
-    <aside aria-label="Live activity" className="flex w-full shrink-0 flex-col rounded-xl border border-emerald-100 bg-white shadow-sm lg:w-[300px]">
+    <aside aria-label="Live activity" className="flex w-full shrink-0 flex-col rounded-xl border border-blue-100 bg-white shadow-sm lg:w-[300px]">
       <div className="flex items-center justify-between border-b border-emerald-50 px-3 py-2.5">
         <span className="flex items-center gap-1.5 text-sm font-bold text-slate-900"><FiActivity className="h-4 w-4 text-emerald-600" />Live Activity</span>
         <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold tracking-wide text-emerald-700">AUDIT STREAM</span>

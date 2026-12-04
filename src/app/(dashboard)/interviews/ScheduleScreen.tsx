@@ -76,7 +76,7 @@ const TYPE_LABELS: Record<string, string> = {
   final: 'Final', offline_panel: 'Panel', ai: 'AI', portfolio: 'Portfolio Review',
 };
 
-const INPUT_CLS = 'h-[36px] w-full rounded-[8px] border border-slate-300 bg-white px-3 text-[12.5px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-green-500/15';
+const INPUT_CLS = 'h-[36px] w-full rounded-[8px] border border-slate-300 bg-white px-3 text-[12.5px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15';
 const LABEL_CLS = 'block text-[10.5px] font-extrabold uppercase tracking-[0.5px] text-slate-500 mb-1';
 const BTN_PRI = 'inline-flex items-center justify-center gap-1.5 h-[36px] px-4 rounded-[9px] bg-blue-600 text-white text-[12.5px] font-bold hover:bg-blue-700 transition disabled:opacity-50 disabled:cursor-not-allowed shrink-0';
 const BTN_GHOST = 'inline-flex items-center justify-center gap-1.5 h-[36px] px-3.5 rounded-[9px] bg-white border border-slate-300 text-slate-600 text-[12.5px] font-bold hover:bg-slate-50 transition shrink-0';
@@ -452,7 +452,7 @@ export default function ScheduleScreen({
                           {selectedAppDept ? selectedAppDeptName || 'Selected' : 'No department on this job'}
                         </span>
                         {selectedAppDept && (
-                          <span className="shrink-0 inline-flex items-center gap-1 rounded-md border border-teal-200 bg-teal-50 px-1.5 py-0.5 text-[9px] font-extrabold text-teal-700 tracking-wide">
+                          <span className="shrink-0 inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[9px] font-extrabold text-blue-700 tracking-wide">
                             <FiCheck className="w-2.5 h-2.5" /> AUTO
                           </span>
                         )}
@@ -482,7 +482,7 @@ export default function ScheduleScreen({
                             key={idx}
                             className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10.5px] font-bold transition
                               ${done ? 'border-green-200 bg-green-50 text-green-700'
-                                : next ? 'border-blue-500 bg-white text-green-700 ring-1 ring-green-500/20'
+                                : next ? 'border-blue-500 bg-white text-green-700 ring-1 ring-blue-500/20'
                                 : 'border-slate-200 bg-white text-slate-400'}`}
                           >
                             {done
@@ -651,7 +651,7 @@ export default function ScheduleScreen({
                     const busy = m.availability === 'Busy' || m.availability === 'On Leave';
                     const checked = selectedPanelIds.includes(m.userId);
                     return (
-                      <div key={m.userId} className={`rounded-[10px] border px-3 py-2.5 mb-2 transition ${busy ? 'border-amber-200 bg-amber-50' : checked ? 'border-green-300 bg-green-50' : 'border-slate-200 bg-white hover:border-blue-300'}`}>
+                      <div key={m.userId} className={`rounded-[10px] border px-3 py-2.5 mb-2 transition ${busy ? 'border-amber-200 bg-amber-50' : checked ? 'border-blue-300 bg-blue-50' : 'border-slate-200 bg-white hover:border-blue-300'}`}>
                         <button
                           onClick={() => {
                             if (busy) { toast.error(`${m.name} is ${m.availability} — ${m.reason || 'unavailable at this slot'}`); return; }
@@ -767,7 +767,7 @@ export default function ScheduleScreen({
               value={form.instructions}
               onChange={e => setForm({ ...form, instructions: e.target.value })}
               placeholder="Anything specific the panel should probe…"
-              className="w-full rounded-[8px] border border-slate-300 bg-white px-3 py-2 text-[12.5px] text-slate-800 outline-none resize-none focus:border-blue-500 focus:ring-2 focus:ring-green-500/15"
+              className="w-full rounded-[8px] border border-slate-300 bg-white px-3 py-2 text-[12.5px] text-slate-800 outline-none resize-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15"
             />
             <div className="mt-3 rounded-[10px] border border-blue-200 bg-blue-50 px-3 py-2.5 text-[11px] text-blue-800 leading-relaxed">
               <b>What happens after you schedule:</b> every selected panel member is invited to accept. The candidate is emailed only after <b>all</b> interviewers accept — until then the interview shows &quot;Panel acceptance pending X of Y&quot; on the Interview Management screen.

@@ -105,8 +105,8 @@ interface Interview {
 const HR_ROLES = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin', 'recruiter', 'recruiter_admin'];
 
 /* ── Design tokens (Find-Candidates style) ── */
-const FILTER_CLS = 'h-[30px] rounded-[7px] border border-slate-300 bg-white px-2 text-[11.5px] text-slate-800 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-green-500/15';
-const INPUT_CLS = 'h-[32px] w-full rounded-[7px] border border-slate-300 bg-white px-2.5 text-[11.5px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-green-500/15 disabled:bg-slate-50 disabled:text-slate-400';
+const FILTER_CLS = 'h-[30px] rounded-[7px] border border-slate-300 bg-white px-2 text-[11.5px] text-slate-800 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15';
+const INPUT_CLS = 'h-[32px] w-full rounded-[7px] border border-slate-300 bg-white px-2.5 text-[11.5px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 disabled:bg-slate-50 disabled:text-slate-400';
 const CARD_CLS = 'rounded-xl border border-slate-200 bg-white shadow-sm';
 const BTN_PRI = 'inline-flex items-center justify-center gap-1.5 h-[30px] px-3 rounded-[8px] bg-blue-600 text-white text-[11px] font-bold hover:bg-blue-700 transition disabled:opacity-50 disabled:cursor-not-allowed shrink-0';
 const BTN_GHOST = 'inline-flex items-center justify-center gap-1.5 h-[30px] px-3 rounded-[8px] bg-white border border-slate-300 text-slate-600 text-[11px] font-bold hover:bg-slate-50 transition disabled:opacity-50 disabled:cursor-not-allowed shrink-0';
@@ -136,7 +136,7 @@ const CONFIRM_META: Record<string, { label: string; cls: string }> = {
 };
 
 const REC_META: Record<string, { label: string; cls: string }> = {
-  strong_hire: { label: 'Strong Hire', cls: 'bg-teal-50 text-teal-700 border-teal-200' },
+  strong_hire: { label: 'Strong Hire', cls: 'bg-blue-50 text-blue-700 border-blue-200' },
   hire: { label: 'Hire', cls: 'bg-green-50 text-green-700 border-green-200' },
   hold: { label: 'Hold', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
   next_round: { label: 'Next Round', cls: 'bg-blue-50 text-blue-700 border-blue-200' },
@@ -151,8 +151,8 @@ const DECISION_LABELS: Record<string, string> = {
 /* ── Helpers ── */
 const AVATAR_COLORS = [
   'from-violet-500 to-blue-600', 'from-cyan-500 to-blue-600', 'from-amber-500 to-orange-600',
-  'from-green-500 to-emerald-600', 'from-rose-500 to-red-600', 'from-sky-500 to-blue-600',
-  'from-teal-500 to-emerald-600', 'from-indigo-500 to-purple-600',
+  'from-green-500 to-emerald-600', 'from-rose-500 to-red-600', 'from-blue-500 to-blue-600',
+  'from-blue-500 to-emerald-600', 'from-blue-500 to-purple-600',
 ];
 function initials(name?: string | null): string {
   return (name || '?').split(' ').filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase() || '?';
@@ -274,8 +274,8 @@ function roundState(g: CandidateGroup, r: number): 'done' | 'active' | 'cancelle
 /* ═══════════ ISSUE-4: Hiring Pipeline helpers ═══════════ */
 
 const PIPELINE_TONES: Record<string, { ring: string; count: string; bar: string }> = {
-  teal: { ring: 'border-teal-200', count: 'bg-teal-50 text-teal-700', bar: 'bg-teal-500' },
-  sky: { ring: 'border-sky-200', count: 'bg-sky-50 text-sky-700', bar: 'bg-sky-500' },
+  teal: { ring: 'border-blue-200', count: 'bg-blue-50 text-blue-700', bar: 'bg-blue-500' },
+  sky: { ring: 'border-blue-200', count: 'bg-blue-50 text-blue-700', bar: 'bg-blue-500' },
   violet: { ring: 'border-violet-200', count: 'bg-violet-50 text-violet-700', bar: 'bg-violet-500' },
   amber: { ring: 'border-amber-200', count: 'bg-amber-50 text-amber-700', bar: 'bg-amber-500' },
   rose: { ring: 'border-rose-200', count: 'bg-rose-50 text-rose-700', bar: 'bg-rose-400' },
@@ -829,7 +829,7 @@ export default function InterviewsPage() {
     { key: 'scheduled', label: 'Scheduled', value: kpis.scheduled, icon: FiClock, tone: 'text-amber-600', ring: 'bg-amber-50' },
     { key: 'awaiting_panel', label: 'Awaiting Panel', value: kpis.awaitingPanel, icon: FiUserPlus, tone: 'text-blue-600', ring: 'bg-blue-50' },
     { key: 'feedbacks_due', label: 'Feedbacks Due', value: kpis.feedbacksDue, icon: FiStar, tone: 'text-violet-600', ring: 'bg-violet-50' },
-    { key: 'decisions_pending', label: 'Decisions Pending', value: kpis.decisionsPending, icon: FiCheckCircle, tone: 'text-teal-600', ring: 'bg-teal-50' },
+    { key: 'decisions_pending', label: 'Decisions Pending', value: kpis.decisionsPending, icon: FiCheckCircle, tone: 'text-blue-600', ring: 'bg-blue-50' },
   ];
 
   /* ── Derived: filter list ── */
@@ -1085,7 +1085,7 @@ export default function InterviewsPage() {
           <input
             value={q} onChange={e => setQ(e.target.value)}
             placeholder="Search candidate, email, panel member, or job…"
-            className="w-full h-[30px] rounded-[7px] border border-slate-300 bg-white pl-7 pr-2 text-[11.5px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-green-500/15"
+            className="w-full h-[30px] rounded-[7px] border border-slate-300 bg-white pl-7 pr-2 text-[11.5px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15"
           />
         </div>
         <select value={sort} onChange={e => setSort(e.target.value)} className={FILTER_CLS}>
@@ -1239,7 +1239,7 @@ export default function InterviewsPage() {
                           <span className="inline-flex items-center rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-bold text-slate-500 mt-1">Decision pending</span>
                         )}
                         {g.latestDecision && (
-                          <span className="inline-flex items-center rounded-md border border-teal-200 bg-teal-50 px-1.5 py-0.5 text-[10px] font-bold text-teal-700 mt-1">
+                          <span className="inline-flex items-center rounded-md border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-700 mt-1">
                             {DECISION_LABELS[g.latestDecision] || g.latestDecision}
                           </span>
                         )}
@@ -1257,13 +1257,13 @@ export default function InterviewsPage() {
                           {g.scheduledCount > 0 && <span className="text-[10.5px] font-bold text-amber-700 whitespace-nowrap">{g.scheduledCount} scheduled</span>}
                           {g.pendingDecisions > 0 && <span className="inline-flex items-center rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-500 whitespace-nowrap">{g.pendingDecisions} decision{g.pendingDecisions > 1 ? 's' : ''} pending</span>}
                           {g.latestDecision && (
-                            <span className="inline-flex items-center rounded-md border border-teal-200 bg-teal-50 px-1.5 py-0.5 text-[10px] font-bold text-teal-700 whitespace-nowrap">
+                            <span className="inline-flex items-center rounded-md border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-700 whitespace-nowrap">
                               {DECISION_LABELS[g.latestDecision] || g.latestDecision}
                             </span>
                           )}
                           <button
                             onClick={e => { e.stopPropagation(); openProfileForGroup(g); }}
-                            className="ml-auto inline-flex items-center gap-1.5 h-[26px] px-2.5 rounded-[7px] bg-white border border-green-300 text-green-700 text-[10.5px] font-extrabold hover:bg-green-100 transition shrink-0"
+                            className="ml-auto inline-flex items-center gap-1.5 h-[26px] px-2.5 rounded-[7px] bg-white border border-blue-300 text-blue-700 text-[10.5px] font-extrabold hover:bg-blue-100 transition shrink-0"
                             title="View candidate profile, resume, skills, experience and feedback context"
                           >
                             <FiFileText className="w-3 h-3" /> View Candidate Profile
@@ -1311,7 +1311,7 @@ export default function InterviewsPage() {
                               <span className={`inline-flex items-center rounded border px-1 py-px text-[9.5px] font-extrabold ${wchip.cls}`}>{wchip.label}</span>
                             )}
                             {interview.hrDecision && (
-                              <span className="inline-flex items-center rounded-md border border-teal-200 bg-teal-50 px-1.5 py-0.5 text-[10px] font-bold text-teal-700">{DECISION_LABELS[interview.hrDecision] || interview.hrDecision}</span>
+                              <span className="inline-flex items-center rounded-md border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-700">{DECISION_LABELS[interview.hrDecision] || interview.hrDecision}</span>
                             )}
                             {/* Interviewer-driven completion: the round completes from the
                                 interviewer's My Interviews tab (or automatically on feedback).
@@ -1548,15 +1548,15 @@ export default function InterviewsPage() {
                                     once every panel member of the round has submitted.
                                     Every round's feedback goes to the candidate separately. */}
                                 {(interview.status === 'completed' || interview.status === 'scheduled' || interview.status === 'rescheduled') && (
-                                  <div className="rounded-lg border border-teal-200 bg-teal-50/50 px-2.5 py-2 mb-2">
-                                    <p className="text-[10.5px] font-extrabold uppercase tracking-wide text-teal-800 mb-1">Round Feedback to Candidate</p>
-                                    <p className="text-[10px] text-teal-700 mb-1.5">
+                                  <div className="rounded-lg border border-blue-200 bg-blue-50/50 px-2.5 py-2 mb-2">
+                                    <p className="text-[10.5px] font-extrabold uppercase tracking-wide text-blue-800 mb-1">Round Feedback to Candidate</p>
+                                    <p className="text-[10px] text-blue-700 mb-1.5">
                                       Round {curRound}{planTotal > 0 ? ` of ${planTotal}` : ''}{roundsLeft !== null ? ` — ${roundsLeft === 0 ? 'final round' : `${roundsLeft} round${roundsLeft === 1 ? '' : 's'} left after this`}` : ''}
                                       {' · '}Panel feedback {fbReceived}/{pm.length || 0} received
                                     </p>
                                     {(interview as any).finalFeedback ? (
                                       <div className="text-[10.5px] leading-relaxed text-slate-600">
-                                        <p><b className="text-teal-700">Decision:</b> {{ cleared: 'Cleared', rejected: 'Rejected', next_round: 'Cleared for Next Round', on_hold: 'On Hold' }[(interview as any).finalDecision] || (interview as any).finalDecision}</p>
+                                        <p><b className="text-blue-700">Decision:</b> {{ cleared: 'Cleared', rejected: 'Rejected', next_round: 'Cleared for Next Round', on_hold: 'On Hold' }[(interview as any).finalDecision] || (interview as any).finalDecision}</p>
                                         <p className="whitespace-pre-wrap mt-0.5">{(interview as any).finalFeedback}</p>
                                         <p className="text-[9.5px] text-slate-400 mt-1">Sent to the candidate (portal + email)</p>
                                       </div>
@@ -1599,10 +1599,10 @@ export default function InterviewsPage() {
 
                                 {/* existing decision */}
                                 {interview.hrDecision ? (
-                                  <div className="rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-2">
-                                    <p className="text-[11px] text-teal-800">
+                                  <div className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-2">
+                                    <p className="text-[11px] text-blue-800">
                                       <b>HR decision: {DECISION_LABELS[interview.hrDecision] || interview.hrDecision}</b>
-                                      {interview.hrDecisionReason && <span className="block text-[10.5px] mt-0.5 text-teal-700">{interview.hrDecisionReason}</span>}
+                                      {interview.hrDecisionReason && <span className="block text-[10.5px] mt-0.5 text-blue-700">{interview.hrDecisionReason}</span>}
                                     </p>
                                   </div>
                                 ) : interview.status === 'completed' ? (
@@ -1613,7 +1613,7 @@ export default function InterviewsPage() {
                                         <button
                                           key={v}
                                           onClick={() => { if (v === 'next_round') queueMicrotask(() => fetchPanelCandidates()); openDecisionDraft(interview, v); }}
-                                          className={`rounded-[7px] border px-2 py-1.5 text-[10.5px] font-bold transition ${myDraft?.decision === v ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-slate-300 text-slate-600 hover:border-green-400'}`}
+                                          className={`rounded-[7px] border px-2 py-1.5 text-[10.5px] font-bold transition ${myDraft?.decision === v ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-slate-300 text-slate-600 hover:border-blue-400'}`}
                                         >
                                           {lab}
                                         </button>
@@ -1682,7 +1682,7 @@ export default function InterviewsPage() {
                                           value={myDraft.reason}
                                           onChange={e => setDecisionDraft({ ...myDraft, reason: e.target.value })}
                                           placeholder="Decision reason (kept on the candidate's activity timeline)…"
-                                          className="w-full rounded-[7px] border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] text-slate-800 outline-none resize-none focus:border-blue-500 focus:ring-2 focus:ring-green-500/15"
+                                          className="w-full rounded-[7px] border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] text-slate-800 outline-none resize-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15"
                                         />
                                         <div className="flex gap-2 justify-end mt-2">
                                           <button onClick={() => setDecisionDraft(null)} className={BTN_GHOST}>Cancel</button>

@@ -56,7 +56,7 @@ function VisualTemplateEditor({
         suppressContentEditableWarning
         onInput={(e) => onChange(e.currentTarget.innerHTML)}
         data-placeholder={placeholder}
-        className="w-full px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-500/20"
+        className="w-full px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20"
         style={{ minHeight }}
       />
     </div>
@@ -483,7 +483,7 @@ export default function OfferTemplatesPage() {
           </Link>
           <button
             onClick={handleAddNew}
-            className="inline-flex items-center gap-2 px-4 py-2.5 bg-green-500 text-white rounded-lg hover:bg-blue-600 font-medium text-sm shadow-sm shadow-blue-500/25 transition-colors"
+            className="inline-flex items-center gap-2 px-4 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-600 font-medium text-sm shadow-sm shadow-blue-500/25 transition-colors"
           >
             <FiPlus className="w-4 h-4" /> New Template
           </button>
@@ -515,7 +515,7 @@ export default function OfferTemplatesPage() {
                     required
                     value={form.name}
                     onChange={(e) => setForm({ ...form, name: e.target.value })}
-                    className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-400"
+                    className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400"
                     placeholder="e.g., India Standard Offer"
                   />
                 </div>
@@ -526,7 +526,7 @@ export default function OfferTemplatesPage() {
                     <select
                       value={form.country}
                       onChange={(e) => setForm({ ...form, country: e.target.value })}
-                      className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-400"
+                      className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400"
                     >
                       {COUNTRY_OPTIONS.map((c) => (
                         <option key={c.value} value={c.value}>{c.label}</option>
@@ -538,7 +538,7 @@ export default function OfferTemplatesPage() {
                     <select
                       value={form.language}
                       onChange={(e) => setForm({ ...form, language: e.target.value })}
-                      className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-400"
+                      className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400"
                     >
                       {LANGUAGE_OPTIONS.map((l) => (
                         <option key={l.value} value={l.value}>{l.label}</option>
@@ -723,7 +723,7 @@ export default function OfferTemplatesPage() {
               <button
                 onClick={handleSubmit}
                 disabled={submitting}
-                className="px-6 py-2.5 rounded-lg bg-green-500 text-white text-sm font-medium hover:bg-blue-600 disabled:opacity-50 shadow-sm shadow-blue-500/25 transition-colors"
+                className="px-6 py-2.5 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-600 disabled:opacity-50 shadow-sm shadow-blue-500/25 transition-colors"
               >
                 {submitting ? 'Saving...' : editingId ? 'Update Template' : 'Create Template'}
               </button>

@@ -173,7 +173,7 @@ export default function JobPortalPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-thb-text-primary flex items-center gap-2">
-            <FiGlobe className="w-6 h-6 text-sky-500" />
+            <FiGlobe className="w-6 h-6 text-blue-500" />
             Job Portal
           </h1>
           <p className="text-thb-text-secondary mt-1">Find your next career opportunity</p>
@@ -189,19 +189,19 @@ export default function JobPortalPage() {
       )}
 
       {/* Search Bar */}
-      <div className="thb-card p-6 bg-gradient-to-r from-sky-50 to-green-50 border-sky-200">
+      <div className="thb-card p-6 bg-gradient-to-r from-blue-50 to-blue-50 border-blue-200">
         <div className="flex flex-col sm:flex-row gap-3">
           <div className="relative flex-1">
             <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-thb-text-muted" />
-            <input placeholder="Search jobs by title, skill, or keyword..." className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-400 h-11" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} />
+            <input placeholder="Search jobs by title, skill, or keyword..." className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400 h-11" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} />
           </div>
-          <select value={locationFilter} onChange={(e) => setLocationFilter(e.target.value)} className="px-4 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-400 h-11 w-full sm:w-48">
+          <select value={locationFilter} onChange={(e) => setLocationFilter(e.target.value)} className="px-4 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400 h-11 w-full sm:w-48">
             <option value="all">All Locations</option>
             {uniqueLocations.filter(loc => loc && loc.trim()).map((loc) => (
               <option key={loc} value={loc.toLowerCase()}>{loc}</option>
             ))}
           </select>
-          <button className="h-11 bg-green-500 text-white px-6 rounded-lg hover:bg-blue-600 font-medium text-sm shadow-sm shadow-blue-500/25 transition-colors flex items-center gap-2" onClick={() => fetchJobs()}>
+          <button className="h-11 bg-blue-600 text-white px-6 rounded-lg hover:bg-blue-600 font-medium text-sm shadow-sm shadow-blue-500/25 transition-colors flex items-center gap-2" onClick={() => fetchJobs()}>
             <FiSearch className="w-4 h-4" /> Search
           </button>
         </div>
@@ -245,7 +245,7 @@ export default function JobPortalPage() {
                   <div key={job.id} className="thb-card thb-card-hover p-5 border-amber-200">
                     <div className="flex items-center justify-between mb-2">
                       <span className="bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1"><FiZap className="w-3 h-3" /> Featured</span>
-                      <span className="bg-sky-50 text-sky-700 border border-sky-200 text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1"><FiUsers className="w-3 h-3" /> {appCount} applicants</span>
+                      <span className="bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1"><FiUsers className="w-3 h-3" /> {appCount} applicants</span>
                     </div>
                     <h3 className="font-semibold text-sm text-thb-text-primary mb-1">{job.title}</h3>
                     {job.department && (
@@ -300,7 +300,7 @@ export default function JobPortalPage() {
                   : 'Check back later for new opportunities'}
               </p>
               {(searchQuery || locationFilter !== 'all') && (
-                <button onClick={() => { setSearchQuery(''); setLocationFilter('all'); }} className="mt-3 px-4 py-2 rounded-lg bg-green-500 text-white text-sm font-medium hover:bg-blue-600 transition-colors">
+                <button onClick={() => { setSearchQuery(''); setLocationFilter('all'); }} className="mt-3 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-600 transition-colors">
                   Clear Filters
                 </button>
               )}
@@ -347,23 +347,23 @@ export default function JobPortalPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-medium text-thb-text-secondary mb-1">Full Name <span className="text-red-500 font-bold">*</span></label>
-                <input value={applyForm.candidateName} onChange={e => setApplyForm(p => ({ ...p, candidateName: e.target.value }))} className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-400" placeholder="John Doe" />
+                <input value={applyForm.candidateName} onChange={e => setApplyForm(p => ({ ...p, candidateName: e.target.value }))} className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400" placeholder="John Doe" />
               </div>
               <div>
                 <label className="block text-xs font-medium text-thb-text-secondary mb-1">Email <span className="text-red-500 font-bold">*</span></label>
-                <input type="email" value={applyForm.candidateEmail} onChange={e => setApplyForm(p => ({ ...p, candidateEmail: e.target.value }))} className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-400" placeholder="john@example.com" />
+                <input type="email" value={applyForm.candidateEmail} onChange={e => setApplyForm(p => ({ ...p, candidateEmail: e.target.value }))} className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400" placeholder="john@example.com" />
               </div>
               <div>
                 <label className="block text-xs font-medium text-thb-text-secondary mb-1">Phone</label>
-                <input value={applyForm.candidatePhone} onChange={e => setApplyForm(p => ({ ...p, candidatePhone: e.target.value }))} className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-400" placeholder="+91 98765 43210" />
+                <input value={applyForm.candidatePhone} onChange={e => setApplyForm(p => ({ ...p, candidatePhone: e.target.value }))} className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400" placeholder="+91 98765 43210" />
               </div>
               <div>
                 <label className="block text-xs font-medium text-thb-text-secondary mb-1">Expected Salary</label>
-                <input value={applyForm.expectedSalary} onChange={e => setApplyForm(p => ({ ...p, expectedSalary: e.target.value }))} className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-400" placeholder="e.g., ₹15L" />
+                <input value={applyForm.expectedSalary} onChange={e => setApplyForm(p => ({ ...p, expectedSalary: e.target.value }))} className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400" placeholder="e.g., ₹15L" />
               </div>
               <div>
                 <label className="block text-xs font-medium text-thb-text-secondary mb-1">Source</label>
-                <select value={applyForm.source} onChange={e => setApplyForm(p => ({ ...p, source: e.target.value }))} className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-400">
+                <select value={applyForm.source} onChange={e => setApplyForm(p => ({ ...p, source: e.target.value }))} className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400">
                   <option value="portal">Job Portal</option>
                   <option value="referral">Referral</option>
                   <option value="linkedin">LinkedIn</option>
@@ -476,7 +476,7 @@ function CreateJobPostingForm() {
 
   return (
     <div className="overflow-hidden rounded-2xl border border-violet-100 bg-white shadow-sm">
-      <div className="bg-gradient-to-r from-violet-700 via-indigo-600 to-sky-600 px-5 py-5 text-white sm:px-7">
+      <div className="bg-gradient-to-r from-violet-700 via-blue-600 to-blue-600 px-5 py-5 text-white sm:px-7">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <div className="mb-1 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-violet-100"><FiBriefcase className="h-4 w-4" /> Approved requisition</div>

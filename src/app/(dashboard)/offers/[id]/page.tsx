@@ -529,7 +529,7 @@ export default function OfferDetailPage() {
                           <div className="flex flex-wrap items-center gap-2">
                             <p className="text-[12.5px] font-extrabold text-slate-900">Level {a.level} · {roleLabel(a.approverRole)}</p>
                             <span className={`inline-flex h-[20px] items-center rounded-full px-2 text-[10px] font-bold capitalize ${approvalPillCls(a.status)}`}>{a.status.replace('_', ' ')}</span>
-                            {signable && <span className="inline-flex h-[20px] items-center rounded-full bg-teal-50 border border-teal-200 px-2 text-[10px] font-bold text-teal-700">You can sign this</span>}
+                            {signable && <span className="inline-flex h-[20px] items-center rounded-full bg-blue-50 border border-blue-200 px-2 text-[10px] font-bold text-blue-700">You can sign this</span>}
                           </div>
                           <p className="text-[10.5px] text-slate-400 mt-0.5">
                             {done ? `Signed${a.signedAt ? ` on ${fmtDate(a.signedAt)}` : ''}` : a.status === 'pending' ? 'Waiting for signature' : a.status.replace('_', ' ')}
@@ -543,7 +543,7 @@ export default function OfferDetailPage() {
                             value={apprComments[a.id] || ''}
                             onChange={(e) => setApprComments({ ...apprComments, [a.id]: e.target.value })}
                             placeholder="Comments (required to reject / send back)"
-                            className="w-full h-8 px-2.5 rounded-md border border-slate-200 bg-white text-[11.5px] font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-green-500/20 mb-2"
+                            className="w-full h-8 px-2.5 rounded-md border border-slate-200 bg-white text-[11.5px] font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 mb-2"
                           />
                           <div className="flex flex-wrap items-center gap-1.5">
                             <button onClick={() => signApproval(a, 'approve')} disabled={apprBusy === a.id} className="h-8 px-3 rounded-lg bg-blue-600 text-white text-[11.5px] font-bold hover:bg-blue-700 disabled:opacity-50 inline-flex items-center gap-1.5">
@@ -658,7 +658,7 @@ export default function OfferDetailPage() {
               {offer.status === 'accepted' && (
                 <>
                   <ConvertCandidateButton offerId={offer.id} defaultJoiningDate={offer.joiningDate} defaultProbationDays={offer.probationPeriod} className="h-9 px-3 rounded-lg bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 inline-flex items-center justify-center gap-1.5" label="Convert to employee" />
-                  <button onClick={() => { window.location.href = `/preboarding/initiation?offerId=${offer.id}`; }} className="h-9 px-3 rounded-lg border border-teal-200 bg-white text-xs font-bold text-teal-700 hover:bg-blue-50 inline-flex items-center justify-center gap-1.5"><FiExternalLink className="w-3.5 h-3.5" /> Start onboarding initiation</button>
+                  <button onClick={() => { window.location.href = `/preboarding/initiation?offerId=${offer.id}`; }} className="h-9 px-3 rounded-lg border border-blue-200 bg-white text-xs font-bold text-blue-700 hover:bg-blue-50 inline-flex items-center justify-center gap-1.5"><FiExternalLink className="w-3.5 h-3.5" /> Start onboarding initiation</button>
                 </>
               )}
               {/* rejected / withdrawn */}

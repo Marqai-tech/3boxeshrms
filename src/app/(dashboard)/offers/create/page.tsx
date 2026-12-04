@@ -70,7 +70,7 @@ function initials(name: string) {
   return (name || '?').split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
 }
 
-const inputCls = 'w-full h-[34px] px-2.5 rounded-lg border border-slate-300 text-[12.5px] bg-white focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-green-500/15';
+const inputCls = 'w-full h-[34px] px-2.5 rounded-lg border border-slate-300 text-[12.5px] bg-white focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15';
 const labelCls = 'block text-[10.5px] font-bold text-slate-600 mb-1 tracking-wide';
 
 export default function CreateOfferPage() {
@@ -505,8 +505,8 @@ export default function CreateOfferPage() {
                 {/* 2026-12 offer-mgmt fix: make it explicit that everything typed
                     here is auto-filled into the selected template — whether it is
                     a pre-created template or blank. */}
-                <div className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-2.5 text-[11.5px] text-teal-900 flex items-start gap-2">
-                  <FiCheckCircle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0 text-teal-600" />
+                <div className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2.5 text-[11.5px] text-blue-900 flex items-start gap-2">
+                  <FiCheckCircle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0 text-blue-600" />
                   <span>
                     These values are filled <b>automatically</b> into{' '}
                     <b>{templateId !== 'blank' ? (templates.find(t => t.id === templateId)?.name || 'the selected template') : 'the offer letter'}</b>{' '}

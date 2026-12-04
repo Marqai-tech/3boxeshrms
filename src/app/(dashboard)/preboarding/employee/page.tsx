@@ -157,7 +157,7 @@ export default function CreateEmployeePage() {
         <div className="relative ml-auto">
           <FiSearch className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
           <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search name, EmpID…"
-            className="w-56 rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-indigo-100" />
+            className="w-56 rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100" />
         </div>
       </div>
 
@@ -202,7 +202,7 @@ export default function CreateEmployeePage() {
                   <td className="px-4 py-3">
                     {r.hired
                       ? <div>
-                          <div className="text-xs font-bold text-indigo-700">{r.employeeCode || 'Employee'}</div>
+                          <div className="text-xs font-bold text-blue-700">{r.employeeCode || 'Employee'}</div>
                           <div className="text-[11px] text-slate-400">Hired {fmtDate(r.hiredAt)}</div>
                         </div>
                       : <Pill tone="not_created"><FiClock className="h-3 w-3" /> Not Created</Pill>}
@@ -265,10 +265,10 @@ export default function CreateEmployeePage() {
                   </div>
                 )}
 
-                <div className="mb-3 rounded-lg bg-indigo-50 px-3 py-2.5">
-                  <div className="text-[10px] font-bold uppercase tracking-wide text-indigo-500">Employee ID (auto)</div>
-                  <div className="text-xl font-bold text-indigo-700">{prefill.nextEmployeeCode}</div>
-                  <div className="text-[11px] text-indigo-500">Continues automatically from the last employee number</div>
+                <div className="mb-3 rounded-lg bg-blue-50 px-3 py-2.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wide text-blue-500">Employee ID (auto)</div>
+                  <div className="text-xl font-bold text-blue-700">{prefill.nextEmployeeCode}</div>
+                  <div className="text-[11px] text-blue-500">Continues automatically from the last employee number</div>
                 </div>
 
                 <label className="block text-xs font-semibold text-slate-600">

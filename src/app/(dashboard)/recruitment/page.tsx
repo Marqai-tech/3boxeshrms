@@ -157,7 +157,7 @@ function formatDate(d: string | null | undefined) {
 function getAppStatusBadge(status: string) {
   const map: Record<string, string> = {
     applied: 'thb-badge thb-badge-info',
-    screening: 'bg-teal-50 text-teal-700 thb-badge',
+    screening: 'bg-blue-50 text-blue-700 thb-badge',
     shortlisted: 'bg-violet-50 text-violet-700 thb-badge',
     interview: 'bg-amber-50 text-amber-700 thb-badge',
     interview_completed: 'bg-violet-50 text-violet-700 thb-badge',
@@ -165,7 +165,7 @@ function getAppStatusBadge(status: string) {
     offer_accepted: 'bg-emerald-50 text-emerald-700 thb-badge',
     offer_declined: 'bg-red-50 text-red-700 thb-badge',
     offer_expired: 'bg-slate-100 text-slate-700 thb-badge',
-    preboarding: 'bg-sky-50 text-sky-700 thb-badge',
+    preboarding: 'bg-blue-50 text-blue-700 thb-badge',
     bgv_in_progress: 'bg-orange-50 text-orange-700 thb-badge',
     bgv_passed: 'bg-emerald-50 text-emerald-700 thb-badge',
     hired: 'bg-emerald-50 text-emerald-700 thb-badge',
@@ -211,10 +211,10 @@ function getAvatarColor(name: string) {
     'bg-rose-100 text-rose-700',
     'bg-emerald-100 text-emerald-700',
     'bg-amber-100 text-amber-700',
-    'bg-sky-100 text-sky-700',
-    'bg-teal-100 text-teal-700',
+    'bg-blue-100 text-blue-700',
+    'bg-blue-100 text-blue-700',
     'bg-pink-100 text-pink-700',
-    'bg-teal-100 text-teal-700',
+    'bg-blue-100 text-blue-700',
     'bg-orange-100 text-orange-700',
   ];
   let hash = 0;
@@ -227,10 +227,10 @@ function getAvatarGradient(name: string) {
     'from-rose-400 to-rose-600',
     'from-emerald-400 to-emerald-600',
     'from-amber-400 to-amber-600',
-    'from-sky-400 to-sky-600',
-    'from-teal-400 to-blue-600',
+    'from-blue-400 to-blue-600',
+    'from-blue-400 to-blue-600',
     'from-pink-400 to-pink-600',
-    'from-teal-400 to-blue-600',
+    'from-blue-400 to-blue-600',
     'from-orange-400 to-orange-600',
   ];
   let hash = 0;
@@ -452,7 +452,7 @@ function InterviewSyncView({ applications, jobPostings, departments, loading }: 
                           <span>{latest.panelMembers.length} panelist{latest.panelMembers.length !== 1 ? 's' : ''}</span>
                           <div className="flex -space-x-1">
                             {latest.panelMembers.slice(0, 3).map((pm: any, i: number) => (
-                              <div key={i} className="w-6 h-6 rounded-full bg-teal-100 text-teal-700 flex items-center justify-center text-[10px] font-bold border-2 border-white" title={pm.name}>
+                              <div key={i} className="w-6 h-6 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center text-[10px] font-bold border-2 border-white" title={pm.name}>
                                 {(pm.name || '?').charAt(0).toUpperCase()}
                               </div>
                             ))}
@@ -618,13 +618,13 @@ function ResumeFilterView({ applications, jobPostings, departments, loading, sea
               placeholder="Search by candidate name, email, or skill..."
               value={search}
               onChange={e => setSearch(e.target.value)}
-              className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400"
+              className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400"
             />
           </div>
           <select
             value={typeFilter}
             onChange={e => setTypeFilter(e.target.value)}
-            className="px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400 bg-white min-w-[140px]"
+            className="px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400 bg-white min-w-[140px]"
           >
             <option value="">All Types</option>
             {types.map(t => <option key={t} value={t}>{t}</option>)}
@@ -632,7 +632,7 @@ function ResumeFilterView({ applications, jobPostings, departments, loading, sea
           <select
             value={roleFilter}
             onChange={e => setRoleFilter(e.target.value)}
-            className="px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400 bg-white min-w-[180px]"
+            className="px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400 bg-white min-w-[180px]"
           >
             <option value="">All Roles</option>
             {roles.map(r => <option key={r} value={r}>{r}</option>)}
@@ -640,7 +640,7 @@ function ResumeFilterView({ applications, jobPostings, departments, loading, sea
           <select
             value={deptFilter}
             onChange={e => setDeptFilter(e.target.value)}
-            className="px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400 bg-white min-w-[160px]"
+            className="px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400 bg-white min-w-[160px]"
           >
             <option value="">All Departments</option>
             {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
@@ -704,7 +704,7 @@ function ResumeFilterView({ applications, jobPostings, departments, loading, sea
                       <tr key={app.id} className="border-b border-thb-border/50 hover:bg-slate-50/50 transition-colors">
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-2">
-                            <div className="w-8 h-8 rounded-full bg-gradient-to-br from-teal-400 to-cyan-500 flex items-center justify-center text-white text-xs font-bold">
+                            <div className="w-8 h-8 rounded-full bg-gradient-to-br from-blue-400 to-cyan-500 flex items-center justify-center text-white text-xs font-bold">
                               {initials}
                             </div>
                             <div>
@@ -763,7 +763,7 @@ function ResumeFilterView({ applications, jobPostings, departments, loading, sea
                             {resume?.parseId && (
                               <button
                                 onClick={() => toggleExpand(app.id)}
-                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-teal-50 text-teal-700 text-xs font-medium hover:bg-teal-100 transition-colors"
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 text-xs font-medium hover:bg-blue-100 transition-colors"
                               >
                                 <FiFileText className="w-3.5 h-3.5" />
                                 {expandedApp === app.id ? 'Hide' : 'View'}
@@ -806,7 +806,7 @@ function ResumeFilterView({ applications, jobPostings, departments, loading, sea
                                       <span key={i} className={`px-2 py-0.5 rounded-full text-xs font-medium border ${
                                         isMatched ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
                                         isUnmatched ? 'bg-rose-50 text-rose-600 border-rose-200' :
-                                        'bg-sky-50 text-sky-700 border-sky-100'
+                                        'bg-blue-50 text-blue-700 border-blue-100'
                                       }`}>
                                         {isMatched && '✓ '}{isUnmatched && '✗ '}{s}
                                       </span>
@@ -873,7 +873,7 @@ function KanbanPipelineView({ applications, onMove, isAdmin, onSchedule }: {
     { key: 'shortlisted', label: 'Shortlisted', color: 'bg-violet-500', headerBg: 'bg-violet-50', headerText: 'text-violet-700', border: 'border-violet-200', dragBorder: 'border-violet-400' },
     { key: 'interview', label: 'Interview', color: 'bg-amber-500', headerBg: 'bg-amber-50', headerText: 'text-amber-700', border: 'border-amber-200', dragBorder: 'border-amber-400' },
     { key: 'offered', label: 'Offer', color: 'bg-emerald-500', headerBg: 'bg-emerald-50', headerText: 'text-emerald-700', border: 'border-emerald-200', dragBorder: 'border-emerald-400' },
-    { key: 'hired', label: 'Hired', color: 'bg-blue-600', headerBg: 'bg-green-50', headerText: 'text-green-700', border: 'border-green-200', dragBorder: 'border-green-400' },
+    { key: 'hired', label: 'Hired', color: 'bg-blue-600', headerBg: 'bg-green-50', headerText: 'text-green-700', border: 'border-green-200', dragBorder: 'border-blue-400' },
   ];
 
   const handleDragStart = (e: React.DragEvent, appId: string) => {
@@ -986,11 +986,11 @@ function KanbanPipelineView({ applications, onMove, isAdmin, onSchedule }: {
                           draggable={isAdmin}
                           onDragStart={(e) => handleDragStart(e, app.id)}
                           onDragEnd={() => { setDraggedAppId(null); setDragOverCol(null); }}
-                          className={`p-2.5 rounded-lg border bg-white hover:shadow-md transition-all ${isAdmin ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'} ${isDragging ? 'opacity-40 border-teal-400' : 'border-thb-border hover:border-blue-300'}`}
+                          className={`p-2.5 rounded-lg border bg-white hover:shadow-md transition-all ${isAdmin ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'} ${isDragging ? 'opacity-40 border-blue-400' : 'border-thb-border hover:border-blue-300'}`}
                           title={isAdmin ? 'Drag to change stage' : ''}
                         >
                           <div className="flex items-center gap-2 mb-1.5">
-                            <div className="w-7 h-7 rounded-full bg-gradient-to-br from-teal-400 to-cyan-500 flex items-center justify-center text-white text-[10px] font-bold flex-shrink-0">
+                            <div className="w-7 h-7 rounded-full bg-gradient-to-br from-blue-400 to-cyan-500 flex items-center justify-center text-white text-[10px] font-bold flex-shrink-0">
                               {initials}
                             </div>
                             <div className="min-w-0 flex-1">
@@ -1015,7 +1015,7 @@ function KanbanPipelineView({ applications, onMove, isAdmin, onSchedule }: {
                                     onSchedule(app);
                                   }}
                                   onDragStart={(e) => e.preventDefault()}
-                                  className="text-[9px] font-semibold text-teal-600 hover:text-blue-700 hover:bg-blue-50 px-1.5 py-0.5 rounded transition-colors flex items-center gap-0.5"
+                                  className="text-[9px] font-semibold text-blue-600 hover:text-blue-700 hover:bg-blue-50 px-1.5 py-0.5 rounded transition-colors flex items-center gap-0.5"
                                   title="Schedule an interview for this candidate"
                                 >
                                   <FiClock className="w-2.5 h-2.5" /> Schedule
@@ -1042,7 +1042,7 @@ function KanbanPipelineView({ applications, onMove, isAdmin, onSchedule }: {
             <p className="text-sm text-thb-text-secondary mb-4">
               Move <span className="font-semibold text-thb-text-primary">{pendingMove.candidateName}</span> from{' '}
               <span className="font-medium text-thb-text-primary">{getStatusLabel(pendingMove.fromStatus)}</span> to{' '}
-              <span className="font-medium text-teal-600">{getStatusLabel(pendingMove.toStatus)}</span>?
+              <span className="font-medium text-blue-600">{getStatusLabel(pendingMove.toStatus)}</span>?
             </p>
             <p className="text-xs text-thb-text-muted mb-4 bg-slate-50 p-3 rounded-lg">
               ℹ️ Email notifications will be sent to the candidate automatically.
@@ -2280,14 +2280,14 @@ export default function RecruitmentPage() {
   /* ─── Stats Cards ─── */
   const statsCards = [
     { label: 'Open Positions', value: openPositions, icon: FiBriefcase, color: 'text-blue-600', bg: 'bg-blue-50', border: 'border-blue-200' },
-    { label: 'Total Applications', value: totalApplications, icon: FiUsers, color: 'text-sky-600', bg: 'bg-sky-50', border: 'border-sky-200' },
+    { label: 'Total Applications', value: totalApplications, icon: FiUsers, color: 'text-blue-600', bg: 'bg-blue-50', border: 'border-blue-200' },
     { label: 'Interviews Scheduled', value: interviewsScheduled, icon: FiCalendar, color: 'text-amber-600', bg: 'bg-amber-50', border: 'border-amber-200' },
-    { label: 'Offers Pending', value: offersPending, icon: FiTarget, color: 'text-teal-600', bg: 'bg-teal-50', border: 'border-teal-200' },
+    { label: 'Offers Pending', value: offersPending, icon: FiTarget, color: 'text-blue-600', bg: 'bg-blue-50', border: 'border-blue-200' },
   ];
 
   const candidateStatsCards = [
-    { label: 'Total Candidates', value: totalApplications, icon: FiUsers, color: 'text-sky-600', bg: 'bg-sky-50', border: 'border-sky-200' },
-    { label: 'Shortlisted', value: shortlisted, icon: FiFilter, color: 'text-teal-600', bg: 'bg-teal-50', border: 'border-teal-200' },
+    { label: 'Total Candidates', value: totalApplications, icon: FiUsers, color: 'text-blue-600', bg: 'bg-blue-50', border: 'border-blue-200' },
+    { label: 'Shortlisted', value: shortlisted, icon: FiFilter, color: 'text-blue-600', bg: 'bg-blue-50', border: 'border-blue-200' },
     { label: 'Interviewed', value: interviewed, icon: FiCalendar, color: 'text-amber-600', bg: 'bg-amber-50', border: 'border-amber-200' },
     { label: 'Hired', value: hired, icon: FiCheckCircle, color: 'text-emerald-600', bg: 'bg-emerald-50', border: 'border-emerald-200' },
   ];
@@ -2318,7 +2318,7 @@ export default function RecruitmentPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-thb-text-primary flex items-center gap-2">
-            <FiBriefcase className="w-6 h-6 text-teal-500" />
+            <FiBriefcase className="w-6 h-6 text-blue-500" />
             {activeTab === 'jobs' ? 'Jobs' : activeTab === 'candidates' ? 'Candidates' : 'Recruitment'}
           </h1>
           <p className="text-thb-text-secondary mt-1">{activeTab === 'jobs' ? 'Create, manage, and publish job openings in one place' : 'Manage job postings and applications'}</p>
@@ -2328,14 +2328,14 @@ export default function RecruitmentPage() {
               <FiShield className="w-3 h-3" /> PII masked for hiring panel
             </span>
           ) : (
-            <Link href="/recruitment/pii-policy" className="inline-flex items-center gap-1.5 mt-2 text-[11px] font-semibold text-teal-600 hover:text-blue-700">
+            <Link href="/recruitment/pii-policy" className="inline-flex items-center gap-1.5 mt-2 text-[11px] font-semibold text-blue-600 hover:text-blue-700">
               <FiLock className="w-3 h-3" /> Configure PII masking policy
             </Link>
           )}
         </div>
         {(isAdmin || isRecruiter) && (
           <div className="flex items-center gap-2">
-            <button onClick={handleOpenAddJobForm} className="inline-flex items-center gap-2 px-4 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium text-sm shadow-sm shadow-teal-500/25 transition-colors">
+            <button onClick={handleOpenAddJobForm} className="inline-flex items-center gap-2 px-4 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium text-sm shadow-sm shadow-blue-500/25 transition-colors">
               <FiPlus className="w-4 h-4" />
               Create Job
             </button>
@@ -2385,22 +2385,22 @@ export default function RecruitmentPage() {
               <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Job Title <span className="text-red-500">*</span></label>
-                  <input type="text" value={jobForm.title} onChange={e => setJobForm(p => ({ ...p, title: e.target.value }))} placeholder="e.g. Senior Software Engineer" className="w-full rounded-lg border border-thb-border px-3 py-2.5 text-sm focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-500/20" />
+                  <input type="text" value={jobForm.title} onChange={e => setJobForm(p => ({ ...p, title: e.target.value }))} placeholder="e.g. Senior Software Engineer" className="w-full rounded-lg border border-thb-border px-3 py-2.5 text-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20" />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Department <span className="text-red-500">*</span></label>
-                  <select value={jobForm.departmentId} onChange={e => setJobForm(p => ({ ...p, departmentId: e.target.value }))} className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400">
+                  <select value={jobForm.departmentId} onChange={e => setJobForm(p => ({ ...p, departmentId: e.target.value }))} className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400">
                     <option value="">Select Department</option>
                     {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
                   </select>
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Position / Designation</label>
-                  <input type="text" value={jobForm.position} onChange={e => setJobForm(p => ({ ...p, position: e.target.value }))} className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400" />
+                  <input type="text" value={jobForm.position} onChange={e => setJobForm(p => ({ ...p, position: e.target.value }))} className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400" />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Location</label>
-                  <input type="text" value={jobForm.location} onChange={e => setJobForm(p => ({ ...p, location: e.target.value }))} className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400" />
+                  <input type="text" value={jobForm.location} onChange={e => setJobForm(p => ({ ...p, location: e.target.value }))} className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400" />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Work Type <span className="text-red-500">*</span></label>
@@ -2410,7 +2410,7 @@ export default function RecruitmentPage() {
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Employment Type</label>
-                  <select value={jobForm.type} onChange={e => setJobForm(p => ({ ...p, type: e.target.value }))} className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400">
+                  <select value={jobForm.type} onChange={e => setJobForm(p => ({ ...p, type: e.target.value }))} className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400">
                     <option value="full-time">Full-time</option>
                     <option value="part-time">Part-time</option>
                     <option value="contract">Contract</option>
@@ -2419,15 +2419,15 @@ export default function RecruitmentPage() {
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Experience (Years)</label>
-                  <input type="text" value={jobForm.experience} onChange={e => setJobForm(p => ({ ...p, experience: e.target.value }))} placeholder="e.g., 3-5 years" className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400" />
+                  <input type="text" value={jobForm.experience} onChange={e => setJobForm(p => ({ ...p, experience: e.target.value }))} placeholder="e.g., 3-5 years" className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400" />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Number of Openings <span className="text-red-500">*</span></label>
-                  <input type="number" min="1" value={jobForm.vacancies} onChange={e => setJobForm(p => ({ ...p, vacancies: e.target.value }))} className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400" />
+                  <input type="number" min="1" value={jobForm.vacancies} onChange={e => setJobForm(p => ({ ...p, vacancies: e.target.value }))} className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400" />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Position Closing Date <span className="text-red-500">*</span></label>
-                  <input type="date" value={jobForm.closingDate} onChange={e => setJobForm(p => ({ ...p, closingDate: e.target.value }))} className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400" />
+                  <input type="date" value={jobForm.closingDate} onChange={e => setJobForm(p => ({ ...p, closingDate: e.target.value }))} className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400" />
                 </div>
               </div>
               </section>
@@ -2436,20 +2436,20 @@ export default function RecruitmentPage() {
               <section className="rounded-xl border border-blue-100 bg-white p-4 shadow-sm">
                 <div className="mb-4 flex items-center gap-2 rounded-lg bg-blue-50 px-3 py-2"><FiFileText className="h-4 w-4 text-blue-700" /><div><h3 className="font-bold text-slate-900">Description &amp; Requirements</h3><p className="text-[11px] text-slate-500">Write once — this content is reused on the candidate job portal.</p></div></div>
                 <label className="block text-xs font-medium text-thb-text-secondary mb-1">Job Description <span className="text-red-500 font-bold">*</span></label>
-                <textarea rows={8} value={jobForm.description} placeholder="Describe the role: about the role, what the person will do, and what you are looking for…" onChange={e => setJobForm(p => ({ ...p, description: e.target.value }))} className="w-full rounded-lg border border-thb-border px-3 py-2.5 text-sm leading-6 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400 resize-y" aria-label="Job Description" />
+                <textarea rows={8} value={jobForm.description} placeholder="Describe the role: about the role, what the person will do, and what you are looking for…" onChange={e => setJobForm(p => ({ ...p, description: e.target.value }))} className="w-full rounded-lg border border-thb-border px-3 py-2.5 text-sm leading-6 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400 resize-y" aria-label="Job Description" />
                 <div className="mt-5"><h4 className="font-bold text-slate-900">Skills &amp; Requirements</h4><p className="text-[11px] text-slate-500">Add the key skills for this role — type a skill and press Enter.</p><div className="mt-2 flex flex-wrap items-center gap-2">{jobSkills.map(skill => <span key={skill} className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">{skill}<button type="button" onClick={() => setJobSkills(list => list.filter(item => item !== skill))} className="text-blue-500 hover:text-red-600" aria-label={`Remove skill ${skill}`}>×</button></span>)}<input value={skillInput} onChange={e => setSkillInput(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addSkill(); } }} onBlur={addSkill} placeholder="+ Add skill" className="w-40 rounded-full border border-dashed border-blue-300 bg-white px-3 py-1 text-xs font-semibold text-blue-700 placeholder-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200" aria-label="Add a skill" /></div></div>
                 <label className="mt-5 block text-xs font-medium text-thb-text-secondary mb-1">Requirements <span className="text-red-500 font-bold">*</span></label>
-                <textarea rows={5} value={jobForm.requirements} placeholder="List qualifications, required skills, and experience criteria..." onChange={e => setJobForm(p => ({ ...p, requirements: e.target.value }))} className="w-full rounded-lg border border-thb-border px-3 py-2.5 text-sm leading-6 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400 resize-y" />
+                <textarea rows={5} value={jobForm.requirements} placeholder="List qualifications, required skills, and experience criteria..." onChange={e => setJobForm(p => ({ ...p, requirements: e.target.value }))} className="w-full rounded-lg border border-thb-border px-3 py-2.5 text-sm leading-6 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400 resize-y" />
               </section>
               )}
               {jobFormStep === 3 && (
               <section className="rounded-xl border border-blue-100 bg-white p-4 shadow-sm">
                 <div className="mb-5 flex items-center gap-2 rounded-lg bg-blue-50 px-3 py-2"><FiBriefcase className="h-4 w-4 text-blue-700" /><div><h3 className="font-bold text-slate-900">Compensation & Team</h3><p className="text-[11px] text-slate-500">Set the approved range and assign the people who will run this hire.</p></div></div>
-                <div className="mb-5 grid gap-4 border-b border-slate-100 pb-5 sm:grid-cols-2"><div><label className="block text-xs font-medium text-thb-text-secondary mb-1">Salary range (annual)</label><input type="text" value={jobForm.salary} onChange={e => setJobForm(p => ({ ...p, salary: e.target.value }))} placeholder="e.g., ₹18,00,000 – ₹24,00,000" className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400" /><p className="mt-1 text-[11px] text-slate-500">Currency & pay period: INR · Annual</p></div><div className="rounded-lg bg-blue-50 p-3 text-xs text-blue-800"><b>Budget check</b><p className="mt-1">This range is checked against the requisition budget before publishing.</p></div></div>
+                <div className="mb-5 grid gap-4 border-b border-slate-100 pb-5 sm:grid-cols-2"><div><label className="block text-xs font-medium text-thb-text-secondary mb-1">Salary range (annual)</label><input type="text" value={jobForm.salary} onChange={e => setJobForm(p => ({ ...p, salary: e.target.value }))} placeholder="e.g., ₹18,00,000 – ₹24,00,000" className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400" /><p className="mt-1 text-[11px] text-slate-500">Currency & pay period: INR · Annual</p></div><div className="rounded-lg bg-blue-50 p-3 text-xs text-blue-800"><b>Budget check</b><p className="mt-1">This range is checked against the requisition budget before publishing.</p></div></div>
                 <div className="space-y-3 border-b border-slate-100 pb-5"><label className="flex items-center gap-3 text-sm"><input type="checkbox" defaultChecked className="h-4 w-4 accent-blue-600" /> Show salary range to candidates</label><label className="flex items-center gap-3 text-sm"><input type="checkbox" defaultChecked className="h-4 w-4 accent-blue-600" /> Show salary range to internal employees</label></div>
                 <div className="mt-5 mb-4"><div className="flex items-center justify-between"><div><h4 className="font-bold text-slate-900">Interviewer's</h4><p className="text-xs text-slate-500">Everyone who will screen, interview, or approve this job.</p></div><label className="flex items-center gap-2 text-xs font-semibold text-slate-600"><input type="checkbox" checked={hiringTeamEnabled} onChange={e => setHiringTeamEnabled(e.target.checked)} className="h-4 w-4 accent-blue-600" /> Configure team</label></div>{hiringTeamEnabled && <div className="mt-3 rounded-lg border border-slate-200 p-3"><select className="w-full rounded-md border border-slate-200 px-2 py-2 text-xs" defaultValue="" onChange={e => { const employee = jobTeamMembers.find((member: any) => member.id === e.target.value); if (employee) setHiringTeam(team => [...team.filter(item => item.id !== employee.id), { id: employee.id, name: employee.name || 'Employee', role: 'interviewer' }]); }}><option value="">{jobForm.departmentId ? 'Add employee from selected department…' : 'Pick a department first'}</option>{jobTeamMembers.map((member: any) => <option key={member.id} value={member.id}>{member.name} · {member.department || 'Selected department'}</option>)}</select><p className="mt-2 text-[11px] text-slate-500">Only employees from the selected department are shown.</p>{hiringTeam.map(member => <div key={member.id} className="mt-2 flex items-center gap-2 rounded-md bg-slate-50 p-2 text-xs"><span className="min-w-0 flex-1 font-semibold">{member.name}</span><select value={member.role} onChange={e => setHiringTeam(team => team.map(item => item.id === member.id ? { ...item, role: e.target.value } : item))} className="rounded border border-slate-200 px-2 py-1"><option value="hiring_manager">Hiring manager</option><option value="recruiter">Recruiter</option><option value="interviewer">Interviewer</option><option value="sourcer">Sourcer</option></select><button type="button" onClick={() => setHiringTeam(team => team.filter(item => item.id !== member.id))} className="font-bold text-red-600">Remove</button></div>)}</div>}</div>
                 <div className="flex items-center justify-between mb-3"><div><label className="block text-sm font-semibold text-thb-text-primary">Number of Interview Rounds for This Role <span className="text-red-500">*</span></label><p className="text-[11px] text-thb-text-muted mt-0.5">{parseInterviewPlan(jobForm.interviewPlan).length} round(s) configured.</p></div><button type="button" onClick={() => { const rows = parseInterviewPlan(jobForm.interviewPlan); setJobForm(p => ({ ...p, interviewPlan: serializeInterviewPlan([...rows, { name: '', type: 'technical' }]) })); }} className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700">+ Add Round</button></div>
-                <div className="space-y-2">{parseInterviewPlan(jobForm.interviewPlan).map((row, i, rows) => <div key={i} className="flex items-center gap-2 rounded-lg bg-white border border-teal-100 p-2"><span className="w-7 h-7 rounded-full bg-teal-100 text-teal-700 flex items-center justify-center text-xs font-bold">{i + 1}</span><input required value={row.name} placeholder="Enter your own round name" onChange={e => { const next = [...rows]; next[i] = { ...row, name: e.target.value }; setJobForm(p => ({ ...p, interviewPlan: serializeInterviewPlan(next) })); }} className="flex-1 min-w-0 px-2.5 py-2 rounded-md border border-thb-border text-sm" aria-label={`Round ${i + 1} name`} /><select value={row.type} onChange={e => { const next = [...rows]; next[i] = { ...row, type: e.target.value as InterviewPlanRow['type'] }; setJobForm(p => ({ ...p, interviewPlan: serializeInterviewPlan(next) })); }} className="w-36 px-2.5 py-2 rounded-md border border-thb-border text-sm" aria-label={`Round ${i + 1} type`}><option value="technical">Technical</option><option value="hr">HR</option><option value="client">Client</option><option value="ai">AI</option></select><button type="button" onClick={() => { const next = rows.filter((_, index) => index !== i); setJobForm(p => ({ ...p, interviewPlan: serializeInterviewPlan(next) })); }} className="px-2 py-2 rounded-md text-xs text-red-600 hover:bg-red-50" aria-label={`Remove round ${i + 1}`}>Remove</button></div>)}</div>
+                <div className="space-y-2">{parseInterviewPlan(jobForm.interviewPlan).map((row, i, rows) => <div key={i} className="flex items-center gap-2 rounded-lg bg-white border border-blue-100 p-2"><span className="w-7 h-7 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center text-xs font-bold">{i + 1}</span><input required value={row.name} placeholder="Enter your own round name" onChange={e => { const next = [...rows]; next[i] = { ...row, name: e.target.value }; setJobForm(p => ({ ...p, interviewPlan: serializeInterviewPlan(next) })); }} className="flex-1 min-w-0 px-2.5 py-2 rounded-md border border-thb-border text-sm" aria-label={`Round ${i + 1} name`} /><select value={row.type} onChange={e => { const next = [...rows]; next[i] = { ...row, type: e.target.value as InterviewPlanRow['type'] }; setJobForm(p => ({ ...p, interviewPlan: serializeInterviewPlan(next) })); }} className="w-36 px-2.5 py-2 rounded-md border border-thb-border text-sm" aria-label={`Round ${i + 1} type`}><option value="technical">Technical</option><option value="hr">HR</option><option value="client">Client</option><option value="ai">AI</option></select><button type="button" onClick={() => { const next = rows.filter((_, index) => index !== i); setJobForm(p => ({ ...p, interviewPlan: serializeInterviewPlan(next) })); }} className="px-2 py-2 rounded-md text-xs text-red-600 hover:bg-red-50" aria-label={`Remove round ${i + 1}`}>Remove</button></div>)}</div>
                 {parseInterviewPlan(jobForm.interviewPlan).length === 0 && <p className="rounded-lg border border-dashed border-red-200 bg-red-50 p-3 text-center text-xs text-red-700">At least one named interview round is required.</p>}
               </section>
               )}
@@ -2501,7 +2501,7 @@ export default function RecruitmentPage() {
               {jobSkills.length > 0 && (
                 <div>
                   <h4 className="font-bold text-slate-900">Key Skills</h4>
-                  <div className="mt-2 flex flex-wrap gap-2">{jobSkills.map(skill => <span key={skill} className="rounded-full bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-700">{skill}</span>)}</div>
+                  <div className="mt-2 flex flex-wrap gap-2">{jobSkills.map(skill => <span key={skill} className="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">{skill}</span>)}</div>
                 </div>
               )}
               <div>
@@ -2523,7 +2523,7 @@ export default function RecruitmentPage() {
 
       {/* Embedded Application Form */}
       {showAppForm && (
-        <div id="crud-form" className="thb-card border-l-4 border-l-sky-500 transition-all duration-300 ease-in-out">
+        <div id="crud-form" className="thb-card border-l-4 border-l-blue-500 transition-all duration-300 ease-in-out">
           <div className="p-6">
             <div className="flex items-center justify-between mb-6">
               <h2 className="text-lg font-semibold text-thb-text-primary">Submit Application</h2>
@@ -2533,8 +2533,8 @@ export default function RecruitmentPage() {
             </div>
             <div className="space-y-4">
               {appForm.jobPostingId && (
-                <div className="p-3 rounded-lg bg-sky-50 border border-sky-100">
-                  <p className="text-sm text-sky-700 font-medium">
+                <div className="p-3 rounded-lg bg-blue-50 border border-blue-100">
+                  <p className="text-sm text-blue-700 font-medium">
                     <FiBriefcase className="w-4 h-4 inline mr-1" />
                     Applying for: {displayJobs.find(j => j.id === appForm.jobPostingId)?.title || 'Selected Job'}
                   </p>
@@ -2542,7 +2542,7 @@ export default function RecruitmentPage() {
               )}
               <div>
                 <label className="block text-xs font-medium text-thb-text-secondary mb-1">Job Posting <span className="text-red-500 font-bold">*</span></label>
-                <select value={appForm.jobPostingId} onChange={e => setAppForm(p => ({ ...p, jobPostingId: e.target.value }))} className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-400">
+                <select value={appForm.jobPostingId} onChange={e => setAppForm(p => ({ ...p, jobPostingId: e.target.value }))} className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400">
                   <option value="">Select Job</option>
                   {displayJobs.filter(j => j.status === 'open').map(j => <option key={j.id} value={j.id}>{j.title}</option>)}
                 </select>
@@ -2550,24 +2550,24 @@ export default function RecruitmentPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-medium text-thb-text-secondary mb-1">Candidate Name <span className="text-red-500 font-bold">*</span></label>
-                  <input type="text" value={appForm.candidateName} onChange={e => setAppForm(p => ({ ...p, candidateName: e.target.value }))} className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-400" />
+                  <input type="text" value={appForm.candidateName} onChange={e => setAppForm(p => ({ ...p, candidateName: e.target.value }))} className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400" />
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-thb-text-secondary mb-1">Email <span className="text-red-500 font-bold">*</span></label>
-                  <input type="email" placeholder="e.g., name@domain.com" value={appForm.candidateEmail} onChange={e => setAppForm(p => ({ ...p, candidateEmail: e.target.value }))} className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-400" />
+                  <input type="email" placeholder="e.g., name@domain.com" value={appForm.candidateEmail} onChange={e => setAppForm(p => ({ ...p, candidateEmail: e.target.value }))} className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400" />
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-thb-text-secondary mb-1">Phone</label>
-                  <input type="tel" placeholder="10-digit Indian mobile" value={appForm.candidatePhone} onChange={e => setAppForm(p => ({ ...p, candidatePhone: phoneInputFilter(e.target.value) }))} className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-400" />
+                  <input type="tel" placeholder="10-digit Indian mobile" value={appForm.candidatePhone} onChange={e => setAppForm(p => ({ ...p, candidatePhone: phoneInputFilter(e.target.value) }))} className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400" />
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-thb-text-secondary mb-1">Expected Salary</label>
-                  <input type="text" value={appForm.expectedSalary} onChange={e => setAppForm(p => ({ ...p, expectedSalary: e.target.value }))} className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-400" />
+                  <input type="text" value={appForm.expectedSalary} onChange={e => setAppForm(p => ({ ...p, expectedSalary: e.target.value }))} className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400" />
                 </div>
               </div>
               <div>
                 <label className="block text-xs font-medium text-thb-text-secondary mb-1">Source</label>
-                <select value={appForm.source} onChange={e => setAppForm(p => ({ ...p, source: e.target.value }))} className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-400">
+                <select value={appForm.source} onChange={e => setAppForm(p => ({ ...p, source: e.target.value }))} className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400">
                   <option value="website">Website</option>
                   <option value="referral">Referral</option>
                   <option value="linkedin">LinkedIn</option>
@@ -2577,7 +2577,7 @@ export default function RecruitmentPage() {
               </div>
               <div className="flex items-center justify-end gap-3 pt-4 border-t border-thb-border">
                 <button onClick={handleCancelAppForm} className="px-4 py-2.5 rounded-lg border border-thb-border text-sm font-medium text-thb-text-secondary hover:bg-slate-50 transition-colors">Cancel</button>
-                <button onClick={handleSubmitApp} disabled={submittingApp} className="px-6 py-2.5 rounded-lg bg-sky-600 text-white text-sm font-medium hover:bg-sky-700 disabled:opacity-50 shadow-sm shadow-sky-500/25 transition-colors">
+                <button onClick={handleSubmitApp} disabled={submittingApp} className="px-6 py-2.5 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 disabled:opacity-50 shadow-sm shadow-blue-500/25 transition-colors">
                   {submittingApp ? 'Submitting...' : 'Submit Application'}
                 </button>
               </div>
@@ -2616,7 +2616,7 @@ export default function RecruitmentPage() {
                 onClick={() => setActiveTab(tab.key)}
                 className={`flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 ${
                   activeTab === tab.key
-                    ? 'bg-blue-600 text-white shadow-sm shadow-teal-500/25'
+                    ? 'bg-blue-600 text-white shadow-sm shadow-blue-500/25'
                     : 'text-thb-text-secondary hover:bg-slate-100 hover:text-thb-text-primary'
                 }`}
               >
@@ -3049,14 +3049,14 @@ export default function RecruitmentPage() {
                   placeholder="Search candidates by name, email, or role..."
                   value={candidateSearch}
                   onChange={e => setCandidateSearch(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400"
+                  className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400"
                 />
               </div>
               <div className="flex items-center gap-2">
                 <select
                   value={candidateStatusFilter}
                   onChange={e => setCandidateStatusFilter(e.target.value)}
-                  className="px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400 bg-white min-w-[140px]"
+                  className="px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400 bg-white min-w-[140px]"
                 >
                   <option value="">All Status</option>
                   <option value="applied">Applied</option>
@@ -3078,14 +3078,14 @@ export default function RecruitmentPage() {
                 <div className="flex items-center gap-1 ml-1 border-l border-thb-border pl-2">
                   <button
                     onClick={() => setCandidateViewMode('list')}
-                    className={`p-2 rounded-lg transition-colors ${candidateViewMode === 'list' ? 'bg-teal-500 text-white shadow-sm' : 'bg-white text-thb-text-secondary hover:bg-slate-50 border border-thb-border'}`}
+                    className={`p-2 rounded-lg transition-colors ${candidateViewMode === 'list' ? 'bg-blue-500 text-white shadow-sm' : 'bg-white text-thb-text-secondary hover:bg-slate-50 border border-thb-border'}`}
                     title="List View"
                   >
                     <FiList className="w-4 h-4" />
                   </button>
                   <button
                     onClick={() => setCandidateViewMode('grid')}
-                    className={`p-2 rounded-lg transition-colors ${candidateViewMode === 'grid' ? 'bg-teal-500 text-white shadow-sm' : 'bg-white text-thb-text-secondary hover:bg-slate-50 border border-thb-border'}`}
+                    className={`p-2 rounded-lg transition-colors ${candidateViewMode === 'grid' ? 'bg-blue-500 text-white shadow-sm' : 'bg-white text-thb-text-secondary hover:bg-slate-50 border border-thb-border'}`}
                     title="Grid View"
                   >
                     <FiGrid className="w-4 h-4" />
@@ -3179,7 +3179,7 @@ export default function RecruitmentPage() {
                       const candId = `CAN-${app.id.slice(0, 6).toUpperCase()}`;
                       return (
                         <Fragment key={app.id}>
-                          <tr className={`border-b border-thb-border/50 transition-colors ${isEditing ? 'bg-teal-50/50' : 'hover:bg-slate-50/50'}`}>
+                          <tr className={`border-b border-thb-border/50 transition-colors ${isEditing ? 'bg-blue-50/50' : 'hover:bg-slate-50/50'}`}>
                             <td className="px-5 py-3">
                               <span className="text-xs font-mono text-thb-text-muted">{candId}</span>
                             </td>
@@ -3213,7 +3213,7 @@ export default function RecruitmentPage() {
                                   <button
                                     onClick={() => handleRunSentiment(app.id)}
                                     disabled={runningSentimentAppId === app.id}
-                                    className="p-1 rounded text-thb-text-muted hover:text-teal-600 hover:bg-blue-50 transition-colors disabled:opacity-50"
+                                    className="p-1 rounded text-thb-text-muted hover:text-blue-600 hover:bg-blue-50 transition-colors disabled:opacity-50"
                                     title="Run sentiment analysis"
                                   >
                                     {runningSentimentAppId === app.id ? <FiRefreshCw className="w-3 h-3 animate-spin" /> : <FiActivity className="w-3 h-3" />}
@@ -3226,7 +3226,7 @@ export default function RecruitmentPage() {
                                 <select
                                   value={editAppStatus}
                                   onChange={e => setEditAppStatus(e.target.value)}
-                                  className="px-2 py-1 rounded border border-thb-border text-xs focus:outline-none focus:ring-2 focus:ring-teal-500/20"
+                                  className="px-2 py-1 rounded border border-thb-border text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20"
                                 >
                                   <option value="applied">Applied</option>
                                   <option value="screening">Screening</option>
@@ -3260,7 +3260,7 @@ export default function RecruitmentPage() {
                                       // Prime the department dropdown — fires once per page mount
                                       // (idempotent via the modalDepartmentsLoaded guard inside).
                                       fetchModalDepartments();
-                                    }} className="p-2 rounded-lg text-thb-text-muted hover:text-teal-600 hover:bg-blue-50 transition-colors" title="Schedule Interview">
+                                    }} className="p-2 rounded-lg text-thb-text-muted hover:text-blue-600 hover:bg-blue-50 transition-colors" title="Schedule Interview">
                                       <FiCalendar className="w-4 h-4" />
                                     </button>
                                   )}
@@ -3321,7 +3321,7 @@ export default function RecruitmentPage() {
                                       <FiEdit2 className="w-4 h-4" />
                                     </button>
                                   )}
-                                  <button onClick={() => handleToggleAppExpand(app.id)} className={`p-2 rounded-lg border transition-colors ${isAppExpanded ? 'bg-teal-50 text-teal-600 border-teal-200' : 'text-thb-text-secondary border-thb-border hover:bg-slate-50'}`} title="View parsed resume">
+                                  <button onClick={() => handleToggleAppExpand(app.id)} className={`p-2 rounded-lg border transition-colors ${isAppExpanded ? 'bg-blue-50 text-blue-600 border-blue-200' : 'text-thb-text-secondary border-thb-border hover:bg-slate-50'}`} title="View parsed resume">
                                     {isAppExpanded ? <FiChevronUp className="w-4 h-4" /> : <FiChevronDown className="w-4 h-4" />}
                                   </button>
                                 </div>
@@ -3418,7 +3418,7 @@ export default function RecruitmentPage() {
                       <div className="flex items-center gap-1">
                         <button
                           onClick={() => { if (!isDemo) handleToggleAppExpand(app.id); }}
-                          className="p-1.5 rounded-lg text-thb-text-muted hover:text-teal-600 hover:bg-blue-50 transition-colors"
+                          className="p-1.5 rounded-lg text-thb-text-muted hover:text-blue-600 hover:bg-blue-50 transition-colors"
                           title="View"
                         >
                           <FiEye className="w-3.5 h-3.5" />
@@ -3460,7 +3460,7 @@ export default function RecruitmentPage() {
           {/* Filter panel */}
           <div className="thb-card p-5">
             <div className="flex items-center gap-2 mb-4">
-              <FiUsers className="w-4 h-4 text-teal-600" />
+              <FiUsers className="w-4 h-4 text-blue-600" />
               <h3 className="text-sm font-semibold text-thb-text-primary">Candidate Shortlist Filters</h3>
               <span className="text-[11px] text-thb-text-muted ml-2">
                 Filter candidates across all applications by skill, experience, salary, and more
@@ -3475,7 +3475,7 @@ export default function RecruitmentPage() {
                   value={searchFilters.skills}
                   onChange={(e) => setSearchFilters({ ...searchFilters, skills: e.target.value })}
                   placeholder="react, nodejs, aws"
-                  className="mt-1 w-full px-3 py-2 border border-thb-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  className="mt-1 w-full px-3 py-2 border border-thb-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
                 <p className="text-[10px] text-thb-text-muted mt-0.5">Candidate must have ALL listed skills</p>
               </div>
@@ -3489,7 +3489,7 @@ export default function RecruitmentPage() {
                     value={searchFilters.minExperienceYears}
                     onChange={(e) => setSearchFilters({ ...searchFilters, minExperienceYears: e.target.value })}
                     placeholder="Min"
-                    className="w-full px-2 py-2 border border-thb-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
+                    className="w-full px-2 py-2 border border-thb-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
                   <input
                     type="number"
@@ -3497,7 +3497,7 @@ export default function RecruitmentPage() {
                     value={searchFilters.maxExperienceYears}
                     onChange={(e) => setSearchFilters({ ...searchFilters, maxExperienceYears: e.target.value })}
                     placeholder="Max"
-                    className="w-full px-2 py-2 border border-thb-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
+                    className="w-full px-2 py-2 border border-thb-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
                 </div>
               </div>
@@ -3511,7 +3511,7 @@ export default function RecruitmentPage() {
                     value={searchFilters.minSalary}
                     onChange={(e) => setSearchFilters({ ...searchFilters, minSalary: e.target.value })}
                     placeholder="Min"
-                    className="w-full px-2 py-2 border border-thb-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
+                    className="w-full px-2 py-2 border border-thb-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
                   <input
                     type="number"
@@ -3519,7 +3519,7 @@ export default function RecruitmentPage() {
                     value={searchFilters.maxSalary}
                     onChange={(e) => setSearchFilters({ ...searchFilters, maxSalary: e.target.value })}
                     placeholder="Max"
-                    className="w-full px-2 py-2 border border-thb-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
+                    className="w-full px-2 py-2 border border-thb-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
                 </div>
               </div>
@@ -3529,7 +3529,7 @@ export default function RecruitmentPage() {
                 <select
                   value={searchFilters.status}
                   onChange={(e) => setSearchFilters({ ...searchFilters, status: e.target.value })}
-                  className="mt-1 w-full px-3 py-2 border border-thb-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white"
+                  className="mt-1 w-full px-3 py-2 border border-thb-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
                 >
                   <option value="">All (excl. rejected)</option>
                   <option value="applied">Applied</option>
@@ -3553,7 +3553,7 @@ export default function RecruitmentPage() {
                 <select
                   value={searchFilters.jobPostingId}
                   onChange={(e) => setSearchFilters({ ...searchFilters, jobPostingId: e.target.value })}
-                  className="mt-1 w-full px-3 py-2 border border-thb-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white"
+                  className="mt-1 w-full px-3 py-2 border border-thb-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
                 >
                   <option value="">All jobs</option>
                   {displayJobs.map(j => (
@@ -3569,7 +3569,7 @@ export default function RecruitmentPage() {
                   value={searchFilters.q}
                   onChange={(e) => setSearchFilters({ ...searchFilters, q: e.target.value })}
                   placeholder="e.g. alice@example.com or python"
-                  className="mt-1 w-full px-3 py-2 border border-thb-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  className="mt-1 w-full px-3 py-2 border border-thb-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                   onKeyDown={(e) => { if (e.key === 'Enter') runCandidateSearch(); }}
                 />
               </div>
@@ -3606,7 +3606,7 @@ export default function RecruitmentPage() {
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="thb-card p-3">
                   <p className="text-[10px] uppercase tracking-wider text-thb-text-muted font-medium">Total Matches</p>
-                  <p className="text-2xl font-bold text-teal-600 mt-0.5">{searchResults.summary.totalMatches}</p>
+                  <p className="text-2xl font-bold text-blue-600 mt-0.5">{searchResults.summary.totalMatches}</p>
                 </div>
                 <div className="thb-card p-3">
                   <p className="text-[10px] uppercase tracking-wider text-thb-text-muted font-medium">Avg Experience</p>
@@ -3642,7 +3642,7 @@ export default function RecruitmentPage() {
                             setSearchFilters({ ...searchFilters, skills: [...current, s].join(', ') });
                           }
                         }}
-                        className="text-[10px] px-2 py-0.5 rounded bg-teal-50 text-teal-700 border border-teal-200 hover:bg-teal-100 transition-colors"
+                        className="text-[10px] px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 transition-colors"
                       >
                         {s}
                       </button>
@@ -3832,7 +3832,7 @@ export default function RecruitmentPage() {
                         'No Date Set': 'bg-slate-50 text-slate-500',
                       };
                       return (
-                        <label key={m.id} className={`flex items-center gap-3 p-2 rounded-lg transition-colors ${isBlocked ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'} ${isSelected ? 'bg-teal-50 ring-1 ring-teal-200' : 'hover:bg-slate-50'}`}>
+                        <label key={m.id} className={`flex items-center gap-3 p-2 rounded-lg transition-colors ${isBlocked ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'} ${isSelected ? 'bg-blue-50 ring-1 ring-blue-200' : 'hover:bg-slate-50'}`}>
                           <input
                             type="checkbox"
                             checked={isSelected}
@@ -3841,7 +3841,7 @@ export default function RecruitmentPage() {
                               if (e.target.checked) setSelectedPanelIds([...selectedPanelIds, m.userId]);
                               else setSelectedPanelIds(selectedPanelIds.filter(uid => uid !== m.userId));
                             }}
-                            className="w-4 h-4 rounded text-teal-600"
+                            className="w-4 h-4 rounded text-blue-600"
                           />
                           <div className="flex-1 min-w-0">
                             <p className="text-sm font-medium text-thb-text-primary truncate">{m.name}</p>
@@ -3863,7 +3863,7 @@ export default function RecruitmentPage() {
                   </div>
                 )}
                 {selectedPanelIds.length > 0 && (
-                  <p className="text-xs text-teal-600 mt-1">{selectedPanelIds.length} member(s) selected</p>
+                  <p className="text-xs text-blue-600 mt-1">{selectedPanelIds.length} member(s) selected</p>
                 )}
               </div>
             </div>
@@ -3908,7 +3908,7 @@ function ParsedResumePanel({
       {/* Header row */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="flex items-center gap-2">
-          <FiFileText className="w-5 h-5 text-teal-500" />
+          <FiFileText className="w-5 h-5 text-blue-500" />
           <h4 className="text-sm font-semibold text-thb-text-primary">Parsed Resume</h4>
           {parse && (
             <div className="flex items-center gap-2 ml-2">
@@ -3916,7 +3916,7 @@ function ParsedResumePanel({
               <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${parse.confidence >= 0.8 ? 'bg-blue-100 text-blue-700' : parse.confidence >= 0.5 ? 'bg-amber-100 text-amber-700' : 'bg-red-100 text-red-700'}`}>
                 {Math.round(parse.confidence * 100)}% conf
               </span>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-50 text-sky-700 uppercase">{parse.sourceFormat}</span>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 text-blue-700 uppercase">{parse.sourceFormat}</span>
               {parse.matchScore != null && (
                 <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${parse.matchScore >= 75 ? 'bg-blue-100 text-blue-700 border border-blue-300' : parse.matchScore >= 50 ? 'bg-amber-100 text-amber-700 border border-amber-300' : 'bg-rose-100 text-rose-700 border border-rose-300'}`} title={`Matched: ${(parse.matchedSkills || []).join(', ') || 'none'}\nMissing: ${(parse.unmatchedSkills || []).join(', ') || 'none'}`}>
                   ★ Match: {Math.round(parse.matchScore)}%
@@ -4020,7 +4020,7 @@ function ParsedResumePanel({
                           ? 'bg-blue-50 text-blue-700 border-blue-200'
                           : isUnmatched
                           ? 'bg-rose-50 text-rose-600 border-rose-200'
-                          : 'bg-sky-50 text-sky-700 border-sky-100'
+                          : 'bg-blue-50 text-blue-700 border-blue-100'
                       }`}
                       title={isMatched ? 'Matches job requirements' : isUnmatched ? 'Not in job requirements' : ''}
                     >

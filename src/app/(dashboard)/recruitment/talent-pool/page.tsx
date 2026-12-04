@@ -233,7 +233,7 @@ export default function TalentPoolPage() {
                     <tr key={app.id} className="border-b border-thb-border/50 hover:bg-slate-50/50 transition-colors">
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2">
-                          <div className="w-8 h-8 rounded-full bg-gradient-to-br from-teal-400 to-cyan-500 flex items-center justify-center text-white text-xs font-bold">
+                          <div className="w-8 h-8 rounded-full bg-gradient-to-br from-blue-400 to-cyan-500 flex items-center justify-center text-white text-xs font-bold">
                             {getInitials(app.candidateName)}
                           </div>
                           <div>

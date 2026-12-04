@@ -119,7 +119,7 @@ export default function RequisitionApprovalPage() {
       {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-teal-500 to-emerald-600 flex items-center justify-center shadow-md">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-emerald-600 flex items-center justify-center shadow-md">
             <FiShield className="w-5 h-5 text-white" />
           </div>
           <div>
@@ -127,7 +127,7 @@ export default function RequisitionApprovalPage() {
             <p className="text-sm text-thb-text-secondary">Configure who approves hiring requisitions, in which order</p>
           </div>
         </div>
-        <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${customized ? 'bg-teal-50 text-teal-700' : 'bg-slate-100 text-slate-600'}`}>
+        <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${customized ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-600'}`}>
           <FiCheckCircle className="w-3.5 h-3.5" />{customized ? 'Customized for your tenant' : 'Using default chain (HR → Finance)'}
         </span>
       </div>
@@ -148,7 +148,7 @@ export default function RequisitionApprovalPage() {
       <div className="thb-card overflow-hidden">
         <div className="px-4 py-3 border-b border-thb-border bg-slate-50/50 flex items-center justify-between">
           <h3 className="text-sm font-semibold text-thb-text-primary">Approval Tiers ({tiers.length})</h3>
-          <button onClick={() => setTiers(prev => [...prev, { tier: prev.length + 1, approverType: 'hr_admin', label: '' }])} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-500 text-white text-xs font-semibold hover:bg-blue-600">
+          <button onClick={() => setTiers(prev => [...prev, { tier: prev.length + 1, approverType: 'hr_admin', label: '' }])} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-500 text-white text-xs font-semibold hover:bg-blue-600">
             <FiPlus className="w-3.5 h-3.5" />Add Tier
           </button>
         </div>
@@ -159,7 +159,7 @@ export default function RequisitionApprovalPage() {
             {tiers.length === 0 && <div className="px-4 py-8 text-center text-sm text-thb-text-muted">No tiers — add at least one.</div>}
             {tiers.map((t, idx) => (
               <div key={idx} className="p-4 grid grid-cols-1 sm:grid-cols-[auto_1fr_1fr_auto] gap-3 items-center">
-                <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-teal-500/10 text-sm font-bold text-teal-700">{idx + 1}</span>
+                <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-blue-500/10 text-sm font-bold text-blue-700">{idx + 1}</span>
                 <div>
                   <label className="block text-[11px] font-medium text-thb-text-muted mb-1">Approver Type</label>
                   <select value={t.approverType} onChange={e => updateTier(idx, { approverType: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-thb-border text-sm">
@@ -213,7 +213,7 @@ export default function RequisitionApprovalPage() {
       {/* Save */}
       <div className="flex items-center justify-end gap-3">
         <button onClick={load} disabled={saving} className="px-4 py-2.5 rounded-lg border border-thb-border text-sm font-medium text-thb-text-secondary hover:bg-slate-50">Reset</button>
-        <button onClick={save} disabled={saving || loading} className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-teal-500 text-white text-sm font-semibold hover:bg-blue-600 disabled:opacity-50 shadow-sm shadow-teal-500/25">
+        <button onClick={save} disabled={saving || loading} className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-blue-500 text-white text-sm font-semibold hover:bg-blue-600 disabled:opacity-50 shadow-sm shadow-blue-500/25">
           <FiSave className="w-4 h-4" />{saving ? 'Saving…' : 'Save Approval Chain'}
         </button>
       </div>

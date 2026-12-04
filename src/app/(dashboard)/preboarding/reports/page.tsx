@@ -128,7 +128,7 @@ export default function PreboardingReportsPage() {
         ))}
         <div className="relative ml-auto flex items-center gap-2">
           <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search…"
-            className="w-48 rounded-lg border border-slate-200 py-2 pl-3 pr-3 text-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-indigo-100" />
+            className="w-48 rounded-lg border border-slate-200 py-2 pl-3 pr-3 text-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100" />
           <button onClick={() => exportFor(tab)}
             className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700">
             <FiDownload className="h-3.5 w-3.5" /> Export CSV
@@ -176,13 +176,13 @@ export default function PreboardingReportsPage() {
                   <td className="px-4 py-3 text-xs text-slate-500">{r.bgvChecksTotal ? `${r.bgvChecksDone}/${r.bgvChecksTotal}` : '—'}</td>
                 </>)}
                 {tab === 'access' && (<>
-                  <td className="px-4 py-3 text-xs font-bold text-indigo-700">{r.employeeCode || '—'}</td>
+                  <td className="px-4 py-3 text-xs font-bold text-blue-700">{r.employeeCode || '—'}</td>
                   <td className="px-4 py-3"><BgvPill r={r} /></td>
                   <td className="px-4 py-3"><AccessPill r={r} /></td>
                   <td className="px-4 py-3 text-xs text-slate-500">{fmtDate(r.hiredAt)}</td>
                 </>)}
                 {tab === 'hires' && (<>
-                  <td className="px-4 py-3 text-xs font-bold text-indigo-700">{r.employeeCode || '—'}</td>
+                  <td className="px-4 py-3 text-xs font-bold text-blue-700">{r.employeeCode || '—'}</td>
                   <td className="px-4 py-3 text-xs text-slate-500">{fmtDate(r.joiningDate)}</td>
                   <td className="px-4 py-3 text-xs text-slate-500">{fmtDate(r.hiredAt)}</td>
                   <td className="px-4 py-3 text-xs text-slate-500">{r.loginEmail || r.candidateEmail}</td>

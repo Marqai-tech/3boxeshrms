@@ -74,8 +74,8 @@ interface Interview {
    screen uses (profile + resume in one clean view). ── */
 
 /* ── Design tokens (Find-Candidates style) ── */
-const FILTER_CLS = 'h-[30px] rounded-[7px] border border-slate-300 bg-white px-2 text-[11.5px] text-slate-800 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-green-500/15';
-const INPUT_CLS = 'h-[32px] w-full rounded-[7px] border border-slate-300 bg-white px-2.5 text-[11.5px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-green-500/15 disabled:bg-slate-50 disabled:text-slate-400';
+const FILTER_CLS = 'h-[30px] rounded-[7px] border border-slate-300 bg-white px-2 text-[11.5px] text-slate-800 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15';
+const INPUT_CLS = 'h-[32px] w-full rounded-[7px] border border-slate-300 bg-white px-2.5 text-[11.5px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 disabled:bg-slate-50 disabled:text-slate-400';
 const CARD_CLS = 'rounded-xl border border-slate-200 bg-white shadow-sm';
 const BTN_PRI = 'inline-flex items-center justify-center gap-1.5 h-[30px] px-3 rounded-[8px] bg-blue-600 text-white text-[11px] font-bold hover:bg-blue-700 transition disabled:opacity-50 disabled:cursor-not-allowed shrink-0';
 const BTN_GHOST = 'inline-flex items-center justify-center gap-1.5 h-[30px] px-2.5 rounded-[8px] bg-white border border-slate-300 text-slate-600 text-[10.5px] font-bold hover:bg-slate-50 transition disabled:opacity-50 shrink-0';
@@ -101,7 +101,7 @@ const CONFIRM_META: Record<string, { label: string; cls: string }> = {
   requested_reschedule: { label: 'Reschedule Req.', cls: 'bg-blue-50 text-blue-700 border-blue-200' },
 };
 const REC_META: Record<string, { label: string; cls: string }> = {
-  strong_hire: { label: 'Strong Hire', cls: 'bg-teal-50 text-teal-700 border-teal-200' },
+  strong_hire: { label: 'Strong Hire', cls: 'bg-blue-50 text-blue-700 border-blue-200' },
   hire: { label: 'Hire', cls: 'bg-green-50 text-green-700 border-green-200' },
   hold: { label: 'Hold', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
   next_round: { label: 'Next Round', cls: 'bg-blue-50 text-blue-700 border-blue-200' },
@@ -117,7 +117,7 @@ const RESCHEDULE_REASONS = ['Need different date', 'Need different time', 'Confl
 /* ── Helpers ── */
 const AVATAR_COLORS = [
   'from-violet-500 to-blue-600', 'from-cyan-500 to-blue-600', 'from-amber-500 to-orange-600',
-  'from-green-500 to-emerald-600', 'from-rose-500 to-red-600', 'from-sky-500 to-blue-600',
+  'from-green-500 to-emerald-600', 'from-rose-500 to-red-600', 'from-blue-500 to-blue-600',
 ];
 function initials(name?: string | null): string {
   return (name || '?').split(' ').filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase() || '?';
@@ -474,7 +474,7 @@ export default function MyInterviewsPage({ embedded = false }: { embedded?: bool
 
       {/* next-up hero */}
       {nextUp && (
-        <div className="rounded-2xl p-4 flex flex-wrap gap-4 items-center text-white shadow-lg" style={{ background: 'linear-gradient(120deg,#064e3b 0%,#065f46 45%,#0f766e 100%)' }}>
+        <div className="rounded-2xl p-4 flex flex-wrap gap-4 items-center text-white shadow-lg" style={{ background: 'linear-gradient(120deg,#064e3b 0%,#065f46 45%,#1d4ed8 100%)' }}>
           <span className="w-[52px] h-[52px] rounded-2xl border-[1.5px] border-white/35 bg-white/15 flex items-center justify-center text-[17px] font-extrabold shrink-0">
             {initials(nextUp.candidateName)}
           </span>
@@ -556,7 +556,7 @@ export default function MyInterviewsPage({ embedded = false }: { embedded?: bool
           <input
             value={q} onChange={e => setQ(e.target.value)}
             placeholder="Search candidate or role…"
-            className="w-full h-[30px] rounded-[7px] border border-slate-300 bg-white pl-7 pr-2 text-[11.5px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-green-500/15"
+            className="w-full h-[30px] rounded-[7px] border border-slate-300 bg-white pl-7 pr-2 text-[11.5px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15"
           />
         </div>
         <select value={sort} onChange={e => setSort(e.target.value)} className={FILTER_CLS}>
@@ -723,7 +723,7 @@ export default function MyInterviewsPage({ embedded = false }: { embedded?: bool
                                 <button
                                   key={r}
                                   onClick={() => setReasonDraft({ ...reasonDraft, reason: r })}
-                                  className={`rounded-[7px] border px-2.5 py-1.5 text-[10.5px] font-bold transition ${reasonDraft.reason === r ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-slate-300 text-slate-600 hover:border-green-400'}`}
+                                  className={`rounded-[7px] border px-2.5 py-1.5 text-[10.5px] font-bold transition ${reasonDraft.reason === r ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-slate-300 text-slate-600 hover:border-blue-400'}`}
                                 >
                                   {r}
                                 </button>
@@ -779,7 +779,7 @@ export default function MyInterviewsPage({ embedded = false }: { embedded?: bool
                                     <button
                                       key={v}
                                       onClick={() => setFeedbackForm({ ...feedbackForm, recommendation: v })}
-                                      className={`rounded-[7px] border px-2.5 py-1.5 text-[10.5px] font-bold transition ${feedbackForm.recommendation === v ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-slate-300 text-slate-600 hover:border-green-400'}`}
+                                      className={`rounded-[7px] border px-2.5 py-1.5 text-[10.5px] font-bold transition ${feedbackForm.recommendation === v ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-slate-300 text-slate-600 hover:border-blue-400'}`}
                                     >
                                       {m.label}
                                     </button>
@@ -810,11 +810,11 @@ export default function MyInterviewsPage({ embedded = false }: { embedded?: bool
                               <div className="md:col-span-3 grid gap-2.5 md:grid-cols-2">
                                 <div>
                                   <label className="block text-[10px] font-extrabold text-slate-500 mb-1">Strengths</label>
-                                  <textarea rows={2} value={feedbackForm.strengths} onChange={e => setFeedbackForm({ ...feedbackForm, strengths: e.target.value })} placeholder="What went well…" className="w-full rounded-[7px] border border-slate-300 bg-white px-2.5 py-2 text-[11px] text-slate-800 outline-none resize-none focus:border-blue-500 focus:ring-2 focus:ring-green-500/15" />
+                                  <textarea rows={2} value={feedbackForm.strengths} onChange={e => setFeedbackForm({ ...feedbackForm, strengths: e.target.value })} placeholder="What went well…" className="w-full rounded-[7px] border border-slate-300 bg-white px-2.5 py-2 text-[11px] text-slate-800 outline-none resize-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15" />
                                 </div>
                                 <div>
                                   <label className="block text-[10px] font-extrabold text-slate-500 mb-1">Concerns</label>
-                                  <textarea rows={2} value={feedbackForm.concerns} onChange={e => setFeedbackForm({ ...feedbackForm, concerns: e.target.value })} placeholder="Risks or gaps…" className="w-full rounded-[7px] border border-slate-300 bg-white px-2.5 py-2 text-[11px] text-slate-800 outline-none resize-none focus:border-blue-500 focus:ring-2 focus:ring-green-500/15" />
+                                  <textarea rows={2} value={feedbackForm.concerns} onChange={e => setFeedbackForm({ ...feedbackForm, concerns: e.target.value })} placeholder="Risks or gaps…" className="w-full rounded-[7px] border border-slate-300 bg-white px-2.5 py-2 text-[11px] text-slate-800 outline-none resize-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15" />
                                 </div>
                               </div>
                               {/* custom fields */}
@@ -847,7 +847,7 @@ export default function MyInterviewsPage({ embedded = false }: { embedded?: bool
                               {/* comments */}
                               <div className="md:col-span-3">
                                 <label className="block text-[10px] font-extrabold text-slate-500 mb-1">Additional notes</label>
-                                <textarea rows={2} value={feedbackForm.comments} onChange={e => setFeedbackForm({ ...feedbackForm, comments: e.target.value })} placeholder="Anything else HR or the panel lead should know…" className="w-full rounded-[7px] border border-slate-300 bg-white px-2.5 py-2 text-[11px] text-slate-800 outline-none resize-none focus:border-blue-500 focus:ring-2 focus:ring-green-500/15" />
+                                <textarea rows={2} value={feedbackForm.comments} onChange={e => setFeedbackForm({ ...feedbackForm, comments: e.target.value })} placeholder="Anything else HR or the panel lead should know…" className="w-full rounded-[7px] border border-slate-300 bg-white px-2.5 py-2 text-[11px] text-slate-800 outline-none resize-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15" />
                               </div>
                             </div>
                             <div className="flex items-center gap-2 justify-end mt-3">

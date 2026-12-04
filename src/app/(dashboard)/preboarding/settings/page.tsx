@@ -146,13 +146,13 @@ export default function PreboardingSettingsPage() {
 
         {/* BGV timing */}
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-800"><FiShield className="h-4 w-4 text-indigo-500" /> BGV Timing</h3>
+          <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-800"><FiShield className="h-4 w-4 text-blue-500" /> BGV Timing</h3>
           <p className="mt-0.5 text-xs text-slate-500">Can HR create the employee while the background check is still running?</p>
 
           <div className="mt-3 space-y-2">
             <button
               onClick={() => setBgvTiming('parallel')}
-              className={`w-full rounded-lg border p-3 text-left transition ${bgvTiming === 'parallel' ? 'border-blue-400 bg-indigo-50 ring-1 ring-indigo-300' : 'border-slate-200 hover:bg-slate-50'}`}
+              className={`w-full rounded-lg border p-3 text-left transition ${bgvTiming === 'parallel' ? 'border-blue-400 bg-blue-50 ring-1 ring-blue-300' : 'border-slate-200 hover:bg-slate-50'}`}
             >
               <div className="flex items-center justify-between">
                 <span className="text-sm font-bold text-slate-800">Parallel (recommended)</span>
@@ -162,7 +162,7 @@ export default function PreboardingSettingsPage() {
             </button>
             <button
               onClick={() => setBgvTiming('strict')}
-              className={`w-full rounded-lg border p-3 text-left transition ${bgvTiming === 'strict' ? 'border-blue-400 bg-indigo-50 ring-1 ring-indigo-300' : 'border-slate-200 hover:bg-slate-50'}`}
+              className={`w-full rounded-lg border p-3 text-left transition ${bgvTiming === 'strict' ? 'border-blue-400 bg-blue-50 ring-1 ring-blue-300' : 'border-slate-200 hover:bg-slate-50'}`}
             >
               <div className="flex items-center justify-between">
                 <span className="text-sm font-bold text-slate-800">Strict</span>
@@ -175,10 +175,10 @@ export default function PreboardingSettingsPage() {
 
         {/* Process gates */}
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-800"><FiAlertTriangle className="h-4 w-4 text-indigo-500" /> Process Gates</h3>
+          <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-800"><FiAlertTriangle className="h-4 w-4 text-blue-500" /> Process Gates</h3>
           <p className="mt-0.5 text-xs text-slate-500">Switch the module's built-in requirements on or off. All are ON by default (the code's original rules).</p>
           <ul className="mt-3 space-y-2">
-            <li className={`flex items-center justify-between rounded-lg border p-3 ${joiningDateRequired ? 'border-indigo-200 bg-indigo-50/60' : 'border-slate-200'}`}>
+            <li className={`flex items-center justify-between rounded-lg border p-3 ${joiningDateRequired ? 'border-blue-200 bg-blue-50/60' : 'border-slate-200'}`}>
               <div className="min-w-0 pr-3">
                 <div className="text-sm font-semibold text-slate-800">Joining date required to invite</div>
                 <p className="text-xs text-slate-500">HR must set an expected joining date before Send Invitation.</p>
@@ -191,7 +191,7 @@ export default function PreboardingSettingsPage() {
                 <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition ${joiningDateRequired ? 'left-[22px]' : 'left-0.5'}`} />
               </button>
             </li>
-            <li className={`flex items-center justify-between rounded-lg border p-3 ${ctcRequired ? 'border-indigo-200 bg-indigo-50/60' : 'border-slate-200'}`}>
+            <li className={`flex items-center justify-between rounded-lg border p-3 ${ctcRequired ? 'border-blue-200 bg-blue-50/60' : 'border-slate-200'}`}>
               <div className="min-w-0 pr-3">
                 <div className="text-sm font-semibold text-slate-800">CTC required to invite</div>
                 <p className="text-xs text-slate-500">HR must enter the CTC before Send Invitation.</p>
@@ -204,7 +204,7 @@ export default function PreboardingSettingsPage() {
                 <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition ${ctcRequired ? 'left-[22px]' : 'left-0.5'}`} />
               </button>
             </li>
-            <li className={`flex items-center justify-between rounded-lg border p-3 ${fullAccessRequiresBgv ? 'border-indigo-200 bg-indigo-50/60' : 'border-slate-200'}`}>
+            <li className={`flex items-center justify-between rounded-lg border p-3 ${fullAccessRequiresBgv ? 'border-blue-200 bg-blue-50/60' : 'border-slate-200'}`}>
               <div className="min-w-0 pr-3">
                 <div className="text-sm font-semibold text-slate-800">Full access requires BGV passed</div>
                 <p className="text-xs text-slate-500">ON: hires without cleared BGV see Leave &amp; Attendance view-only. OFF: every hire gets full access immediately.</p>
@@ -222,19 +222,19 @@ export default function PreboardingSettingsPage() {
 
         {/* Fixed rules */}
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-800"><FiInfo className="h-4 w-4 text-indigo-500" /> Fixed module rules (guaranteed by the code)</h3>
+          <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-800"><FiInfo className="h-4 w-4 text-blue-500" /> Fixed module rules (guaranteed by the code)</h3>
           <div className="mt-3 grid gap-2.5">
-            <div className="rounded-lg bg-indigo-50 p-3">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-700"><FiHash className="h-3.5 w-3.5" /> Employee ID</div>
-              <p className="mt-1 text-xs text-indigo-600">Auto-generated and continues from the last employee number (Marq018 → Marq019). Not editable.</p>
+            <div className="rounded-lg bg-blue-50 p-3">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-blue-700"><FiHash className="h-3.5 w-3.5" /> Employee ID</div>
+              <p className="mt-1 text-xs text-blue-600">Auto-generated and continues from the last employee number (Marq018 → Marq019). Not editable.</p>
             </div>
-            <div className="rounded-lg bg-indigo-50 p-3">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-700"><FiMail className="h-3.5 w-3.5" /> Invitation</div>
-              <p className="mt-1 text-xs text-indigo-600">One standard mail with the portal link. Department is always required before sending.</p>
+            <div className="rounded-lg bg-blue-50 p-3">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-blue-700"><FiMail className="h-3.5 w-3.5" /> Invitation</div>
+              <p className="mt-1 text-xs text-blue-600">One standard mail with the portal link. Department is always required before sending.</p>
             </div>
-            <div className="rounded-lg bg-indigo-50 p-3">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-700"><FiAlertTriangle className="h-3.5 w-3.5" /> Rejections</div>
-              <p className="mt-1 text-xs text-indigo-600">Rejecting a document always needs remarks — the candidate is notified and re-uploads.</p>
+            <div className="rounded-lg bg-blue-50 p-3">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-blue-700"><FiAlertTriangle className="h-3.5 w-3.5" /> Rejections</div>
+              <p className="mt-1 text-xs text-blue-600">Rejecting a document always needs remarks — the candidate is notified and re-uploads.</p>
             </div>
           </div>
         </div>

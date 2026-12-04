@@ -146,7 +146,7 @@ export default function SendInvitationPage() {
             value={search}
             onChange={e => setSearch(e.target.value)}
             placeholder="Search name, email, job…"
-            className="w-56 rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+            className="w-56 rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100"
           />
         </div>
       </div>
@@ -225,7 +225,7 @@ export default function SendInvitationPage() {
               <button onClick={() => setInviteFor(null)} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"><FiX className="h-4 w-4" /></button>
             </div>
 
-            <div className="mb-3 rounded-lg bg-indigo-50 px-3 py-2 text-xs text-indigo-700">
+            <div className="mb-3 rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-700">
               <FiMail className="mr-1.5 inline h-3.5 w-3.5" />
               One standard mail goes to the candidate with the portal link — they upload documents and fill My Profile there.
             </div>
@@ -257,7 +257,7 @@ export default function SendInvitationPage() {
                 {(data?.meta.documentChecklist || []).map(d => (
                   <label key={d.label} className="flex items-center gap-2 text-xs text-slate-600">
                     <input type="checkbox" checked={!!docSel[d.label]} onChange={e => setDocSel(s => ({ ...s, [d.label]: e.target.checked }))}
-                      className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-200" />
+                      className="h-3.5 w-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-200" />
                     <span className="truncate">{d.label}</span>
                     <span className={`shrink-0 text-[10px] ${d.requirement === 'Required' ? 'text-rose-400' : 'text-slate-400'}`}>{d.requirement}</span>
                   </label>

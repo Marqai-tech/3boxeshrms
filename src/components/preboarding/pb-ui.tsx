@@ -125,11 +125,11 @@ export function stepOfRow(r: PbRow): 'to_invite' | 'awaiting_candidate' | 'pendi
 
 const PILL_STYLES: Record<string, string> = {
   // invitation
-  sent: 'bg-blue-50 text-blue-700 ring-1 ring-indigo-200',
+  sent: 'bg-blue-50 text-blue-700 ring-1 ring-blue-200',
   'not_sent': 'bg-amber-50 text-amber-700 ring-1 ring-amber-200',
   // documents
   approved: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200',
-  in_review: 'bg-violet-50 text-violet-700 ring-1 ring-violet-200',
+  in_review: 'bg-blue-50 text-blue-700 ring-1 ring-blue-200',
   rejected: 'bg-rose-50 text-rose-700 ring-1 ring-rose-200',
   resubmission: 'bg-orange-50 text-orange-700 ring-1 ring-orange-200',
   awaiting_upload: 'bg-slate-100 text-slate-600 ring-1 ring-slate-200',
@@ -141,15 +141,15 @@ const PILL_STYLES: Record<string, string> = {
   bgv_not_initiated: 'bg-slate-100 text-slate-600 ring-1 ring-slate-200',
   // employee / access
   hired: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200',
-  full_access: 'bg-blue-50 text-blue-700 ring-1 ring-indigo-200',
+  full_access: 'bg-blue-50 text-blue-700 ring-1 ring-blue-200',
   not_full_access: 'bg-amber-50 text-amber-700 ring-1 ring-amber-200',
   not_created: 'bg-slate-100 text-slate-600 ring-1 ring-slate-200',
   // pipeline steps
   to_invite: 'bg-amber-50 text-amber-700 ring-1 ring-amber-200',
   awaiting_candidate: 'bg-blue-50 text-blue-700 ring-1 ring-blue-200',
-  pending_review: 'bg-violet-50 text-violet-700 ring-1 ring-violet-200',
-  bgv_to_initiate: 'bg-blue-50 text-blue-700 ring-1 ring-indigo-200',
-  employee_to_create: 'bg-teal-50 text-teal-700 ring-1 ring-teal-200',
+  pending_review: 'bg-blue-50 text-blue-700 ring-1 ring-blue-200',
+  bgv_to_initiate: 'bg-blue-50 text-blue-700 ring-1 ring-blue-200',
+  employee_to_create: 'bg-blue-50 text-blue-700 ring-1 ring-blue-200',
   cancelled: 'bg-slate-100 text-slate-500 ring-1 ring-slate-200',
   did_not_join: 'bg-rose-50 text-rose-600 ring-1 ring-rose-200',
 };
@@ -218,7 +218,7 @@ export function StepTracker({ current, done = [] }: { current?: string; done?: s
             href={s.href}
             className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition
               ${isCurrent ? 'bg-blue-600 text-white shadow-sm'
-                : isDone ? 'bg-blue-100 text-blue-700 hover:bg-indigo-200'
+                : isDone ? 'bg-blue-100 text-blue-700 hover:bg-blue-200'
                   : 'bg-white text-slate-500 ring-1 ring-slate-200 hover:bg-slate-50'}`}
           >
             {isDone && !isCurrent ? <FiCheck className="w-3 h-3" /> : <s.icon className="w-3 h-3" />}
@@ -248,7 +248,7 @@ export function PbShell({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-lg font-bold tracking-tight">{title}</h1>
-            <p className="mt-0.5 text-sm text-indigo-100">{subtitle}</p>
+            <p className="mt-0.5 text-sm text-blue-100">{subtitle}</p>
           </div>
           <div className="flex items-center gap-2">
             {actions}

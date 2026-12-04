@@ -577,7 +577,7 @@ function RequisitionsInner() {
 
   // ─── Mock design CSS (rq- prefixed, from requisitions_redesign.html) ───
   const rqCss = `
-.rq-page{--rqink:#1e1b3a;--rqink2:#4b4766;--rqmut:#8b87a3;--rqline:#e6e4f0;--rqbg:transparent;--rqbrand:#2563eb;--rqbrand2:#1d4ed8;--rqbrandsoft:#eff6ff;--rqok:#0e9f6e;--rqoksoft:#e3f7ef;--rqwarn:#b45309;--rqwarnsoft:#fdf3e0;--rqbad:#c2373b;--rqbadsoft:#fdeaea;--rqinfo:#0b6fb8;--rqinfosoft:#e5f2fb;--rqviolet:#7c3aed;--rqvioletsoft:#f3ecfe;background:var(--rqbg);color:var(--rqink);max-width:1180px;margin:0 auto;padding:20px 24px 60px;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;}
+.rq-page{--rqink:#0f172a;--rqink2:#334155;--rqmut:#64748b;--rqline:#e2e8f0;--rqbg:transparent;--rqbrand:#2563eb;--rqbrand2:#1d4ed8;--rqbrandsoft:#eff6ff;--rqok:#0e9f6e;--rqoksoft:#e3f7ef;--rqwarn:#b45309;--rqwarnsoft:#fdf3e0;--rqbad:#c2373b;--rqbadsoft:#fdeaea;--rqinfo:#0b6fb8;--rqinfosoft:#e5f2fb;--rqviolet:#2563eb;--rqvioletsoft:#eff6ff;background:var(--rqbg);color:var(--rqink);max-width:1180px;margin:0 auto;padding:20px 24px 60px;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;}
 .rq-page h1{font-size:12px;letter-spacing:-.2px;font-weight:700;}
 .rq-mut{color:var(--rqmut);}
 .rq-btn{border-radius:9px;padding:9px 16px;font-size:13px;font-weight:600;border:1px solid var(--rqline);background:#fff;cursor:pointer;color:var(--rqink);transition:.15s;}

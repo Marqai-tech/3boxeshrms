@@ -409,7 +409,7 @@ export default function WorkflowConfigPage() {
             className={`px-4 py-2 rounded-lg text-xs font-semibold whitespace-nowrap border transition-colors ${
               activeTab === t.key
                 ? 'bg-blue-600 text-white border-blue-600'
-                : 'bg-white text-thb-text-secondary border-thb-border hover:border-teal-400'
+                : 'bg-white text-thb-text-secondary border-thb-border hover:border-blue-400'
             }`}
           >
             {t.label}
@@ -522,7 +522,7 @@ export default function WorkflowConfigPage() {
                     ))}
                     <button
                       onClick={() => setRecCfg({ ...recCfg, offerApproval: { ...recCfg.offerApproval, tiers: [...recCfg.offerApproval.tiers, { tier: recCfg.offerApproval.tiers.length + 1, approverType: 'hr_admin', approverUserId: null, label: '' }] } })}
-                      className="text-xs text-teal-600 font-semibold flex items-center gap-1 hover:underline"
+                      className="text-xs text-blue-600 font-semibold flex items-center gap-1 hover:underline"
                     >
                       <FiPlus className="w-3.5 h-3.5" /> Add approval tier
                     </button>
@@ -662,7 +662,7 @@ export default function WorkflowConfigPage() {
                         ))}
                         <button
                           onClick={() => { const phases = [...onbCfg.phases]; phases[pi] = { ...phase, tasks: [...phase.tasks, { task: '', category: 'general', dueOffsetDays: 0 }] }; setOnbCfg({ ...onbCfg, phases }); }}
-                          className="text-xs text-teal-600 font-semibold flex items-center gap-1 hover:underline"
+                          className="text-xs text-blue-600 font-semibold flex items-center gap-1 hover:underline"
                         >
                           <FiPlus className="w-3.5 h-3.5" /> Add task
                         </button>
@@ -671,7 +671,7 @@ export default function WorkflowConfigPage() {
                   ))}
                   <button
                     onClick={() => setOnbCfg({ ...onbCfg, phases: [...onbCfg.phases, { key: `phase_${onbCfg.phases.length + 1}_${Date.now().toString(36)}`, label: `Phase ${onbCfg.phases.length + 1}`, tasks: [] }] })}
-                    className="text-xs text-teal-600 font-semibold flex items-center gap-1 hover:underline"
+                    className="text-xs text-blue-600 font-semibold flex items-center gap-1 hover:underline"
                   >
                     <FiPlus className="w-3.5 h-3.5" /> Add phase
                   </button>
@@ -1040,7 +1040,7 @@ export default function WorkflowConfigPage() {
                     value={panelSearch}
                     onChange={(e) => { setPanelSearch(e.target.value); fetchPanel(e.target.value); }}
                     placeholder="Search by name, email, ID…"
-                    className="w-full pl-9 pr-3 py-2 border border-thb-border rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-blue-500"
+                    className="w-full pl-9 pr-3 py-2 border border-thb-border rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                   />
                 </div>
 
@@ -1096,7 +1096,7 @@ export default function WorkflowConfigPage() {
                                 onClick={() => toggleInterviewer(emp)}
                                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-colors ${
                                   emp.isInterviewer
-                                    ? 'bg-teal-50 text-teal-700 border-teal-300 hover:bg-teal-100'
+                                    ? 'bg-blue-50 text-blue-700 border-blue-300 hover:bg-blue-100'
                                     : 'bg-slate-50 text-thb-text-muted border-thb-border hover:bg-slate-100'
                                 }`}
                                 title={emp.isInterviewer ? 'Interviewer ON — they see the "My Interviews" tab. Click to remove.' : 'Interviewer OFF. Click to let them see the "My Interviews" tab.'}

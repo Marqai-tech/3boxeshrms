@@ -161,7 +161,7 @@ export default function InitiateBgvPage() {
         <div className="relative ml-auto">
           <FiSearch className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
           <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search name, case no…"
-            className="w-56 rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-indigo-100" />
+            className="w-56 rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100" />
         </div>
       </div>
 
@@ -262,7 +262,7 @@ export default function InitiateBgvPage() {
                 {(data?.meta.standardChecks || []).map(c => (
                   <label key={c.type} className="flex items-center gap-2 text-xs text-slate-600">
                     <input type="checkbox" checked={!!checks[c.type]} onChange={e => setChecks(s => ({ ...s, [c.type]: e.target.checked }))}
-                      className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-200" />
+                      className="h-3.5 w-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-200" />
                     <span className="truncate">{c.label}</span>
                   </label>
                 ))}
@@ -271,14 +271,14 @@ export default function InitiateBgvPage() {
 
             <div className="mt-3">
               <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-600">
-                <FiFileText className="h-3.5 w-3.5 text-indigo-500" /> Approved documents to share ({sharedDocs.length})
+                <FiFileText className="h-3.5 w-3.5 text-blue-500" /> Approved documents to share ({sharedDocs.length})
               </div>
               {sharedDocs.length ? (
                 <div className="grid max-h-32 grid-cols-2 gap-1.5 overflow-y-auto rounded-lg border border-slate-200 p-2.5">
                   {sharedDocs.map(d => (
                     <label key={d.id} className="flex items-center gap-2 text-xs text-slate-600">
                       <input type="checkbox" checked={!!docSel[d.id]} onChange={e => setDocSel(s => ({ ...s, [d.id]: e.target.checked }))}
-                        className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-200" />
+                        className="h-3.5 w-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-200" />
                       <span className="truncate">{d.documentLabel || d.documentType}</span>
                     </label>
                   ))}

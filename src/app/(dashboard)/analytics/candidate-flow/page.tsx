@@ -27,10 +27,10 @@ const STATUS_COLORS: Record<string, string> = {
   applied: '#3b82f6',
   screening: '#f59e0b',
   interview: '#f97316',
-  offered: '#8b5cf6',
+  offered: '#3b82f6',
   hired: '#10b981',
   rejected: '#ef4444',
-  talent_pool: '#6366f1',
+  talent_pool: '#2563eb',
 };
 
 const FORMAT_COLORS: Record<string, string> = {
@@ -119,7 +119,7 @@ export default function CandidateFlowAnalyticsPage() {
             <FiArrowLeft className="w-3 h-3" /> Back to Recruitment
           </Link>
           <h1 className="text-2xl font-bold text-thb-text-primary flex items-center gap-2">
-            <FiBarChart2 className="w-6 h-6 text-teal-600" /> Candidate Flow Analytics
+            <FiBarChart2 className="w-6 h-6 text-blue-600" /> Candidate Flow Analytics
           </h1>
           <p className="text-sm text-thb-text-secondary mt-1">
             Track registrations, applications, resume uploads, and the candidate-to-hire funnel
@@ -129,7 +129,7 @@ export default function CandidateFlowAnalyticsPage() {
           <select
             value={days}
             onChange={(e) => setDays(parseInt(e.target.value, 10))}
-            className="px-3 py-2 border border-thb-border rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-teal-500"
+            className="px-3 py-2 border border-thb-border rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
           >
             <option value={7}>Last 7 days</option>
             <option value={30}>Last 30 days</option>
@@ -157,7 +157,7 @@ export default function CandidateFlowAnalyticsPage() {
           data ? (
             <>
               <span><b className="text-slate-700">{data.summary.uniqueCandidates}</b> candidates</span>
-              <span><b className="text-teal-600">{data.summary.totalApplications}</b> applications</span>
+              <span><b className="text-blue-600">{data.summary.totalApplications}</b> applications</span>
               <span><b className="text-emerald-600">{data.summary.resumeUploadCount}</b> resumes uploaded</span>
               <span><b className="text-green-600">{data.funnel.hired}</b> hired</span>
             </>
@@ -167,7 +167,7 @@ export default function CandidateFlowAnalyticsPage() {
 
       {loading || !data ? (
         <div className="thb-card p-12 text-center">
-          <div className="w-10 h-10 border-3 border-teal-200 border-t-teal-600 rounded-full animate-spin mx-auto mb-3" />
+          <div className="w-10 h-10 border-3 border-blue-200 border-t-blue-600 rounded-full animate-spin mx-auto mb-3" />
           <p className="text-sm text-thb-text-secondary">Loading candidate flow analytics…</p>
         </div>
       ) : (
@@ -179,14 +179,14 @@ export default function CandidateFlowAnalyticsPage() {
               label="Unique Candidates"
               value={String(data.summary.uniqueCandidates)}
               sublabel={`${data.summary.applicationsPerCandidate} apps/candidate`}
-              accent="bg-green-500"
+              accent="bg-blue-500"
             />
             <KpiCard
               icon={<FiBriefcase className="w-5 h-5 text-white" />}
               label="Total Applications"
               value={String(data.summary.totalApplications)}
               sublabel={`last ${days} days`}
-              accent="bg-teal-500"
+              accent="bg-blue-500"
             />
             <KpiCard
               icon={<FiFileText className="w-5 h-5 text-white" />}
@@ -221,7 +221,7 @@ export default function CandidateFlowAnalyticsPage() {
           {/* Conversion funnel */}
           <div className="thb-card p-5">
             <h3 className="text-sm font-semibold text-thb-text-primary mb-1 flex items-center gap-2">
-              <FiActivity className="w-4 h-4 text-teal-600" /> Candidate Conversion Funnel
+              <FiActivity className="w-4 h-4 text-blue-600" /> Candidate Conversion Funnel
             </h3>
             <p className="text-xs text-thb-text-muted mb-4">
               How candidates progress through each stage of the hiring pipeline
@@ -302,22 +302,22 @@ export default function CandidateFlowAnalyticsPage() {
 
             <div className="thb-card p-5">
               <h3 className="text-sm font-semibold text-thb-text-primary mb-1 flex items-center gap-2">
-                <FiBriefcase className="w-4 h-4 text-teal-500" /> Applications Over Time
+                <FiBriefcase className="w-4 h-4 text-blue-500" /> Applications Over Time
               </h3>
               <p className="text-xs text-thb-text-muted mb-4">All job applications submitted (daily)</p>
               <ResponsiveContainer width="100%" height={260}>
                 <AreaChart data={data.applicationsOverTime} margin={{ left: -10, right: 10 }}>
                   <defs>
                     <linearGradient id="appGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#8b5cf6" stopOpacity={0.3} />
-                      <stop offset="95%" stopColor="#8b5cf6" stopOpacity={0} />
+                      <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.3} />
+                      <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} />
                   <XAxis dataKey="date" tick={{ fontSize: 10 }} tickFormatter={(d: string) => d.slice(5)} />
                   <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
                   <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
-                  <Area type="monotone" dataKey="count" stroke="#8b5cf6" strokeWidth={2} fill="url(#appGrad)" name="Applications" />
+                  <Area type="monotone" dataKey="count" stroke="#3b82f6" strokeWidth={2} fill="url(#appGrad)" name="Applications" />
                 </AreaChart>
               </ResponsiveContainer>
             </div>
@@ -433,7 +433,7 @@ export default function CandidateFlowAnalyticsPage() {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div className="thb-card p-5">
               <h3 className="text-sm font-semibold text-thb-text-primary mb-3 flex items-center gap-2">
-                <FiBriefcase className="w-4 h-4 text-teal-600" /> Top Job Postings by Applications
+                <FiBriefcase className="w-4 h-4 text-blue-600" /> Top Job Postings by Applications
               </h3>
               {data.byJobPosting.length === 0 ? (
                 <p className="text-sm text-thb-text-muted text-center py-12">No applications yet</p>
@@ -443,13 +443,13 @@ export default function CandidateFlowAnalyticsPage() {
                     <div key={job.id} className="flex items-center gap-3 py-2 border-b border-slate-50 last:border-0">
                       <span className="text-xs font-mono text-thb-text-muted w-6">#{i + 1}</span>
                       <div className="flex-1 min-w-0">
-                        <Link href={`/recruitment/${job.id}`} className="text-sm font-medium text-thb-text-primary hover:text-teal-600 hover:underline truncate block">
+                        <Link href={`/recruitment/${job.id}`} className="text-sm font-medium text-thb-text-primary hover:text-blue-600 hover:underline truncate block">
                           {job.title}
                         </Link>
                         {job.company && <p className="text-xs text-thb-text-muted">{job.company}</p>}
                       </div>
-                      <span className="text-sm font-bold text-teal-600">{job.count}</span>
-                      <Link href={`/recruitment/${job.id}`} className="text-thb-text-muted hover:text-teal-600">
+                      <span className="text-sm font-bold text-blue-600">{job.count}</span>
+                      <Link href={`/recruitment/${job.id}`} className="text-thb-text-muted hover:text-blue-600">
                         <FiExternalLink className="w-3.5 h-3.5" />
                       </Link>
                     </div>

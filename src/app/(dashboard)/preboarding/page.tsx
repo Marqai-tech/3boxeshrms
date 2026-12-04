@@ -20,9 +20,9 @@ import { PbRow, UnifiedResponse, getAuthHeaders, fmtDate, StepTracker, Avatar } 
 const CARD_META: Record<string, { label: string; icon: React.ComponentType<{ className?: string }>; tone: string }> = {
   hired: { label: 'Hired', icon: FiUserCheck, tone: 'text-emerald-600 bg-emerald-50' },
   bgvInProcess: { label: 'BGV In Process', icon: FiClock, tone: 'text-blue-600 bg-blue-50' },
-  bgvPassed: { label: 'BGV Passed', icon: FiShield, tone: 'text-indigo-600 bg-indigo-50' },
+  bgvPassed: { label: 'BGV Passed', icon: FiShield, tone: 'text-blue-600 bg-blue-50' },
   bgvFailed: { label: 'BGV Failed', icon: FiShieldOff, tone: 'text-rose-600 bg-rose-50' },
-  fullAccess: { label: 'Full Access', icon: FiUnlock, tone: 'text-indigo-600 bg-indigo-100' },
+  fullAccess: { label: 'Full Access', icon: FiUnlock, tone: 'text-blue-600 bg-blue-100' },
   notFullAccess: { label: 'Not Full Access', icon: FiLock, tone: 'text-amber-600 bg-amber-50' },
 };
 
@@ -60,11 +60,11 @@ export default function PreboardingDashboardPage() {
   return (
     <div className="space-y-5">
       {/* Header */}
-      <div className="rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-indigo-500 px-5 py-5 text-white shadow">
+      <div className="rounded-xl bg-gradient-to-r from-blue-600 via-blue-600 to-blue-500 px-5 py-5 text-white shadow">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-xl font-bold tracking-tight">Preboarding Dashboard</h1>
-            <p className="mt-1 text-sm text-indigo-100">
+            <p className="mt-1 text-sm text-blue-100">
               One simple process: Send Invitation → Review Documents → Initiate BGV → Create Employee
             </p>
           </div>
@@ -107,8 +107,8 @@ export default function PreboardingDashboardPage() {
               title={c.hint}
             >
               <div className="flex items-center justify-between">
-                <span className="text-2xl font-bold text-indigo-600">{counts[c.count] ?? 0}</span>
-                <FiArrowRight className="h-4 w-4 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-indigo-400" />
+                <span className="text-2xl font-bold text-blue-600">{counts[c.count] ?? 0}</span>
+                <FiArrowRight className="h-4 w-4 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-blue-400" />
               </div>
               <div className="mt-1 text-xs font-semibold text-slate-700">{c.label}</div>
               <div className="mt-0.5 line-clamp-2 text-[11px] leading-tight text-slate-400">{c.hint}</div>
@@ -125,7 +125,7 @@ export default function PreboardingDashboardPage() {
             <div className="p-8 text-center text-sm text-slate-400">Loading…</div>
           ) : !data?.needsAction?.length ? (
             <div className="p-8 text-center">
-              <FiUserPlus className="mx-auto mb-2 h-6 w-6 text-indigo-300" />
+              <FiUserPlus className="mx-auto mb-2 h-6 w-6 text-blue-300" />
               <p className="text-sm font-medium text-slate-600">Nothing waiting on HR</p>
               <p className="mt-1 text-xs text-slate-400">Every candidate is either with the candidate or completed.</p>
             </div>
@@ -156,13 +156,13 @@ export default function PreboardingDashboardPage() {
 
       {/* Quick links */}
       <div className="flex flex-wrap gap-2 text-xs">
-        <Link href="/preboarding/reports" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 font-medium text-slate-600 hover:border-blue-300 hover:text-indigo-600">
+        <Link href="/preboarding/reports" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 font-medium text-slate-600 hover:border-blue-300 hover:text-blue-600">
           <FiFileText className="h-3.5 w-3.5" /> Reports
         </Link>
-        <Link href="/preboarding/settings" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 font-medium text-slate-600 hover:border-blue-300 hover:text-indigo-600">
+        <Link href="/preboarding/settings" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 font-medium text-slate-600 hover:border-blue-300 hover:text-blue-600">
           <FiMail className="h-3.5 w-3.5" /> Settings
         </Link>
-        <span className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-100 bg-indigo-50 px-3 py-2 font-medium text-indigo-700">
+        <span className="inline-flex items-center gap-1.5 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 font-medium text-blue-700">
           <FiAlertTriangle className="h-3.5 w-3.5" /> Full Access = hired + BGV passed
         </span>
         {data?.rows?.[0] && (

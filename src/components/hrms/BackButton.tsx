@@ -34,7 +34,7 @@ export function BackButton({ fallbackHref = '/dashboard', onClick, className = '
         if (typeof window !== 'undefined' && window.history.length > 1) router.back();
         else router.push(fallbackHref);
       }}
-      className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-600 shadow-sm transition hover:border-green-300 hover:bg-green-50 hover:text-green-700 ${className}`}
+      className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-600 shadow-sm transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 ${className}`}
       aria-label="Go back"
       title="Go back"
     >

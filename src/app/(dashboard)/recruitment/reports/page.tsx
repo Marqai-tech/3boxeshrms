@@ -18,7 +18,7 @@ const reportTypes = [
   { key: 'hiring', label: 'Hiring Summary', icon: FiUsers, color: 'bg-green-50 text-green-600' },
   { key: 'time-to-hire', label: 'Time to Hire', icon: FiClock, color: 'bg-emerald-50 text-emerald-600' },
   { key: 'source', label: 'Source Analytics', icon: FiTarget, color: 'bg-amber-50 text-amber-600' },
-  { key: 'offer', label: 'Offer Acceptance', icon: FiBarChart2, color: 'bg-teal-50 text-teal-600' },
+  { key: 'offer', label: 'Offer Acceptance', icon: FiBarChart2, color: 'bg-blue-50 text-blue-600' },
 ];
 
 interface HiringRow { department: string; open: number; inProgress: number; hired: number; }
@@ -116,7 +116,7 @@ export default function RecruitmentReportsPage() {
           </div>
           <div className="thb-card p-4 text-center">
             <p className="text-xs text-thb-text-muted font-medium uppercase tracking-wider">Hired</p>
-            <p className="text-2xl font-bold text-teal-600 mt-1">{data.overall.totalHired}</p>
+            <p className="text-2xl font-bold text-blue-600 mt-1">{data.overall.totalHired}</p>
           </div>
           <div className="thb-card p-4 text-center">
             <p className="text-xs text-thb-text-muted font-medium uppercase tracking-wider">Hiring Rate</p>
@@ -134,7 +134,7 @@ export default function RecruitmentReportsPage() {
             <button
               key={rt.key}
               onClick={() => setActiveReport(rt.key)}
-              className={`thb-card p-4 flex flex-col items-center gap-2 text-center transition-all hover:shadow-md ${isActive ? 'ring-2 ring-green-500 shadow-md' : ''}`}
+              className={`thb-card p-4 flex flex-col items-center gap-2 text-center transition-all hover:shadow-md ${isActive ? 'ring-2 ring-blue-500 shadow-md' : ''}`}
             >
               <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${rt.color}`}>
                 <Icon className="w-5 h-5" />
@@ -219,9 +219,9 @@ export default function RecruitmentReportsPage() {
                         {data.monthlyTrend.map((row) => (
                           <tr key={row.month} className="border-b border-thb-border last:border-b-0 hover:bg-slate-50 transition-colors">
                             <td className="px-5 py-3 text-sm text-thb-text-primary font-medium">{formatMonth(row.month)}</td>
-                            <td className="px-5 py-3 text-sm text-sky-600 text-center font-medium">{row.applications}</td>
+                            <td className="px-5 py-3 text-sm text-blue-600 text-center font-medium">{row.applications}</td>
                             <td className="px-5 py-3 text-sm text-emerald-600 text-center font-medium">{row.hires}</td>
-                            <td className="px-5 py-3 text-sm text-teal-600 text-center font-medium">{row.offers}</td>
+                            <td className="px-5 py-3 text-sm text-blue-600 text-center font-medium">{row.offers}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -317,7 +317,7 @@ export default function RecruitmentReportsPage() {
                       {data.sourceAnalytics.map((row) => (
                         <tr key={row.source} className="border-b border-thb-border last:border-b-0 hover:bg-slate-50 transition-colors">
                           <td className="px-5 py-3 text-sm text-thb-text-primary font-medium capitalize">{row.source}</td>
-                          <td className="px-5 py-3 text-sm text-sky-600 text-center font-medium">{row.applications}</td>
+                          <td className="px-5 py-3 text-sm text-blue-600 text-center font-medium">{row.applications}</td>
                           <td className="px-5 py-3 text-sm text-emerald-600 text-center font-medium">{row.hired}</td>
                           <td className="px-5 py-3 text-sm text-amber-600 text-center font-semibold">{row.conversionRate}%</td>
                         </tr>
@@ -347,7 +347,7 @@ export default function RecruitmentReportsPage() {
                 </div>
                 <div className="thb-card p-4 text-center">
                   <p className="text-xs text-thb-text-muted font-medium uppercase tracking-wider">Acceptance Rate</p>
-                  <p className="text-2xl font-bold text-teal-600 mt-1">{data.offerAcceptance.acceptanceRate}%</p>
+                  <p className="text-2xl font-bold text-blue-600 mt-1">{data.offerAcceptance.acceptanceRate}%</p>
                 </div>
               </div>
 

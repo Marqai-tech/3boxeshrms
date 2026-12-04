@@ -169,7 +169,7 @@ export default function DocumentPreview({ documentId, fileName, fileSize, mimeTy
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             onClick={() => void openFull()}
-            className="inline-flex items-center gap-1 text-xs font-medium text-teal-700 hover:text-teal-800 px-2 py-1.5 rounded-lg hover:bg-teal-50"
+            className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:text-blue-800 px-2 py-1.5 rounded-lg hover:bg-blue-50"
             title="Open full preview in a new tab"
           >
             <FiExternalLink className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Open full preview</span>
@@ -188,7 +188,7 @@ export default function DocumentPreview({ documentId, fileName, fileSize, mimeTy
       <div className="bg-slate-100">
         {loading ? (
           <div className="h-72 flex flex-col items-center justify-center gap-2 text-slate-500" aria-label="Loading document preview">
-            <FiLoader className="w-6 h-6 animate-spin text-teal-600" />
+            <FiLoader className="w-6 h-6 animate-spin text-blue-600" />
             <p className="text-xs">Loading preview…</p>
           </div>
         ) : error ? (

@@ -149,7 +149,7 @@ export default function ReviewDocumentsPage() {
     if (!entries.length) return null;
     return (
       <div key={title} className="rounded-lg border border-slate-200 p-3">
-        <div className="mb-2 text-xs font-bold uppercase tracking-wide text-indigo-600">{title}</div>
+        <div className="mb-2 text-xs font-bold uppercase tracking-wide text-blue-600">{title}</div>
         <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5">
           {entries.map(([k, v]) => (
             <div key={k} className="min-w-0">
@@ -183,7 +183,7 @@ export default function ReviewDocumentsPage() {
         <div className="relative ml-auto">
           <FiSearch className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
           <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search name, email, PRE-ID…"
-            className="w-56 rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-indigo-100" />
+            className="w-56 rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100" />
         </div>
       </div>
 
@@ -288,7 +288,7 @@ export default function ReviewDocumentsPage() {
                     {docs.map(d => (
                       <li key={d.id} className="rounded-lg border border-slate-200 p-3">
                         <div className="flex flex-wrap items-center gap-2">
-                          <FiFileText className="h-4 w-4 shrink-0 text-indigo-400" />
+                          <FiFileText className="h-4 w-4 shrink-0 text-blue-400" />
                           <div className="min-w-0 flex-1">
                             <div className="truncate text-sm font-semibold text-slate-800">
                               {d.documentLabel || d.documentType}
@@ -302,7 +302,7 @@ export default function ReviewDocumentsPage() {
                           <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase
                             ${d.status === 'approved' ? 'bg-emerald-100 text-emerald-700'
                               : d.status === 'rejected' ? 'bg-rose-100 text-rose-700'
-                                : d.status === 'submitted' ? 'bg-violet-100 text-violet-700'
+                                : d.status === 'submitted' ? 'bg-blue-100 text-blue-700'
                                   : d.status === 'resubmission_requested' ? 'bg-orange-100 text-orange-700'
                                     : 'bg-slate-100 text-slate-500'}`}>
                             {d.status.replace(/_/g, ' ')}
@@ -353,7 +353,7 @@ export default function ReviewDocumentsPage() {
 
               {/* profile */}
               <div>
-                <h4 className="mb-2 flex items-center gap-1.5 text-sm font-bold text-slate-700"><FiUser className="h-3.5 w-3.5 text-indigo-500" /> My Profile (submitted by candidate)</h4>
+                <h4 className="mb-2 flex items-center gap-1.5 text-sm font-bold text-slate-700"><FiUser className="h-3.5 w-3.5 text-blue-500" /> My Profile (submitted by candidate)</h4>
                 {!profile ? (
                   <div className="rounded-lg border border-slate-200 p-6 text-center text-xs text-slate-400">
                     {active.profileSubmitted ? 'Profile data unavailable.' : 'Candidate has not submitted My Profile yet.'}
@@ -368,7 +368,7 @@ export default function ReviewDocumentsPage() {
                         if (!Array.isArray(recs) || !recs.length) return null;
                         return (
                           <div key={sec} className="rounded-lg border border-slate-200 p-3">
-                            <div className="mb-1.5 text-xs font-bold uppercase tracking-wide text-indigo-600">Education</div>
+                            <div className="mb-1.5 text-xs font-bold uppercase tracking-wide text-blue-600">Education</div>
                             {recs.slice(0, 6).map((rec, i) => (
                               <div key={i} className="border-b border-slate-100 py-1 text-xs text-slate-600 last:border-0">
                                 {String((rec as Record<string, unknown>).qualification || '')} — {String((rec as Record<string, unknown>).institutionName || (rec as Record<string, unknown>).universityBoard || '')} ({String((rec as Record<string, unknown>).endYear || '')})

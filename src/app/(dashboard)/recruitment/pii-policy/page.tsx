@@ -532,7 +532,7 @@ export default function PiiPolicyAdminPage() {
                           <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold ${
                             p.maskingStrategy === 'full' ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200' :
                             p.maskingStrategy === 'partial' ? 'bg-amber-50 text-amber-700 ring-1 ring-amber-200' :
-                            p.maskingStrategy === 'hash' ? 'bg-teal-50 text-teal-700 ring-1 ring-teal-200' :
+                            p.maskingStrategy === 'hash' ? 'bg-blue-50 text-blue-700 ring-1 ring-blue-200' :
                             'bg-rose-50 text-rose-700 ring-1 ring-rose-200'
                           }`}>
                             {strategyMeta?.icon} {strategyMeta?.label}
