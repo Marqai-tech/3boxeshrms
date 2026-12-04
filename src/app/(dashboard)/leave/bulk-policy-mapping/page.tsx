@@ -226,12 +226,18 @@ export default function BulkPolicyMappingPage() {
         });
         const firstLt = ltIds.length > 0 ? allTypes.find((t: any) => t.id === ltIds[0]) : null;
 
+        // BUG_206 FIX: compute daysPerYear from ALL leave types (sum),
+        // not just the first one. If a policy covers Casual Leave (12) +
+        // Sick Leave (10), the total should be 22.
+        const allLtRows = ltIds.map((id: string) => allTypes.find((t: any) => t.id === id)).filter(Boolean);
+        const combinedDays = allLtRows.reduce((sum: number, lt: any) => sum + (Number(lt.defaultDays) || 0), 0);
+
         cards.push({
           id: p.id,
           name: p.title || p.name || 'Untitled',
           ruleCode: p.code || p.version || '—',
           description: p.description || (ltNames.length > 0 ? `Covers: ${ltNames.join(', ')}` : null),
-          daysPerYear: firstLt?.defaultDays || 0,
+          daysPerYear: combinedDays,
           carryForward: false,
           maxCarryForwardDays: 0,
           maxForLabel: null,
@@ -294,12 +300,14 @@ export default function BulkPolicyMappingPage() {
           if (p.status !== 'active') continue;
           const ltIds = parseJsonArr(p.leaveTypeIds);
           const ltNames = ltIds.map((id: string) => allTypes.find((t: any) => t.id === id)?.name || 'Unknown');
-          const firstLt = ltIds.length > 0 ? allTypes.find((t: any) => t.id === ltIds[0]) : null;
+          // BUG_206 FIX: sum all leave types' defaultDays, not just the first
+          const allLtRows2 = ltIds.map((id: string) => allTypes.find((t: any) => t.id === id)).filter(Boolean);
+          const combinedDays2 = allLtRows2.reduce((sum: number, lt: any) => sum + (Number(lt.defaultDays) || 0), 0);
           cards.push({
             id: p.id, name: p.title || p.name || 'Untitled',
             ruleCode: p.code || '—',
             description: p.description || (ltNames.length > 0 ? `Covers: ${ltNames.join(', ')}` : null),
-            daysPerYear: firstLt?.defaultDays || 0, carryForward: false,
+            daysPerYear: combinedDays2, carryForward: false,
             maxCarryForwardDays: 0, maxForLabel: null,
             meantFor: ltNames.length > 0 ? ltNames.join(', ') : 'No leave types',
             mappedCount: 0, leaveTypeId: ltIds[0] || '', isOpenEnded: false,

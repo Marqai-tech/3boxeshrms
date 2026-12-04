@@ -321,29 +321,23 @@ export async function POST(request: Request) {
     const finalLeaveTypeId = leaveTypeId || null; // null = tenant-wide
     const finalName = name || 'Default Leave Approval Workflow';
 
-    // Upsert: if a config already exists for this tenant + leaveTypeId, update it
-    // Otherwise, create a new one
+    // BUG_200 FIX: Honor the body `id` for update vs insert.
+    // Previously, the upsert queried by (tenantId, leaveTypeId) which meant
+    // creating a new "All leave types" workflow (leaveTypeId=null) would
+    // always match and overwrite the existing tenant-wide workflow.
+    // Now: only UPDATE when the caller explicitly passes an existing `id`.
+    // If no `id` is passed (new workflow), always INSERT a new row.
+    const bodyId = typeof body.id === 'string' && body.id ? body.id : null;
     let existingId: string | null = null;
-    try {
-      let rows: any[];
-      if (finalLeaveTypeId) {
-        rows = await db.$queryRawUnsafe(
-          `SELECT id FROM "LeaveWorkflowConfig"
-           WHERE "tenantId" = $1 AND "leaveTypeId" = $2 AND "isActive" = true
-           LIMIT 1`,
-          tenantId,
-          finalLeaveTypeId,
+    if (bodyId) {
+      try {
+        const rows = await db.$queryRawUnsafe(
+          `SELECT id FROM "LeaveWorkflowConfig" WHERE "id" = $1 AND "tenantId" = $2 LIMIT 1`,
+          bodyId, tenantId,
         ) as any[];
-      } else {
-        rows = await db.$queryRawUnsafe(
-          `SELECT id FROM "LeaveWorkflowConfig"
-           WHERE "tenantId" = $1 AND "leaveTypeId" IS NULL AND "isActive" = true
-           LIMIT 1`,
-          tenantId,
-        ) as any[];
-      }
-      if (rows?.[0]?.id) existingId = rows[0].id;
-    } catch { /* table might not exist yet */ }
+        if (rows?.[0]?.id) existingId = rows[0].id;
+      } catch { /* table might not exist yet */ }
+    }
 
     if (existingId) {
       // Update existing

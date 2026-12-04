@@ -1064,7 +1064,11 @@ function RuleForm({ editId, rules, types, policies, onCancel, onSaved, sq }: { e
                 {fld('Apply how many days before?', '0 = same day allowed', undefined, undefined, false, <input type="number" className={inp} value={f.advanceNoticeDays} onChange={e => set('advanceNoticeDays', e.target.value)} placeholder="0"/>)}
                 {fld('Minimum days per request', undefined, undefined, undefined, false, <input type="number" step="0.5" className={inp} value={f.minDaysPerRequest} onChange={e => set('minDaysPerRequest', e.target.value)} placeholder="0.5"/>)}
                 {fld('Maximum days per request', true, undefined, show('maxDaysPerRequest'), false, <input type="number" className={inp + (show('maxDaysPerRequest')?' border-red-300 bg-red-50':'')} value={f.maxDaysPerRequest} onChange={e => set('maxDaysPerRequest', e.target.value)} placeholder="3"/>)}
-                {fld('Maximum at a stretch', 'Continuous days incl. adjoining leave', undefined, undefined, false, <input type="number" className={inp} value={f.maxStretch} onChange={e => set('maxStretch', e.target.value)} placeholder="3"/>)}
+                {/* BUG_204 FIX: the hint string 'Continuous days incl. adjoining leave'
+                    was passed as the 2nd arg (req) instead of the 3rd arg (hint),
+                    causing a false mandatory asterisk. Now: req=false (optional),
+                    hint='Continuous days incl. adjoining leave' in the correct position. */}
+                {fld('Maximum at a stretch', false, 'Continuous days incl. adjoining leave', undefined, false, <input type="number" className={inp} value={f.maxStretch} onChange={e => set('maxStretch', e.target.value)} placeholder="3"/>)}
               </div>
               <div className="grid grid-cols-[1fr_auto] gap-3.5 items-center py-3 border-b border-dashed border-slate-100"><div><b className="block text-[13px] font-bold">Half day leave applicable?</b></div>{yn('halfDayAllowed')}</div>
               <div className="grid grid-cols-[1fr_auto] gap-3.5 items-center py-3 border-b border-dashed border-slate-100"><div><b className="block text-[13px] font-bold">Monthly limit applicable?</b><span className="block text-[11.5px] text-slate-500 mt-0.5">Restrict how much can be taken in one month</span></div>{yn('monthlyLimit')}</div>

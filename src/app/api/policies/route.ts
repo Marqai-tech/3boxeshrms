@@ -200,8 +200,16 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const { title, category, description, content, version, status, effectiveDate, expiryDate, companyId } = body;
 
-    if (!title || !category || !description) {
-      return NextResponse.json({ error: 'Title, category, and description are required' }, { status: 400, headers: corsHeaders() });
+    // BUG_202 + BUG_203 FIX: Description is optional (labeled "Description (Optional)"
+    // on the form). Only Policy name (title) and category are required.
+    // Category is hardcoded to 'leave' by the frontend, so only title needs validation.
+    // Error message now uses the user-facing field name "Policy name" instead of
+    // the internal field name "Title".
+    if (!title) {
+      return NextResponse.json({ error: 'Policy name is required' }, { status: 400, headers: corsHeaders() });
+    }
+    if (!category) {
+      return NextResponse.json({ error: 'Category is required' }, { status: 400, headers: corsHeaders() });
     }
 
     const fileFields = extractPolicyFileFields(body);
