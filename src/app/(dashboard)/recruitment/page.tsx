@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback, Fragment, useMemo } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { FindCandidates } from '@/components/hrms/find-candidates';
+import { JobsToPostFlow } from '@/components/recruitment/JobsToPostFlow';
 import {
   FiBriefcase,
   FiPlus,
@@ -1710,7 +1711,9 @@ export default function RecruitmentPage() {
   // reviews/edits it and posts it to the Portal Job Board. Runs once per id.
   const fromRequisitionParam = searchParams?.get('fromRequisition') || '';
   useEffect(() => {
-    if (!fromRequisitionParam) return;
+    // The Create Jobs flow (?single=jobs → JobsToPostFlow) handles the same
+    // deep-link itself — skip the legacy wizard there.
+    if (!fromRequisitionParam || urlSingle === 'jobs') return;
     let cancelled = false;
     (async () => {
       try {
@@ -2300,7 +2303,9 @@ export default function RecruitmentPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
+      {/* Header — hidden on the Create Jobs flow (?single=jobs): that screen
+          renders its own "Jobs to post" page head from the approved HTML. */}
+      {urlSingle !== 'jobs' && (
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-thb-text-primary flex items-center gap-2">
@@ -2332,6 +2337,7 @@ export default function RecruitmentPage() {
           </div>
         )}
       </div>
+      )}
 
       {/* Embedded Job Posting Form (Add/Edit) */}
       {showJobForm && (
@@ -2571,7 +2577,8 @@ export default function RecruitmentPage() {
         </div>
       )}
 
-      {/* Stats Row */}
+      {/* Stats Row — hidden on the Create Jobs flow (?single=jobs) */}
+      {urlSingle !== 'jobs' && (
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {(activeTab === 'jobs' ? statsCards : activeTab === 'candidates' ? candidateStatsCards : statsCards).map((card) => (
           <div key={card.label} className="thb-card border border-thb-border p-3.5 hover:shadow-md transition-shadow">
@@ -2587,6 +2594,7 @@ export default function RecruitmentPage() {
           </div>
         ))}
       </div>
+      )}
 
       {/* Tab Navigation — hidden when ?view=resumes or ?view=interviews or ?view=kanban
           (these views are dedicated single-purpose screens, no tab switching needed) */}

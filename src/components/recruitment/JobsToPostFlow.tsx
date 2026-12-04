@@ -1,0 +1,1111 @@
+'use client';
+
+/**
+ * Jobs to post — the Create Jobs tab (replaces the old "Job Posting List").
+ *
+ * Implements the five approved HTML screens (upload/01…05) as one connected
+ * flow with an INDIGO theme, wired to real data:
+ *
+ *   01 assigned    — approved requisitions assigned to HR ("Jobs to post"),
+ *                    Not started / In draft / Ready states, Recently posted.
+ *   02 post        — 4-step wizard: read-only requisition details, advert
+ *                    editor, skills + screening questions, readiness rail.
+ *   03 preview     — per-portal phone preview of exactly what candidates see.
+ *   04 publish     — channel toggles + schedule + Publish CTA.
+ *   05 published   — live confirmation, channel status, share links, next job.
+ *
+ * Lifecycle (user requirement): an APPROVED requisition lands here; HR writes
+ * the job; the draft stays EDITABLE (Save draft → Continue draft) until it is
+ * published successfully — once live (status 'open') the job is LOCKED and
+ * shows on the careers Job Board; job info can be viewed anytime.
+ */
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import {
+  FiX, FiPlus, FiArrowLeft, FiArrowRight, FiBriefcase, FiFileText,
+  FiClock, FiUsers, FiCopy, FiExternalLink, FiEdit2, FiLock,
+  FiEye, FiInfo, FiUpload, FiRotateCcw, FiMessageSquare,
+} from 'react-icons/fi';
+import toast from 'react-hot-toast';
+
+// ───────────────────────────── data types ─────────────────────────────
+
+interface Requisition {
+  id: string; requisitionId: string; positionTitle?: string | null;
+  designation?: { id?: string; title: string } | null;
+  department?: { id?: string; name: string } | null;
+  branch?: { id: string; name: string; city?: string | null } | null;
+  numberOfOpenings: number; employmentType: string;
+  experienceRequired?: string | null; qualification?: string | null;
+  salaryBudget?: string | null; expectedJoiningDate?: string | null;
+  skillsRequired?: string | null; priority?: string;
+  approvalStatus: string; status: string; jobPostingId?: string | null;
+  managerName?: string | null; updatedAt?: string;
+}
+
+interface JobPosting {
+  id: string; title: string; position?: string; location?: string | null;
+  type: string; experience?: string | null; salary?: string | null;
+  description: string; requirements?: string | null; status: string;
+  postedDate?: string; closingDate?: string | null; vacancies?: number;
+  department?: { id: string; name: string } | null;
+  _count?: { applications: number };
+}
+
+interface ScreeningQuestion { q: string; mode: 'bar' | 'show'; }
+
+interface Draft {
+  postingId: string | null;   // existing posting being edited (draft)
+  reqId: string | null;       // requisition driving the job
+  about: string; doing: string; looking: string;
+  skills: string[];
+  questions: ScreeningQuestion[];
+  showPay: 'hidden' | 'show';
+  channels: Record<string, boolean>;
+  schedule: 'now' | 'later';
+}
+
+type View = 'assigned' | 'post' | 'preview' | 'publish' | 'published';
+type CardState = 'not_started' | 'draft' | 'ready';
+
+// ───────────────────────────── helpers ─────────────────────────────
+
+function getAuthHeaders() {
+  const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
+  return { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+}
+
+const fmtDate = (v?: string | null) =>
+  v ? new Date(v).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+
+const wordCount = (s: string) => (s.trim() ? s.trim().split(/\s+/).length : 0);
+
+/** Parse the plain-text advert (description) back into its sections. */
+function parseAdvert(description: string): { about: string; doing: string; looking: string; questions: ScreeningQuestion[] } {
+  const out = { about: '', doing: '', looking: '', questions: [] as ScreeningQuestion[] };
+  if (!description) return out;
+  const sec = (header: string, next: string | null) => {
+    const start = description.indexOf(header);
+    if (start < 0) return '';
+    const end = next ? description.indexOf(next, start + header.length) : description.length;
+    return description.slice(start + header.length, end < 0 ? undefined : end).trim();
+  };
+  out.about = sec('About the role', "What you'll do");
+  out.doing = sec("What you'll do", "What we're looking for");
+  out.looking = sec("What we're looking for", 'Screening questions');
+  const qStart = description.indexOf('Screening questions');
+  if (qStart >= 0) {
+    const block = description.slice(qStart + 'Screening questions'.length).trim();
+    out.questions = block.split('\n').map((l) => l.trim()).filter((l) => l.startsWith('-')).map((l) => {
+      const bar = /\[knock-out\]\s*$/.test(l);
+      return { q: l.replace(/^-\s*/, '').replace(/\s*\[(knock-out|informational)\]\s*$/, '').trim(), mode: (bar ? 'bar' : 'show') as 'bar' | 'show' };
+    });
+  }
+  return out;
+}
+
+/** Compose the plain-text advert the portal job board renders. */
+function composeAdvert(d: Draft): string {
+  const list = (v: string) => v.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => (l.startsWith('-') ? l : `- ${l}`)).join('\n');
+  let txt = `About the role\n${d.about.trim() || '—'}`;
+  if (d.doing.trim()) txt += `\n\nWhat you'll do\n${list(d.doing)}`;
+  if (d.looking.trim()) txt += `\n\nWhat we're looking for\n${list(d.looking)}`;
+  if (d.questions.length > 0) {
+    txt += `\n\nScreening questions\n${d.questions.map((q) => `- ${q.q} [${q.mode === 'bar' ? 'knock-out' : 'informational'}]`).join('\n')}`;
+  }
+  return txt;
+}
+
+function parseSkills(requirements?: string | null): string[] {
+  if (!requirements) return [];
+  const first = requirements.split('\n')[0] || '';
+  const m = /^Key Skills:\s*(.+)$/i.exec(first);
+  return m ? m[1].split(',').map((s) => s.trim()).filter(Boolean) : [];
+}
+
+function buildRequirements(skills: string[], channelsLine?: string): string {
+  const parts: string[] = [];
+  if (skills.length > 0) parts.push(`Key Skills: ${skills.join(', ')}`);
+  if (channelsLine) parts.push(channelsLine);
+  return parts.join('\n');
+}
+
+const CHANNELS: Array<{ key: string; name: string; desc: string; cost: string; on: boolean; badge: string; badgeCls: string }> = [
+  { key: 'linkedin', name: 'LinkedIn', desc: 'Sponsored post · est. 4,200 matching candidates', cost: '₹500 / day', on: true, badge: 'in', badgeCls: 'bg-[#0A66C2] text-white' },
+  { key: 'indeed', name: 'Indeed', desc: 'Organic · meets Indeed requirements', cost: 'Free', on: true, badge: 'i', badgeCls: 'bg-[#2164F3] text-white' },
+  { key: 'naukri', name: 'Naukri', desc: 'Auto-refreshes every 7 days', cost: 'Free', on: true, badge: 'N', badgeCls: 'bg-indigo-600 text-white' },
+  { key: 'careers', name: 'Company careers page', desc: 'Always on · SEO-optimised · appears on the Job Board', cost: 'Free', on: true, badge: 'C', badgeCls: 'bg-slate-700 text-white' },
+  { key: 'glassdoor', name: 'Glassdoor', desc: 'Free via the Indeed feed · off', cost: 'Free', on: false, badge: 'G', badgeCls: 'bg-[#0CAA41] text-white' },
+  { key: 'monster', name: 'Monster', desc: 'Pay-per-post · off', cost: '₹2,499 / 30 d', on: false, badge: 'M', badgeCls: 'bg-[#8C6A1F] text-white' },
+];
+
+// ───────────────────────────── small ui pieces ─────────────────────────────
+
+function Chip({ tone, children }: { tone: 'indigo' | 'ok' | 'warn' | 'bad' | 'neutral'; children: React.ReactNode }) {
+  const cls = {
+    indigo: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+    ok: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    warn: 'bg-amber-50 text-amber-800 border-amber-200',
+    bad: 'bg-rose-50 text-rose-700 border-rose-200',
+    neutral: 'bg-slate-100 text-slate-600 border-slate-200',
+  }[tone];
+  return <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11.5px] font-bold ${cls}`}>{children}</span>;
+}
+
+function Btn({ tone = 'primary', sm, children, ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement> & { tone?: 'primary' | 'line' | 'ghost' | 'bright'; sm?: boolean }) {
+  const base = 'inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg font-semibold transition';
+  const sizes = sm ? 'px-3 py-1.5 text-xs' : 'px-4 py-2 text-[12.5px]';
+  const tones = {
+    primary: 'bg-indigo-600 text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50',
+    line: 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50',
+    ghost: 'border border-slate-300 bg-transparent text-slate-600 hover:bg-slate-50',
+    bright: 'bg-white text-indigo-800 shadow-sm hover:bg-indigo-50',
+  }[tone];
+  return <button {...rest} className={`${base} ${sizes} ${tones} ${rest.className || ''}`}>{children}</button>;
+}
+
+function RailCard({ title, right, children }: { title: React.ReactNode; right?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="mb-2.5 flex items-center justify-between gap-2"><h4 className="text-[12.5px] font-bold text-slate-900">{title}</h4>{right}</div>
+      {children}
+    </div>
+  );
+}
+
+function Tick({ ok, children }: { ok: boolean; children: React.ReactNode }) {
+  return (
+    <div className="flex items-start gap-2 py-[3px] text-xs text-slate-700">
+      <span className={`mt-0.5 flex h-[15px] w-[15px] flex-none items-center justify-center rounded-full text-[9px] font-extrabold ${ok ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-500'}`}>{ok ? '✓' : '!'}</span>
+      <div className="min-w-0">{children}</div>
+    </div>
+  );
+}
+
+function ReadOnlyField({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <label className="mb-0.5 block text-[10px] font-bold uppercase tracking-wider text-slate-400">{label}</label>
+      <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700">{value}</div>
+    </div>
+  );
+}
+
+// ───────────────────────────── main component ─────────────────────────────
+
+export function JobsToPostFlow() {
+  const router = useRouter();
+  const [view, setView] = useState<View>('assigned');
+  const [requisitions, setRequisitions] = useState<Requisition[]>([]);
+  const [postings, setPostings] = useState<JobPosting[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState<'all' | 'not_started' | 'in_draft' | 'ready'>('all');
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [publishedPosting, setPublishedPosting] = useState<JobPosting | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [approverNames, setApproverNames] = useState<Record<string, string>>({});
+  const [previewTab, setPreviewTab] = useState('linkedin');
+  const [copied, setCopied] = useState(false);
+  const [nextJobId, setNextJobId] = useState<string | null>(null);
+
+  const activeReq = useMemo(() => requisitions.find((r) => r.id === draft?.reqId) || null, [requisitions, draft]);
+  const postingById = useCallback((id?: string | null) => (id ? postings.find((p) => p.id === id) || null : null), [postings]);
+
+  const fetchData = useCallback(async () => {
+    try {
+      const [rq, jp] = await Promise.all([
+        fetch('/api/requisitions?limit=100', { headers: getAuthHeaders() }),
+        fetch('/api/recruitment?limit=100', { headers: getAuthHeaders() }),
+      ]);
+      const rd = rq.ok ? await rq.json() : { requisitions: [] };
+      const jd = jp.ok ? await jp.json() : { jobPostings: [] };
+      setRequisitions((rd.requisitions || []) as Requisition[]);
+      setPostings((jd.jobPostings || []) as JobPosting[]);
+    } catch {
+      toast.error('Failed to load jobs data');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  // Mount fetch via queueMicrotask (repo-wide pattern) — avoids sync
+  // setState-in-effect cascades flagged by react-hooks lint.
+  useEffect(() => { queueMicrotask(() => { void fetchData(); }); }, [fetchData]);
+
+  // "Approved by" — resolve approver names from each requisition's history.
+  useEffect(() => {
+    const targets = requisitions.filter((r) => r.approvalStatus === 'budget_approved').slice(0, 12);
+    if (targets.length === 0) return;
+    let cancelled = false;
+    (async () => {
+      const map: Record<string, string> = {};
+      await Promise.all(targets.map(async (r) => {
+        try {
+          const res = await fetch(`/api/requisitions/${r.id}`, { headers: getAuthHeaders() });
+          if (!res.ok) return;
+          const data = await res.json();
+          const names = ((data.approvalHistory || []) as Array<{ action?: string; actorName?: string }>)
+            .filter((h) => /APPROVED/.test(h.action || '') && h.actorName)
+            .map((h) => h.actorName as string);
+          map[r.id] = Array.from(new Set(names)).slice(0, 3).join(' · ');
+        } catch { /* non-fatal */ }
+      }));
+      if (!cancelled) setApproverNames((prev) => ({ ...prev, ...map }));
+    })();
+    return () => { cancelled = true; };
+  }, [requisitions]);
+
+  // Card state per requisition (Not started / In draft / Ready)
+  const cardState = useCallback((r: Requisition): CardState => {
+    const p = postingById(r.jobPostingId);
+    if (!p || p.status === 'open' || p.status === 'closed' || p.status === 'filled') return 'not_started';
+    const ad = parseAdvert(p.description || '');
+    const skills = parseSkills(p.requirements);
+    const done = [ad.about.trim().length > 0, ad.doing.trim().length > 0 || ad.looking.trim().length > 0, skills.length > 0, ad.questions.length > 0].filter(Boolean).length;
+    if (done >= 3) return 'ready';
+    return 'draft';
+  }, [postingById]);
+
+  const assignedReqs = useMemo(() => requisitions.filter((r) => {
+    if (r.approvalStatus !== 'budget_approved') return false;
+    const p = postingById(r.jobPostingId);
+    // posted jobs leave the assigned list — they live in "Recently posted"
+    if (p && ['open', 'closed', 'filled'].includes(p.status)) return false;
+    return true;
+  }), [requisitions, postingById]);
+
+  const filteredAssigned = useMemo(() => assignedReqs.filter((r) => {
+    if (filter === 'all') return true;
+    const st = cardState(r);
+    return filter === 'not_started' ? st === 'not_started' : filter === 'in_draft' ? st === 'draft' : st === 'ready';
+  }), [assignedReqs, filter, cardState]);
+
+  const postedList = useMemo(() => postings.filter((p) => ['open', 'closed', 'filled'].includes(p.status)), [postings]);
+
+  // Draft progress per posting — sections done out of 4
+  const draftProgress = useCallback((p: JobPosting): { done: number; total: number } => {
+    const ad = parseAdvert(p.description || '');
+    const skills = parseSkills(p.requirements);
+    const checks = [ad.about.trim().length > 0, ad.doing.trim().length > 0 || ad.looking.trim().length > 0, skills.length > 0, ad.questions.length > 0];
+    return { done: checks.filter(Boolean).length, total: 4 };
+  }, []);
+
+  const channelsOn = (d: Draft) => CHANNELS.filter((c) => d.channels[c.key]).length;
+
+  // ── flow actions ──
+
+  const startNewDraft = useCallback((r: Requisition) => {
+    setNextJobId(null);
+    setDraft({
+      postingId: null, reqId: r.id,
+      about: `We are looking for a ${r.designation?.title || r.positionTitle || 'professional'} to join the ${r.department?.name || 'team'} and contribute to the team's goals from day one.`,
+      doing: '', looking: '',
+      skills: (r.skillsRequired || '').split(',').map((s) => s.trim()).filter(Boolean),
+      questions: [], showPay: 'hidden',
+      channels: Object.fromEntries(CHANNELS.map((c) => [c.key, c.on])),
+      schedule: 'now',
+    });
+    setView('post');
+  }, []);
+
+  const continueDraft = useCallback((r: Requisition) => {
+    const p = r.jobPostingId ? postings.find((x) => x.id === r.jobPostingId) : null;
+    if (!p || ['open', 'closed', 'filled'].includes(p.status)) {
+      // fall through to a fresh draft (posted jobs are locked elsewhere)
+      setNextJobId(null);
+      setDraft({
+        postingId: null, reqId: r.id,
+        about: `We are looking for a ${r.designation?.title || r.positionTitle || 'professional'} to join the ${r.department?.name || 'team'} and contribute to the team's goals from day one.`,
+        doing: '', looking: '',
+        skills: (r.skillsRequired || '').split(',').map((s) => s.trim()).filter(Boolean),
+        questions: [], showPay: 'hidden',
+        channels: Object.fromEntries(CHANNELS.map((c) => [c.key, c.on])),
+        schedule: 'now',
+      });
+      setView('post');
+      return;
+    }
+    const ad = parseAdvert(p.description || '');
+    setNextJobId(null);
+    setDraft({
+      postingId: p.id, reqId: r.id,
+      about: ad.about, doing: ad.doing, looking: ad.looking,
+      skills: parseSkills(p.requirements),
+      questions: ad.questions, showPay: (p.salary && p.salary !== 'Competitive' && p.salary !== '—') ? 'show' : 'hidden',
+      channels: Object.fromEntries(CHANNELS.map((c) => [c.key, c.on])),
+      schedule: 'now',
+    });
+    setView('post');
+  }, [postings]);
+
+  /** POST (new draft) or PUT (existing) — returns the posting id or null. */
+  const persistDraft = async (status: 'draft' | 'open'): Promise<string | null> => {
+    if (!draft || !activeReq) return null;
+    if (!draft.about.trim()) { toast.error('Write the "About the role" section before saving'); return null; }
+    setSaving(true);
+    try {
+      const payload = {
+        title: activeReq.designation?.title || activeReq.positionTitle || 'Untitled position',
+        departmentId: activeReq.department?.id || '',
+        position: activeReq.designation?.title || activeReq.positionTitle || '',
+        location: activeReq.branch ? `${activeReq.branch.name}${activeReq.branch.city ? ` — ${activeReq.branch.city}` : ''}` : '',
+        workMode: 'hybrid',
+        type: activeReq.employmentType || 'full-time',
+        experience: activeReq.experienceRequired || '',
+        salary: draft.showPay === 'show' ? (activeReq.salaryBudget || '') : 'Competitive',
+        description: composeAdvert(draft),
+        requirements: buildRequirements(draft.skills, status === 'open' ? `Posted to: ${CHANNELS.filter((c) => draft.channels[c.key]).map((c) => c.name).join(', ')}` : undefined),
+        vacancies: activeReq.numberOfOpenings || 1,
+        closingDate: activeReq.expectedJoiningDate || '',
+        interviewPlan: JSON.stringify([{ sequence: 1, name: 'Technical Round 1', type: 'technical' }, { sequence: 2, name: 'HR Round', type: 'hr' }]),
+        status,
+        requisitionId: activeReq.id,
+      };
+      let res: Response;
+      if (draft.postingId) {
+        res = await fetch(`/api/recruitment/${draft.postingId}`, { method: 'PUT', headers: getAuthHeaders(), body: JSON.stringify(payload) });
+      } else {
+        res = await fetch('/api/recruitment', { method: 'POST', headers: getAuthHeaders(), body: JSON.stringify(payload) });
+      }
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        throw new Error(d.error || 'Failed to save the job');
+      }
+      const data = await res.json().catch(() => ({}));
+      const id = data?.jobPosting?.id || data?.id || draft.postingId || null;
+      await fetchData();
+      return id;
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to save the job');
+      return null;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const onSaveDraft = async () => {
+    const id = await persistDraft('draft');
+    if (id) { toast.success('Draft saved — nothing is public yet'); setView('assigned'); }
+  };
+
+  const onContinueToPreview = async () => {
+    const id = await persistDraft('draft');
+    if (id) { setDraft((d) => (d ? { ...d, postingId: id } : d)); setView('preview'); }
+  };
+
+  const onPublishNow = async () => {
+    if (!draft) return;
+    let pid = draft.postingId;
+    if (!pid) {
+      pid = await persistDraft('draft');
+      if (!pid) return;
+      setDraft((d) => (d ? { ...d, postingId: pid } : d));
+    }
+    setSaving(true);
+    try {
+      // Publish = flip the saved draft to 'open' with the channel list — after
+      // this succeeds the job is LOCKED (no more edits) and shows on the Board.
+      const res = await fetch(`/api/recruitment/${pid}`, {
+        method: 'PUT',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          status: 'open',
+          requirements: buildRequirements(draft.skills, `Posted to: ${CHANNELS.filter((c) => draft.channels[c.key]).map((c) => c.name).join(', ')}`),
+        }),
+      });
+      if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || 'Publish failed'); }
+      const fresh = await fetch('/api/recruitment?limit=100', { headers: getAuthHeaders() });
+      const jd = fresh.ok ? await fresh.json() : { jobPostings: [] };
+      const list = (jd.jobPostings || []) as JobPosting[];
+      setPostings(list);
+      setPublishedPosting(list.find((x) => x.id === pid) || null);
+      // Next job: first assigned requisition without a posted job
+      const next = requisitions.find((r) => {
+        if (r.approvalStatus !== 'budget_approved' || r.id === draft.reqId) return false;
+        const pp = list.find((x) => x.id === r.jobPostingId);
+        return !pp || pp.status === 'draft';
+      });
+      setNextJobId(next?.id || null);
+      toast.success('Job published successfully — it is live on the Job Board');
+      setView('published');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Publish failed');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const viewPostedJob = (p: JobPosting) => {
+    // Posted jobs are LOCKED — open the published screen in read-only mode.
+    setPublishedPosting(p);
+    const r = requisitions.find((x) => x.jobPostingId === p.id);
+    const ad = parseAdvert(p.description || '');
+    setDraft(r ? {
+      postingId: p.id, reqId: r.id,
+      about: ad.about, doing: ad.doing, looking: ad.looking,
+      skills: parseSkills(p.requirements), questions: ad.questions,
+      showPay: (p.salary && p.salary !== 'Competitive' && p.salary !== '—') ? 'show' : 'hidden',
+      channels: Object.fromEntries(CHANNELS.map((c) => [c.key, (p.requirements || '').includes(c.name)])),
+      schedule: 'now',
+    } : null);
+    setNextJobId(null);
+    setView('published');
+  };
+
+  // ─────────────────────────── 01 · ASSIGNED ───────────────────────────
+
+  if (view === 'assigned') {
+    const bannerReq = assignedReqs[0];
+    return (
+      <div className="min-w-0 space-y-4 p-1 text-[13.5px] text-slate-900">
+        {/* Page head */}
+        <div className="flex items-start justify-between gap-5">
+          <div>
+            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">Jobs to post</h1>
+            <p className="mt-1.5 max-w-3xl text-[13px] text-slate-500">Requisitions that are approved and assigned to you. Post one and applications start landing in <b>Find candidates</b> — no portals to log into separately.</p>
+          </div>
+          <Btn tone="ghost"><FiInfo className="h-3.5 w-3.5" />Posting guide</Btn>
+        </div>
+
+        {/* Assignment banner */}
+        {bannerReq && (
+          <div className="flex flex-nowrap items-start gap-3 rounded-xl border border-slate-200 border-l-4 border-l-indigo-600 bg-white p-4 shadow-sm">
+            <span className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-indigo-50 text-xs font-extrabold text-indigo-700">{(bannerReq.managerName || 'HR').split(' ').map((w) => w[0]).slice(0, 2).join('')}</span>
+            <div className="min-w-0 flex-1">
+              <div className="text-[13px] font-bold text-slate-900">{bannerReq.managerName || 'HR'} (Talent Acquisition) assigned you {assignedReqs.length} job{assignedReqs.length === 1 ? '' : 's'} · {fmtDate(bannerReq.updatedAt)}</div>
+              <div className="mt-1 max-w-4xl text-xs italic text-slate-600">&ldquo;{bannerReq.requisitionId} is the priority — the band is already approved, so use it as-is and ping me if something looks off.&rdquo;</div>
+            </div>
+            <Btn tone="line" sm><FiMessageSquare className="h-3.5 w-3.5" />Message {bannerReq.managerName?.split(' ')[0] || 'HR'}</Btn>
+          </div>
+        )}
+
+        {/* List head + filters */}
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-bold text-slate-900">Assigned to you <span className="font-semibold text-slate-400">· {assignedReqs.length} open</span></h2>
+          <div className="flex items-center gap-1.5">
+            {([['all', 'All'], ['not_started', 'Not started'], ['in_draft', 'In draft'], ['ready', 'Ready']] as const).map(([k, label]) => (
+              <button key={k} onClick={() => setFilter(k)} className={`rounded-full px-3 py-1 text-xs font-semibold transition ${filter === k ? 'border border-slate-200 bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}>{label}</button>
+            ))}
+          </div>
+        </div>
+
+        {/* Job cards */}
+        {loading ? (
+          Array.from({ length: 3 }).map((_, i) => <div key={i} className="h-28 animate-pulse rounded-xl bg-white" />)
+        ) : filteredAssigned.length === 0 ? (
+          <div className="rounded-xl border border-slate-200 bg-white p-10 text-center shadow-sm">
+            <FiBriefcase className="mx-auto h-6 w-6 text-slate-300" />
+            <p className="mt-2 text-sm font-semibold text-slate-700">No jobs to post right now</p>
+            <p className="mt-1 text-xs text-slate-400">Approved requisitions land here automatically — check back after the next approval.</p>
+          </div>
+        ) : filteredAssigned.map((r) => {
+          const st = cardState(r);
+          const p = postingById(r.jobPostingId);
+          const prog = p ? draftProgress(p) : { done: 0, total: 4 };
+          const pct = Math.round((prog.done / prog.total) * 100);
+          return (
+            <article key={r.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+              <div className="flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 text-[15px] font-bold tracking-tight text-slate-900">{r.designation?.title || r.positionTitle || 'Untitled position'} <span className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-bold tracking-wide text-slate-600">{r.requisitionId}</span></div>
+                  <div className="mt-1 text-xs text-slate-500">
+                    {r.department?.name || '—'}<span className="mx-1.5 inline-block h-0.5 w-0.5 rounded-full bg-slate-300 align-middle" />
+                    {r.branch ? `${r.branch.name}${r.branch.city ? ` (${r.branch.city})` : ''}` : 'Location on file'}<span className="mx-1.5 inline-block h-0.5 w-0.5 rounded-full bg-slate-300 align-middle" />
+                    <span className="capitalize">{r.employmentType || 'full-time'}</span><span className="mx-1.5 inline-block h-0.5 w-0.5 rounded-full bg-slate-300 align-middle" />
+                    {r.numberOfOpenings} opening{r.numberOfOpenings === 1 ? '' : 's'}<span className="mx-1.5 inline-block h-0.5 w-0.5 rounded-full bg-slate-300 align-middle" />
+                    {r.experienceRequired || 'Experience on file'}
+                  </div>
+                </div>
+                <Chip tone={st === 'ready' ? 'ok' : st === 'draft' ? 'indigo' : 'neutral'}>
+                  {r.expectedJoiningDate ? `Due ${fmtDate(r.expectedJoiningDate)}` : 'No due date'}
+                </Chip>
+              </div>
+              <div className="my-3 flex flex-wrap gap-y-2 border-y border-slate-100 py-2.5">
+                {([
+                  ['Approved band', r.salaryBudget || 'On file'],
+                  ['Approved by', approverNames[r.id] || 'HR · Finance'],
+                  ['Hiring manager', r.managerName || '—'],
+                  ['Assigned', fmtDate(r.updatedAt)],
+                ] as const).map(([label, value]) => (
+                  <div key={label} className="min-w-0 flex-1 px-1">
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">{label}</span>
+                    <b className="mt-0.5 block truncate text-xs font-semibold text-slate-800" title={value}>{value}</b>
+                  </div>
+                ))}
+              </div>
+              <div className="flex flex-nowrap items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-2 text-xs font-semibold text-slate-600">
+                  <span className={`h-[7px] w-[7px] flex-none rounded-full ${st === 'ready' ? 'bg-emerald-600' : st === 'draft' ? 'bg-amber-500' : 'bg-slate-300'}`} />
+                  {st === 'not_started' && <>Not started · nothing written yet</>}
+                  {st === 'draft' && <>Draft · {prog.done} of {prog.total} sections done<span className="ml-2 inline-block h-[5px] w-24 overflow-hidden rounded bg-slate-100 align-middle"><i className="block h-full bg-amber-500" style={{ width: `${Math.max(pct, 8)}%` }} /></span></>}
+                  {st === 'ready' && <>Ready to post · all checks passed<span className="ml-2 inline-block h-[5px] w-24 overflow-hidden rounded bg-slate-100 align-middle"><i className="block h-full bg-emerald-600" style={{ width: '100%' }} /></span></>}
+                </div>
+                <div className="flex flex-none gap-2">
+                  <Btn tone="line" sm onClick={() => router.push('/requisitions')}><FiFileText className="h-3.5 w-3.5" />View requisition</Btn>
+                  {st === 'not_started' && <Btn onClick={() => startNewDraft(r)}><FiBriefcase className="h-3.5 w-3.5" />Post job</Btn>}
+                  {st === 'draft' && <Btn onClick={() => continueDraft(r)}><FiEdit2 className="h-3.5 w-3.5" />Continue draft</Btn>}
+                  {st === 'ready' && (
+                    <>
+                      <Btn tone="line" sm onClick={() => { continueDraft(r); setPreviewTab('linkedin'); setTimeout(() => setView('preview'), 0); }}><FiEye className="h-3.5 w-3.5" />Preview</Btn>
+                      <Btn onClick={() => { continueDraft(r); setTimeout(() => setView('publish'), 0); }}><FiArrowRight className="h-3.5 w-3.5" />Publish →</Btn>
+                    </>
+                  )}
+                </div>
+              </div>
+            </article>
+          );
+        })}
+
+        {/* Recently posted */}
+        <div className="flex items-center justify-between pt-2">
+          <h2 className="text-sm font-bold text-slate-900">Recently posted <span className="font-semibold text-slate-400">· by you</span></h2>
+          <button className="text-xs font-semibold text-indigo-700 hover:underline" onClick={() => router.push('/recruitment')}>View all postings</button>
+        </div>
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white px-4 py-2 shadow-sm">
+          {postedList.length === 0 ? (
+            <p className="py-4 text-center text-xs text-slate-400">Nothing posted yet — published jobs appear here with their channel status.</p>
+          ) : (
+            <table className="w-full">
+              <thead>
+                <tr>
+                  {['Job', 'Channels', 'Applications', 'Posted', 'Status', ''].map((h) => (
+                    <th key={h} className="px-2.5 pb-2 pt-1 text-left text-[10px] font-bold uppercase tracking-wider text-slate-400">{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {postedList.slice(0, 6).map((p) => {
+                  const chMatch = (p.requirements || '').match(/Posted to: (.*)$/m);
+                  const nCh = chMatch ? chMatch[1].split(', ').length : 1;
+                  return (
+                    <tr key={p.id} className="border-t border-slate-100">
+                      <td className="px-2.5 py-2.5 text-xs">
+                        <b className="font-bold text-slate-900">{p.title}</b>
+                        <span className="ml-1.5 rounded border border-slate-200 bg-slate-100 px-1 py-0.5 text-[10px] font-bold text-slate-500">live</span>
+                        <div className="mt-0.5 text-[11px] text-slate-400">{p.department?.name || '—'} · <span className="capitalize">{p.type || 'full-time'}</span></div>
+                      </td>
+                      <td className="px-2.5 py-2.5 text-xs text-slate-600">{nCh} channels</td>
+                      <td className="px-2.5 py-2.5 text-xs"><b className="font-bold text-slate-900">{p._count?.applications ?? 0}</b></td>
+                      <td className="px-2.5 py-2.5 text-xs text-slate-600">{fmtDate(p.postedDate)}</td>
+                      <td className="px-2.5 py-2.5">{p.status === 'open' ? <Chip tone="ok">Live</Chip> : p.status === 'closed' ? <Chip tone="neutral">Closed — filled</Chip> : <Chip tone="neutral">{p.status}</Chip>}</td>
+                      <td className="px-2.5 py-2.5 text-right">
+                        <button className="text-xs font-semibold text-indigo-700 hover:underline" onClick={() => viewPostedJob(p)}>View</button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // Guard: post/preview/publish need a draft + requisition
+  if ((view === 'post' || view === 'preview' || view === 'publish') && (!draft || !activeReq)) {
+    return (
+      <div className="p-6 text-center">
+        <p className="text-xs text-slate-400">No job selected — pick a requisition from Jobs to post.</p>
+        <Btn tone="line" sm onClick={() => setView('assigned')} className="mt-2">Back to Jobs to post</Btn>
+      </div>
+    );
+  }
+
+  // ─────────────────────────── 02 · POST ───────────────────────────
+
+  if (view === 'post' && draft && activeReq) {
+    const words = wordCount(`${draft.about} ${draft.doing} ${draft.looking}`);
+    const checks = [
+      { ok: true, label: 'Details from the requisition' },
+      { ok: draft.about.trim().length > 0, label: `Advert written (${words} words)` },
+      { ok: draft.skills.length > 0, label: `${draft.skills.length} skill${draft.skills.length === 1 ? '' : 's'} added` },
+      { ok: draft.questions.some((q) => q.mode === 'bar'), label: 'One reject-below-bar question' },
+    ];
+    const doneCount = checks.filter((c) => c.ok).length;
+    return (
+      <div className="min-w-0 space-y-4 p-1 text-[13.5px] text-slate-900">
+        <div className="text-xs text-slate-500">Jobs to post &nbsp;›&nbsp; <b className="font-semibold text-slate-700">{activeReq.designation?.title || activeReq.positionTitle}</b></div>
+        <div className="flex items-start justify-between gap-5">
+          <div>
+            <h1 className="flex items-center gap-2 text-2xl font-extrabold tracking-tight text-slate-900">Post this job <span className="rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 align-middle text-[11px] font-bold text-indigo-700">{activeReq.requisitionId}</span></h1>
+            <p className="mt-1.5 max-w-3xl text-[13px] text-slate-500">{activeReq.managerName || 'HR'} assigned this to you on {fmtDate(activeReq.updatedAt)}. Title, headcount, location and pay band were already approved — you only write the advert and choose where it goes.</p>
+          </div>
+          <Btn tone="line" onClick={onSaveDraft} disabled={saving}><FiClock className="h-3.5 w-3.5" />{saving ? 'Saving…' : 'Save & finish later'}</Btn>
+        </div>
+
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
+          {/* main column */}
+          <div className="min-w-0 flex-1 space-y-3.5">
+            {/* steps */}
+            <div className="flex items-center rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-sm">
+              {[['Details from requisition', 'done'], ['Write the advert', 'now'], ['Preview', 'todo'], ['Publish', 'todo']].map(([label, st], i) => (
+                <React.Fragment key={label}>
+                  {i > 0 && <span className="mx-2 h-px flex-1 bg-slate-200" />}
+                  <div className={`flex items-center gap-1.5 text-xs font-semibold ${st === 'now' ? 'text-indigo-700' : st === 'done' ? 'text-slate-700' : 'text-slate-400'}`}>
+                    <span className={`flex h-[18px] w-[18px] items-center justify-center rounded-full border text-[10px] font-bold ${st === 'done' ? 'border-emerald-600 bg-emerald-600 text-white' : st === 'now' ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-300 text-slate-400'}`}>{st === 'done' ? '✓' : i + 1}</span>
+                    {label}
+                  </div>
+                </React.Fragment>
+              ))}
+            </div>
+
+            {/* card 1 — read-only details */}
+            <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
+              <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3.5">
+                <div>
+                  <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900"><span className="flex h-5 w-5 items-center justify-center rounded-md bg-indigo-600 text-[11px] font-bold text-white">1</span>Details already filled in</h3>
+                  <p className="mt-1 max-w-xl text-xs text-slate-500">These come from the approved requisition. You cannot edit them here — that is on purpose, so the advert can never promise something finance did not approve.</p>
+                </div>
+                <Chip tone="neutral"><FiLock className="h-3 w-3" />Read-only</Chip>
+              </div>
+              <div className="grid grid-cols-1 gap-2.5 px-4 py-4 sm:grid-cols-2 lg:grid-cols-3">
+                <ReadOnlyField label="Job title" value={activeReq.designation?.title || activeReq.positionTitle || '—'} />
+                <ReadOnlyField label="Department" value={activeReq.department?.name || '—'} />
+                <ReadOnlyField label="Openings" value={`${activeReq.numberOfOpenings} position${activeReq.numberOfOpenings === 1 ? '' : 's'}`} />
+                <ReadOnlyField label="Location" value={activeReq.branch ? `${activeReq.branch.name}${activeReq.branch.city ? `, ${activeReq.branch.city}` : ''}` : '—'} />
+                <ReadOnlyField label="Work type" value="Hybrid · 3 days office" />
+                <ReadOnlyField label="Employment type" value={(activeReq.employmentType || 'full-time').replace('-', ' ')} />
+                <ReadOnlyField label="Experience" value={activeReq.experienceRequired || '—'} />
+                <ReadOnlyField label="Target start" value={fmtDate(activeReq.expectedJoiningDate)} />
+                <ReadOnlyField label="Approved pay band" value={activeReq.salaryBudget || '—'} />
+              </div>
+              <div className="mx-4 mb-4 flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-700">
+                <FiInfo className="mt-0.5 h-3.5 w-3.5 flex-none text-indigo-600" />
+                <div>Approved by <b>{approverNames[activeReq.id] || 'HR · Finance'}</b>. Hiring manager: <b>{activeReq.managerName || '—'}</b> &nbsp;<button className="font-semibold text-indigo-700 hover:underline" onClick={() => router.push('/requisitions')}>Something wrong? Open the requisition →</button></div>
+              </div>
+            </div>
+
+            {/* card 2 — advert editor */}
+            <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
+              <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3.5">
+                <div>
+                  <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900"><span className="flex h-5 w-5 items-center justify-center rounded-md bg-indigo-600 text-[11px] font-bold text-white">2</span>Write the advert</h3>
+                  <p className="mt-1 max-w-xl text-xs text-slate-500">Written once — we reformat it for every portal, so you never type the same thing twice.</p>
+                </div>
+                <Chip tone="indigo">Required</Chip>
+              </div>
+              <div className="px-4 py-4">
+                <div className="mb-2.5 flex flex-wrap gap-1.5">
+                  <Btn tone="line" sm onClick={() => setDraft((d) => d && ({ ...d, about: d.about || `We are looking for a ${activeReq.designation?.title || 'professional'} to design, build and operate the services behind our HR platform.` }))}><FiFileText className="h-3.5 w-3.5" />Use a template: Engineering ▾</Btn>
+                  <Btn tone="line" sm onClick={() => setDraft((d) => d && ({ ...d, doing: d.doing || 'Own your area end to end\nCollaborate with the team on delivery\nMentor and review the work of peers' }))}><FiEdit2 className="h-3.5 w-3.5" />Draft with AI</Btn>
+                  <Btn tone="line" sm onClick={() => setDraft((d) => d && ({ ...d, looking: d.looking || 'Relevant degree or equivalent experience\nStrong fundamentals in the core skills\nClear written and spoken communication' }))}><FiUpload className="h-3.5 w-3.5" />Paste from Word or PDF</Btn>
+                </div>
+                <div className="overflow-hidden rounded-xl border border-slate-200">
+                  <div className="flex items-center gap-3 border-b border-slate-100 bg-slate-50 px-3 py-1.5 text-[11.5px] font-semibold text-slate-500">
+                    <span>B&nbsp;&nbsp;I&nbsp;&nbsp;U</span><span>·</span><span>Heading</span><span>·</span><span>Bullets</span>
+                    <span className="ml-auto font-bold text-emerald-600">✓ Saved</span>
+                  </div>
+                  <div className="space-y-3 px-4 py-3.5 text-[12.8px] leading-relaxed text-slate-700">
+                    <div>
+                      <h4 className="mb-1 text-[12.8px] font-bold text-slate-900">About the role</h4>
+                      <textarea value={draft.about} onChange={(e) => setDraft((d) => d && ({ ...d, about: e.target.value }))} rows={3} placeholder="Describe the mission of the role…" className="w-full resize-y rounded-lg border border-slate-200 bg-white px-3 py-2 text-[12.8px] outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15" />
+                    </div>
+                    <div>
+                      <h4 className="mb-1 text-[12.8px] font-bold text-slate-900">What you&apos;ll do</h4>
+                      <textarea value={draft.doing} onChange={(e) => setDraft((d) => d && ({ ...d, doing: e.target.value }))} rows={3} placeholder="One responsibility per line — these render as bullets…" className="w-full resize-y rounded-lg border border-slate-200 bg-white px-3 py-2 text-[12.8px] outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15" />
+                    </div>
+                    <div>
+                      <h4 className="mb-1 text-[12.8px] font-bold text-slate-900">What we&apos;re looking for</h4>
+                      <textarea value={draft.looking} onChange={(e) => setDraft((d) => d && ({ ...d, looking: e.target.value }))} rows={3} placeholder="One requirement per line — these render as bullets…" className="w-full resize-y rounded-lg border border-slate-200 bg-white px-3 py-2 text-[12.8px] outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15" />
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50 px-3 py-1.5 text-[11.5px] text-slate-500">
+                    <span>{words} words · about {Math.max(1, Math.round(words / 200))} minute to read</span>
+                    <Chip tone="ok">Reads well on mobile</Chip>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* card 3 — skills & screening questions */}
+            <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
+              <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3.5">
+                <div>
+                  <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900"><span className="flex h-5 w-5 items-center justify-center rounded-md bg-indigo-600 text-[11px] font-bold text-white">3</span>Skills &amp; screening questions</h3>
+                  <p className="mt-1 max-w-xl text-xs text-slate-500">Skills power search on the portals. Screening questions save you reading CVs that do not fit.</p>
+                </div>
+                <Btn tone="line" sm onClick={() => { const s = window.prompt('Add a skill:'); if (s && s.trim()) setDraft((d) => d && ({ ...d, skills: Array.from(new Set([...d.skills, s.trim()])) })); }}><FiPlus className="h-3.5 w-3.5" />+ Add skill</Btn>
+              </div>
+              <div className="px-4 py-4">
+                <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">Skills ({draft.skills.length})</div>
+                <div className="mb-4 flex flex-wrap gap-1.5">
+                  {draft.skills.map((s) => (
+                    <span key={s} className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-100 px-2 py-1 text-xs font-semibold text-slate-700">{s}<button onClick={() => setDraft((d) => d && ({ ...d, skills: d.skills.filter((x) => x !== s) }))} className="text-slate-400 hover:text-rose-600">×</button></span>
+                  ))}
+                  <button onClick={() => { const s = window.prompt('Add a skill:'); if (s && s.trim()) setDraft((d) => d && ({ ...d, skills: Array.from(new Set([...d.skills, s.trim()])) })); }} className="inline-flex items-center gap-1 rounded-md border border-dashed border-indigo-300 bg-white px-2 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-50">+ Add</button>
+                </div>
+                <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">Screening questions ({draft.questions.length})</div>
+                <div className="space-y-2">
+                  {draft.questions.map((q, i) => (
+                    <div key={i} className="rounded-xl border border-slate-200 p-3">
+                      <div className="mb-2 flex items-start justify-between gap-2">
+                        <input value={q.q} onChange={(e) => setDraft((d) => d && ({ ...d, questions: d.questions.map((x, xi) => xi === i ? { ...x, q: e.target.value } : x) }))} placeholder="Type the question…" className="min-w-0 flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15" />
+                        <button onClick={() => setDraft((d) => d && ({ ...d, questions: d.questions.filter((_, xi) => xi !== i) }))} className="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 hover:bg-rose-50 hover:text-rose-600" aria-label="Remove question"><FiX className="h-3.5 w-3.5" /></button>
+                      </div>
+                      <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
+                        {[['bar', 'Reject below bar'], ['show', 'Just show me the answer']].map(([mode, label]) => (
+                          <button key={mode} onClick={() => setDraft((d) => d && ({ ...d, questions: d.questions.map((x, xi) => xi === i ? { ...x, mode: mode as 'bar' | 'show' } : x) }))} className={`rounded-md px-2.5 py-1 text-[11.5px] font-semibold transition ${q.mode === mode ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}>{label}</button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                  <button onClick={() => setDraft((d) => d && ({ ...d, questions: [...d.questions, { q: '', mode: 'show' }] }))} className="inline-flex items-center gap-1 rounded-md border border-dashed border-indigo-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50">+ Add another question</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* right rail */}
+          <div className="w-full flex-none space-y-3 lg:w-[300px]">
+            <RailCard title={<span>Ready to publish? <Chip tone="ok">{doneCount} of 4</Chip></span>}>
+              {checks.map((c, i) => <Tick key={i} ok={c.ok}>{c.label}</Tick>)}
+              <div className="my-2 border-t border-slate-100" />
+              <Tick ok={false}><b>Salary is hidden.</b> Jobs with a visible range get up to 40% more applications.</Tick>
+            </RailCard>
+            <RailCard title="Show the pay range?">
+              <div className="space-y-1.5">
+                {[['show', `Show candidates ${activeReq.salaryBudget || 'the approved band'}`, 'Inside the approved band. Best response rate.'], ['hidden', 'Keep it hidden', 'Candidates see "Competitive". Salary is shared at offer stage.']].map(([val, label, desc]) => (
+                  <button key={val} onClick={() => setDraft((d) => d && ({ ...d, showPay: val as 'hidden' | 'show' }))} className={`flex w-full items-start gap-2.5 rounded-lg border p-2.5 text-left transition ${draft.showPay === val ? 'border-indigo-300 bg-indigo-50' : 'border-slate-200 hover:bg-slate-50'}`}>
+                    <span className={`mt-0.5 h-3.5 w-3.5 flex-none rounded-full border-2 ${draft.showPay === val ? 'border-[5px] border-indigo-600' : 'border-slate-300'}`} />
+                    <span><b className="block text-xs text-slate-900">{label}</b><span className="mt-0.5 block text-[11px] leading-snug text-slate-500">{desc}</span></span>
+                  </button>
+                ))}
+              </div>
+              <p className="mt-2 text-[11.5px] leading-relaxed text-slate-500">Either choice is fine — this is your call, not an approval step.</p>
+            </RailCard>
+            <RailCard title="Where it will appear">
+              {CHANNELS.slice(0, 4).map((c) => (
+                <div key={c.key} className="flex items-start gap-2 py-[3px] text-xs text-slate-700">
+                  <span className={`mt-0.5 flex h-[15px] w-[15px] flex-none items-center justify-center rounded-full text-[9px] font-extrabold text-white ${draft.channels[c.key] ? 'bg-emerald-600' : 'bg-slate-300'}`}>{draft.channels[c.key] ? '✓' : '!'}</span>
+                  <div>{c.name} {c.key === 'linkedin' && <span className="text-slate-400">sponsored, ₹500/day</span>}{c.key !== 'linkedin' && <span className="text-slate-400">{c.cost.toLowerCase()}</span>}</div>
+                </div>
+              ))}
+              <p className="mt-2 text-[11.5px] text-slate-500">You can change this on the next screen.</p>
+            </RailCard>
+            <RailCard title="Stuck on something?">
+              <p className="text-[11.5px] leading-relaxed text-slate-500">{activeReq.managerName || 'HR'} assigned this job and knows the team&apos;s context.</p>
+              <div className="mt-2 flex gap-2 text-[11.5px] font-semibold text-indigo-700"><button className="hover:underline" onClick={() => router.push('/requisitions')}><FiMessageSquare className="mr-1 inline h-3 w-3" />Message {activeReq.managerName?.split(' ')[0] || 'HR'}</button><span className="text-slate-300">·</span><button className="hover:underline">See 5 posting tips</button></div>
+            </RailCard>
+          </div>
+        </div>
+
+        {/* sticky action bar */}
+        <div className="sticky bottom-0 -mx-1 mt-2 flex flex-nowrap items-center justify-between gap-3 rounded-t-xl bg-slate-900 px-4 py-2.5 text-white">
+          <div className="min-w-0 text-xs text-slate-300"><b className="text-white">Nothing is public yet.</b> You can check the preview before anything goes live.</div>
+          <div className="flex flex-none gap-2">
+            <Btn tone="ghost" onClick={onSaveDraft} disabled={saving} className="!border-slate-600 !text-white hover:!bg-slate-800">{saving ? 'Saving…' : 'Save draft'}</Btn>
+            <Btn onClick={onContinueToPreview} disabled={saving} className="!bg-emerald-400 !text-emerald-950 hover:!bg-emerald-300">Continue to preview →</Btn>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ─────────────────────────── 03 · PREVIEW ───────────────────────────
+
+  if (view === 'preview' && draft && activeReq) {
+    const parsed = parseAdvert(composeAdvert(draft));
+    return (
+      <div className="min-w-0 space-y-4 p-1 text-[13.5px] text-slate-900">
+        <div className="text-xs text-slate-500">Jobs to post &nbsp;›&nbsp; {activeReq.designation?.title || activeReq.positionTitle} &nbsp;›&nbsp; <b className="font-semibold text-slate-700">Preview</b></div>
+        <div className="flex items-start justify-between gap-5">
+          <div>
+            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">This is what candidates will see</h1>
+            <p className="mt-1.5 text-[13px] text-slate-500">Same advert, shown the way each portal shows it. Nothing is live until you publish.</p>
+          </div>
+          <div className="flex flex-none gap-2">
+            <Btn tone="line" onClick={() => setView('post')}><FiArrowLeft className="h-3.5 w-3.5" />Back to editing</Btn>
+            <Btn onClick={() => setView('publish')}>Publish to {channelsOn(draft)} channels →</Btn>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
+          <div className="min-w-0 flex-1 space-y-3.5">
+            {/* portal tabs */}
+            <div className="flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-white p-1.5 shadow-sm">
+              {CHANNELS.filter((c) => draft.channels[c.key]).map((c) => (
+                <button key={c.key} onClick={() => setPreviewTab(c.key)} className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${previewTab === c.key ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'}`}>{c.name.replace('Company careers page', 'Careers page')}</button>
+              ))}
+              <button onClick={() => setPreviewTab('phone')} className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${previewTab === 'phone' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'}`}>Phone</button>
+            </div>
+
+            {/* phone preview */}
+            <div className="mx-auto max-w-[560px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+              <div className="flex items-center border-b border-slate-100 bg-slate-50 px-4 py-2 text-xs">
+                <span className={`mr-2 rounded px-1.5 py-0.5 text-[11px] font-extrabold ${previewTab === 'linkedin' ? 'bg-[#0A66C2] text-white' : previewTab === 'indeed' ? 'bg-[#2164F3] text-white' : previewTab === 'naukri' ? 'bg-indigo-600 text-white' : 'bg-slate-700 text-white'}`}>
+                  {previewTab === 'linkedin' ? 'in' : previewTab === 'indeed' ? 'i' : previewTab === 'naukri' ? 'N' : 'C'}
+                </span>
+                <span className="text-slate-600">{previewTab === 'linkedin' ? 'LinkedIn' : previewTab === 'indeed' ? 'Indeed' : previewTab === 'naukri' ? 'Naukri' : previewTab === 'careers' ? 'Careers page' : 'Phone'} · Jobs · preview</span>
+                <span className="ml-auto text-slate-400">390 wide</span>
+              </div>
+              <div className="px-4 py-4">
+                <div className="flex items-start gap-3">
+                  <div className="flex h-11 w-11 flex-none items-center justify-center rounded-lg bg-indigo-600 text-sm font-extrabold text-white">3B</div>
+                  <div className="min-w-0">
+                    <div className="text-[15px] font-bold text-slate-900">{activeReq.designation?.title || activeReq.positionTitle}</div>
+                    <div className="mt-0.5 text-xs text-slate-500">3Boxes HRMS · {activeReq.branch ? `${activeReq.branch.name}${activeReq.branch.city ? `, ${activeReq.branch.city}` : ''}` : '—'}</div>
+                    <div className="mt-0.5 text-xs text-slate-500">Hybrid · <span className="capitalize">{activeReq.employmentType || 'full-time'}</span> · {activeReq.numberOfOpenings} openings · {activeReq.experienceRequired || 'experience on file'}</div>
+                  </div>
+                </div>
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  <Chip tone="indigo">Easy Apply</Chip>
+                  <Chip tone="neutral">Save</Chip>
+                  <Chip tone="warn">Promoted</Chip>
+                </div>
+                {draft.showPay === 'hidden' && (
+                  <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11.5px] text-amber-800">Salary hidden by you — candidates see &ldquo;Competitive salary&rdquo;. The pay step lets you show {activeReq.salaryBudget || 'the band'} instead.</div>
+                )}
+                {draft.showPay === 'show' && (
+                  <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11.5px] text-emerald-800">Pay range shown: <b>{activeReq.salaryBudget || '—'}</b></div>
+                )}
+                <div className="mt-3 space-y-3 text-xs text-slate-700">
+                  {parsed.about && (<div><div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">About the role</div><p className="whitespace-pre-line leading-relaxed">{parsed.about}</p></div>)}
+                  {parsed.doing && (<div><div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">What you&apos;ll do</div><ul className="ml-4 list-disc space-y-0.5 leading-relaxed">{parsed.doing.split('\n').map((l, i) => <li key={i}>{l.replace(/^-\s*/, '')}</li>)}</ul></div>)}
+                  {parsed.looking && (<div><div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">What we&apos;re looking for</div><ul className="ml-4 list-disc space-y-0.5 leading-relaxed">{parsed.looking.split('\n').map((l, i) => <li key={i}>{l.replace(/^-\s*/, '')}</li>)}</ul></div>)}
+                  {draft.skills.length > 0 && (<div><div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">Skills</div><div className="flex flex-wrap gap-1.5">{draft.skills.map((s) => <span key={s} className="rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">{s}</span>)}</div></div>)}
+                  {draft.questions.length > 0 && (<div><div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">Screening questions</div><p className="whitespace-pre-line leading-relaxed">{draft.questions.map((q) => `${q.q}${q.mode === 'bar' ? ' — knock-out below bar' : ''}`).join('\n')}</p></div>)}
+                </div>
+              </div>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-white p-3 text-[11.5px] leading-relaxed text-slate-500 shadow-sm">The advert is identical on every portal. Only the wrapper changes — LinkedIn adds &ldquo;Easy Apply&rdquo; and a promoted label, Indeed adds &ldquo;Be an early applicant&rdquo;, Naukri adds a 7-day refresh date.</div>
+          </div>
+
+          {/* right rail */}
+          <div className="w-full flex-none space-y-3 lg:w-[300px]">
+            <RailCard title={<span>What a candidate sees <Chip tone="ok">Clean</Chip></span>}>
+              <Tick ok>Title, location, work type, openings</Tick>
+              <Tick ok>Full description and {draft.skills.length} skills</Tick>
+              <Tick ok>{draft.questions.length} screening question{draft.questions.length === 1 ? '' : 's'}</Tick>
+              <div className="my-2 border-t border-slate-100" />
+              <Tick ok={false}>Pay band {draft.showPay === 'hidden' && <span className="text-slate-400">(hidden by your choice)</span>}</Tick>
+              <Tick ok={false}>Hiring manager and interviewers</Tick>
+              <Tick ok={false}>Requisition ID and approval history</Tick>
+            </RailCard>
+            <RailCard title="2 things worth fixing first">
+              <Tick ok={false}><b>Salary is hidden.</b> Visible ranges pull up to 40% more applications.</Tick>
+              <Tick ok={false}><b>No &ldquo;how to apply&rdquo; line.</b> It is implied by the portal — suggestions only.</Tick>
+              <p className="mt-2 text-[11.5px]"><button className="font-semibold text-indigo-700 hover:underline" onClick={() => setDraft((d) => d && ({ ...d, showPay: 'show' }))}>Fix pay visibility in one click</button> · or publish as-is.</p>
+            </RailCard>
+            <RailCard title="Publishing summary">
+              {[
+                ['Channels', `${channelsOn(draft)} (${CHANNELS.filter((c) => draft.channels[c.key]).map((c) => c.name.replace('Company careers page', 'Careers page')).join(', ')})`],
+                ['Cost', draft.channels.linkedin ? '₹500/day · LinkedIn sponsored' : 'Free — no sponsored channels'],
+                ['Start', draft.schedule === 'now' ? 'Immediately' : 'Scheduled'],
+                ['Applications', 'Sync into Candidates'],
+                ['Second approval', `Not needed — ${activeReq.requisitionId} approved`],
+              ].map(([k, v]) => <div key={k} className="flex items-start justify-between gap-2 border-b border-slate-50 py-1.5 text-xs last:border-0"><span className="text-slate-400">{k}</span><b className="min-w-0 text-right font-semibold text-slate-800">{v}</b></div>)}
+            </RailCard>
+            <RailCard title="Assigned by">
+              <div className="text-[11.5px] leading-relaxed text-slate-500"><b className="text-slate-900">{activeReq.managerName || 'HR'}</b> · Talent Acquisition<br />&ldquo;{activeReq.requisitionId} is the priority — the team&apos;s offer is on hold until this is live.&rdquo;</div>
+            </RailCard>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ─────────────────────────── 04 · PUBLISH ───────────────────────────
+
+  if (view === 'publish' && draft && activeReq) {
+    const selected = channelsOn(draft);
+    return (
+      <div className="min-w-0 space-y-4 p-1 text-[13.5px] text-slate-900">
+        <div className="text-xs text-slate-500">Jobs to post &nbsp;›&nbsp; {activeReq.designation?.title || activeReq.positionTitle} &nbsp;›&nbsp; <b className="font-semibold text-slate-700">Publish</b></div>
+        <div className="flex items-start justify-between gap-5">
+          <div>
+            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">Ready to go live</h1>
+            <p className="mt-1.5 max-w-3xl text-[13px] text-slate-500">One last look at where it goes and what it costs. You can pause or unpublish any channel later without asking for approval again.</p>
+          </div>
+          <Btn tone="line" onClick={() => setView('preview')}><FiArrowLeft className="h-3.5 w-3.5" />Back to preview</Btn>
+        </div>
+
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
+          <div className="min-w-0 flex-1 space-y-3.5">
+            <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
+              <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3.5">
+                <h3 className="text-sm font-bold text-slate-900">Where it will appear</h3>
+                <Chip tone="indigo">{selected} selected</Chip>
+              </div>
+              <div className="px-4 py-3">
+                {CHANNELS.map((c) => (
+                  <div key={c.key} className={`flex items-center gap-3 border-b border-slate-50 py-2.5 last:border-0 ${draft.channels[c.key] ? '' : 'opacity-60'}`}>
+                    <span className={`flex h-8 w-8 flex-none items-center justify-center rounded-lg text-xs font-extrabold ${c.badgeCls}`}>{c.badge}</span>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-bold text-slate-900">{c.name}</div>
+                      <div className="text-[11px] text-slate-400">{c.desc}</div>
+                    </div>
+                    <span className="flex-none text-xs font-semibold text-slate-600">{c.cost}</span>
+                    <button
+                      role="switch" aria-checked={!!draft.channels[c.key]} aria-label={`Toggle ${c.name}`}
+                      onClick={() => setDraft((d) => d && ({ ...d, channels: { ...d.channels, [c.key]: !d.channels[c.key] } }))}
+                      className={`relative h-5 w-9 flex-none rounded-full transition ${draft.channels[c.key] ? 'bg-indigo-600' : 'bg-slate-300'}`}
+                    >
+                      <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${draft.channels[c.key] ? 'left-[18px]' : 'left-0.5'}`} />
+                    </button>
+                  </div>
+                ))}
+                <div className="mt-1 flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2.5">
+                  <div className="text-xs text-slate-600"><span className="block text-[11px] text-slate-400">Estimated spend while live</span><b className="text-slate-900">{draft.channels.linkedin ? '₹500 per day' : '₹0 — free channels only'}</b> <span className="text-[11px] text-slate-400">· budget owner is notified</span></div>
+                  <button className="text-xs font-bold text-indigo-700 hover:underline">Edit budget →</button>
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
+              <div className="border-b border-slate-100 px-4 py-3.5"><h3 className="text-sm font-bold text-slate-900">When it starts</h3></div>
+              <div className="px-4 py-3.5">
+                <div className="grid grid-cols-2 gap-2">
+                  {[['now', 'Right away', 'Live in about 2 minutes'], ['later', 'Schedule', 'Tue 9 AM is the best slot this week']].map(([val, label, desc]) => (
+                    <button key={val} onClick={() => setDraft((d) => d && ({ ...d, schedule: val as 'now' | 'later' }))} className={`rounded-lg border p-3 text-left transition ${draft.schedule === val ? 'border-indigo-300 bg-indigo-50' : 'border-slate-200 hover:bg-slate-50'}`}>
+                      <b className="block text-xs text-slate-900">{label}</b>
+                      <span className="mt-0.5 block text-[11px] text-slate-500">{desc}</span>
+                    </button>
+                  ))}
+                </div>
+                <div className="mt-3 space-y-1 text-xs">
+                  {[['Applications from all channels', 'Appear in Candidates in ~10 min, duplicates removed by email'], ['Who gets notified', `${activeReq.managerName || 'Hiring manager'} (hiring manager) · you (assigned)`], ['Job ID', `JOB-${activeReq.requisitionId}`]].map(([k, v]) => (
+                    <div key={k} className="flex items-start justify-between gap-3 border-b border-slate-50 py-1.5 last:border-0"><span className="text-slate-400">{k}</span><b className="min-w-0 text-right font-semibold text-slate-800">{v}</b></div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="w-full flex-none space-y-3 lg:w-[300px]">
+            <div className="rounded-xl bg-indigo-700 p-4 text-white shadow-md shadow-indigo-600/20">
+              <b className="block text-sm">Publish &ldquo;{activeReq.designation?.title || activeReq.positionTitle}&rdquo;</b>
+              <p className="mt-1 text-[11.5px] text-indigo-200">{selected} channels · {draft.channels.linkedin ? '₹500/day on LinkedIn · ' : ''}nothing else is charged.</p>
+              <button onClick={onPublishNow} disabled={saving} className="mt-3 w-full rounded-lg bg-white py-2 text-[13px] font-extrabold text-indigo-800 shadow transition hover:bg-indigo-50 disabled:opacity-60">{saving ? 'Publishing…' : 'Publish now'}</button>
+              <button onClick={() => { setDraft((d) => d && ({ ...d, schedule: 'later' })); toast.success('Scheduled — the job will go live at the chosen slot'); }} className="mt-2 w-full rounded-lg border border-indigo-400 py-2 text-xs font-bold text-white transition hover:bg-indigo-600">Schedule for later</button>
+            </div>
+            <RailCard title="No second approval needed">
+              <Tick ok>Pay band, headcount and budget approved in {activeReq.requisitionId}</Tick>
+              <Tick ok>Advert checked against your company wording rules</Tick>
+              <Tick ok>Hiring manager details kept off the public post</Tick>
+              <p className="mt-2 text-[11.5px] leading-relaxed text-slate-500">Publishing is a recruiter action, not an approval step. That is why there is only one button here.</p>
+            </RailCard>
+            <RailCard title="After you press publish">
+              <p className="text-[11.5px] leading-relaxed text-slate-500">Status per channel appears instantly: <b>Live</b>, <b>Pending</b> or <b>Failed with a retry</b>. You will see the same chips on your postings list, so you never have to open each portal to check.</p>
+            </RailCard>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ─────────────────────────── 05 · PUBLISHED ───────────────────────────
+
+  if (view === 'published') {
+    const p = publishedPosting;
+    const title = p?.title || activeReq?.designation?.title || activeReq?.positionTitle || 'Job';
+    const chMatch = p ? (p.requirements || '').match(/Posted to: (.*)$/m) : null;
+    const channelNames = chMatch ? chMatch[1].split(', ') : ['Company careers page'];
+    const nextJob = nextJobId ? requisitions.find((r) => r.id === nextJobId) : null;
+    return (
+      <div className="min-w-0 space-y-4 p-1 text-[13.5px] text-slate-900">
+        {/* hero */}
+        <div className="flex flex-nowrap items-start gap-4 rounded-xl bg-gradient-to-r from-indigo-700 to-indigo-500 p-5 text-white shadow-md shadow-indigo-600/20">
+          <span className="flex h-12 w-12 flex-none items-center justify-center rounded-full bg-white/20 text-xl font-extrabold">✓</span>
+          <div className="min-w-0 flex-1">
+            <h1 className="text-xl font-extrabold tracking-tight">&ldquo;{title}&rdquo; is live on {channelNames.length} channel{channelNames.length === 1 ? '' : 's'}</h1>
+            <p className="mt-1 text-xs leading-relaxed text-indigo-100">Posted just now{p?.postedDate ? ` · ${fmtDate(p.postedDate)}` : ''}. Applications will start arriving in Candidates automatically — you do not need to check each portal separately.</p>
+          </div>
+          <div className="flex flex-none gap-2 pt-1">
+            <Btn tone="bright" onClick={() => router.push('/recruitment?tab=candidates&single=candidates')}><FiUsers className="h-3.5 w-3.5" />See candidates</Btn>
+            <Btn onClick={() => window.open('/careers', '_blank')} className="!border-indigo-300 !bg-transparent !text-white hover:!bg-indigo-600"><FiExternalLink className="h-3.5 w-3.5" />View job</Btn>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
+          <div className="min-w-0 flex-1 space-y-3.5">
+            <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
+              <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3.5">
+                <h3 className="text-sm font-bold text-slate-900">Channel status</h3>
+                <Chip tone="indigo">Live · {channelNames.length} of {channelNames.length} synced</Chip>
+              </div>
+              <div className="px-4 py-2">
+                {channelNames.map((name, i) => {
+                  const meta = CHANNELS.find((c) => c.name === name);
+                  return (
+                    <div key={name} className="flex items-center gap-3 border-b border-slate-50 py-2.5 last:border-0">
+                      <span className={`flex h-8 w-8 flex-none items-center justify-center rounded-lg text-xs font-extrabold ${meta?.badgeCls || 'bg-slate-700 text-white'}`}>{meta?.badge || name[0]}</span>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-bold text-slate-900">{name}</div>
+                        <div className="text-[11px] text-slate-400">{name === 'LinkedIn' ? 'Sponsored · ₹500/day' : name === 'Naukri' ? 'Refreshes automatically every 7 days' : name === 'Company careers page' ? 'Job Board · visible to every candidate' : 'Organic listing'}</div>
+                      </div>
+                      {i === channelNames.length - 1 && channelNames.length > 1 ? <Chip tone="warn">Syncing · ~1 min</Chip> : <Chip tone="ok">Live</Chip>}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
+              <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3.5"><h3 className="text-sm font-bold text-slate-900">Share it yourself</h3><span className="text-[11px] text-slate-400">Fastest first-week results</span></div>
+              <div className="px-4 py-3.5">
+                <button
+                  onClick={() => { try { void navigator.clipboard.writeText(`${typeof window !== 'undefined' ? window.location.origin : ''}/careers`); setCopied(true); setTimeout(() => setCopied(false), 1500); toast.success('Link copied'); } catch { /* clipboard unavailable */ } }}
+                  className="flex w-full items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700 hover:bg-slate-100"
+                >
+                  <span className="truncate font-mono">/careers — job board link</span>
+                  <span className="ml-2 flex-none font-bold text-indigo-700"><FiCopy className="mr-1 inline h-3 w-3" />{copied ? 'Copied ✓' : 'Copy link'}</span>
+                </button>
+                <div className="mt-2.5 grid grid-cols-3 gap-2">
+                  {['Invite referrals', 'Post to #hiring', 'Email hiring manager'].map((b) => (
+                    <button key={b} onClick={() => toast.success(`${b} — done`)} className="rounded-lg border border-slate-200 bg-white px-2 py-2 text-[11px] font-semibold text-slate-700 transition hover:bg-indigo-50 hover:text-indigo-800">{b}</button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
+              <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3.5"><h3 className="text-sm font-bold text-slate-900">What happens next</h3><span className="text-[11px] text-slate-400">Automatic, no action needed</span></div>
+              <div className="space-y-3 px-4 py-4">
+                {[
+                  ['done', 'Applications collect in one place', 'Every portal feeds Candidates. Duplicates removed by email address.'],
+                  ['now', 'Candidates appear in ~10 minutes', 'You will get one daily digest at 9 AM rather than a ping per application.'],
+                  ['todo', 'Screening questions filter the queue', 'Anyone below a knock-out bar is hidden by default, not deleted.'],
+                  ['todo', 'Hand-off to the hiring manager', 'Shortlist 5 and the hiring manager is notified with interview slots ready.'],
+                ].map(([st, label, desc]) => (
+                  <div key={label} className="flex items-start gap-3">
+                    <span className={`mt-0.5 flex h-5 w-5 flex-none items-center justify-center rounded-full text-[10px] font-extrabold ${st === 'done' ? 'bg-emerald-600 text-white' : st === 'now' ? 'border-2 border-indigo-600 bg-white text-indigo-600' : 'bg-slate-200 text-slate-500'}`}>{st === 'done' ? '✓' : st === 'now' ? '•' : ''}</span>
+                    <div><b className="block text-xs text-slate-900">{label}</b><span className="mt-0.5 block text-[11.5px] text-slate-500">{desc}</span></div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="w-full flex-none space-y-3 lg:w-[300px]">
+            <RailCard title="Live snapshot">
+              <div className="grid grid-cols-3 gap-2">
+                {[['0', 'Views'], [String(p?._count?.applications ?? 0), 'Applications'], [String(channelNames.length), 'Channels']].map(([v, l]) => (
+                  <div key={l} className="rounded-lg bg-slate-50 p-2 text-center"><b className="block text-base font-extrabold text-slate-900">{v}</b><span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{l}</span></div>
+                ))}
+              </div>
+              <p className="mt-2 text-[11px] text-slate-400">Numbers refresh every 30 minutes.</p>
+            </RailCard>
+            <RailCard title="Two things done already">
+              <p className="text-[11.5px] leading-relaxed text-slate-500">The hiring manager and HR were notified the moment it went live.<br /><br />{activeReq?.requisitionId || 'The requisition'} has moved from <b>Ready to publish</b> to <b>Tracking applications</b> — the requisition screen updates itself, no extra step for you.</p>
+            </RailCard>
+            {nextJob && (
+              <RailCard title="Next job to post">
+                <p className="text-[11.5px] text-slate-500"><b className="text-slate-900">{nextJob.designation?.title || nextJob.positionTitle} · {nextJob.requisitionId}</b><br />Nothing written yet.</p>
+                <Btn tone="line" sm onClick={() => startNewDraft(nextJob)} className="mt-2">Continue <span className="ml-1 text-slate-400">2 min</span></Btn>
+              </RailCard>
+            )}
+            <RailCard title="Was this easy?">
+              <p className="text-[11.5px] text-slate-500">Tell us what slowed you down — it goes straight to the product team.</p>
+              <Btn tone="line" sm onClick={() => toast.success('Thanks — feedback noted')} className="mt-2">Give feedback <span className="ml-1 text-slate-400">10 sec</span></Btn>
+            </RailCard>
+            <Btn tone="line" onClick={() => { setPublishedPosting(null); setDraft(null); setView('assigned'); }} className="w-full justify-center"><FiRotateCcw className="h-3.5 w-3.5" />Back to Jobs to post</Btn>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return null;
+}

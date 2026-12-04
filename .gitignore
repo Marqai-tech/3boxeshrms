@@ -53,3 +53,7 @@ core
 .env*
 dev.log
 .env.local
+.pgdata/
+pgd.log
+dev-watchdog.log
+download/

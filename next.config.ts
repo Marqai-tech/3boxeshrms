@@ -9,6 +9,11 @@ const nextConfig: NextConfig = {
   typescript: {
     ignoreBuildErrors: true,
   },
+  // Sandbox has 4 GB RAM — cap Turbopack's memory so dev compiles of the big
+  // module pages don't get the dev server OOM-killed (bytes).
+  experimental: {
+    turbopackMemoryLimit: 1610612736, // 1.5 GB
+  },
   // BUG FIX: allow dev origins — Next.js 16 blocks requests from unknown
   // origins in dev mode. Add all Vercel deployment URLs + localhost.
   allowedDevOrigins: [
