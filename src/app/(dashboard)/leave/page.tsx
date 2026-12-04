@@ -736,6 +736,12 @@ function LeavePageContent() {
         </div>
       </div>
 
+      {/* ── Module Set-up (admin/HR only) ── */}
+      {/* Shows the configuration progress checklist with REAL counts fetched
+          from the backend. Every step is clickable and navigates to the
+          relevant configuration page. */}
+      {isAdmin && <ModuleSetupSection leaveTypesCount={leaveTypes.length} leaveRequestsCount={leaveRequests.length} scopeQuery={scopeQuery} />}
+
       {/* ── Leave Balance Cards ── */}
       {leaveBalances.length > 0 && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 items-stretch">
@@ -1222,5 +1228,161 @@ export default function LeavePage() {
     <Suspense fallback={<div className="flex items-center justify-center py-20"><div className="animate-spin w-8 h-8 border-2 border-teal-500 border-t-transparent rounded-full" /></div>}>
       <LeavePageContent />
     </Suspense>
+  );
+}
+
+/* ════════════════════════════════════════════════════════════════════
+   Module Set-up Section — configuration progress checklist (admin/HR)
+   Shows REAL counts fetched from backend APIs. Every step is clickable.
+   Bug 1: counts are dynamically fetched (not hardcoded).
+   Bug 2: "Upload Opening Balance" step REMOVED.
+   Bug 3: "Verify Sample Employee" shows real leave request count.
+   Bug 4: every step navigates to its respective page.
+   ════════════════════════════════════════════════════════════════════ */
+function ModuleSetupSection({ leaveTypesCount, leaveRequestsCount, scopeQuery }: {
+  leaveTypesCount: number;
+  leaveRequestsCount: number;
+  scopeQuery: () => string;
+}) {
+  const router = useRouter();
+  const [configStatus, setConfigStatus] = useState({
+    policiesCount: 0,
+    rulesCount: 0,
+    mappingsCount: 0,
+    employeesWithPolicy: 0,
+    balanceRecords: 0,
+  });
+  const [loading, setLoading] = useState(true);
+
+  // Fetch real configuration counts from the backend.
+  useEffect(() => {
+    let cancelled = false;
+    const fetchConfigStatus = async () => {
+      try {
+        const headers = getAuthHeaders();
+        const sq = scopeQuery();
+        const sep = sq ? `&${sq}` : '';
+        const [polRes, ruleRes, mapRes, empRes] = await Promise.all([
+          fetch(`/api/policies?category=leave&limit=100${sep}`, { headers }).catch(() => null),
+          fetch(`/api/leave-policy-rules?limit=100${sep}`, { headers }).catch(() => null),
+          fetch(`/api/leave-type-policy-mappings?includeInactive=1${sep}`, { headers }).catch(() => null),
+          fetch(`/api/employees?limit=500&excludeManagement=0${sep}`, { headers }).catch(() => null),
+        ]);
+        const polData = polRes?.ok ? await polRes.json() : {};
+        const ruleData = ruleRes?.ok ? await ruleRes.json() : {};
+        const mapData = mapRes?.ok ? await mapRes.json() : {};
+        const empData = empRes?.ok ? await empRes.json() : {};
+
+        if (cancelled) return;
+
+        // Count active policies, rules, and mappings.
+        const policiesCount = (polData.data || polData.policies || []).filter((p: any) => p.status === 'active').length;
+        const rulesCount = (ruleData.data || []).filter((r: any) => r.status === 'active').length;
+        const mappingsCount = (mapData.data || []).filter((m: any) => m.status === 'active').length;
+
+        // Count employees with a leave policy assigned (leavePolicyId set).
+        const emps: any[] = empData.employees || empData.data || [];
+        const employeesWithPolicy = emps.filter((e: any) => {
+          if (e.leavePolicyId) return true;
+          if (Array.isArray(e.leavePolicyIds) && e.leavePolicyIds.length > 0) return true;
+          if (typeof e.leavePolicyIds === 'string') {
+            try {
+              const arr = JSON.parse(e.leavePolicyIds);
+              if (Array.isArray(arr) && arr.length > 0) return true;
+            } catch { /* ignore */ }
+          }
+          return false;
+        }).length;
+
+        setConfigStatus({ policiesCount, rulesCount, mappingsCount, employeesWithPolicy, balanceRecords: 0 });
+      } catch { /* non-fatal */ }
+      finally { if (!cancelled) setLoading(false); }
+    };
+    fetchConfigStatus();
+    // Re-fetch on focus — covers the case where the admin just finished
+    // a configuration step in another tab.
+    const onFocus = () => fetchConfigStatus();
+    window.addEventListener('focus', onFocus);
+    return () => { cancelled = true; window.removeEventListener('focus', onFocus); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Setup items — Bug 2 fix: "Upload Opening Balance" REMOVED.
+  // Each step has a `screen` field that makes it clickable (Bug 4 fix).
+  const setupItems = [
+    {
+      step: '1. Leave Types Creation',
+      detail: `${leaveTypesCount} leave type(s) configured`,
+      state: leaveTypesCount > 0 ? 'done' : 'todo',
+      screen: '/leave/types',
+    },
+    {
+      step: '2. Leave Policy Creation',
+      detail: `${configStatus.policiesCount} active leave polic${configStatus.policiesCount === 1 ? 'y' : 'ies'}`,
+      state: configStatus.policiesCount > 0 ? 'done' : 'todo',
+      screen: '/leave/leave-policy',
+    },
+    {
+      step: '3. Leave Rules Configuration',
+      detail: `${configStatus.rulesCount} active rule(s) · ${configStatus.mappingsCount} type-policy mapping(s)`,
+      state: configStatus.rulesCount > 0 ? 'done' : configStatus.policiesCount > 0 ? 'warn' : 'todo',
+      screen: '/leave/configuration',
+    },
+    {
+      step: '4. Employee Policy Assignment',
+      detail: `${configStatus.employeesWithPolicy} employee(s) with assigned policy · Via Bulk Policy Mapping or individual profile`,
+      state: configStatus.employeesWithPolicy > 0 ? 'done' : configStatus.rulesCount > 0 ? 'warn' : 'todo',
+      screen: '/employees',
+    },
+    // Bug 3 fix: "Verify Sample Employee" shows the REAL leave request count
+    // (from leaveRequestsCount prop) instead of always 0.
+    // Bug 4 fix: clicking navigates to the leave list filtered to view=self
+    // so the admin can see the end-to-end leave flow for their own employee
+    // record (or pick any employee from /employees to verify).
+    {
+      step: '5. Verify Sample Employee',
+      detail: `${leaveRequestsCount} leave request(s) on record — test end-to-end flow`,
+      state: leaveRequestsCount > 0 ? 'done' : configStatus.employeesWithPolicy > 0 ? 'warn' : 'todo',
+      screen: '/leave?view=self',
+    },
+  ];
+
+  const stateConfig: Record<string, { bg: string; icon: React.ReactNode }> = {
+    done: { bg: 'bg-emerald-50 text-emerald-700', icon: <FiCheck className="w-3 h-3" /> },
+    warn: { bg: 'bg-amber-50 text-amber-700', icon: <span className="text-[10px] font-extrabold">!</span> },
+    todo: { bg: 'bg-slate-100 text-slate-400', icon: <span className="text-[10px] font-extrabold">○</span> },
+  };
+
+  return (
+    <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <div className="px-5 py-3.5 border-b border-slate-100">
+        <h3 className="text-[15px] font-bold text-slate-900">Module set-up</h3>
+        <p className="text-xs text-slate-500 mt-0.5">Part A · one-time, in this order</p>
+      </div>
+      <div className="px-5 py-2">
+        <ol>
+          {setupItems.map((s, i) => {
+            const sc = stateConfig[s.state] || stateConfig.todo;
+            return (
+              <li key={s.step}>
+                <button
+                  onClick={() => router.push(s.screen)}
+                  className="w-full flex items-start gap-3 py-2.5 border-t border-slate-100 first:border-t-0 hover:bg-slate-50/60 transition-colors text-left"
+                >
+                  <span className={`w-6 h-6 flex-none rounded-full inline-grid place-content-center ${sc.bg}`}>
+                    {sc.icon}
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-[13px] font-semibold text-slate-800">{s.step}</p>
+                    <p className="text-[11.5px] text-slate-500">{loading ? 'Loading…' : s.detail}</p>
+                  </div>
+                  <FiChevronRight className="w-4 h-4 text-slate-300 flex-none mt-1" />
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+    </div>
   );
 }
