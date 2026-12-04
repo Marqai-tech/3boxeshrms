@@ -3,13 +3,12 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams, useRouter, usePathname } from 'next/navigation';
 import {
-  FiSettings, FiRefreshCw, FiCheck, FiUsers, FiExternalLink,
+  FiSettings, FiRefreshCw, FiCheck, FiUsers,
 } from 'react-icons/fi';
 import { useAuthStore } from '@/store/authStore';
 import { useCompanyContextStore } from '@/store/companyContextStore';
 import { WorkflowTab } from './components/WorkflowTab';
 import { FormSettingsTab } from './components/FormSettingsTab';
-import { ProxyManagementTab } from './components/ProxyManagementTab';
 import { getAuthHeaders, LeaveType, EmpOption } from './components/shared';
 
 type TabKey = 'workflow' | 'form-settings' | 'proxy';
@@ -151,52 +150,44 @@ export default function ApprovalWorkflowsPage() {
           <h1 className="text-2xl font-semibold text-slate-900">Leave Approval Workflows</h1>
           <p className="text-sm text-slate-500 mt-1">Configure multi-tier approval chains, SLAs, and workflow options for leave requests.</p>
         </div>
-        <button
-          onClick={handleRefresh}
-          className="h-9 px-3 rounded-lg border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50 flex items-center gap-1.5"
-        >
-          <FiRefreshCw className={`w-4 h-4 ${(loadingShared || tabLoading) ? 'animate-spin' : ''}`} /> Refresh
-        </button>
-        {/* Redirect to Employee Module → Proxy Management page (with hover tooltip) */}
-        {activeTab === 'proxy' && (
+        <div className="flex items-center gap-2">
+          <button
+            onClick={handleRefresh}
+            className="h-9 px-3 rounded-lg border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50 flex items-center gap-1.5"
+          >
+            <FiRefreshCw className={`w-4 h-4 ${(loadingShared || tabLoading) ? 'animate-spin' : ''}`} /> Refresh
+          </button>
+          {/* Proxy Management redirect button — always visible, with hover tooltip.
+              Clicking takes you to the Employee module's Proxy Management page. */}
           <button
             onClick={() => router.push('/employees/proxy-management')}
             className="h-9 px-3 rounded-lg border border-blue-200 bg-blue-50 text-sm font-semibold text-blue-700 hover:bg-blue-100 flex items-center gap-1.5 relative group"
-            title="Open Proxy Management in Employee Module"
           >
-            <FiExternalLink className="w-4 h-4" />
-            Open in Employee Module
+            <FiUsers className="w-4 h-4" />
+            Proxy Management
             {/* Hover tooltip */}
             <div className="absolute bottom-full right-0 mb-2 px-3 py-2 bg-slate-800 text-white text-xs rounded-lg whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none shadow-lg z-50">
-              Opens the Proxy Management page in the Employee module — manage proxy approvers from the employee directory
+              Manage proxy approvers — delegate leave approval authority during absences, set activation dates, SLA limits, and scope
               <div className="absolute top-full right-4 w-2 h-2 bg-slate-800 rotate-45 -mt-1" />
             </div>
           </button>
-        )}
+        </div>
       </div>
 
-      {/* ─── Child tabs ─── */}
+      {/* ─── Child tabs (Proxy tab removed — now a redirect button above) ─── */}
       <div className="flex gap-1 border-b border-slate-200">
         <button
           onClick={() => switchTab('workflow')}
-          className={`px-4 py-2.5 text-sm font-bold border-b-2 transition-colors ${activeTab === 'workflow' ? 'border-blue-500 text-emerald-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
+          className={`px-4 py-2.5 text-sm font-bold border-b-2 transition-colors ${activeTab === 'workflow' ? 'border-blue-500 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
         >
           <FiSettings className="w-4 h-4 inline mr-1.5" /> Approval Workflow
         </button>
         <button
           onClick={() => switchTab('form-settings')}
-          className={`px-4 py-2.5 text-sm font-bold border-b-2 transition-colors ${activeTab === 'form-settings' ? 'border-blue-500 text-emerald-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
+          className={`px-4 py-2.5 text-sm font-bold border-b-2 transition-colors ${activeTab === 'form-settings' ? 'border-blue-500 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
         >
           <FiCheck className="w-4 h-4 inline mr-1.5" /> Application Form Settings
         </button>
-        {proxyMgmtEnabled && (
-          <button
-            onClick={() => switchTab('proxy')}
-            className={`px-4 py-2.5 text-sm font-bold border-b-2 transition-colors ${activeTab === 'proxy' ? 'border-blue-500 text-emerald-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
-          >
-            <FiUsers className="w-4 h-4 inline mr-1.5" /> Proxy Management
-          </button>
-        )}
       </div>
 
       {/* ═══ Active tab content ═══ */}
@@ -210,14 +201,6 @@ export default function ApprovalWorkflowsPage() {
       )}
       {activeTab === 'form-settings' && (
         <FormSettingsTab
-          registerRefresh={registerRefresh}
-          onLoadingChange={setTabLoading}
-        />
-      )}
-      {activeTab === 'proxy' && (
-        <ProxyManagementTab
-          employees={employees}
-          leaveTypes={leaveTypes}
           registerRefresh={registerRefresh}
           onLoadingChange={setTabLoading}
         />
