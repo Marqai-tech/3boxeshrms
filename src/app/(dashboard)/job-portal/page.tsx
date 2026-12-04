@@ -201,7 +201,7 @@ export default function JobPortalPage() {
               <option key={loc} value={loc.toLowerCase()}>{loc}</option>
             ))}
           </select>
-          <button className="h-11 bg-green-500 text-white px-6 rounded-lg hover:bg-green-600 font-medium text-sm shadow-sm shadow-green-500/25 transition-colors flex items-center gap-2" onClick={() => fetchJobs()}>
+          <button className="h-11 bg-green-500 text-white px-6 rounded-lg hover:bg-blue-600 font-medium text-sm shadow-sm shadow-blue-500/25 transition-colors flex items-center gap-2" onClick={() => fetchJobs()}>
             <FiSearch className="w-4 h-4" /> Search
           </button>
         </div>
@@ -300,7 +300,7 @@ export default function JobPortalPage() {
                   : 'Check back later for new opportunities'}
               </p>
               {(searchQuery || locationFilter !== 'all') && (
-                <button onClick={() => { setSearchQuery(''); setLocationFilter('all'); }} className="mt-3 px-4 py-2 rounded-lg bg-green-500 text-white text-sm font-medium hover:bg-green-600 transition-colors">
+                <button onClick={() => { setSearchQuery(''); setLocationFilter('all'); }} className="mt-3 px-4 py-2 rounded-lg bg-green-500 text-white text-sm font-medium hover:bg-blue-600 transition-colors">
                   Clear Filters
                 </button>
               )}
@@ -557,7 +557,7 @@ function CreateJobPostingForm() {
           <div className="flex items-center justify-end gap-3">
           <a href="/job-portal" className="px-4 py-2.5 rounded-lg border border-thb-border text-sm font-medium text-thb-text-secondary hover:bg-slate-50 transition-colors">Cancel</a>
           <button onClick={() => handlePublish('draft')} disabled={saving} className="px-4 py-2.5 rounded-lg border border-thb-border text-sm font-medium text-thb-text-secondary hover:bg-slate-50 disabled:opacity-50 transition-colors">{saving ? 'Saving...' : 'Save as Draft'}</button>
-          <button onClick={() => handlePublish('open')} disabled={saving} className="px-6 py-2.5 rounded-lg bg-violet-500 text-white text-sm font-medium hover:bg-violet-600 disabled:opacity-50 shadow-sm shadow-violet-500/25 transition-colors">{saving ? 'Publishing...' : 'Preview & Publish'}</button>
+          <button onClick={() => handlePublish('open')} disabled={saving} className="px-6 py-2.5 rounded-lg bg-violet-500 text-white text-sm font-medium hover:bg-blue-600 disabled:opacity-50 shadow-sm shadow-violet-500/25 transition-colors">{saving ? 'Publishing...' : 'Preview & Publish'}</button>
           </div>
         </div>
       </div>

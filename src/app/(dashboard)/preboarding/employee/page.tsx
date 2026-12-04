@@ -131,7 +131,7 @@ export default function CreateEmployeePage() {
   const chip = (key: Filter, label: string, count: number) => (
     <button key={key} onClick={() => setFilter(key)}
       className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition
-        ${filter === key ? 'bg-indigo-600 text-white shadow-sm' : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50'}`}>
+        ${filter === key ? 'bg-blue-600 text-white shadow-sm' : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50'}`}>
       {label}
       <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${filter === key ? 'bg-white/25' : 'bg-slate-100'}`}>{count}</span>
     </button>
@@ -157,7 +157,7 @@ export default function CreateEmployeePage() {
         <div className="relative ml-auto">
           <FiSearch className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
           <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search name, EmpID…"
-            className="w-56 rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-100" />
+            className="w-56 rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-indigo-100" />
         </div>
       </div>
 
@@ -182,7 +182,7 @@ export default function CreateEmployeePage() {
             ) : filtered.map(r => {
               const docsOk = r.docsTotal > 0 && r.docsApproved === r.docsTotal;
               return (
-                <tr key={r.key} className="hover:bg-indigo-50/40">
+                <tr key={r.key} className="hover:bg-blue-50/40">
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2.5">
                       <Avatar name={r.candidateName} />
@@ -213,7 +213,7 @@ export default function CreateEmployeePage() {
                       <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600"><FiCheckCircle className="h-3 w-3" /> Hired</span>
                     ) : docsOk ? (
                       <button onClick={() => openCreate(r)}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700">
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700">
                         <FiUserPlus className="h-3 w-3" /> Create Employee
                       </button>
                     ) : (
@@ -274,14 +274,14 @@ export default function CreateEmployeePage() {
                 <label className="block text-xs font-semibold text-slate-600">
                   <span className="inline-flex items-center gap-1"><FiLock className="h-3 w-3" /> Login password (HR sets — sent in the invitation email)</span> <span className="text-rose-500">*</span>
                   <input value={password} onChange={e => setPassword(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm focus:border-indigo-400 focus:outline-none" />
+                    className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm focus:border-blue-400 focus:outline-none" />
                 </label>
 
                 <div className="mt-3 grid grid-cols-3 gap-3">
                   <label className="text-xs font-semibold text-slate-600">
                     Department <span className="text-rose-500">*</span>
                     <select value={deptId} onChange={e => setDeptId(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm focus:border-indigo-400 focus:outline-none">
+                      className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm focus:border-blue-400 focus:outline-none">
                       <option value="">Select…</option>
                       {prefill.options.departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
                     </select>
@@ -289,7 +289,7 @@ export default function CreateEmployeePage() {
                   <label className="text-xs font-semibold text-slate-600">
                     Designation <span className="text-rose-500">*</span>
                     <select value={desigId} onChange={e => setDesigId(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm focus:border-indigo-400 focus:outline-none">
+                      className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm focus:border-blue-400 focus:outline-none">
                       <option value="">Select…</option>
                       {prefill.options.designations.map(d => <option key={d.id} value={d.id}>{d.title}</option>)}
                     </select>
@@ -297,7 +297,7 @@ export default function CreateEmployeePage() {
                   <label className="text-xs font-semibold text-slate-600">
                     Manager
                     <select value={mgrId} onChange={e => setMgrId(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm focus:border-indigo-400 focus:outline-none">
+                      className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm focus:border-blue-400 focus:outline-none">
                       <option value="">None</option>
                       {prefill.options.managers.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
                     </select>
@@ -311,7 +311,7 @@ export default function CreateEmployeePage() {
                 <div className="mt-4 flex justify-end gap-2">
                   <button onClick={() => setActive(null)} className="rounded-lg px-3 py-2 text-sm font-medium text-slate-500 hover:bg-slate-100">Cancel</button>
                   <button onClick={createEmployee} disabled={creating}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60">
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60">
                     <FiUserPlus className="h-3.5 w-3.5" /> {creating ? 'Creating…' : 'Create & Send Email'}
                   </button>
                 </div>

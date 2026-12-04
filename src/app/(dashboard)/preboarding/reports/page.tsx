@@ -122,15 +122,15 @@ export default function PreboardingReportsPage() {
         {REPORTS.map(rt => (
           <button key={rt.key} onClick={() => setTab(rt.key)}
             className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition
-              ${tab === rt.key ? 'bg-indigo-600 text-white shadow-sm' : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50'}`}>
+              ${tab === rt.key ? 'bg-blue-600 text-white shadow-sm' : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50'}`}>
             <rt.icon className="h-3.5 w-3.5" /> {rt.label}
           </button>
         ))}
         <div className="relative ml-auto flex items-center gap-2">
           <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search…"
-            className="w-48 rounded-lg border border-slate-200 py-2 pl-3 pr-3 text-sm focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-100" />
+            className="w-48 rounded-lg border border-slate-200 py-2 pl-3 pr-3 text-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-indigo-100" />
           <button onClick={() => exportFor(tab)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700">
+            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700">
             <FiDownload className="h-3.5 w-3.5" /> Export CSV
           </button>
         </div>
@@ -155,7 +155,7 @@ export default function PreboardingReportsPage() {
             ) : !rows.length ? (
               <tr><td colSpan={8} className="px-4 py-10 text-center text-slate-400">No rows for this report yet.</td></tr>
             ) : rows.map(r => (
-              <tr key={r.key} className="hover:bg-indigo-50/40">
+              <tr key={r.key} className="hover:bg-blue-50/40">
                 <td className="px-4 py-3">
                   <div className="flex items-center gap-2.5">
                     <Avatar name={r.candidateName} />

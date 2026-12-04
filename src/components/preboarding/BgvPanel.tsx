@@ -727,7 +727,7 @@ export default function BgvPanel({
                   onClick={() => setConfirmOpen(true)}
                   disabled={!canInitiate}
                   title={canInitiate ? 'Open confirmation — the case goes to the vendor admin' : `Cannot initiate yet: ${initiateDisabledReasons.join(', ')}`}
-                  className="w-full inline-flex items-center justify-center gap-2 bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold px-4 py-2.5 rounded-lg disabled:opacity-40 disabled:cursor-not-allowed">
+                  className="w-full inline-flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-4 py-2.5 rounded-lg disabled:opacity-40 disabled:cursor-not-allowed">
                   <FiShield /> Initiate BGV
                 </button>
               </div>
@@ -748,7 +748,7 @@ export default function BgvPanel({
                   </div>
                   <div className="px-4 py-3 border-t flex justify-end gap-2">
                     <button onClick={() => setConfirmOpen(false)} disabled={initiating} className="px-3.5 py-2 text-sm border rounded-lg hover:bg-slate-50">Cancel</button>
-                    <button onClick={initiate} disabled={initiating} className="px-4 py-2 text-sm bg-teal-600 text-white rounded-lg hover:bg-teal-700 disabled:opacity-50 inline-flex items-center gap-2">
+                    <button onClick={initiate} disabled={initiating} className="px-4 py-2 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 inline-flex items-center gap-2">
                       {initiating ? <FiLoader className="animate-spin" /> : <FiShield />} Confirm & Send
                     </button>
                   </div>

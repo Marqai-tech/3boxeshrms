@@ -203,8 +203,8 @@ function buildSteps(o: Offer | null): Step[] {
 }
 
 const STEP_CIRCLE: Record<StepState, string> = {
-  done: 'bg-green-600 text-white border-green-600',
-  active: 'bg-white text-green-700 border-2 border-green-600 ring-4 ring-green-600/10',
+  done: 'bg-blue-600 text-white border-blue-600',
+  active: 'bg-white text-green-700 border-2 border-blue-600 ring-4 ring-blue-600/10',
   upcoming: 'bg-white text-slate-400 border-slate-300',
   declined: 'bg-red-500 text-white border-red-500',
   withdrawn: 'bg-slate-300 text-white border-slate-300',
@@ -441,7 +441,7 @@ export default function OfferDetailPage() {
         <div className="shrink-0"><BackButton fallbackHref="/offers" /></div>
         <div className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col items-start gap-3">
           <p className="text-sm font-extrabold text-slate-900">{loadErr || 'Offer not found'}</p>
-          <Link href="/offers" className="h-8 px-3 rounded-lg bg-green-600 text-white text-xs font-bold hover:bg-green-700 inline-flex items-center">Back to All Offers</Link>
+          <Link href="/offers" className="h-8 px-3 rounded-lg bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 inline-flex items-center">Back to All Offers</Link>
         </div>
       </div>
     );
@@ -520,7 +520,7 @@ export default function OfferDetailPage() {
                     <div key={a.id} className="py-3">
                       <div className="flex items-start gap-3">
                         <span className={`w-7 h-7 rounded-full grid place-items-center text-[11px] font-extrabold flex-shrink-0 ${
-                          a.status === 'approved' ? 'bg-green-600 text-white'
+                          a.status === 'approved' ? 'bg-blue-600 text-white'
                           : a.status === 'rejected' ? 'bg-red-500 text-white'
                           : a.status === 'sent_back' ? 'bg-blue-500 text-white'
                           : 'bg-amber-50 text-amber-700 border border-amber-300'
@@ -546,7 +546,7 @@ export default function OfferDetailPage() {
                             className="w-full h-8 px-2.5 rounded-md border border-slate-200 bg-white text-[11.5px] font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-green-500/20 mb-2"
                           />
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <button onClick={() => signApproval(a, 'approve')} disabled={apprBusy === a.id} className="h-8 px-3 rounded-lg bg-green-600 text-white text-[11.5px] font-bold hover:bg-green-700 disabled:opacity-50 inline-flex items-center gap-1.5">
+                            <button onClick={() => signApproval(a, 'approve')} disabled={apprBusy === a.id} className="h-8 px-3 rounded-lg bg-blue-600 text-white text-[11.5px] font-bold hover:bg-blue-700 disabled:opacity-50 inline-flex items-center gap-1.5">
                               <FiCheck className="w-3.5 h-3.5" /> Approve
                             </button>
                             <button onClick={() => signApproval(a, 'send_back')} disabled={apprBusy === a.id} className="h-8 px-3 rounded-lg border border-amber-300 bg-white text-amber-700 text-[11.5px] font-bold hover:bg-amber-50 disabled:opacity-50 inline-flex items-center gap-1.5">
@@ -600,7 +600,7 @@ export default function OfferDetailPage() {
                     <span className={`text-[10px] font-bold text-center leading-tight ${s.state === 'upcoming' ? 'text-slate-400' : 'text-slate-700'}`}>{s.label}</span>
                     {s.note && <span className="text-[8.5px] text-slate-400 text-center leading-tight max-w-[72px]">{s.note}</span>}
                   </div>
-                  {i < steps.length - 1 && <div className={`flex-1 h-[2px] rounded mt-[14px] min-w-[16px] ${s.state === 'done' ? 'bg-green-600' : 'bg-slate-200'}`} />}
+                  {i < steps.length - 1 && <div className={`flex-1 h-[2px] rounded mt-[14px] min-w-[16px] ${s.state === 'done' ? 'bg-blue-600' : 'bg-slate-200'}`} />}
                 </div>
               ))}
             </div>
@@ -614,7 +614,7 @@ export default function OfferDetailPage() {
               {/* draft */}
               {offer.status === 'draft' && (
                 <>
-                  <Link href={`/offers/create?edit=${offer.id}`} className="h-9 px-3 rounded-lg bg-green-600 text-white text-xs font-bold hover:bg-green-700 inline-flex items-center justify-center gap-1.5"><FiEdit2 className="w-3.5 h-3.5" /> Continue in wizard</Link>
+                  <Link href={`/offers/create?edit=${offer.id}`} className="h-9 px-3 rounded-lg bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 inline-flex items-center justify-center gap-1.5"><FiEdit2 className="w-3.5 h-3.5" /> Continue in wizard</Link>
                   <button onClick={viewLetter} className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 inline-flex items-center justify-center gap-1.5"><FiFileText className="w-3.5 h-3.5" /> Preview letter</button>
                 </>
               )}
@@ -638,9 +638,9 @@ export default function OfferDetailPage() {
                     </div>
                   )}
                   {!hasLetter && (
-                    <button onClick={generatePdf} disabled={busy} className="h-9 px-3 rounded-lg bg-green-600 text-white text-xs font-bold hover:bg-green-700 disabled:opacity-50 inline-flex items-center justify-center gap-1.5"><FiDownload className="w-3.5 h-3.5" /> Generate branded PDF</button>
+                    <button onClick={generatePdf} disabled={busy} className="h-9 px-3 rounded-lg bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 disabled:opacity-50 inline-flex items-center justify-center gap-1.5"><FiDownload className="w-3.5 h-3.5" /> Generate branded PDF</button>
                   )}
-                  <button onClick={sendOffer} disabled={busy} className="h-9 px-3 rounded-lg bg-green-600 text-white text-xs font-bold hover:bg-green-700 disabled:opacity-50 inline-flex items-center justify-center gap-1.5"><FiSend className="w-3.5 h-3.5" /> Send offer to candidate</button>
+                  <button onClick={sendOffer} disabled={busy} className="h-9 px-3 rounded-lg bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 disabled:opacity-50 inline-flex items-center justify-center gap-1.5"><FiSend className="w-3.5 h-3.5" /> Send offer to candidate</button>
                   <button onClick={downloadPdf} disabled={busy} className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 inline-flex items-center justify-center gap-1.5"><FiDownload className="w-3.5 h-3.5" /> {hasLetter ? 'Download PDF' : 'Preview letter PDF'}</button>
                 </>
               )}
@@ -648,7 +648,7 @@ export default function OfferDetailPage() {
               {offer.status === 'sent' && (
                 <>
                   {offer.accessToken && (
-                    <button onClick={copyLink} className="h-9 px-3 rounded-lg bg-green-600 text-white text-xs font-bold hover:bg-green-700 inline-flex items-center justify-center gap-1.5"><FiLink className="w-3.5 h-3.5" /> Copy candidate link</button>
+                    <button onClick={copyLink} className="h-9 px-3 rounded-lg bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 inline-flex items-center justify-center gap-1.5"><FiLink className="w-3.5 h-3.5" /> Copy candidate link</button>
                   )}
                   <button onClick={viewLetter} className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 inline-flex items-center justify-center gap-1.5"><FiFileText className="w-3.5 h-3.5" /> View letter</button>
                   <button onClick={() => patch({ status: 'withdrawn' }, 'Offer withdrawn')} disabled={busy} className="h-9 px-3 rounded-lg border border-red-200 bg-white text-xs font-bold text-red-600 hover:bg-red-50 disabled:opacity-50 inline-flex items-center justify-center gap-1.5"><FiXCircle className="w-3.5 h-3.5" /> Withdraw offer</button>
@@ -657,8 +657,8 @@ export default function OfferDetailPage() {
               {/* accepted */}
               {offer.status === 'accepted' && (
                 <>
-                  <ConvertCandidateButton offerId={offer.id} defaultJoiningDate={offer.joiningDate} defaultProbationDays={offer.probationPeriod} className="h-9 px-3 rounded-lg bg-teal-600 text-white text-xs font-bold hover:bg-teal-700 inline-flex items-center justify-center gap-1.5" label="Convert to employee" />
-                  <button onClick={() => { window.location.href = `/preboarding/initiation?offerId=${offer.id}`; }} className="h-9 px-3 rounded-lg border border-teal-200 bg-white text-xs font-bold text-teal-700 hover:bg-teal-50 inline-flex items-center justify-center gap-1.5"><FiExternalLink className="w-3.5 h-3.5" /> Start onboarding initiation</button>
+                  <ConvertCandidateButton offerId={offer.id} defaultJoiningDate={offer.joiningDate} defaultProbationDays={offer.probationPeriod} className="h-9 px-3 rounded-lg bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 inline-flex items-center justify-center gap-1.5" label="Convert to employee" />
+                  <button onClick={() => { window.location.href = `/preboarding/initiation?offerId=${offer.id}`; }} className="h-9 px-3 rounded-lg border border-teal-200 bg-white text-xs font-bold text-teal-700 hover:bg-blue-50 inline-flex items-center justify-center gap-1.5"><FiExternalLink className="w-3.5 h-3.5" /> Start onboarding initiation</button>
                 </>
               )}
               {/* rejected / withdrawn */}

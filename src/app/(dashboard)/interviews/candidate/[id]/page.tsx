@@ -74,14 +74,14 @@ interface CandidateProfile {
 }
 
 /* ── Design tokens (Find-Candidates style — same family as the interview screens) ── */
-const BTN_PRI = 'inline-flex items-center justify-center gap-1.5 h-[34px] px-4 rounded-[8px] bg-green-600 text-white text-[12px] font-bold hover:bg-green-700 transition disabled:opacity-50 disabled:cursor-not-allowed shrink-0';
+const BTN_PRI = 'inline-flex items-center justify-center gap-1.5 h-[34px] px-4 rounded-[8px] bg-blue-600 text-white text-[12px] font-bold hover:bg-blue-700 transition disabled:opacity-50 disabled:cursor-not-allowed shrink-0';
 const BTN_GHOST = 'inline-flex items-center justify-center gap-1.5 h-[34px] px-3.5 rounded-[8px] bg-white border border-slate-300 text-slate-600 text-[11.5px] font-bold hover:bg-slate-50 transition disabled:opacity-50 shrink-0';
 const CARD_CLS = 'rounded-xl border border-slate-200 bg-white shadow-sm';
 const SEC_TITLE = 'text-[10px] font-extrabold uppercase tracking-[0.8px] text-slate-400 mb-1.5';
 
 /* ── Helpers ── */
 const AVATAR_COLORS = [
-  'from-violet-500 to-indigo-600', 'from-cyan-500 to-teal-600', 'from-amber-500 to-orange-600',
+  'from-violet-500 to-blue-600', 'from-cyan-500 to-blue-600', 'from-amber-500 to-orange-600',
   'from-green-500 to-emerald-600', 'from-rose-500 to-red-600', 'from-sky-500 to-blue-600',
 ];
 function initials(name?: string | null): string {
@@ -510,7 +510,7 @@ export default function CandidateProfilePage() {
                       </div>
                     )
                   ) : (
-                    <button onClick={toggleResume} className="flex h-[160px] w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-white text-slate-500 hover:border-green-400 hover:text-green-700 transition">
+                    <button onClick={toggleResume} className="flex h-[160px] w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-white text-slate-500 hover:border-green-400 hover:text-blue-700 transition">
                       <FiArrowUp className="w-3 h-3" />
                       <span className="text-[12.5px] font-bold">Click to view the resume</span>
                       <span className="text-[10.5px]">{profile.resumeFormat || 'PDF'}</span>

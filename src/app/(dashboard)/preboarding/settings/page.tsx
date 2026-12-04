@@ -136,9 +136,9 @@ export default function PreboardingSettingsPage() {
               onChange={e => setNewLabel(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter') addItem(); }}
               placeholder="Add a document (e.g. Degree Certificate)"
-              className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-indigo-400 focus:outline-none"
+              className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-400 focus:outline-none"
             />
-            <button onClick={addItem} className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700">
+            <button onClick={addItem} className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700">
               <FiPlus className="h-3.5 w-3.5" /> Add
             </button>
           </div>
@@ -152,21 +152,21 @@ export default function PreboardingSettingsPage() {
           <div className="mt-3 space-y-2">
             <button
               onClick={() => setBgvTiming('parallel')}
-              className={`w-full rounded-lg border p-3 text-left transition ${bgvTiming === 'parallel' ? 'border-indigo-400 bg-indigo-50 ring-1 ring-indigo-300' : 'border-slate-200 hover:bg-slate-50'}`}
+              className={`w-full rounded-lg border p-3 text-left transition ${bgvTiming === 'parallel' ? 'border-blue-400 bg-indigo-50 ring-1 ring-indigo-300' : 'border-slate-200 hover:bg-slate-50'}`}
             >
               <div className="flex items-center justify-between">
                 <span className="text-sm font-bold text-slate-800">Parallel (recommended)</span>
-                {bgvTiming === 'parallel' && <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white">ACTIVE</span>}
+                {bgvTiming === 'parallel' && <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-bold text-white">ACTIVE</span>}
               </div>
               <p className="mt-0.5 text-xs text-slate-500">Create employee once all documents are approved — even if BGV is in process. The hire gets view-only Leave &amp; Attendance until BGV passes.</p>
             </button>
             <button
               onClick={() => setBgvTiming('strict')}
-              className={`w-full rounded-lg border p-3 text-left transition ${bgvTiming === 'strict' ? 'border-indigo-400 bg-indigo-50 ring-1 ring-indigo-300' : 'border-slate-200 hover:bg-slate-50'}`}
+              className={`w-full rounded-lg border p-3 text-left transition ${bgvTiming === 'strict' ? 'border-blue-400 bg-indigo-50 ring-1 ring-indigo-300' : 'border-slate-200 hover:bg-slate-50'}`}
             >
               <div className="flex items-center justify-between">
                 <span className="text-sm font-bold text-slate-800">Strict</span>
-                {bgvTiming === 'strict' && <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white">ACTIVE</span>}
+                {bgvTiming === 'strict' && <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-bold text-white">ACTIVE</span>}
               </div>
               <p className="mt-0.5 text-xs text-slate-500">Employee creation is blocked until BGV is passed. Enforced on the server, not just the screen.</p>
             </button>
@@ -185,7 +185,7 @@ export default function PreboardingSettingsPage() {
               </div>
               <button
                 onClick={() => setJoiningDateRequired(v => !v)}
-                className={`relative h-6 w-11 shrink-0 rounded-full transition ${joiningDateRequired ? 'bg-indigo-600' : 'bg-slate-300'}`}
+                className={`relative h-6 w-11 shrink-0 rounded-full transition ${joiningDateRequired ? 'bg-blue-600' : 'bg-slate-300'}`}
                 aria-pressed={joiningDateRequired}
               >
                 <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition ${joiningDateRequired ? 'left-[22px]' : 'left-0.5'}`} />
@@ -198,7 +198,7 @@ export default function PreboardingSettingsPage() {
               </div>
               <button
                 onClick={() => setCtcRequired(v => !v)}
-                className={`relative h-6 w-11 shrink-0 rounded-full transition ${ctcRequired ? 'bg-indigo-600' : 'bg-slate-300'}`}
+                className={`relative h-6 w-11 shrink-0 rounded-full transition ${ctcRequired ? 'bg-blue-600' : 'bg-slate-300'}`}
                 aria-pressed={ctcRequired}
               >
                 <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition ${ctcRequired ? 'left-[22px]' : 'left-0.5'}`} />
@@ -211,7 +211,7 @@ export default function PreboardingSettingsPage() {
               </div>
               <button
                 onClick={() => setFullAccessRequiresBgv(v => !v)}
-                className={`relative h-6 w-11 shrink-0 rounded-full transition ${fullAccessRequiresBgv ? 'bg-indigo-600' : 'bg-slate-300'}`}
+                className={`relative h-6 w-11 shrink-0 rounded-full transition ${fullAccessRequiresBgv ? 'bg-blue-600' : 'bg-slate-300'}`}
                 aria-pressed={fullAccessRequiresBgv}
               >
                 <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition ${fullAccessRequiresBgv ? 'left-[22px]' : 'left-0.5'}`} />
@@ -243,7 +243,7 @@ export default function PreboardingSettingsPage() {
       {/* Save */}
       <div className="sticky bottom-4 flex justify-end">
         <button onClick={save} disabled={saving}
-          className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-lg hover:bg-indigo-700 disabled:opacity-60">
+          className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-lg hover:bg-blue-700 disabled:opacity-60">
           <FiSave className="h-4 w-4" /> {saving ? 'Saving…' : 'Save Settings'}
         </button>
       </div>

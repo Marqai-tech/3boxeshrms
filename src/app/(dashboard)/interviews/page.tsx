@@ -105,10 +105,10 @@ interface Interview {
 const HR_ROLES = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin', 'recruiter', 'recruiter_admin'];
 
 /* ── Design tokens (Find-Candidates style) ── */
-const FILTER_CLS = 'h-[30px] rounded-[7px] border border-slate-300 bg-white px-2 text-[11.5px] text-slate-800 outline-none transition focus:border-green-500 focus:ring-2 focus:ring-green-500/15';
-const INPUT_CLS = 'h-[32px] w-full rounded-[7px] border border-slate-300 bg-white px-2.5 text-[11.5px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-green-500 focus:ring-2 focus:ring-green-500/15 disabled:bg-slate-50 disabled:text-slate-400';
+const FILTER_CLS = 'h-[30px] rounded-[7px] border border-slate-300 bg-white px-2 text-[11.5px] text-slate-800 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-green-500/15';
+const INPUT_CLS = 'h-[32px] w-full rounded-[7px] border border-slate-300 bg-white px-2.5 text-[11.5px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-green-500/15 disabled:bg-slate-50 disabled:text-slate-400';
 const CARD_CLS = 'rounded-xl border border-slate-200 bg-white shadow-sm';
-const BTN_PRI = 'inline-flex items-center justify-center gap-1.5 h-[30px] px-3 rounded-[8px] bg-green-600 text-white text-[11px] font-bold hover:bg-green-700 transition disabled:opacity-50 disabled:cursor-not-allowed shrink-0';
+const BTN_PRI = 'inline-flex items-center justify-center gap-1.5 h-[30px] px-3 rounded-[8px] bg-blue-600 text-white text-[11px] font-bold hover:bg-blue-700 transition disabled:opacity-50 disabled:cursor-not-allowed shrink-0';
 const BTN_GHOST = 'inline-flex items-center justify-center gap-1.5 h-[30px] px-3 rounded-[8px] bg-white border border-slate-300 text-slate-600 text-[11px] font-bold hover:bg-slate-50 transition disabled:opacity-50 disabled:cursor-not-allowed shrink-0';
 const BTN_SOFT_RED = 'inline-flex items-center justify-center gap-1.5 h-[30px] px-3 rounded-[8px] bg-red-50 border border-red-200 text-red-600 text-[11px] font-bold hover:bg-red-100 transition disabled:opacity-50 shrink-0';
 const SECTION_TITLE = 'text-[9.5px] font-extrabold uppercase tracking-[0.6px] text-slate-400 mb-2 flex items-center gap-1.5';
@@ -150,7 +150,7 @@ const DECISION_LABELS: Record<string, string> = {
 
 /* ── Helpers ── */
 const AVATAR_COLORS = [
-  'from-violet-500 to-indigo-600', 'from-cyan-500 to-teal-600', 'from-amber-500 to-orange-600',
+  'from-violet-500 to-blue-600', 'from-cyan-500 to-blue-600', 'from-amber-500 to-orange-600',
   'from-green-500 to-emerald-600', 'from-rose-500 to-red-600', 'from-sky-500 to-blue-600',
   'from-teal-500 to-emerald-600', 'from-indigo-500 to-purple-600',
 ];
@@ -330,7 +330,7 @@ function PipelineCandidateChip({ c, onSchedule, onOpenProfile }: {
   const lastLabel = c.lastRound > 0 ? `R${c.lastRound} done` : (c.appStatus === 'shortlisted' ? 'Shortlisted' : c.appStatus === 'screening' ? 'Screened' : 'New');
   return (
     <div
-      className={`flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 ${onOpenProfile ? 'cursor-pointer hover:border-teal-300 hover:shadow-sm transition' : ''}`}
+      className={`flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 ${onOpenProfile ? 'cursor-pointer hover:border-blue-300 hover:shadow-sm transition' : ''}`}
       onClick={onOpenProfile}
       title={onOpenProfile ? `Open ${c.candidateName}'s profile` : undefined}
     >
@@ -350,7 +350,7 @@ function PipelineCandidateChip({ c, onSchedule, onOpenProfile }: {
       {onSchedule && (
         <button
           onClick={(e) => { e.stopPropagation(); onSchedule(); }}
-          className="shrink-0 inline-flex items-center gap-1 h-[24px] px-2 rounded-[6px] bg-green-600 text-white text-[10px] font-bold hover:bg-green-700 transition"
+          className="shrink-0 inline-flex items-center gap-1 h-[24px] px-2 rounded-[6px] bg-blue-600 text-white text-[10px] font-bold hover:bg-blue-700 transition"
           title={`Schedule the next interview for ${c.candidateName}`}
         >
           <FiCalendar className="w-3 h-3" /> Schedule
@@ -754,14 +754,14 @@ export default function InterviewsPage() {
           <div className="inline-flex rounded-[9px] border border-slate-300 bg-white p-0.5 shrink-0">
             <button
               onClick={() => setPageTab('mine')}
-              className={`h-10 px-4 rounded-[7px] text-sm font-semibold inline-flex items-center gap-1.5 transition ${pageTab === 'mine' ? 'bg-green-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}
+              className={`h-10 px-4 rounded-[7px] text-sm font-semibold inline-flex items-center gap-1.5 transition ${pageTab === 'mine' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}
             >
               <FiVideo className="w-4 h-4" /> My Interviews
             </button>
             {isAdmin && (
               <button
                 onClick={() => setPageTab('schedule')}
-                className={`h-10 px-4 rounded-[7px] text-sm font-semibold inline-flex items-center gap-1.5 transition ${pageTab === 'schedule' ? 'bg-green-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}
+                className={`h-10 px-4 rounded-[7px] text-sm font-semibold inline-flex items-center gap-1.5 transition ${pageTab === 'schedule' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}
               >
                 <FiCalendar className="w-4 h-4" /> Schedule Interview
               </button>
@@ -927,13 +927,13 @@ export default function InterviewsPage() {
         <div className="inline-flex rounded-[9px] border border-slate-300 bg-white p-0.5 shrink-0">
           <button
             onClick={() => setPageTab('mine')}
-            className={`h-10 px-4 rounded-[7px] text-sm font-semibold inline-flex items-center gap-1.5 transition ${pageTab === 'mine' ? 'bg-green-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}
+            className={`h-10 px-4 rounded-[7px] text-sm font-semibold inline-flex items-center gap-1.5 transition ${pageTab === 'mine' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}
           >
             <FiVideo className="w-4 h-4" /> My Interviews
           </button>
           <button
             onClick={() => setPageTab('schedule')}
-            className={`h-10 px-4 rounded-[7px] text-sm font-semibold inline-flex items-center gap-1.5 transition ${pageTab === 'schedule' ? 'bg-green-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}
+            className={`h-10 px-4 rounded-[7px] text-sm font-semibold inline-flex items-center gap-1.5 transition ${pageTab === 'schedule' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}
           >
             <FiCalendar className="w-4 h-4" /> Schedule Interview
           </button>
@@ -1045,7 +1045,7 @@ export default function InterviewsPage() {
             onClick={() => setKpiFilter(k.key)}
             title={`Filter by ${k.label.toLowerCase()}`}
             className={`rounded-xl border bg-white shadow-sm p-3 flex items-center justify-between gap-2 text-left transition
-              ${kpiFilter === k.key ? 'border-green-600 bg-green-50 ring-1 ring-green-600' : 'border-slate-200 hover:border-green-300'}`}
+              ${kpiFilter === k.key ? 'border-blue-600 bg-green-50 ring-1 ring-blue-600' : 'border-slate-200 hover:border-blue-300'}`}
           >
             <div className="min-w-0">
               <p className={`text-[9.5px] font-extrabold uppercase tracking-[0.5px] ${kpiFilter === k.key ? 'text-green-700' : 'text-slate-400'}`}>{k.label}</p>
@@ -1085,7 +1085,7 @@ export default function InterviewsPage() {
           <input
             value={q} onChange={e => setQ(e.target.value)}
             placeholder="Search candidate, email, panel member, or job…"
-            className="w-full h-[30px] rounded-[7px] border border-slate-300 bg-white pl-7 pr-2 text-[11.5px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-green-500 focus:ring-2 focus:ring-green-500/15"
+            className="w-full h-[30px] rounded-[7px] border border-slate-300 bg-white pl-7 pr-2 text-[11.5px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-green-500/15"
           />
         </div>
         <select value={sort} onChange={e => setSort(e.target.value)} className={FILTER_CLS}>
@@ -1134,7 +1134,7 @@ export default function InterviewsPage() {
                   <Fragment key={g.key}>
                     <tr
                       onClick={() => toggleGroup(g)}
-                      className={`cursor-pointer transition-colors border-l-4 ${g.next ? 'border-l-amber-400' : g.pendingDecisions > 0 ? 'border-l-green-500' : 'border-l-slate-300'} ${isOpen ? 'bg-green-50' : 'hover:bg-green-50/60'}`}
+                      className={`cursor-pointer transition-colors border-l-4 ${g.next ? 'border-l-amber-400' : g.pendingDecisions > 0 ? 'border-l-green-500' : 'border-l-slate-300'} ${isOpen ? 'bg-green-50' : 'hover:bg-blue-50/60'}`}
                     >
                       <td className="px-1 py-2 align-middle">
                         <FiChevronDown className={`w-3 h-3 text-slate-400 transition-transform ${isOpen ? 'rotate-180' : '-rotate-90'}`} />
@@ -1150,7 +1150,7 @@ export default function InterviewsPage() {
                             <button
                               onClick={e => { e.stopPropagation(); openProfileForGroup(g); }}
                               title="View candidate profile & resume"
-                              className="block max-w-full text-left text-[11.5px] font-bold text-slate-800 hover:text-green-700 hover:underline truncate"
+                              className="block max-w-full text-left text-[11.5px] font-bold text-slate-800 hover:text-blue-700 hover:underline truncate"
                             >
                               {g.candidateName}
                             </button>
@@ -1174,7 +1174,7 @@ export default function InterviewsPage() {
                                 key={r}
                                 title={`Round ${r} — ${state === 'done' ? 'cleared' : state === 'active' ? 'scheduled' : state === 'cancelled' ? 'cancelled' : 'not scheduled yet'}`}
                                 className={`w-[24px] h-[22px] rounded-[6px] border flex items-center justify-center text-[9.5px] font-extrabold transition
-                                  ${state === 'done' ? 'bg-green-600 border-green-600 text-white'
+                                  ${state === 'done' ? 'bg-blue-600 border-blue-600 text-white'
                                     : state === 'active' ? 'bg-amber-50 border-amber-400 text-amber-700 ring-1 ring-amber-300/60'
                                     : state === 'cancelled' ? 'bg-red-50 border-red-200 text-red-400'
                                     : 'bg-white border-slate-200 text-slate-400'}`}
@@ -1293,7 +1293,7 @@ export default function InterviewsPage() {
                           <div key={interview.id} className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
                           {/* round header — instant scannability */}
                           <div className="flex flex-wrap items-center gap-2 px-3 py-2 bg-slate-50/80 border-b border-slate-200">
-                            <span className="w-[24px] h-[24px] rounded-[7px] bg-green-600 text-white text-[10px] font-extrabold flex items-center justify-center shrink-0">R{curRound}</span>
+                            <span className="w-[24px] h-[24px] rounded-[7px] bg-blue-600 text-white text-[10px] font-extrabold flex items-center justify-center shrink-0">R{curRound}</span>
                             <b className="text-[12px] text-slate-800">{typeLabel(interview.type)}</b>
                             <span className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${st.badge}`}>{st.label}</span>
                             {/* dynamic panel acceptance — pending x/y or completed */}
@@ -1613,7 +1613,7 @@ export default function InterviewsPage() {
                                         <button
                                           key={v}
                                           onClick={() => { if (v === 'next_round') queueMicrotask(() => fetchPanelCandidates()); openDecisionDraft(interview, v); }}
-                                          className={`rounded-[7px] border px-2 py-1.5 text-[10.5px] font-bold transition ${myDraft?.decision === v ? 'bg-green-600 border-green-600 text-white' : 'bg-white border-slate-300 text-slate-600 hover:border-green-400'}`}
+                                          className={`rounded-[7px] border px-2 py-1.5 text-[10.5px] font-bold transition ${myDraft?.decision === v ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-slate-300 text-slate-600 hover:border-green-400'}`}
                                         >
                                           {lab}
                                         </button>
@@ -1650,7 +1650,7 @@ export default function InterviewsPage() {
                                                   <label key={c.id} className="flex items-center gap-2 text-[10.5px] text-slate-600 cursor-pointer">
                                                     <input
                                                       type="checkbox"
-                                                      className="accent-green-600"
+                                                      className="accent-blue-600"
                                                       checked={myDraft.nextPanelMemberIds.includes(c.id)}
                                                       onChange={e => setDecisionDraft({
                                                         ...myDraft,
@@ -1670,7 +1670,7 @@ export default function InterviewsPage() {
                                           <label className="flex items-center gap-2 text-[10.5px] font-semibold text-slate-600 mb-2 cursor-pointer">
                                             <input
                                               type="checkbox"
-                                              className="accent-green-600"
+                                              className="accent-blue-600"
                                               checked={myDraft.sendHoldEmail}
                                               onChange={e => setDecisionDraft({ ...myDraft, sendHoldEmail: e.target.checked })}
                                             />
@@ -1682,7 +1682,7 @@ export default function InterviewsPage() {
                                           value={myDraft.reason}
                                           onChange={e => setDecisionDraft({ ...myDraft, reason: e.target.value })}
                                           placeholder="Decision reason (kept on the candidate's activity timeline)…"
-                                          className="w-full rounded-[7px] border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] text-slate-800 outline-none resize-none focus:border-green-500 focus:ring-2 focus:ring-green-500/15"
+                                          className="w-full rounded-[7px] border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] text-slate-800 outline-none resize-none focus:border-blue-500 focus:ring-2 focus:ring-green-500/15"
                                         />
                                         <div className="flex gap-2 justify-end mt-2">
                                           <button onClick={() => setDecisionDraft(null)} className={BTN_GHOST}>Cancel</button>

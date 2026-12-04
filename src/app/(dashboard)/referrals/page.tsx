@@ -730,7 +730,7 @@ function ReferralsInner() {
           )}
           <button
             onClick={() => handleOpenForm()}
-            className="inline-flex items-center gap-2 px-4 py-2.5 bg-teal-500 text-white rounded-lg hover:bg-teal-600 font-medium text-sm shadow-sm shadow-teal-500/25 transition-colors"
+            className="inline-flex items-center gap-2 px-4 py-2.5 bg-teal-500 text-white rounded-lg hover:bg-blue-600 font-medium text-sm shadow-sm shadow-teal-500/25 transition-colors"
           >
             <FiPlus className="w-4 h-4" /> Refer a candidate
           </button>
@@ -857,7 +857,7 @@ function ReferralsInner() {
                                     </button>
                                   )}
                                   {['hired', 'bonus_paid'].includes(r.status) && !r.bonusPaidAt && !r.bonusApprovedAt && (
-                                    <button onClick={() => handlePayoutAction(r.id, 'approve_bonus')} disabled={cockpitActionId === r.id} className="px-2 py-1 text-[11px] font-semibold text-white bg-teal-500 hover:bg-teal-600 rounded">
+                                    <button onClick={() => handlePayoutAction(r.id, 'approve_bonus')} disabled={cockpitActionId === r.id} className="px-2 py-1 text-[11px] font-semibold text-white bg-teal-500 hover:bg-blue-600 rounded">
                                       Approve {formatBonus(r.bonusAmount ?? cockpit.policy.referralBonusAmount, r.bonusCurrency)}
                                     </button>
                                   )}
@@ -969,7 +969,7 @@ function ReferralsInner() {
                           {p.bonusStatus === 'paid' ? ' · receipt sent to referrer ✓ no action' : p.bonusStatus === 'approved' ? ' · record the bank transfer to close it' : ''}
                         </p>
                         {p.bonusStatus === 'pending_approval' && (
-                          <button onClick={() => handlePayoutAction(p.id, 'approve_bonus')} disabled={cockpitActionId === p.id} className="mt-1.5 px-2.5 py-1 text-[11px] font-semibold text-white bg-teal-500 hover:bg-teal-600 rounded">
+                          <button onClick={() => handlePayoutAction(p.id, 'approve_bonus')} disabled={cockpitActionId === p.id} className="mt-1.5 px-2.5 py-1 text-[11px] font-semibold text-white bg-teal-500 hover:bg-blue-600 rounded">
                             Approve {formatBonus(p.bonusAmount ?? cockpit.policy.referralBonusAmount, p.bonusCurrency)}
                           </button>
                         )}
@@ -1010,13 +1010,13 @@ function ReferralsInner() {
             icon={<FiAward className="w-5 h-5" />}
             label="Total Bonus Earned"
             value={formatBonus(totalBonusEarned, bonusCurrency)}
-            accent="from-emerald-500 to-teal-600"
+            accent="from-emerald-500 to-blue-600"
           />
           <StatCard
             icon={<FiUsers className="w-5 h-5" />}
             label="Referrals Made"
             value={String(stats.total)}
-            accent="from-teal-500 to-teal-600"
+            accent="from-teal-500 to-blue-600"
             sub={`${stats.pending} pending`}
           />
           <StatCard
@@ -1434,7 +1434,7 @@ function ReferralsInner() {
             <button
               onClick={handleSubmitReferral}
               disabled={submitting}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold text-white bg-teal-500 hover:bg-teal-600 disabled:opacity-60 transition-colors"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold text-white bg-teal-500 hover:bg-blue-600 disabled:opacity-60 transition-colors"
             >
               {submitting ? 'Submitting…' : <>Submit Referral <FiCheckCircle className="w-4 h-4" /></>}
             </button>
@@ -1515,7 +1515,7 @@ function JobShareCard({
   const isCopied = link && copiedToken === link.trackToken;
 
   return (
-    <div className="border border-slate-200 rounded-xl p-4 flex flex-col hover:border-teal-300 hover:shadow-md transition-all">
+    <div className="border border-slate-200 rounded-xl p-4 flex flex-col hover:border-blue-300 hover:shadow-md transition-all">
       <div className="flex items-start justify-between mb-2">
         <div className="min-w-0">
           <p className="font-bold text-thb-text-primary truncate">{job.title}</p>
@@ -1538,7 +1538,7 @@ function JobShareCard({
         <button
           onClick={onGenerate}
           disabled={generating}
-          className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-sm font-semibold text-white bg-gradient-to-r from-teal-500 to-teal-600 hover:shadow-md disabled:opacity-60 transition-all"
+          className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-sm font-semibold text-white bg-gradient-to-r from-teal-500 to-blue-600 hover:shadow-md disabled:opacity-60 transition-all"
         >
           {generating ? (
             <>Generating…</>

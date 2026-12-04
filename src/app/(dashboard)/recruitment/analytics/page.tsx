@@ -162,7 +162,7 @@ export default function RecruitmentAnalyticsPage() {
           <button
             onClick={() => fetchData(true)}
             disabled={refreshing}
-            className="inline-flex items-center gap-2 px-3 py-2 bg-teal-500 text-white rounded-lg text-sm font-medium hover:bg-teal-600 disabled:opacity-50 transition-colors"
+            className="inline-flex items-center gap-2 px-3 py-2 bg-teal-500 text-white rounded-lg text-sm font-medium hover:bg-blue-600 disabled:opacity-50 transition-colors"
           >
             <FiRefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
             {refreshing ? 'Refreshing...' : 'Refresh'}
@@ -507,7 +507,7 @@ export default function RecruitmentAnalyticsPage() {
               </div>
               <Link
                 href="/recruitment/job-boards"
-                className="text-xs text-teal-600 hover:text-teal-700 font-medium mt-2 inline-block"
+                className="text-xs text-teal-600 hover:text-blue-700 font-medium mt-2 inline-block"
               >
                 Manage board postings →
               </Link>

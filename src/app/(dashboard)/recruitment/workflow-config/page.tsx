@@ -408,7 +408,7 @@ export default function WorkflowConfigPage() {
             onClick={() => setActiveTab(t.key)}
             className={`px-4 py-2 rounded-lg text-xs font-semibold whitespace-nowrap border transition-colors ${
               activeTab === t.key
-                ? 'bg-teal-600 text-white border-teal-600'
+                ? 'bg-blue-600 text-white border-blue-600'
                 : 'bg-white text-thb-text-secondary border-thb-border hover:border-teal-400'
             }`}
           >
@@ -436,7 +436,7 @@ export default function WorkflowConfigPage() {
                 <div className="space-y-2">
                   {recCfg.stages.map((s, i) => (
                     <div key={s.key} className={`flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2.5 ${s.enabled === false ? 'border-slate-200 bg-slate-50 opacity-60' : 'border-thb-border bg-slate-50/60'}`}>
-                      <span className="w-6 h-6 rounded-full bg-teal-600 text-white text-xs font-semibold flex items-center justify-center shrink-0">{i + 1}</span>
+                      <span className="w-6 h-6 rounded-full bg-blue-600 text-white text-xs font-semibold flex items-center justify-center shrink-0">{i + 1}</span>
                       <select
                         value={s.color || 'slate'}
                         onChange={(e) => { const next = [...recCfg.stages]; next[i] = { ...s, color: e.target.value }; setRecCfg({ ...recCfg, stages: next }); }}
@@ -458,7 +458,7 @@ export default function WorkflowConfigPage() {
                         <NumberInput value={s.slaDays ?? null} onChange={(v) => { const next = [...recCfg.stages]; next[i] = { ...s, slaDays: v }; setRecCfg({ ...recCfg, stages: next }); }} min={0} max={365} placeholder="—" className="w-16" /> d
                       </label>
                       <label className="flex items-center gap-1.5 text-[11px] text-thb-text-secondary cursor-pointer">
-                        <input type="checkbox" checked={s.enabled !== false} onChange={(e) => { const next = [...recCfg.stages]; next[i] = { ...s, enabled: e.target.checked }; setRecCfg({ ...recCfg, stages: next }); }} className="accent-teal-600" />
+                        <input type="checkbox" checked={s.enabled !== false} onChange={(e) => { const next = [...recCfg.stages]; next[i] = { ...s, enabled: e.target.checked }; setRecCfg({ ...recCfg, stages: next }); }} className="accent-blue-600" />
                         Visible
                       </label>
                       <div className="flex items-center gap-0.5 ml-auto">
@@ -475,7 +475,7 @@ export default function WorkflowConfigPage() {
                 <div className="flex items-center justify-between mb-1">
                   <h2 className="text-sm font-bold text-thb-text-primary">Offer Approval Chain</h2>
                   <label className="flex items-center gap-1.5 text-[11px] text-thb-text-secondary cursor-pointer">
-                    <input type="checkbox" checked={recCfg.offerApproval.enabled} onChange={(e) => setRecCfg({ ...recCfg, offerApproval: { ...recCfg.offerApproval, enabled: e.target.checked } })} className="accent-teal-600" />
+                    <input type="checkbox" checked={recCfg.offerApproval.enabled} onChange={(e) => setRecCfg({ ...recCfg, offerApproval: { ...recCfg.offerApproval, enabled: e.target.checked } })} className="accent-blue-600" />
                     Enabled
                   </label>
                 </div>
@@ -484,7 +484,7 @@ export default function WorkflowConfigPage() {
                   <div className="space-y-2">
                     {recCfg.offerApproval.tiers.map((t, i) => (
                       <div key={i} className="flex flex-wrap items-center gap-2 rounded-lg border border-thb-border bg-slate-50/60 px-3 py-2.5">
-                        <span className="w-6 h-6 rounded-full bg-teal-600 text-white text-xs font-semibold flex items-center justify-center shrink-0">{i + 1}</span>
+                        <span className="w-6 h-6 rounded-full bg-blue-600 text-white text-xs font-semibold flex items-center justify-center shrink-0">{i + 1}</span>
                         <select
                           value={t.approverType}
                           onChange={(e) => {
@@ -600,11 +600,11 @@ export default function WorkflowConfigPage() {
                 <p className="text-[11px] text-thb-text-muted mb-4">When an accepted offer converts to an employee, these tasks are created with due dates relative to the joining date (negative = before joining). Onboarding task templates (if configured) take precedence.</p>
                 <div className="flex flex-wrap gap-4 mb-4">
                   <label className="flex items-center gap-2 text-xs text-thb-text-secondary cursor-pointer">
-                    <input type="checkbox" checked={onbCfg.generateFromTemplates !== false} onChange={(e) => setOnbCfg({ ...onbCfg, generateFromTemplates: e.target.checked })} className="accent-teal-600" />
+                    <input type="checkbox" checked={onbCfg.generateFromTemplates !== false} onChange={(e) => setOnbCfg({ ...onbCfg, generateFromTemplates: e.target.checked })} className="accent-blue-600" />
                     Also generate from Onboarding Task Templates
                   </label>
                   <label className="flex items-center gap-2 text-xs text-thb-text-secondary cursor-pointer">
-                    <input type="checkbox" checked={onbCfg.buddyEnabled !== false} onChange={(e) => setOnbCfg({ ...onbCfg, buddyEnabled: e.target.checked })} className="accent-teal-600" />
+                    <input type="checkbox" checked={onbCfg.buddyEnabled !== false} onChange={(e) => setOnbCfg({ ...onbCfg, buddyEnabled: e.target.checked })} className="accent-blue-600" />
                     Buddy program enabled
                   </label>
                 </div>
@@ -612,7 +612,7 @@ export default function WorkflowConfigPage() {
                   {onbCfg.phases.map((phase, pi) => (
                     <div key={phase.key} className="border border-thb-border rounded-xl overflow-hidden">
                       <div className="flex items-center gap-2 bg-slate-50 px-3 py-2 border-b border-thb-border">
-                        <span className="w-6 h-6 rounded-full bg-teal-600 text-white text-xs font-semibold flex items-center justify-center shrink-0">{pi + 1}</span>
+                        <span className="w-6 h-6 rounded-full bg-blue-600 text-white text-xs font-semibold flex items-center justify-center shrink-0">{pi + 1}</span>
                         <input
                           value={phase.label}
                           onChange={(e) => { const next = [...onbCfg.phases]; next[pi] = { ...phase, label: e.target.value }; setOnbCfg({ ...onbCfg, phases: next }); }}
@@ -1040,7 +1040,7 @@ export default function WorkflowConfigPage() {
                     value={panelSearch}
                     onChange={(e) => { setPanelSearch(e.target.value); fetchPanel(e.target.value); }}
                     placeholder="Search by name, email, ID…"
-                    className="w-full pl-9 pr-3 py-2 border border-thb-border rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500"
+                    className="w-full pl-9 pr-3 py-2 border border-thb-border rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-blue-500"
                   />
                 </div>
 
@@ -1058,7 +1058,7 @@ export default function WorkflowConfigPage() {
                     </thead>
                     <tbody className="divide-y divide-thb-border">
                       {panelLoading ? (
-                        <tr><td colSpan={5} className="px-4 py-12 text-center"><div className="animate-spin w-6 h-6 border-2 border-teal-500 border-t-transparent rounded-full mx-auto" /></td></tr>
+                        <tr><td colSpan={5} className="px-4 py-12 text-center"><div className="animate-spin w-6 h-6 border-2 border-blue-500 border-t-transparent rounded-full mx-auto" /></td></tr>
                       ) : panelEmployees.length === 0 ? (
                         <tr><td colSpan={5} className="px-4 py-12 text-center text-thb-text-muted">
                           No employees found{panelSearch ? ` for "${panelSearch}"` : ' — select a company first if you are a super admin'}.
@@ -1137,7 +1137,7 @@ function SaveBar({ onSave, saving }: { onSave: () => void; saving: boolean }) {
       <button
         onClick={onSave}
         disabled={saving}
-        className="inline-flex items-center gap-2 px-5 py-2.5 bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white rounded-lg text-sm font-semibold shadow-sm transition-colors"
+        className="inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-lg text-sm font-semibold shadow-sm transition-colors"
       >
         {saving ? <FiLoader className="w-4 h-4 animate-spin" /> : <FiSave className="w-4 h-4" />}
         {saving ? 'Saving…' : 'Save Configuration'}

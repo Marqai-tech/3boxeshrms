@@ -260,7 +260,7 @@ export default function TalentPoolPage() {
                         <button
                           onClick={() => handleMoveToTalentPool(app)}
                           disabled={isMoving}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-600 text-white text-xs font-medium hover:bg-violet-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                           title="Move this candidate to the Talent Pool"
                         >
                           {isMoving ? (

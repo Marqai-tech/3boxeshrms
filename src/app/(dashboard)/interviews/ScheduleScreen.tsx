@@ -76,9 +76,9 @@ const TYPE_LABELS: Record<string, string> = {
   final: 'Final', offline_panel: 'Panel', ai: 'AI', portfolio: 'Portfolio Review',
 };
 
-const INPUT_CLS = 'h-[36px] w-full rounded-[8px] border border-slate-300 bg-white px-3 text-[12.5px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-green-500 focus:ring-2 focus:ring-green-500/15';
+const INPUT_CLS = 'h-[36px] w-full rounded-[8px] border border-slate-300 bg-white px-3 text-[12.5px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-green-500/15';
 const LABEL_CLS = 'block text-[10.5px] font-extrabold uppercase tracking-[0.5px] text-slate-500 mb-1';
-const BTN_PRI = 'inline-flex items-center justify-center gap-1.5 h-[36px] px-4 rounded-[9px] bg-green-600 text-white text-[12.5px] font-bold hover:bg-green-700 transition disabled:opacity-50 disabled:cursor-not-allowed shrink-0';
+const BTN_PRI = 'inline-flex items-center justify-center gap-1.5 h-[36px] px-4 rounded-[9px] bg-blue-600 text-white text-[12.5px] font-bold hover:bg-blue-700 transition disabled:opacity-50 disabled:cursor-not-allowed shrink-0';
 const BTN_GHOST = 'inline-flex items-center justify-center gap-1.5 h-[36px] px-3.5 rounded-[9px] bg-white border border-slate-300 text-slate-600 text-[12.5px] font-bold hover:bg-slate-50 transition shrink-0';
 const AVAIL_CLS: Record<string, string> = {
   Available: 'bg-green-50 text-green-700 border-green-200',
@@ -386,7 +386,7 @@ export default function ScheduleScreen({
             <Fragment key={s.key}>
               {i > 0 && <span className={`h-[2px] flex-1 min-w-2 rounded-full ${prevDone ? 'bg-green-400' : 'bg-slate-200'}`} />}
               <div className="flex items-center gap-1.5 shrink-0">
-                <span className={`${STEP_CIRCLE} ${done ? 'bg-green-600 text-white' : 'border border-slate-200 bg-slate-50 text-slate-400'}`}>
+                <span className={`${STEP_CIRCLE} ${done ? 'bg-blue-600 text-white' : 'border border-slate-200 bg-slate-50 text-slate-400'}`}>
                   {done ? <FiCheck className="w-3 h-3" /> : s.n}
                 </span>
                 <span className={`text-[11px] font-extrabold tracking-wide ${done ? 'text-green-700' : 'text-slate-400'}`}>{s.label}</span>
@@ -403,7 +403,7 @@ export default function ScheduleScreen({
           {/* 1 · candidate */}
           <section className="rounded-xl border border-slate-200 bg-white shadow-sm p-4">
             <div className="flex items-center gap-2.5 mb-3">
-              <span className={`${STEP_CIRCLE} ${stepDone.candidate ? 'bg-green-600 text-white' : 'bg-slate-200 text-slate-500'}`}>
+              <span className={`${STEP_CIRCLE} ${stepDone.candidate ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-500'}`}>
                 {stepDone.candidate ? <FiCheck className="w-3 h-3" /> : '1'}
               </span>
               <h3 className="text-[13px] font-extrabold text-slate-800">Candidate</h3>
@@ -482,14 +482,14 @@ export default function ScheduleScreen({
                             key={idx}
                             className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10.5px] font-bold transition
                               ${done ? 'border-green-200 bg-green-50 text-green-700'
-                                : next ? 'border-green-500 bg-white text-green-700 ring-1 ring-green-500/20'
+                                : next ? 'border-blue-500 bg-white text-green-700 ring-1 ring-green-500/20'
                                 : 'border-slate-200 bg-white text-slate-400'}`}
                           >
                             {done
                               ? <FiCheck className="w-3 h-3" />
-                              : <span className={`w-3.5 h-3.5 rounded-full flex items-center justify-center text-[8px] font-extrabold ${next ? 'bg-green-600 text-white' : 'bg-slate-200 text-slate-500'}`}>{r}</span>}
+                              : <span className={`w-3.5 h-3.5 rounded-full flex items-center justify-center text-[8px] font-extrabold ${next ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-500'}`}>{r}</span>}
                             {label}
-                            {next && <span className="rounded bg-green-600 px-1 py-px text-[8px] font-extrabold tracking-wide text-white">NEXT</span>}
+                            {next && <span className="rounded bg-blue-600 px-1 py-px text-[8px] font-extrabold tracking-wide text-white">NEXT</span>}
                           </span>
                         );
                       })}
@@ -564,7 +564,7 @@ export default function ScheduleScreen({
                         <button
                           key={a.id}
                           onClick={() => handleSelectApplicant(a.id)}
-                          className="w-full flex items-center gap-3 text-left px-3.5 py-2.5 hover:bg-green-50 border-b border-slate-100 last:border-0 transition"
+                          className="w-full flex items-center gap-3 text-left px-3.5 py-2.5 hover:bg-blue-50 border-b border-slate-100 last:border-0 transition"
                         >
                           <span className="w-8 h-8 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center text-[11px] font-extrabold shrink-0">
                             {initials(a.candidateName)}
@@ -614,7 +614,7 @@ export default function ScheduleScreen({
           {/* 2 · panel */}
           <section className="rounded-xl border border-slate-200 bg-white shadow-sm p-4">
             <div className="flex items-center gap-2.5 mb-1">
-              <span className={`${STEP_CIRCLE} ${stepDone.panel ? 'bg-green-600 text-white' : 'bg-slate-200 text-slate-500'}`}>
+              <span className={`${STEP_CIRCLE} ${stepDone.panel ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-500'}`}>
                 {stepDone.panel ? <FiCheck className="w-3 h-3" /> : '2'}
               </span>
               <h3 className="text-[13px] font-extrabold text-slate-800">Panel</h3>
@@ -651,7 +651,7 @@ export default function ScheduleScreen({
                     const busy = m.availability === 'Busy' || m.availability === 'On Leave';
                     const checked = selectedPanelIds.includes(m.userId);
                     return (
-                      <div key={m.userId} className={`rounded-[10px] border px-3 py-2.5 mb-2 transition ${busy ? 'border-amber-200 bg-amber-50' : checked ? 'border-green-300 bg-green-50' : 'border-slate-200 bg-white hover:border-green-300'}`}>
+                      <div key={m.userId} className={`rounded-[10px] border px-3 py-2.5 mb-2 transition ${busy ? 'border-amber-200 bg-amber-50' : checked ? 'border-green-300 bg-green-50' : 'border-slate-200 bg-white hover:border-blue-300'}`}>
                         <button
                           onClick={() => {
                             if (busy) { toast.error(`${m.name} is ${m.availability} — ${m.reason || 'unavailable at this slot'}`); return; }
@@ -659,7 +659,7 @@ export default function ScheduleScreen({
                           }}
                           className="w-full flex items-center gap-3 text-left"
                         >
-                          <span className={`w-[18px] h-[18px] rounded-[5px] border flex items-center justify-center shrink-0 ${checked ? 'bg-green-600 border-green-600 text-white' : 'border-slate-300 bg-white'}`}>
+                          <span className={`w-[18px] h-[18px] rounded-[5px] border flex items-center justify-center shrink-0 ${checked ? 'bg-blue-600 border-blue-600 text-white' : 'border-slate-300 bg-white'}`}>
                             {checked && <FiCheck className="w-3 h-3" />}
                           </span>
                           <span className="flex-1 min-w-0">
@@ -696,7 +696,7 @@ export default function ScheduleScreen({
           {/* 3 · schedule */}
           <section className="rounded-xl border border-slate-200 bg-white shadow-sm p-4">
             <div className="flex items-center gap-2.5 mb-1">
-              <span className={`${STEP_CIRCLE} ${stepDone.schedule ? 'bg-green-600 text-white' : 'bg-slate-200 text-slate-500'}`}>
+              <span className={`${STEP_CIRCLE} ${stepDone.schedule ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-500'}`}>
                 {stepDone.schedule ? <FiCheck className="w-3 h-3" /> : '3'}
               </span>
               <h3 className="text-[13px] font-extrabold text-slate-800">Schedule</h3>
@@ -767,7 +767,7 @@ export default function ScheduleScreen({
               value={form.instructions}
               onChange={e => setForm({ ...form, instructions: e.target.value })}
               placeholder="Anything specific the panel should probe…"
-              className="w-full rounded-[8px] border border-slate-300 bg-white px-3 py-2 text-[12.5px] text-slate-800 outline-none resize-none focus:border-green-500 focus:ring-2 focus:ring-green-500/15"
+              className="w-full rounded-[8px] border border-slate-300 bg-white px-3 py-2 text-[12.5px] text-slate-800 outline-none resize-none focus:border-blue-500 focus:ring-2 focus:ring-green-500/15"
             />
             <div className="mt-3 rounded-[10px] border border-blue-200 bg-blue-50 px-3 py-2.5 text-[11px] text-blue-800 leading-relaxed">
               <b>What happens after you schedule:</b> every selected panel member is invited to accept. The candidate is emailed only after <b>all</b> interviewers accept — until then the interview shows &quot;Panel acceptance pending X of Y&quot; on the Interview Management screen.

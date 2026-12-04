@@ -118,7 +118,7 @@ export default function SendInvitationPage() {
       key={key}
       onClick={() => setFilter(key)}
       className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition
-        ${filter === key ? 'bg-indigo-600 text-white shadow-sm' : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50'}`}
+        ${filter === key ? 'bg-blue-600 text-white shadow-sm' : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50'}`}
     >
       {label}
       <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${filter === key ? 'bg-white/25' : 'bg-slate-100'}`}>{count}</span>
@@ -146,7 +146,7 @@ export default function SendInvitationPage() {
             value={search}
             onChange={e => setSearch(e.target.value)}
             placeholder="Search name, email, job…"
-            className="w-56 rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+            className="w-56 rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-indigo-100"
           />
         </div>
       </div>
@@ -170,7 +170,7 @@ export default function SendInvitationPage() {
             ) : !filtered.length ? (
               <tr><td colSpan={6} className="px-4 py-10 text-center text-slate-400">No candidates{filter !== 'all' ? ` in "${filter.replace('_', ' ')}"` : ''}.</td></tr>
             ) : filtered.map(r => (
-              <tr key={r.key} className="hover:bg-indigo-50/40">
+              <tr key={r.key} className="hover:bg-blue-50/40">
                 <td className="px-4 py-3">
                   <div className="flex items-center gap-2.5">
                     <Avatar name={r.candidateName} />
@@ -201,7 +201,7 @@ export default function SendInvitationPage() {
                   ) : (
                     <button
                       onClick={() => openInvite(r)}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
                     >
                       <FiSend className="h-3 w-3" /> Send Invitation
                     </button>
@@ -234,12 +234,12 @@ export default function SendInvitationPage() {
               <label className="text-xs font-semibold text-slate-600">
                 Joining date {data?.meta.joiningDateRequired !== false && <span className="text-rose-500">*</span>}
                 <input type="date" value={joinDate} onChange={e => setJoinDate(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm focus:border-indigo-400 focus:outline-none" />
+                  className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm focus:border-blue-400 focus:outline-none" />
               </label>
               <label className="text-xs font-semibold text-slate-600">
                 Department <span className="text-rose-500">*</span>
                 <select value={deptId} onChange={e => setDeptId(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm focus:border-indigo-400 focus:outline-none">
+                  className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm focus:border-blue-400 focus:outline-none">
                   <option value="">Select…</option>
                   {(data?.meta.departments || []).map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
                 </select>
@@ -247,7 +247,7 @@ export default function SendInvitationPage() {
               <label className="text-xs font-semibold text-slate-600">
                 CTC {data?.meta.ctcRequired !== false && <span className="text-rose-500">*</span>}
                 <input type="number" min="0" value={ctc} onChange={e => setCtc(e.target.value)} placeholder="LPA"
-                  className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm focus:border-indigo-400 focus:outline-none" />
+                  className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm focus:border-blue-400 focus:outline-none" />
               </label>
             </div>
 
@@ -270,13 +270,13 @@ export default function SendInvitationPage() {
               Note to candidate (optional)
               <textarea value={note} onChange={e => setNote(e.target.value)} rows={2}
                 placeholder="Anything extra to tell the candidate…"
-                className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm focus:border-indigo-400 focus:outline-none" />
+                className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm focus:border-blue-400 focus:outline-none" />
             </label>
 
             <div className="mt-4 flex justify-end gap-2">
               <button onClick={() => setInviteFor(null)} className="rounded-lg px-3 py-2 text-sm font-medium text-slate-500 hover:bg-slate-100">Cancel</button>
               <button onClick={sendInvitation} disabled={sending}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60">
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60">
                 <FiSend className="h-3.5 w-3.5" /> {sending ? 'Sending…' : 'Send Invitation'}
               </button>
             </div>

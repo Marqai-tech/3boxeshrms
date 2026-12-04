@@ -70,7 +70,7 @@ function initials(name: string) {
   return (name || '?').split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
 }
 
-const inputCls = 'w-full h-[34px] px-2.5 rounded-lg border border-slate-300 text-[12.5px] bg-white focus:outline-none focus:border-green-500 focus:ring-2 focus:ring-green-500/15';
+const inputCls = 'w-full h-[34px] px-2.5 rounded-lg border border-slate-300 text-[12.5px] bg-white focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-green-500/15';
 const labelCls = 'block text-[10.5px] font-bold text-slate-600 mb-1 tracking-wide';
 
 export default function CreateOfferPage() {
@@ -344,7 +344,7 @@ export default function CreateOfferPage() {
                 onClick={() => go(s.n)}
                 className={`flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left flex-shrink-0 lg:w-full transition-colors ${step === s.n ? 'bg-green-50' : 'hover:bg-slate-50'}`}
               >
-                <span className={`w-[26px] h-[26px] rounded-full border-2 grid place-items-center text-[11px] font-extrabold flex-shrink-0 ${step === s.n ? 'border-green-600 bg-green-600 text-white' : step > s.n ? 'border-green-600 bg-green-50 text-green-700' : 'border-slate-200 text-slate-400'}`}>
+                <span className={`w-[26px] h-[26px] rounded-full border-2 grid place-items-center text-[11px] font-extrabold flex-shrink-0 ${step === s.n ? 'border-blue-600 bg-blue-600 text-white' : step > s.n ? 'border-blue-600 bg-green-50 text-green-700' : 'border-slate-200 text-slate-400'}`}>
                   {step > s.n ? <FiCheck className="w-3.5 h-3.5" /> : s.n}
                 </span>
                 <span className="min-w-0">
@@ -371,7 +371,7 @@ export default function CreateOfferPage() {
                 {/* URL-prefilled or manual pick summary */}
                 {picked && picked.manual && (
                   <div className="rounded-lg border border-green-200 bg-green-50 px-3 py-2.5 flex items-center gap-2.5">
-                    <div className="w-[34px] h-[34px] rounded-full bg-green-600 text-white grid place-items-center text-[11px] font-extrabold flex-shrink-0">{initials(picked.name)}</div>
+                    <div className="w-[34px] h-[34px] rounded-full bg-blue-600 text-white grid place-items-center text-[11px] font-extrabold flex-shrink-0">{initials(picked.name)}</div>
                     <div className="min-w-0 flex-1">
                       <b className="block text-[12.5px] text-slate-900">{picked.name}</b>
                       <small className="block text-[10.5px] text-slate-500">{picked.position} · {picked.email}</small>
@@ -401,14 +401,14 @@ export default function CreateOfferPage() {
                         <button
                           key={c.id}
                           onClick={() => setPicked({ name: c.name, email: c.email, position: c.position, department: c.department, jobApplicationId: c.id, manual: false })}
-                          className={`relative border-[1.5px] rounded-xl px-3 py-2.5 flex items-center gap-2.5 text-left transition-colors ${sel ? 'border-green-600 bg-green-50 shadow-[0_0_0_2px_rgba(22,163,74,.12)]' : 'border-slate-200 hover:border-green-300'}`}
+                          className={`relative border-[1.5px] rounded-xl px-3 py-2.5 flex items-center gap-2.5 text-left transition-colors ${sel ? 'border-blue-600 bg-green-50 shadow-[0_0_0_2px_rgba(22,163,74,.12)]' : 'border-slate-200 hover:border-blue-300'}`}
                         >
                           <div className="w-[34px] h-[34px] rounded-full bg-green-50 text-green-700 grid place-items-center text-[11px] font-extrabold flex-shrink-0">{initials(c.name)}</div>
                           <div className="min-w-0 flex-1">
                             <b className="block text-[12.5px] text-slate-900 truncate">{c.name}</b>
                             <small className="block text-[10.5px] text-slate-500 truncate">{c.position} · {c.department}</small>
                           </div>
-                          <span className={`w-[18px] h-[18px] rounded-full border-[1.5px] grid place-items-center text-white text-[10px] font-extrabold flex-shrink-0 ${sel ? 'bg-green-600 border-green-600' : 'border-slate-300'}`}>{sel && <FiCheck className="w-3 h-3" />}</span>
+                          <span className={`w-[18px] h-[18px] rounded-full border-[1.5px] grid place-items-center text-white text-[10px] font-extrabold flex-shrink-0 ${sel ? 'bg-blue-600 border-blue-600' : 'border-slate-300'}`}>{sel && <FiCheck className="w-3 h-3" />}</span>
                         </button>
                       );
                     })}
@@ -424,7 +424,7 @@ export default function CreateOfferPage() {
                       <div><label className={labelCls}>Department</label><input value={manual.department} onChange={e => setManual({ ...manual, department: e.target.value })} className={inputCls} placeholder="Department" /></div>
                       <div className="sm:col-span-2 flex items-center justify-end gap-2">
                         <button onClick={() => setManualOpen(false)} className="h-8 px-3 rounded-lg border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50">Cancel</button>
-                        <button onClick={confirmManual} className="h-8 px-3 rounded-lg bg-green-600 text-white text-xs font-bold hover:bg-green-700">Use this candidate</button>
+                        <button onClick={confirmManual} className="h-8 px-3 rounded-lg bg-blue-600 text-white text-xs font-bold hover:bg-blue-700">Use this candidate</button>
                       </div>
                     </div>
                   ) : (
@@ -434,7 +434,7 @@ export default function CreateOfferPage() {
               </div>
               <div className="border-t border-slate-200 bg-slate-50 px-4 py-2.5 flex items-center justify-between gap-2 flex-wrap">
                 <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><FiInfo className="w-3.5 h-3.5 flex-shrink-0" /> Only candidates who cleared your interview pipeline appear here — no accidental offers.</p>
-                <button onClick={() => go(2)} disabled={!canContinue(1)} className="h-8 px-3.5 rounded-lg bg-green-600 text-white text-xs font-bold hover:bg-green-700 disabled:opacity-40 inline-flex items-center gap-1.5">Continue <FiArrowRight className="w-3.5 h-3.5" /></button>
+                <button onClick={() => go(2)} disabled={!canContinue(1)} className="h-8 px-3.5 rounded-lg bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 disabled:opacity-40 inline-flex items-center gap-1.5">Continue <FiArrowRight className="w-3.5 h-3.5" /></button>
               </div>
             </div>
           )}
@@ -459,27 +459,27 @@ export default function CreateOfferPage() {
                     <button
                       key={t.id}
                       onClick={() => setTemplateId(t.id)}
-                      className={`relative border-[1.5px] rounded-xl px-3 py-2.5 flex items-center gap-2.5 text-left transition-colors ${sel ? 'border-green-600 bg-green-50 shadow-[0_0_0_2px_rgba(22,163,74,.12)]' : 'border-slate-200 hover:border-green-300'}`}
+                      className={`relative border-[1.5px] rounded-xl px-3 py-2.5 flex items-center gap-2.5 text-left transition-colors ${sel ? 'border-blue-600 bg-green-50 shadow-[0_0_0_2px_rgba(22,163,74,.12)]' : 'border-slate-200 hover:border-blue-300'}`}
                     >
                       <div className="w-[34px] h-[34px] rounded-lg bg-blue-50 text-blue-600 grid place-items-center flex-shrink-0"><FiFileText className="w-4 h-4" /></div>
                       <div className="min-w-0 flex-1">
                         <b className="block text-[12.5px] text-slate-900 truncate">{t.name}</b>
                         <small className="block text-[10.5px] text-slate-500">{t.language?.toUpperCase()} · {t.country === '*' ? 'All countries' : t.country}</small>
                       </div>
-                      <span className={`w-[18px] h-[18px] rounded-full border-[1.5px] grid place-items-center text-white text-[10px] font-extrabold flex-shrink-0 ${sel ? 'bg-green-600 border-green-600' : 'border-slate-300'}`}>{sel && <FiCheck className="w-3 h-3" />}</span>
+                      <span className={`w-[18px] h-[18px] rounded-full border-[1.5px] grid place-items-center text-white text-[10px] font-extrabold flex-shrink-0 ${sel ? 'bg-blue-600 border-blue-600' : 'border-slate-300'}`}>{sel && <FiCheck className="w-3 h-3" />}</span>
                     </button>
                   );
                 })}
                 <button
                   onClick={() => setTemplateId('blank')}
-                  className={`relative border-[1.5px] rounded-xl px-3 py-2.5 flex items-center gap-2.5 text-left transition-colors ${templateId === 'blank' ? 'border-green-600 bg-green-50 shadow-[0_0_0_2px_rgba(22,163,74,.12)]' : 'border-slate-200 hover:border-green-300'}`}
+                  className={`relative border-[1.5px] rounded-xl px-3 py-2.5 flex items-center gap-2.5 text-left transition-colors ${templateId === 'blank' ? 'border-blue-600 bg-green-50 shadow-[0_0_0_2px_rgba(22,163,74,.12)]' : 'border-slate-200 hover:border-blue-300'}`}
                 >
                   <div className="w-[34px] h-[34px] rounded-lg bg-slate-100 text-slate-500 grid place-items-center flex-shrink-0"><FiFileText className="w-4 h-4" /></div>
                   <div className="min-w-0 flex-1">
                     <b className="block text-[12.5px] text-slate-900">Blank template</b>
                     <small className="block text-[10.5px] text-slate-500">Start from scratch — recommended only for special cases</small>
                   </div>
-                  <span className={`w-[18px] h-[18px] rounded-full border-[1.5px] grid place-items-center text-white text-[10px] font-extrabold flex-shrink-0 ${templateId === 'blank' ? 'bg-green-600 border-green-600' : 'border-slate-300'}`}>{templateId === 'blank' && <FiCheck className="w-3 h-3" />}</span>
+                  <span className={`w-[18px] h-[18px] rounded-full border-[1.5px] grid place-items-center text-white text-[10px] font-extrabold flex-shrink-0 ${templateId === 'blank' ? 'bg-blue-600 border-blue-600' : 'border-slate-300'}`}>{templateId === 'blank' && <FiCheck className="w-3 h-3" />}</span>
                 </button>
                 <div className="md:col-span-2 rounded-lg border border-green-200 bg-green-50 px-3 py-2.5 text-[11.5px] text-green-900 flex items-start gap-2">
                   <FiCheckCircle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
@@ -488,7 +488,7 @@ export default function CreateOfferPage() {
               </div>
               <div className="border-t border-slate-200 bg-slate-50 px-4 py-2.5 flex items-center justify-between gap-2">
                 <button onClick={() => go(1)} className="h-8 px-3.5 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-600 hover:bg-slate-50 inline-flex items-center gap-1.5"><FiArrowLeft className="w-3.5 h-3.5" /> Back</button>
-                <button onClick={() => go(3)} className="h-8 px-3.5 rounded-lg bg-green-600 text-white text-xs font-bold hover:bg-green-700 inline-flex items-center gap-1.5">Continue <FiArrowRight className="w-3.5 h-3.5" /></button>
+                <button onClick={() => go(3)} className="h-8 px-3.5 rounded-lg bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 inline-flex items-center gap-1.5">Continue <FiArrowRight className="w-3.5 h-3.5" /></button>
               </div>
             </div>
           )}
@@ -553,7 +553,7 @@ export default function CreateOfferPage() {
               </div>
               <div className="border-t border-slate-200 bg-slate-50 px-4 py-2.5 flex items-center justify-between gap-2">
                 <button onClick={() => go(2)} className="h-8 px-3.5 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-600 hover:bg-slate-50 inline-flex items-center gap-1.5"><FiArrowLeft className="w-3.5 h-3.5" /> Back</button>
-                <button onClick={() => go(4)} disabled={!canContinue(3)} className="h-8 px-3.5 rounded-lg bg-green-600 text-white text-xs font-bold hover:bg-green-700 disabled:opacity-40 inline-flex items-center gap-1.5">Continue <FiArrowRight className="w-3.5 h-3.5" /></button>
+                <button onClick={() => go(4)} disabled={!canContinue(3)} className="h-8 px-3.5 rounded-lg bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 disabled:opacity-40 inline-flex items-center gap-1.5">Continue <FiArrowRight className="w-3.5 h-3.5" /></button>
               </div>
             </div>
           )}
@@ -587,7 +587,7 @@ export default function CreateOfferPage() {
               </div>
               <div className="border-t border-slate-200 bg-slate-50 px-4 py-2.5 flex items-center justify-between gap-2">
                 <button onClick={() => go(3)} className="h-8 px-3.5 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-600 hover:bg-slate-50 inline-flex items-center gap-1.5"><FiArrowLeft className="w-3.5 h-3.5" /> Back</button>
-                <button onClick={() => go(5)} disabled={!canContinue(4)} className="h-8 px-3.5 rounded-lg bg-green-600 text-white text-xs font-bold hover:bg-green-700 disabled:opacity-40 inline-flex items-center gap-1.5">Continue <FiArrowRight className="w-3.5 h-3.5" /></button>
+                <button onClick={() => go(5)} disabled={!canContinue(4)} className="h-8 px-3.5 rounded-lg bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 disabled:opacity-40 inline-flex items-center gap-1.5">Continue <FiArrowRight className="w-3.5 h-3.5" /></button>
               </div>
             </div>
           )}
@@ -623,7 +623,7 @@ export default function CreateOfferPage() {
                 <p className="text-[10px] font-extrabold tracking-wider text-slate-400 mt-1">WHAT HAPPENS AFTER YOU SEND FOR APPROVAL</p>
                 <div className="flex items-center flex-wrap gap-1.5">
                   <span className="flex items-center gap-2 bg-green-50 border border-green-200 rounded-xl px-3 py-2">
-                    <span className="w-7 h-7 rounded-full bg-green-600 text-white grid place-items-center text-[10px] font-extrabold">YOU</span>
+                    <span className="w-7 h-7 rounded-full bg-blue-600 text-white grid place-items-center text-[10px] font-extrabold">YOU</span>
                     <span><b className="block text-[11.5px] text-slate-900">You</b><small className="block text-[9.5px] text-slate-500">create &amp; submit</small></span>
                   </span>
                   {wfLevels.map(l => (
@@ -647,7 +647,7 @@ export default function CreateOfferPage() {
               </div>
               <div className="border-t border-slate-200 bg-slate-50 px-4 py-2.5 flex items-center justify-between gap-2 flex-wrap">
                 <button onClick={saveDraft} disabled={saving} className="h-8 px-3.5 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-40 inline-flex items-center gap-1.5"><FiSave className="w-3.5 h-3.5" /> Save as Draft</button>
-                <button onClick={sendForApproval} disabled={saving} className="h-8 px-3.5 rounded-lg bg-green-600 text-white text-xs font-bold hover:bg-green-700 disabled:opacity-40 inline-flex items-center gap-1.5"><FiSend className="w-3.5 h-3.5" /> {saving ? 'Working…' : 'Send for Approval'}</button>
+                <button onClick={sendForApproval} disabled={saving} className="h-8 px-3.5 rounded-lg bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 disabled:opacity-40 inline-flex items-center gap-1.5"><FiSend className="w-3.5 h-3.5" /> {saving ? 'Working…' : 'Send for Approval'}</button>
               </div>
             </div>
           )}

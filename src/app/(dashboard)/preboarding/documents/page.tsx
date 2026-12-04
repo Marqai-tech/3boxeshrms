@@ -130,7 +130,7 @@ export default function ReviewDocumentsPage() {
   const chip = (key: Filter, label: string, count: number) => (
     <button key={key} onClick={() => setFilter(key)}
       className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition
-        ${filter === key ? 'bg-indigo-600 text-white shadow-sm' : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50'}`}>
+        ${filter === key ? 'bg-blue-600 text-white shadow-sm' : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50'}`}>
       {label}
       <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${filter === key ? 'bg-white/25' : 'bg-slate-100'}`}>{count}</span>
     </button>
@@ -183,7 +183,7 @@ export default function ReviewDocumentsPage() {
         <div className="relative ml-auto">
           <FiSearch className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
           <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search name, email, PRE-ID…"
-            className="w-56 rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-100" />
+            className="w-56 rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-indigo-100" />
         </div>
       </div>
 
@@ -206,7 +206,7 @@ export default function ReviewDocumentsPage() {
             ) : !filtered.length ? (
               <tr><td colSpan={6} className="px-4 py-10 text-center text-slate-400">No candidates here{filter !== 'all' ? ' for this filter' : ''}.</td></tr>
             ) : filtered.map(r => (
-              <tr key={r.key} className="hover:bg-indigo-50/40">
+              <tr key={r.key} className="hover:bg-blue-50/40">
                 <td className="px-4 py-3">
                   <div className="flex items-center gap-2.5">
                     <Avatar name={r.candidateName} />
@@ -238,7 +238,7 @@ export default function ReviewDocumentsPage() {
                 <td className="px-4 py-3"><DocOverallPill r={r} /></td>
                 <td className="px-4 py-3 text-right">
                   <button onClick={() => openWorkspace(r)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700">
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700">
                     <FiEye className="h-3 w-3" /> Review
                   </button>
                 </td>
@@ -398,7 +398,7 @@ export default function ReviewDocumentsPage() {
             <p className="mt-1 text-xs text-slate-500">Remarks are mandatory — the candidate sees them and re-uploads.</p>
             <textarea value={remarks} onChange={e => setRemarks(e.target.value)} rows={3} autoFocus
               placeholder="What is wrong with this document?"
-              className="mt-3 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-indigo-400 focus:outline-none" />
+              className="mt-3 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-400 focus:outline-none" />
             <div className="mt-3 flex justify-end gap-2">
               <button onClick={() => setRejectFor(null)} className="rounded-lg px-3 py-2 text-sm font-medium text-slate-500 hover:bg-slate-100">Cancel</button>
               <button onClick={() => act(rejectFor, 'reject', remarks.trim())} disabled={acting || !remarks.trim()}

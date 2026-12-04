@@ -148,7 +148,7 @@ export default function RequisitionApprovalPage() {
       <div className="thb-card overflow-hidden">
         <div className="px-4 py-3 border-b border-thb-border bg-slate-50/50 flex items-center justify-between">
           <h3 className="text-sm font-semibold text-thb-text-primary">Approval Tiers ({tiers.length})</h3>
-          <button onClick={() => setTiers(prev => [...prev, { tier: prev.length + 1, approverType: 'hr_admin', label: '' }])} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-500 text-white text-xs font-semibold hover:bg-teal-600">
+          <button onClick={() => setTiers(prev => [...prev, { tier: prev.length + 1, approverType: 'hr_admin', label: '' }])} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-500 text-white text-xs font-semibold hover:bg-blue-600">
             <FiPlus className="w-3.5 h-3.5" />Add Tier
           </button>
         </div>
@@ -202,7 +202,7 @@ export default function RequisitionApprovalPage() {
           <div>
             <label className="block text-xs font-medium text-thb-text-secondary mb-1">Allow Hiring Manager to submit on requester&apos;s behalf</label>
             <label className="flex items-center gap-2 mt-2 text-sm text-thb-text-secondary">
-              <input type="checkbox" checked={allowManagerSubmit} onChange={e => setAllowManagerSubmit(e.target.checked)} className="h-4 w-4 accent-teal-600" />
+              <input type="checkbox" checked={allowManagerSubmit} onChange={e => setAllowManagerSubmit(e.target.checked)} className="h-4 w-4 accent-blue-600" />
               Enabled
             </label>
             <p className="mt-1 text-[11px] text-thb-text-muted">Off by default — only the requester can submit their requisition.</p>
@@ -213,7 +213,7 @@ export default function RequisitionApprovalPage() {
       {/* Save */}
       <div className="flex items-center justify-end gap-3">
         <button onClick={load} disabled={saving} className="px-4 py-2.5 rounded-lg border border-thb-border text-sm font-medium text-thb-text-secondary hover:bg-slate-50">Reset</button>
-        <button onClick={save} disabled={saving || loading} className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-teal-500 text-white text-sm font-semibold hover:bg-teal-600 disabled:opacity-50 shadow-sm shadow-teal-500/25">
+        <button onClick={save} disabled={saving || loading} className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-teal-500 text-white text-sm font-semibold hover:bg-blue-600 disabled:opacity-50 shadow-sm shadow-teal-500/25">
           <FiSave className="w-4 h-4" />{saving ? 'Saving…' : 'Save Approval Chain'}
         </button>
       </div>

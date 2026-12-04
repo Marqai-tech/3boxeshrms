@@ -406,7 +406,7 @@ export default function JobDetailPage() {
 
       {/* ─── Job Header Card ─── */}
       <div className="thb-card overflow-hidden">
-        <div className="bg-gradient-to-r from-teal-600 to-teal-500 px-6 py-5">
+        <div className="bg-gradient-to-r from-blue-600 to-teal-500 px-6 py-5">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div className="min-w-0">
               <div className="flex items-center gap-3 flex-wrap">
@@ -514,7 +514,7 @@ export default function JobDetailPage() {
               onClick={() => setActiveTab(tab.key)}
               className={`flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 ${
                 activeTab === tab.key
-                  ? 'bg-teal-600 text-white shadow-sm shadow-teal-500/25'
+                  ? 'bg-blue-600 text-white shadow-sm shadow-teal-500/25'
                   : 'text-thb-text-secondary hover:bg-slate-100 hover:text-thb-text-primary'
               }`}
             >
@@ -617,7 +617,7 @@ export default function JobDetailPage() {
                         <td className="px-5 py-3">
                           {isEditing ? (
                             <div className="flex items-center justify-end gap-1">
-                              <button onClick={() => handleSaveAppStatus(app.id)} className="px-2.5 py-1 bg-teal-600 text-white text-xs font-medium rounded hover:bg-teal-700 transition-colors">
+                              <button onClick={() => handleSaveAppStatus(app.id)} className="px-2.5 py-1 bg-blue-600 text-white text-xs font-medium rounded hover:bg-blue-700 transition-colors">
                                 Save
                               </button>
                               <button onClick={handleCancelAppEdit} className="px-2.5 py-1 border border-thb-border text-xs font-medium rounded hover:bg-slate-50 transition-colors">
@@ -629,7 +629,7 @@ export default function JobDetailPage() {
                               {isAdmin && app.status === 'hired' && (
                                 <ConvertCandidateButton
                                   applicationId={app.id}
-                                  className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-lg bg-teal-600 text-white hover:bg-teal-700"
+                                  className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-lg bg-blue-600 text-white hover:bg-blue-700"
                                   label="Convert"
                                 />
                               )}
@@ -828,7 +828,7 @@ export default function JobDetailPage() {
                   <button
                     onClick={handleMultiPost}
                     disabled={posting || Object.values(boardSelection).every((v) => !v)}
-                    className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-teal-600 text-white rounded-lg text-sm font-medium hover:bg-teal-700 disabled:opacity-50 transition-colors"
+                    className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 disabled:opacity-50 transition-colors"
                   >
                     {posting ? <><FiRefreshCw className="w-4 h-4 animate-spin" /> Posting...</> : <><FiSend className="w-4 h-4" /> Post to Selected Boards</>}
                   </button>

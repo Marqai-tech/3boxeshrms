@@ -585,7 +585,7 @@ export default function AIInterviewPage() {
           <div className="h-[calc(100vh-320px)] min-h-[400px] overflow-y-auto p-4 space-y-4 bg-slate-50/50">
             {chatMessages.map((msg, i) => (
               <div key={i} className={`flex ${msg.role === 'ai' ? 'justify-start' : 'justify-end'}`}>
-                <div className={`max-w-[80%] p-4 rounded-xl text-sm leading-relaxed ${msg.role === 'ai' ? 'bg-white border border-thb-border rounded-tl-none shadow-sm text-thb-text-primary' : 'bg-teal-600 text-white rounded-tr-none shadow-sm'}`}>
+                <div className={`max-w-[80%] p-4 rounded-xl text-sm leading-relaxed ${msg.role === 'ai' ? 'bg-white border border-thb-border rounded-tl-none shadow-sm text-thb-text-primary' : 'bg-blue-600 text-white rounded-tr-none shadow-sm'}`}>
                   <div className="flex items-center gap-1.5 mb-1.5">
                     {msg.role === 'ai' ? <><FiCpu className="w-3.5 h-3.5 text-teal-500" /><span className="text-[10px] font-semibold text-teal-500">AI Interviewer</span></>
                       : <><FiUser className="w-3.5 h-3.5" /><span className="text-[10px] font-semibold">You</span></>}
@@ -607,7 +607,7 @@ export default function AIInterviewPage() {
                 onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChatMessage(); } }}
                 placeholder="Type your response..." className="flex-1 px-4 py-3 rounded-xl border border-thb-border text-sm resize-none focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400 min-h-[48px] max-h-[120px]" rows={1} disabled={chatSending} />
               <button onClick={sendChatMessage} disabled={!chatInput.trim() || chatSending}
-                className="flex-shrink-0 w-12 h-12 rounded-xl bg-teal-600 text-white flex items-center justify-center hover:bg-teal-700 disabled:opacity-50 shadow-sm shadow-teal-500/25">
+                className="flex-shrink-0 w-12 h-12 rounded-xl bg-blue-600 text-white flex items-center justify-center hover:bg-blue-700 disabled:opacity-50 shadow-sm shadow-teal-500/25">
                 <FiSend className="w-5 h-5" />
               </button>
             </div>
@@ -666,7 +666,7 @@ export default function AIInterviewPage() {
           <p className="text-thb-text-secondary mt-1">Conduct AI-powered interviews with smart evaluation and scoring</p>
         </div>
         <button onClick={() => { resetSetForm(); setShowSetForm(true); }}
-          className="inline-flex items-center gap-2 px-4 py-2.5 bg-teal-600 text-white rounded-lg hover:bg-teal-700 font-medium text-sm shadow-sm shadow-teal-500/25 transition-colors">
+          className="inline-flex items-center gap-2 px-4 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium text-sm shadow-sm shadow-teal-500/25 transition-colors">
           <FiPlus className="w-4 h-4" /> Create Interview Set
         </button>
       </div>
@@ -731,7 +731,7 @@ export default function AIInterviewPage() {
                       </div>
                       <div className="flex items-center gap-2">
                         {s.overallScore !== null && s.overallScore !== undefined && <span className={`text-sm font-bold ${getScoreColor(s.overallScore)}`}>{s.overallScore}%</span>}
-                        {s.status === 'completed' && <button onClick={() => handleViewSession(s.id)} className="p-1.5 rounded-lg text-thb-text-muted hover:text-teal-600 hover:bg-teal-50" title="Review"><FiEye className="w-4 h-4" /></button>}
+                        {s.status === 'completed' && <button onClick={() => handleViewSession(s.id)} className="p-1.5 rounded-lg text-thb-text-muted hover:text-teal-600 hover:bg-blue-50" title="Review"><FiEye className="w-4 h-4" /></button>}
                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${getStatusBadge(s.status)}`}>{s.status}</span>
                       </div>
                     </div>
@@ -785,8 +785,8 @@ export default function AIInterviewPage() {
               <div className="flex items-center gap-2 mb-6">
                 {[1, 2, 3].map(step => (
                   <div key={step} className="flex items-center gap-2 flex-1">
-                    <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold ${wizardStep >= step ? 'bg-teal-600 text-white' : 'bg-slate-100 text-thb-text-muted'}`}>{step}</div>
-                    {step < 3 && <div className={`flex-1 h-1 rounded ${wizardStep > step ? 'bg-teal-600' : 'bg-slate-200'}`} />}
+                    <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold ${wizardStep >= step ? 'bg-blue-600 text-white' : 'bg-slate-100 text-thb-text-muted'}`}>{step}</div>
+                    {step < 3 && <div className={`flex-1 h-1 rounded ${wizardStep > step ? 'bg-blue-600' : 'bg-slate-200'}`} />}
                   </div>
                 ))}
               </div>
@@ -811,7 +811,7 @@ export default function AIInterviewPage() {
 
                   <div className="flex items-center gap-3 mb-2">
                     <button onClick={handleAutoGenerate} disabled={generating || !setForm.roleTitle}
-                      className="inline-flex items-center gap-2 px-4 py-2 bg-teal-600 text-white rounded-lg hover:bg-teal-700 text-sm font-medium disabled:opacity-50 shadow-sm shadow-teal-500/25">
+                      className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm font-medium disabled:opacity-50 shadow-sm shadow-teal-500/25">
                       {generating ? <><FiRefreshCw className="w-4 h-4 animate-spin" /> Generating...</> : <><FiZap className="w-4 h-4" /> Auto-Generate Questions</>}
                     </button>
                     <button onClick={addManualQuestion} className="inline-flex items-center gap-2 px-4 py-2 border border-thb-border rounded-lg text-sm font-medium text-thb-text-secondary hover:bg-slate-50">
@@ -955,12 +955,12 @@ export default function AIInterviewPage() {
                 </button>
                 {wizardStep < 3 ? (
                   <button onClick={() => setWizardStep(wizardStep + 1)}
-                    className="px-6 py-2.5 rounded-lg bg-teal-600 text-white text-sm font-medium hover:bg-teal-700 shadow-sm shadow-teal-500/25">
+                    className="px-6 py-2.5 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 shadow-sm shadow-teal-500/25">
                     Next <FiChevronRight className="w-4 h-4 inline" />
                   </button>
                 ) : (
                   <button onClick={handleSaveSet} disabled={saving}
-                    className="px-6 py-2.5 rounded-lg bg-teal-600 text-white text-sm font-medium hover:bg-teal-700 disabled:opacity-50 shadow-sm shadow-teal-500/25">
+                    className="px-6 py-2.5 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 disabled:opacity-50 shadow-sm shadow-teal-500/25">
                     {saving ? 'Saving...' : <><FiSave className="w-4 h-4 inline" /> Save Set</>}
                   </button>
                 )}
@@ -1030,7 +1030,7 @@ export default function AIInterviewPage() {
                 if (sessionFilter.status) url += `status=${sessionFilter.status}&`;
                 if (sessionFilter.setId) url += `setId=${sessionFilter.setId}`;
                 fetch(url, { headers: getAuthHeaders() }).then(r => r.json()).then(d => setSessions(d.data || [])).catch(() => {});
-              }} className="px-4 py-2 bg-teal-600 text-white rounded-lg text-sm font-medium hover:bg-teal-700 shadow-sm">
+              }} className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 shadow-sm">
                 Apply Filters
               </button>
             </div>
@@ -1058,7 +1058,7 @@ export default function AIInterviewPage() {
                       <td className="px-4 py-3 text-sm text-thb-text-muted">{formatDuration(s.durationSeconds)}</td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-1">
-                          {s.status === 'completed' && <button onClick={() => handleViewSession(s.id)} className="p-1.5 rounded-lg text-thb-text-muted hover:text-teal-600 hover:bg-teal-50" title="Review"><FiEye className="w-4 h-4" /></button>}
+                          {s.status === 'completed' && <button onClick={() => handleViewSession(s.id)} className="p-1.5 rounded-lg text-thb-text-muted hover:text-teal-600 hover:bg-blue-50" title="Review"><FiEye className="w-4 h-4" /></button>}
                           {s.status === 'invited' && <button onClick={() => startLiveInterview(s.id)} className="p-1.5 rounded-lg text-thb-text-muted hover:text-emerald-600 hover:bg-emerald-50" title="Start"><FiPlay className="w-4 h-4" /></button>}
                           {s.status === 'completed' && !s.aiSummary && <button onClick={() => handleEvaluate(s.id)} className="p-1.5 rounded-lg text-thb-text-muted hover:text-amber-600 hover:bg-amber-50" title="Evaluate"><FiZap className="w-4 h-4" /></button>}
                         </div>
@@ -1123,7 +1123,7 @@ export default function AIInterviewPage() {
                       </span>
                     )}
                     {!viewingSession.aiSummary && (
-                      <button onClick={() => handleEvaluate(viewingSession.id)} className="px-4 py-2 bg-teal-600 text-white rounded-lg text-sm font-medium hover:bg-teal-700 shadow-sm flex items-center gap-2">
+                      <button onClick={() => handleEvaluate(viewingSession.id)} className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 shadow-sm flex items-center gap-2">
                         <FiZap className="w-4 h-4" /> Evaluate
                       </button>
                     )}
@@ -1383,7 +1383,7 @@ export default function AIInterviewPage() {
                     <button
                       onClick={handleAddFeedback}
                       disabled={feedbackSaving || !feedbackForm.body.trim()}
-                      className="inline-flex items-center gap-2 px-4 py-2 bg-teal-600 text-white rounded-lg text-sm font-medium hover:bg-teal-700 disabled:opacity-50 shadow-sm shadow-teal-500/25 transition-colors"
+                      className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 disabled:opacity-50 shadow-sm shadow-teal-500/25 transition-colors"
                     >
                       {feedbackSaving ? <FiRefreshCw className="w-4 h-4 animate-spin" /> : <FiPlus className="w-4 h-4" />}
                       Add Feedback
@@ -1412,7 +1412,7 @@ export default function AIInterviewPage() {
                 className="px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20" placeholder="Candidate Name" />
               <input value={invitationForm.candidateEmail} onChange={e => setInvitationForm(p => ({ ...p, candidateEmail: e.target.value }))}
                 className="px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20" placeholder="Candidate Email" />
-              <button onClick={handleCreateInvitation} className="px-4 py-2.5 bg-teal-600 text-white rounded-lg text-sm font-medium hover:bg-teal-700 shadow-sm shadow-teal-500/25">Send Invite</button>
+              <button onClick={handleCreateInvitation} className="px-4 py-2.5 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 shadow-sm shadow-teal-500/25">Send Invite</button>
             </div>
 
             <div className="mt-4 pt-4 border-t border-thb-border">
@@ -1420,7 +1420,7 @@ export default function AIInterviewPage() {
               <div className="flex gap-3">
                 <textarea value={bulkInvitations} onChange={e => setBulkInvitations(e.target.value)}
                   className="flex-1 px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 min-h-[60px]" placeholder="john@example.com, John Smith&#10;jane@example.com, Jane Doe" />
-                <button onClick={handleBulkInvitations} className="px-4 py-2.5 bg-teal-600 text-white rounded-lg text-sm font-medium hover:bg-teal-700 self-end shadow-sm shadow-teal-500/25">Bulk Create</button>
+                <button onClick={handleBulkInvitations} className="px-4 py-2.5 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 self-end shadow-sm shadow-teal-500/25">Bulk Create</button>
               </div>
             </div>
           </div>
@@ -1442,10 +1442,10 @@ export default function AIInterviewPage() {
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
-                      <button onClick={() => copyInvitationLink(inv.invitationToken)} className="p-1.5 rounded-lg text-thb-text-muted hover:text-teal-600 hover:bg-teal-50" title="Copy link">
+                      <button onClick={() => copyInvitationLink(inv.invitationToken)} className="p-1.5 rounded-lg text-thb-text-muted hover:text-teal-600 hover:bg-blue-50" title="Copy link">
                         <FiLink className="w-4 h-4" />
                       </button>
-                      <button onClick={() => { navigator.clipboard.writeText(inv.invitationToken); toast.success('Token copied'); }} className="p-1.5 rounded-lg text-thb-text-muted hover:text-teal-600 hover:bg-teal-50" title="Copy token">
+                      <button onClick={() => { navigator.clipboard.writeText(inv.invitationToken); toast.success('Token copied'); }} className="p-1.5 rounded-lg text-thb-text-muted hover:text-teal-600 hover:bg-blue-50" title="Copy token">
                         <FiCopy className="w-4 h-4" />
                       </button>
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${getStatusBadge(inv.status)}`}>{inv.status}</span>

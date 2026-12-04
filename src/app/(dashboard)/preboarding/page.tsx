@@ -60,7 +60,7 @@ export default function PreboardingDashboardPage() {
   return (
     <div className="space-y-5">
       {/* Header */}
-      <div className="rounded-xl bg-gradient-to-r from-indigo-600 via-indigo-600 to-indigo-500 px-5 py-5 text-white shadow">
+      <div className="rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-indigo-500 px-5 py-5 text-white shadow">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-xl font-bold tracking-tight">Preboarding Dashboard</h1>
@@ -103,7 +103,7 @@ export default function PreboardingDashboardPage() {
             <Link
               key={c.label}
               href={c.href}
-              className="group rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-indigo-300 hover:shadow"
+              className="group rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-blue-300 hover:shadow"
               title={c.hint}
             >
               <div className="flex items-center justify-between">
@@ -143,7 +143,7 @@ export default function PreboardingDashboardPage() {
                   </div>
                   <Link
                     href={n.tab === 'documents' ? '/preboarding/documents' : n.tab === 'bgv' ? '/preboarding/bgv' : '/preboarding/employee'}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
                   >
                     Open {n.tab === 'documents' ? 'Documents' : n.tab === 'bgv' ? 'BGV' : 'Employee'} <FiArrowRight className="h-3 w-3" />
                   </Link>
@@ -156,10 +156,10 @@ export default function PreboardingDashboardPage() {
 
       {/* Quick links */}
       <div className="flex flex-wrap gap-2 text-xs">
-        <Link href="/preboarding/reports" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 font-medium text-slate-600 hover:border-indigo-300 hover:text-indigo-600">
+        <Link href="/preboarding/reports" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 font-medium text-slate-600 hover:border-blue-300 hover:text-indigo-600">
           <FiFileText className="h-3.5 w-3.5" /> Reports
         </Link>
-        <Link href="/preboarding/settings" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 font-medium text-slate-600 hover:border-indigo-300 hover:text-indigo-600">
+        <Link href="/preboarding/settings" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 font-medium text-slate-600 hover:border-blue-300 hover:text-indigo-600">
           <FiMail className="h-3.5 w-3.5" /> Settings
         </Link>
         <span className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-100 bg-indigo-50 px-3 py-2 font-medium text-indigo-700">

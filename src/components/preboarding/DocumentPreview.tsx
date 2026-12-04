@@ -195,7 +195,7 @@ export default function DocumentPreview({ documentId, fileName, fileSize, mimeTy
           <div className="h-72 flex flex-col items-center justify-center gap-2 px-6 text-center">
             <FiAlertTriangle className="w-8 h-8 text-amber-500" />
             <p className="text-sm font-medium text-slate-700">{error}</p>
-            <button onClick={() => void download()} className="mt-1 inline-flex items-center gap-1.5 bg-teal-600 hover:bg-teal-700 text-white text-xs font-medium px-3 py-1.5 rounded-lg">
+            <button onClick={() => void download()} className="mt-1 inline-flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium px-3 py-1.5 rounded-lg">
               <FiDownload className="w-3.5 h-3.5" /> Download instead
             </button>
           </div>

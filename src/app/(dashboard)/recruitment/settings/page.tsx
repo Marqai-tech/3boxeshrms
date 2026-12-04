@@ -171,7 +171,7 @@ export default function RecruitmentSettingsPage() {
             <button
               onClick={handleSave}
               disabled={saving}
-              className="inline-flex items-center gap-2 px-4 py-2.5 bg-green-600 text-white rounded-lg text-sm font-medium hover:bg-green-700 disabled:opacity-50 transition-colors"
+              className="inline-flex items-center gap-2 px-4 py-2.5 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 disabled:opacity-50 transition-colors"
             >
               <FiSave className="w-4 h-4" />
               {saving ? 'Saving...' : 'Save Settings'}
@@ -237,7 +237,7 @@ export default function RecruitmentSettingsPage() {
                 value={settings.offerTemplate || 'Standard'}
                 onChange={(e) => updateSetting('offerTemplate', e.target.value)}
                 disabled={!isAdmin}
-                className="w-full px-3 py-2 border border-thb-border rounded-lg text-sm text-thb-text-primary bg-white focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-500 disabled:opacity-60"
+                className="w-full px-3 py-2 border border-thb-border rounded-lg text-sm text-thb-text-primary bg-white focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-blue-500 disabled:opacity-60"
               >
                 <option value="Standard">Standard</option>
                 <option value="Senior">Senior / Executive</option>
@@ -277,7 +277,7 @@ export default function RecruitmentSettingsPage() {
                 onChange={(e) => updateSetting('piiRetention', Number(e.target.value))}
                 min={1}
                 disabled={!isAdmin}
-                className="w-full max-w-[200px] px-3 py-2 border border-thb-border rounded-lg text-sm text-thb-text-primary focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-500 disabled:opacity-60"
+                className="w-full max-w-[200px] px-3 py-2 border border-thb-border rounded-lg text-sm text-thb-text-primary focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-blue-500 disabled:opacity-60"
               />
               <p className="text-xs text-thb-text-muted mt-1">How long to retain candidate PII data after rejection</p>
             </div>
@@ -301,7 +301,7 @@ export default function RecruitmentSettingsPage() {
                 min={1}
                 max={20}
                 disabled={!isAdmin}
-                className="w-full max-w-[200px] px-3 py-2 border border-thb-border rounded-lg text-sm text-thb-text-primary focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-500 disabled:opacity-60"
+                className="w-full max-w-[200px] px-3 py-2 border border-thb-border rounded-lg text-sm text-thb-text-primary focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-blue-500 disabled:opacity-60"
               />
               <p className="text-xs text-thb-text-muted mt-1">Maximum number of interview rounds per candidate</p>
             </div>
@@ -345,7 +345,7 @@ export default function RecruitmentSettingsPage() {
                 onChange={(e) => updateSetting('probationPeriod', Number(e.target.value))}
                 min={0}
                 disabled={!isAdmin}
-                className="w-full max-w-[200px] px-3 py-2 border border-thb-border rounded-lg text-sm text-thb-text-primary focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-500 disabled:opacity-60"
+                className="w-full max-w-[200px] px-3 py-2 border border-thb-border rounded-lg text-sm text-thb-text-primary focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-blue-500 disabled:opacity-60"
               />
               <p className="text-xs text-thb-text-muted mt-1">Default probation period for new hires</p>
             </div>
@@ -359,7 +359,7 @@ export default function RecruitmentSettingsPage() {
                 onChange={(e) => updateSetting('noticePeriod', Number(e.target.value))}
                 min={0}
                 disabled={!isAdmin}
-                className="w-full max-w-[200px] px-3 py-2 border border-thb-border rounded-lg text-sm text-thb-text-primary focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-500 disabled:opacity-60"
+                className="w-full max-w-[200px] px-3 py-2 border border-thb-border rounded-lg text-sm text-thb-text-primary focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-blue-500 disabled:opacity-60"
               />
               <p className="text-xs text-thb-text-muted mt-1">Standard notice period</p>
             </div>
@@ -373,7 +373,7 @@ export default function RecruitmentSettingsPage() {
                 onChange={(e) => updateSetting('offerExpiry', Number(e.target.value))}
                 min={1}
                 disabled={!isAdmin}
-                className="w-full max-w-[200px] px-3 py-2 border border-thb-border rounded-lg text-sm text-thb-text-primary focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-500 disabled:opacity-60"
+                className="w-full max-w-[200px] px-3 py-2 border border-thb-border rounded-lg text-sm text-thb-text-primary focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-blue-500 disabled:opacity-60"
               />
               <p className="text-xs text-thb-text-muted mt-1">Number of days before an offer letter expires</p>
             </div>
@@ -387,7 +387,7 @@ export default function RecruitmentSettingsPage() {
                 onChange={(e) => updateSetting('referralBonus', Number(e.target.value))}
                 min={0}
                 disabled={!isAdmin}
-                className="w-full max-w-[200px] px-3 py-2 border border-thb-border rounded-lg text-sm text-thb-text-primary focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-500 disabled:opacity-60"
+                className="w-full max-w-[200px] px-3 py-2 border border-thb-border rounded-lg text-sm text-thb-text-primary focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-blue-500 disabled:opacity-60"
               />
               <p className="text-xs text-thb-text-muted mt-1">Default referral bonus amount for successful hires</p>
             </div>

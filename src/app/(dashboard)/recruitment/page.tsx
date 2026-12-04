@@ -228,9 +228,9 @@ function getAvatarGradient(name: string) {
     'from-emerald-400 to-emerald-600',
     'from-amber-400 to-amber-600',
     'from-sky-400 to-sky-600',
-    'from-teal-400 to-teal-600',
+    'from-teal-400 to-blue-600',
     'from-pink-400 to-pink-600',
-    'from-teal-400 to-teal-600',
+    'from-teal-400 to-blue-600',
     'from-orange-400 to-orange-600',
   ];
   let hash = 0;
@@ -752,7 +752,7 @@ function ResumeFilterView({ applications, jobPostings, departments, loading, sea
                                 href={resume.rawResumeUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-medium hover:bg-emerald-100 transition-colors"
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 text-xs font-medium hover:bg-blue-100 transition-colors"
                                 title="Download resume file (PDF/DOCX)"
                               >
                                 <FiUpload className="w-3.5 h-3.5 rotate-180" />
@@ -873,7 +873,7 @@ function KanbanPipelineView({ applications, onMove, isAdmin, onSchedule }: {
     { key: 'shortlisted', label: 'Shortlisted', color: 'bg-violet-500', headerBg: 'bg-violet-50', headerText: 'text-violet-700', border: 'border-violet-200', dragBorder: 'border-violet-400' },
     { key: 'interview', label: 'Interview', color: 'bg-amber-500', headerBg: 'bg-amber-50', headerText: 'text-amber-700', border: 'border-amber-200', dragBorder: 'border-amber-400' },
     { key: 'offered', label: 'Offer', color: 'bg-emerald-500', headerBg: 'bg-emerald-50', headerText: 'text-emerald-700', border: 'border-emerald-200', dragBorder: 'border-emerald-400' },
-    { key: 'hired', label: 'Hired', color: 'bg-green-600', headerBg: 'bg-green-50', headerText: 'text-green-700', border: 'border-green-200', dragBorder: 'border-green-400' },
+    { key: 'hired', label: 'Hired', color: 'bg-blue-600', headerBg: 'bg-green-50', headerText: 'text-green-700', border: 'border-green-200', dragBorder: 'border-green-400' },
   ];
 
   const handleDragStart = (e: React.DragEvent, appId: string) => {
@@ -986,7 +986,7 @@ function KanbanPipelineView({ applications, onMove, isAdmin, onSchedule }: {
                           draggable={isAdmin}
                           onDragStart={(e) => handleDragStart(e, app.id)}
                           onDragEnd={() => { setDraggedAppId(null); setDragOverCol(null); }}
-                          className={`p-2.5 rounded-lg border bg-white hover:shadow-md transition-all ${isAdmin ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'} ${isDragging ? 'opacity-40 border-teal-400' : 'border-thb-border hover:border-teal-300'}`}
+                          className={`p-2.5 rounded-lg border bg-white hover:shadow-md transition-all ${isAdmin ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'} ${isDragging ? 'opacity-40 border-teal-400' : 'border-thb-border hover:border-blue-300'}`}
                           title={isAdmin ? 'Drag to change stage' : ''}
                         >
                           <div className="flex items-center gap-2 mb-1.5">
@@ -1015,7 +1015,7 @@ function KanbanPipelineView({ applications, onMove, isAdmin, onSchedule }: {
                                     onSchedule(app);
                                   }}
                                   onDragStart={(e) => e.preventDefault()}
-                                  className="text-[9px] font-semibold text-teal-600 hover:text-teal-700 hover:bg-teal-50 px-1.5 py-0.5 rounded transition-colors flex items-center gap-0.5"
+                                  className="text-[9px] font-semibold text-teal-600 hover:text-blue-700 hover:bg-blue-50 px-1.5 py-0.5 rounded transition-colors flex items-center gap-0.5"
                                   title="Schedule an interview for this candidate"
                                 >
                                   <FiClock className="w-2.5 h-2.5" /> Schedule
@@ -1058,7 +1058,7 @@ function KanbanPipelineView({ applications, onMove, isAdmin, onSchedule }: {
               <button
                 onClick={confirmMove}
                 disabled={moving}
-                className="px-4 py-2 rounded-lg bg-teal-600 text-white text-sm font-medium hover:bg-teal-700 disabled:opacity-50 transition-colors flex items-center gap-2"
+                className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 disabled:opacity-50 transition-colors flex items-center gap-2"
               >
                 {moving ? (
                   <>
@@ -2279,7 +2279,7 @@ export default function RecruitmentPage() {
 
   /* ─── Stats Cards ─── */
   const statsCards = [
-    { label: 'Open Positions', value: openPositions, icon: FiBriefcase, color: 'text-emerald-600', bg: 'bg-emerald-50', border: 'border-emerald-200' },
+    { label: 'Open Positions', value: openPositions, icon: FiBriefcase, color: 'text-blue-600', bg: 'bg-blue-50', border: 'border-blue-200' },
     { label: 'Total Applications', value: totalApplications, icon: FiUsers, color: 'text-sky-600', bg: 'bg-sky-50', border: 'border-sky-200' },
     { label: 'Interviews Scheduled', value: interviewsScheduled, icon: FiCalendar, color: 'text-amber-600', bg: 'bg-amber-50', border: 'border-amber-200' },
     { label: 'Offers Pending', value: offersPending, icon: FiTarget, color: 'text-teal-600', bg: 'bg-teal-50', border: 'border-teal-200' },
@@ -2311,7 +2311,7 @@ export default function RecruitmentPage() {
   }
 
   return (
-    <div className="recruitment-theme space-y-6">
+    <div className="space-y-6">
       {/* Header — hidden on the Post Jobs flow (?single=jobs): that screen
           renders its own "Jobs to post" page head from the approved HTML. */}
       {urlSingle !== 'jobs' && (
@@ -2324,18 +2324,18 @@ export default function RecruitmentPage() {
           <p className="text-thb-text-secondary mt-1">{activeTab === 'jobs' ? 'Create, manage, and publish job openings in one place' : 'Manage job postings and applications'}</p>
           {/* REQ-SEC-REC-03 PII masked indicator */}
           {!isRecruiterOrAdmin ? (
-            <span className="inline-flex items-center gap-1.5 mt-2 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-semibold ring-1 ring-emerald-200" title="PII is masked for your role per REQ-SEC-REC-03.">
+            <span className="inline-flex items-center gap-1.5 mt-2 px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 text-[11px] font-semibold ring-1 ring-blue-200" title="PII is masked for your role per REQ-SEC-REC-03.">
               <FiShield className="w-3 h-3" /> PII masked for hiring panel
             </span>
           ) : (
-            <Link href="/recruitment/pii-policy" className="inline-flex items-center gap-1.5 mt-2 text-[11px] font-semibold text-teal-600 hover:text-teal-700">
+            <Link href="/recruitment/pii-policy" className="inline-flex items-center gap-1.5 mt-2 text-[11px] font-semibold text-teal-600 hover:text-blue-700">
               <FiLock className="w-3 h-3" /> Configure PII masking policy
             </Link>
           )}
         </div>
         {(isAdmin || isRecruiter) && (
           <div className="flex items-center gap-2">
-            <button onClick={handleOpenAddJobForm} className="inline-flex items-center gap-2 px-4 py-2.5 bg-teal-600 text-white rounded-lg hover:bg-teal-700 font-medium text-sm shadow-sm shadow-teal-500/25 transition-colors">
+            <button onClick={handleOpenAddJobForm} className="inline-flex items-center gap-2 px-4 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium text-sm shadow-sm shadow-teal-500/25 transition-colors">
               <FiPlus className="w-4 h-4" />
               Create Job
             </button>
@@ -2367,20 +2367,20 @@ export default function RecruitmentPage() {
               </button>
             </div>
             {jobRequisitionId && !editingJobId && (
-              <div className="mt-3 flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
+              <div className="mt-3 flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800">
                 <FiCheckCircle className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>Auto-filled from approved requisition — department, role, skills, experience, openings and interview rounds came from the requisition. Complete the remaining fields (description, location, closing date…) and publish.</span>
               </div>
             )}
           </div>
-          <div className="border-b border-slate-200 bg-slate-50 px-4 py-4 sm:px-6"><div className="grid grid-cols-5 gap-2">{['Basics', 'Description & Requirements', 'Compensation & Team', 'Review & Approvals', 'Publish to Portals'].map((label, index) => { const number = index + 1; const complete = number < jobFormStep; const active = number === jobFormStep; return <button type="button" key={label} onClick={() => number < jobFormStep && setJobFormStep(number)} className={`relative flex min-w-0 flex-col items-center gap-1 text-center ${number < jobFormStep ? 'cursor-pointer' : 'cursor-default'}`}><span className={`relative z-10 flex h-8 w-8 items-center justify-center rounded-full border-2 text-xs font-bold ${complete ? 'border-emerald-600 bg-emerald-600 text-white' : active ? 'border-emerald-600 bg-white text-emerald-700' : 'border-slate-300 bg-white text-slate-400'}`}>{complete ? <FiCheckCircle className="h-4 w-4" /> : number}</span><span className={`hidden text-[11px] font-semibold leading-4 sm:block ${active ? 'text-emerald-700' : complete ? 'text-slate-700' : 'text-slate-400'}`}>{label}</span>{index < 4 && <span className={`absolute left-[60%] top-4 h-0.5 w-[80%] ${complete ? 'bg-emerald-500' : 'bg-slate-200'}`} />}</button>; })}</div></div>
+          <div className="border-b border-slate-200 bg-slate-50 px-4 py-4 sm:px-6"><div className="grid grid-cols-5 gap-2">{['Basics', 'Description & Requirements', 'Compensation & Team', 'Review & Approvals', 'Publish to Portals'].map((label, index) => { const number = index + 1; const complete = number < jobFormStep; const active = number === jobFormStep; return <button type="button" key={label} onClick={() => number < jobFormStep && setJobFormStep(number)} className={`relative flex min-w-0 flex-col items-center gap-1 text-center ${number < jobFormStep ? 'cursor-pointer' : 'cursor-default'}`}><span className={`relative z-10 flex h-8 w-8 items-center justify-center rounded-full border-2 text-xs font-bold ${complete ? 'border-blue-600 bg-blue-600 text-white' : active ? 'border-blue-600 bg-white text-blue-700' : 'border-slate-300 bg-white text-slate-400'}`}>{complete ? <FiCheckCircle className="h-4 w-4" /> : number}</span><span className={`hidden text-[11px] font-semibold leading-4 sm:block ${active ? 'text-blue-700' : complete ? 'text-slate-700' : 'text-slate-400'}`}>{label}</span>{index < 4 && <span className={`absolute left-[60%] top-4 h-0.5 w-[80%] ${complete ? 'bg-blue-500' : 'bg-slate-200'}`} />}</button>; })}</div></div>
           <div className={`grid gap-5 p-4 xl:p-5 ${jobFormStep === 4 ? 'xl:grid-cols-[minmax(0,1.12fr)_minmax(360px,0.88fr)]' : 'xl:grid-cols-[minmax(0,1fr)_280px]'}`}>
             <div className="space-y-4">
               {jobFormStep === 1 && (
-              <section className="rounded-xl border border-emerald-100 bg-white p-4 shadow-sm">
-                <div className="mb-3 flex items-center justify-between rounded-lg bg-emerald-50 px-3 py-2.5">
-                  <div className="flex items-center gap-2"><FiBriefcase className="h-4 w-4 text-emerald-700" /><div><h3 className="text-sm font-bold text-slate-900">Job basics</h3><p className="text-[11px] text-slate-500">Add the details candidates will see on the job posting.</p></div></div>
-                  <span className="hidden rounded-full bg-white px-2 py-1 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-200 sm:inline">Step 1 of 5</span>
+              <section className="rounded-xl border border-blue-100 bg-white p-4 shadow-sm">
+                <div className="mb-3 flex items-center justify-between rounded-lg bg-blue-50 px-3 py-2.5">
+                  <div className="flex items-center gap-2"><FiBriefcase className="h-4 w-4 text-blue-700" /><div><h3 className="text-sm font-bold text-slate-900">Job basics</h3><p className="text-[11px] text-slate-500">Add the details candidates will see on the job posting.</p></div></div>
+                  <span className="hidden rounded-full bg-white px-2 py-1 text-[10px] font-bold text-blue-700 ring-1 ring-blue-200 sm:inline">Step 1 of 5</span>
                 </div>
               <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
                 <div>
@@ -2405,7 +2405,7 @@ export default function RecruitmentPage() {
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Work Type <span className="text-red-500">*</span></label>
                   <div className="grid grid-cols-3 overflow-hidden rounded-lg border border-thb-border">
-                    {(['on-site', 'hybrid', 'remote'] as const).map(mode => <button key={mode} type="button" onClick={() => setJobForm(p => ({ ...p, workMode: mode }))} className={`px-2 py-2.5 text-xs font-semibold capitalize transition-colors ${jobForm.workMode === mode ? 'bg-emerald-600 text-white' : 'bg-white text-slate-600 hover:bg-emerald-50'}`}>{mode === 'on-site' ? 'On-site' : mode}</button>)}
+                    {(['on-site', 'hybrid', 'remote'] as const).map(mode => <button key={mode} type="button" onClick={() => setJobForm(p => ({ ...p, workMode: mode }))} className={`px-2 py-2.5 text-xs font-semibold capitalize transition-colors ${jobForm.workMode === mode ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 hover:bg-blue-50'}`}>{mode === 'on-site' ? 'On-site' : mode}</button>)}
                   </div>
                 </div>
                 <div>
@@ -2433,22 +2433,22 @@ export default function RecruitmentPage() {
               </section>
               )}
               {jobFormStep === 2 && (
-              <section className="rounded-xl border border-emerald-100 bg-white p-4 shadow-sm">
-                <div className="mb-4 flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2"><FiFileText className="h-4 w-4 text-emerald-700" /><div><h3 className="font-bold text-slate-900">Description &amp; Requirements</h3><p className="text-[11px] text-slate-500">Write once — this content is reused on the candidate job portal.</p></div></div>
+              <section className="rounded-xl border border-blue-100 bg-white p-4 shadow-sm">
+                <div className="mb-4 flex items-center gap-2 rounded-lg bg-blue-50 px-3 py-2"><FiFileText className="h-4 w-4 text-blue-700" /><div><h3 className="font-bold text-slate-900">Description &amp; Requirements</h3><p className="text-[11px] text-slate-500">Write once — this content is reused on the candidate job portal.</p></div></div>
                 <label className="block text-xs font-medium text-thb-text-secondary mb-1">Job Description <span className="text-red-500 font-bold">*</span></label>
                 <textarea rows={8} value={jobForm.description} placeholder="Describe the role: about the role, what the person will do, and what you are looking for…" onChange={e => setJobForm(p => ({ ...p, description: e.target.value }))} className="w-full rounded-lg border border-thb-border px-3 py-2.5 text-sm leading-6 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400 resize-y" aria-label="Job Description" />
-                <div className="mt-5"><h4 className="font-bold text-slate-900">Skills &amp; Requirements</h4><p className="text-[11px] text-slate-500">Add the key skills for this role — type a skill and press Enter.</p><div className="mt-2 flex flex-wrap items-center gap-2">{jobSkills.map(skill => <span key={skill} className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">{skill}<button type="button" onClick={() => setJobSkills(list => list.filter(item => item !== skill))} className="text-emerald-500 hover:text-red-600" aria-label={`Remove skill ${skill}`}>×</button></span>)}<input value={skillInput} onChange={e => setSkillInput(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addSkill(); } }} onBlur={addSkill} placeholder="+ Add skill" className="w-40 rounded-full border border-dashed border-emerald-300 bg-white px-3 py-1 text-xs font-semibold text-emerald-700 placeholder-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200" aria-label="Add a skill" /></div></div>
+                <div className="mt-5"><h4 className="font-bold text-slate-900">Skills &amp; Requirements</h4><p className="text-[11px] text-slate-500">Add the key skills for this role — type a skill and press Enter.</p><div className="mt-2 flex flex-wrap items-center gap-2">{jobSkills.map(skill => <span key={skill} className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">{skill}<button type="button" onClick={() => setJobSkills(list => list.filter(item => item !== skill))} className="text-blue-500 hover:text-red-600" aria-label={`Remove skill ${skill}`}>×</button></span>)}<input value={skillInput} onChange={e => setSkillInput(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addSkill(); } }} onBlur={addSkill} placeholder="+ Add skill" className="w-40 rounded-full border border-dashed border-blue-300 bg-white px-3 py-1 text-xs font-semibold text-blue-700 placeholder-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200" aria-label="Add a skill" /></div></div>
                 <label className="mt-5 block text-xs font-medium text-thb-text-secondary mb-1">Requirements <span className="text-red-500 font-bold">*</span></label>
                 <textarea rows={5} value={jobForm.requirements} placeholder="List qualifications, required skills, and experience criteria..." onChange={e => setJobForm(p => ({ ...p, requirements: e.target.value }))} className="w-full rounded-lg border border-thb-border px-3 py-2.5 text-sm leading-6 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400 resize-y" />
               </section>
               )}
               {jobFormStep === 3 && (
-              <section className="rounded-xl border border-emerald-100 bg-white p-4 shadow-sm">
-                <div className="mb-5 flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2"><FiBriefcase className="h-4 w-4 text-emerald-700" /><div><h3 className="font-bold text-slate-900">Compensation & Team</h3><p className="text-[11px] text-slate-500">Set the approved range and assign the people who will run this hire.</p></div></div>
-                <div className="mb-5 grid gap-4 border-b border-slate-100 pb-5 sm:grid-cols-2"><div><label className="block text-xs font-medium text-thb-text-secondary mb-1">Salary range (annual)</label><input type="text" value={jobForm.salary} onChange={e => setJobForm(p => ({ ...p, salary: e.target.value }))} placeholder="e.g., ₹18,00,000 – ₹24,00,000" className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400" /><p className="mt-1 text-[11px] text-slate-500">Currency & pay period: INR · Annual</p></div><div className="rounded-lg bg-emerald-50 p-3 text-xs text-emerald-800"><b>Budget check</b><p className="mt-1">This range is checked against the requisition budget before publishing.</p></div></div>
-                <div className="space-y-3 border-b border-slate-100 pb-5"><label className="flex items-center gap-3 text-sm"><input type="checkbox" defaultChecked className="h-4 w-4 accent-emerald-600" /> Show salary range to candidates</label><label className="flex items-center gap-3 text-sm"><input type="checkbox" defaultChecked className="h-4 w-4 accent-emerald-600" /> Show salary range to internal employees</label></div>
-                <div className="mt-5 mb-4"><div className="flex items-center justify-between"><div><h4 className="font-bold text-slate-900">Interviewer's</h4><p className="text-xs text-slate-500">Everyone who will screen, interview, or approve this job.</p></div><label className="flex items-center gap-2 text-xs font-semibold text-slate-600"><input type="checkbox" checked={hiringTeamEnabled} onChange={e => setHiringTeamEnabled(e.target.checked)} className="h-4 w-4 accent-emerald-600" /> Configure team</label></div>{hiringTeamEnabled && <div className="mt-3 rounded-lg border border-slate-200 p-3"><select className="w-full rounded-md border border-slate-200 px-2 py-2 text-xs" defaultValue="" onChange={e => { const employee = jobTeamMembers.find((member: any) => member.id === e.target.value); if (employee) setHiringTeam(team => [...team.filter(item => item.id !== employee.id), { id: employee.id, name: employee.name || 'Employee', role: 'interviewer' }]); }}><option value="">{jobForm.departmentId ? 'Add employee from selected department…' : 'Pick a department first'}</option>{jobTeamMembers.map((member: any) => <option key={member.id} value={member.id}>{member.name} · {member.department || 'Selected department'}</option>)}</select><p className="mt-2 text-[11px] text-slate-500">Only employees from the selected department are shown.</p>{hiringTeam.map(member => <div key={member.id} className="mt-2 flex items-center gap-2 rounded-md bg-slate-50 p-2 text-xs"><span className="min-w-0 flex-1 font-semibold">{member.name}</span><select value={member.role} onChange={e => setHiringTeam(team => team.map(item => item.id === member.id ? { ...item, role: e.target.value } : item))} className="rounded border border-slate-200 px-2 py-1"><option value="hiring_manager">Hiring manager</option><option value="recruiter">Recruiter</option><option value="interviewer">Interviewer</option><option value="sourcer">Sourcer</option></select><button type="button" onClick={() => setHiringTeam(team => team.filter(item => item.id !== member.id))} className="font-bold text-red-600">Remove</button></div>)}</div>}</div>
-                <div className="flex items-center justify-between mb-3"><div><label className="block text-sm font-semibold text-thb-text-primary">Number of Interview Rounds for This Role <span className="text-red-500">*</span></label><p className="text-[11px] text-thb-text-muted mt-0.5">{parseInterviewPlan(jobForm.interviewPlan).length} round(s) configured.</p></div><button type="button" onClick={() => { const rows = parseInterviewPlan(jobForm.interviewPlan); setJobForm(p => ({ ...p, interviewPlan: serializeInterviewPlan([...rows, { name: '', type: 'technical' }]) })); }} className="px-3 py-1.5 rounded-lg bg-teal-600 text-white text-xs font-semibold hover:bg-teal-700">+ Add Round</button></div>
+              <section className="rounded-xl border border-blue-100 bg-white p-4 shadow-sm">
+                <div className="mb-5 flex items-center gap-2 rounded-lg bg-blue-50 px-3 py-2"><FiBriefcase className="h-4 w-4 text-blue-700" /><div><h3 className="font-bold text-slate-900">Compensation & Team</h3><p className="text-[11px] text-slate-500">Set the approved range and assign the people who will run this hire.</p></div></div>
+                <div className="mb-5 grid gap-4 border-b border-slate-100 pb-5 sm:grid-cols-2"><div><label className="block text-xs font-medium text-thb-text-secondary mb-1">Salary range (annual)</label><input type="text" value={jobForm.salary} onChange={e => setJobForm(p => ({ ...p, salary: e.target.value }))} placeholder="e.g., ₹18,00,000 – ₹24,00,000" className="w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400" /><p className="mt-1 text-[11px] text-slate-500">Currency & pay period: INR · Annual</p></div><div className="rounded-lg bg-blue-50 p-3 text-xs text-blue-800"><b>Budget check</b><p className="mt-1">This range is checked against the requisition budget before publishing.</p></div></div>
+                <div className="space-y-3 border-b border-slate-100 pb-5"><label className="flex items-center gap-3 text-sm"><input type="checkbox" defaultChecked className="h-4 w-4 accent-blue-600" /> Show salary range to candidates</label><label className="flex items-center gap-3 text-sm"><input type="checkbox" defaultChecked className="h-4 w-4 accent-blue-600" /> Show salary range to internal employees</label></div>
+                <div className="mt-5 mb-4"><div className="flex items-center justify-between"><div><h4 className="font-bold text-slate-900">Interviewer's</h4><p className="text-xs text-slate-500">Everyone who will screen, interview, or approve this job.</p></div><label className="flex items-center gap-2 text-xs font-semibold text-slate-600"><input type="checkbox" checked={hiringTeamEnabled} onChange={e => setHiringTeamEnabled(e.target.checked)} className="h-4 w-4 accent-blue-600" /> Configure team</label></div>{hiringTeamEnabled && <div className="mt-3 rounded-lg border border-slate-200 p-3"><select className="w-full rounded-md border border-slate-200 px-2 py-2 text-xs" defaultValue="" onChange={e => { const employee = jobTeamMembers.find((member: any) => member.id === e.target.value); if (employee) setHiringTeam(team => [...team.filter(item => item.id !== employee.id), { id: employee.id, name: employee.name || 'Employee', role: 'interviewer' }]); }}><option value="">{jobForm.departmentId ? 'Add employee from selected department…' : 'Pick a department first'}</option>{jobTeamMembers.map((member: any) => <option key={member.id} value={member.id}>{member.name} · {member.department || 'Selected department'}</option>)}</select><p className="mt-2 text-[11px] text-slate-500">Only employees from the selected department are shown.</p>{hiringTeam.map(member => <div key={member.id} className="mt-2 flex items-center gap-2 rounded-md bg-slate-50 p-2 text-xs"><span className="min-w-0 flex-1 font-semibold">{member.name}</span><select value={member.role} onChange={e => setHiringTeam(team => team.map(item => item.id === member.id ? { ...item, role: e.target.value } : item))} className="rounded border border-slate-200 px-2 py-1"><option value="hiring_manager">Hiring manager</option><option value="recruiter">Recruiter</option><option value="interviewer">Interviewer</option><option value="sourcer">Sourcer</option></select><button type="button" onClick={() => setHiringTeam(team => team.filter(item => item.id !== member.id))} className="font-bold text-red-600">Remove</button></div>)}</div>}</div>
+                <div className="flex items-center justify-between mb-3"><div><label className="block text-sm font-semibold text-thb-text-primary">Number of Interview Rounds for This Role <span className="text-red-500">*</span></label><p className="text-[11px] text-thb-text-muted mt-0.5">{parseInterviewPlan(jobForm.interviewPlan).length} round(s) configured.</p></div><button type="button" onClick={() => { const rows = parseInterviewPlan(jobForm.interviewPlan); setJobForm(p => ({ ...p, interviewPlan: serializeInterviewPlan([...rows, { name: '', type: 'technical' }]) })); }} className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700">+ Add Round</button></div>
                 <div className="space-y-2">{parseInterviewPlan(jobForm.interviewPlan).map((row, i, rows) => <div key={i} className="flex items-center gap-2 rounded-lg bg-white border border-teal-100 p-2"><span className="w-7 h-7 rounded-full bg-teal-100 text-teal-700 flex items-center justify-center text-xs font-bold">{i + 1}</span><input required value={row.name} placeholder="Enter your own round name" onChange={e => { const next = [...rows]; next[i] = { ...row, name: e.target.value }; setJobForm(p => ({ ...p, interviewPlan: serializeInterviewPlan(next) })); }} className="flex-1 min-w-0 px-2.5 py-2 rounded-md border border-thb-border text-sm" aria-label={`Round ${i + 1} name`} /><select value={row.type} onChange={e => { const next = [...rows]; next[i] = { ...row, type: e.target.value as InterviewPlanRow['type'] }; setJobForm(p => ({ ...p, interviewPlan: serializeInterviewPlan(next) })); }} className="w-36 px-2.5 py-2 rounded-md border border-thb-border text-sm" aria-label={`Round ${i + 1} type`}><option value="technical">Technical</option><option value="hr">HR</option><option value="client">Client</option><option value="ai">AI</option></select><button type="button" onClick={() => { const next = rows.filter((_, index) => index !== i); setJobForm(p => ({ ...p, interviewPlan: serializeInterviewPlan(next) })); }} className="px-2 py-2 rounded-md text-xs text-red-600 hover:bg-red-50" aria-label={`Remove round ${i + 1}`}>Remove</button></div>)}</div>
                 {parseInterviewPlan(jobForm.interviewPlan).length === 0 && <p className="rounded-lg border border-dashed border-red-200 bg-red-50 p-3 text-center text-xs text-red-700">At least one named interview round is required.</p>}
               </section>
@@ -2457,18 +2457,18 @@ export default function RecruitmentPage() {
               {jobFormStep === 5 && <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"><h3 className="text-lg font-bold text-slate-900">Publish to Portals</h3><p className="mt-1 text-sm text-slate-500">Choose where this approved job should appear. Candidate applications will sync back into Find Candidates.</p><div className="mt-5 grid gap-3 sm:grid-cols-2"><div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4"><div className="flex items-center justify-between"><div><p className="font-bold text-emerald-900">Company Careers Site</p><p className="mt-1 text-xs text-emerald-700">Always on · Browse Jobs</p></div><FiCheckCircle className="h-6 w-6 text-emerald-600" /></div></div>{['LinkedIn', 'Indeed', 'Naukri', 'Glassdoor', 'Monster'].map(name => <label key={name} className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-4 text-sm"><span><b>{name}</b><small className="ml-2 text-slate-500">Ready to connect</small></span><input type="checkbox" className="h-4 w-4 accent-emerald-600" /></label>)}</div><div className="mt-5 rounded-xl border border-slate-200 p-4"><h4 className="font-bold text-slate-900">Publishing settings</h4><label className="mt-3 flex items-center gap-3 text-sm"><input type="radio" name="publish-mode" defaultChecked className="accent-emerald-600" /> Publish immediately</label><label className="mt-2 flex items-center gap-3 text-sm"><input type="radio" name="publish-mode" className="accent-emerald-600" /> Schedule for later</label><label className="mt-3 flex items-center gap-3 text-sm"><input type="checkbox" defaultChecked className="h-4 w-4 accent-emerald-600" /> Auto-sync applications into HRMS</label></div></section>}
             </div>
             {jobFormStep === 4 ? <aside className="h-fit rounded-xl border border-slate-200 bg-slate-50 p-3 xl:sticky xl:top-20">
-              <div className="mb-3 flex items-center justify-between"><div className="flex items-center gap-2"><FiEye className="h-4 w-4 text-emerald-700" /><h3 className="font-bold text-slate-900">Candidate Preview</h3></div><span className="text-[11px] text-slate-500">Desktop preview</span></div>
+              <div className="mb-3 flex items-center justify-between"><div className="flex items-center gap-2"><FiEye className="h-4 w-4 text-blue-700" /><h3 className="font-bold text-slate-900">Candidate Preview</h3></div><span className="text-[11px] text-slate-500">Desktop preview</span></div>
               <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-                <div className="bg-gradient-to-r from-emerald-900 to-emerald-600 px-5 py-5 text-lg font-bold text-white">3Boxes Careers</div>
-                <div className="space-y-4 p-5"><div><h3 className="text-2xl font-extrabold text-slate-950">{jobForm.title || 'Job title'}</h3><p className="mt-1 text-sm text-slate-500">{departments.find(d => d.id === jobForm.departmentId)?.name || 'Department'} · {jobForm.location || 'Location'} · <span className="capitalize">{jobForm.type}</span></p></div><div className="flex flex-wrap gap-2 text-xs"><span className="rounded-full bg-emerald-50 px-3 py-1 font-semibold text-emerald-700">{jobForm.experience || 'Experience'}</span><span className="rounded-full bg-emerald-50 px-3 py-1 font-semibold text-emerald-700">{jobForm.salary || 'Salary not specified'}</span><span className="rounded-full bg-emerald-50 px-3 py-1 font-semibold text-emerald-700">{jobForm.vacancies || 1} opening(s)</span></div><div><h4 className="font-bold text-slate-900">About the Role</h4><p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-slate-600">{jobForm.description || 'Add a role summary to preview the candidate-facing description.'}</p></div><div><h4 className="font-bold text-slate-900">Requirements</h4><p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-slate-600">{jobForm.requirements || 'Add role requirements to preview them here.'}</p></div><div><h4 className="font-bold text-slate-900">Interview Process</h4><div className="mt-2 flex flex-wrap gap-2">{parseInterviewPlan(jobForm.interviewPlan).map((round, index) => <span key={`${round.name}-${index}`} className="rounded-lg border border-emerald-100 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-800">{index + 1}. {round.name || 'Unnamed round'}</span>)}</div></div><button type="button" onClick={() => setShowJobPreview(true)} className="w-full rounded-lg bg-emerald-600 py-2.5 text-sm font-bold text-white hover:bg-emerald-700">Apply Now (Preview)</button></div>
+                <div className="bg-gradient-to-r from-blue-900 to-blue-600 px-5 py-5 text-lg font-bold text-white">3Boxes Careers</div>
+                <div className="space-y-4 p-5"><div><h3 className="text-2xl font-extrabold text-slate-950">{jobForm.title || 'Job title'}</h3><p className="mt-1 text-sm text-slate-500">{departments.find(d => d.id === jobForm.departmentId)?.name || 'Department'} · {jobForm.location || 'Location'} · <span className="capitalize">{jobForm.type}</span></p></div><div className="flex flex-wrap gap-2 text-xs"><span className="rounded-full bg-blue-50 px-3 py-1 font-semibold text-blue-700">{jobForm.experience || 'Experience'}</span><span className="rounded-full bg-blue-50 px-3 py-1 font-semibold text-blue-700">{jobForm.salary || 'Salary not specified'}</span><span className="rounded-full bg-blue-50 px-3 py-1 font-semibold text-blue-700">{jobForm.vacancies || 1} opening(s)</span></div><div><h4 className="font-bold text-slate-900">About the Role</h4><p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-slate-600">{jobForm.description || 'Add a role summary to preview the candidate-facing description.'}</p></div><div><h4 className="font-bold text-slate-900">Requirements</h4><p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-slate-600">{jobForm.requirements || 'Add role requirements to preview them here.'}</p></div><div><h4 className="font-bold text-slate-900">Interview Process</h4><div className="mt-2 flex flex-wrap gap-2">{parseInterviewPlan(jobForm.interviewPlan).map((round, index) => <span key={`${round.name}-${index}`} className="rounded-lg border border-blue-100 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-800">{index + 1}. {round.name || 'Unnamed round'}</span>)}</div></div><button type="button" onClick={() => setShowJobPreview(true)} className="w-full rounded-lg bg-blue-600 py-2.5 text-sm font-bold text-white hover:bg-blue-700">Apply Now (Preview)</button></div>
               </div>
-            </aside> : <aside className="h-fit space-y-3 xl:sticky xl:top-20"><div className="rounded-xl border border-slate-200 bg-white p-4"><h3 className="font-bold text-slate-900">Step {jobFormStep} of 5</h3><div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-600 transition-all" style={{ width: `${jobFormStep * 20}%` }} /></div><p className="mt-2 text-xs text-slate-500">Your entries remain available while moving between steps.</p></div><div className="rounded-xl border border-emerald-100 bg-emerald-50 p-4 text-xs leading-5 text-emerald-800">Required fields are validated before you can continue. You can return to a completed step using the progress bar.</div></aside>}
+            </aside> : <aside className="h-fit space-y-3 xl:sticky xl:top-20"><div className="rounded-xl border border-slate-200 bg-white p-4"><h3 className="font-bold text-slate-900">Step {jobFormStep} of 5</h3><div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-blue-600 transition-all" style={{ width: `${jobFormStep * 20}%` }} /></div><p className="mt-2 text-xs text-slate-500">Your entries remain available while moving between steps.</p></div><div className="rounded-xl border border-blue-100 bg-blue-50 p-4 text-xs leading-5 text-blue-800">Required fields are validated before you can continue. You can return to a completed step using the progress bar.</div></aside>}
           </div>
           <div className="sticky bottom-0 z-10 flex flex-col-reverse justify-end gap-3 border-t border-slate-200 bg-white/95 px-5 py-4 backdrop-blur sm:flex-row">
             <button onClick={handleCancelJobForm} className="px-4 py-2.5 rounded-lg border border-thb-border text-sm font-medium text-thb-text-secondary hover:bg-slate-50 transition-colors">Cancel</button>
             {jobFormStep > 1 && <button type="button" onClick={() => setJobFormStep((step) => Math.max(1, step - 1))} className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">Back</button>}
-            <button type="button" onClick={() => handleSaveJob('on_hold')} disabled={submittingJob} className="rounded-lg border border-emerald-300 px-4 py-2.5 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50">Save as Draft</button>
-            {jobFormStep < 5 ? <button type="button" onClick={goToNextJobStep} className="rounded-lg bg-emerald-600 px-6 py-2.5 text-sm font-bold text-white shadow-sm shadow-emerald-500/25 hover:bg-emerald-700">Continue</button> : <button type="button" onClick={() => handleSaveJob()} disabled={submittingJob} className="rounded-lg bg-emerald-600 px-6 py-2.5 text-sm font-bold text-white shadow-sm shadow-emerald-500/25 hover:bg-emerald-700 disabled:opacity-50">{submittingJob ? 'Publishing...' : editingJobId ? 'Update & Publish' : 'Publish Job'}</button>}
+            <button type="button" onClick={() => handleSaveJob('on_hold')} disabled={submittingJob} className="rounded-lg border border-blue-300 px-4 py-2.5 text-sm font-semibold text-blue-700 hover:bg-blue-50 disabled:opacity-50">Save as Draft</button>
+            {jobFormStep < 5 ? <button type="button" onClick={goToNextJobStep} className="rounded-lg bg-blue-600 px-6 py-2.5 text-sm font-bold text-white shadow-sm shadow-blue-500/25 hover:bg-blue-700">Continue</button> : <button type="button" onClick={() => handleSaveJob()} disabled={submittingJob} className="rounded-lg bg-blue-600 px-6 py-2.5 text-sm font-bold text-white shadow-sm shadow-blue-500/25 hover:bg-blue-700 disabled:opacity-50">{submittingJob ? 'Publishing...' : editingJobId ? 'Update & Publish' : 'Publish Job'}</button>}
           </div>
         </div>
       )}
@@ -2477,21 +2477,21 @@ export default function RecruitmentPage() {
       {showJobPreview && (
         <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/60 p-4" onClick={() => setShowJobPreview(false)}>
           <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white shadow-2xl" onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Candidate job preview">
-            <div className="bg-gradient-to-r from-emerald-900 to-emerald-600 px-6 py-6 text-white">
+            <div className="bg-gradient-to-r from-blue-900 to-blue-600 px-6 py-6 text-white">
               <div className="flex items-start justify-between gap-4">
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-emerald-100">3Boxes Careers — candidate view</p>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-blue-100">3Boxes Careers — candidate view</p>
                   <h3 className="mt-1 text-2xl font-extrabold">{jobForm.title || 'Job title'}</h3>
-                  <p className="mt-1 text-sm text-emerald-50">{departments.find(d => d.id === jobForm.departmentId)?.name || 'Department'} · {jobForm.location || 'Location'} · <span className="capitalize">{jobForm.type || 'full-time'}</span>{jobForm.workMode ? ` · ${jobForm.workMode}` : ''}</p>
+                  <p className="mt-1 text-sm text-blue-50">{departments.find(d => d.id === jobForm.departmentId)?.name || 'Department'} · {jobForm.location || 'Location'} · <span className="capitalize">{jobForm.type || 'full-time'}</span>{jobForm.workMode ? ` · ${jobForm.workMode}` : ''}</p>
                 </div>
                 <button onClick={() => setShowJobPreview(false)} className="rounded-lg p-2 text-white/80 hover:bg-white/10" aria-label="Close preview"><FiX className="h-5 w-5" /></button>
               </div>
             </div>
             <div className="space-y-5 p-6">
               <div className="flex flex-wrap gap-2 text-xs">
-                <span className="rounded-full bg-emerald-50 px-3 py-1 font-semibold text-emerald-700">{jobForm.experience || 'Experience'}</span>
-                <span className="rounded-full bg-emerald-50 px-3 py-1 font-semibold text-emerald-700">{jobForm.salary || 'Salary not specified'}</span>
-                <span className="rounded-full bg-emerald-50 px-3 py-1 font-semibold text-emerald-700">{jobForm.vacancies || 1} opening(s)</span>
+                <span className="rounded-full bg-blue-50 px-3 py-1 font-semibold text-blue-700">{jobForm.experience || 'Experience'}</span>
+                <span className="rounded-full bg-blue-50 px-3 py-1 font-semibold text-blue-700">{jobForm.salary || 'Salary not specified'}</span>
+                <span className="rounded-full bg-blue-50 px-3 py-1 font-semibold text-blue-700">{jobForm.vacancies || 1} opening(s)</span>
                 {jobForm.closingDate && <span className="rounded-full bg-slate-100 px-3 py-1 font-semibold text-slate-600">Apply by {jobForm.closingDate}</span>}
               </div>
               <div>
@@ -2510,10 +2510,10 @@ export default function RecruitmentPage() {
               </div>
               <div>
                 <h4 className="font-bold text-slate-900">Interview Process</h4>
-                <div className="mt-2 flex flex-wrap gap-2">{parseInterviewPlan(jobForm.interviewPlan).map((round, index) => <span key={`${round.name}-${index}`} className="rounded-lg border border-emerald-100 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-800">{index + 1}. {round.name || 'Unnamed round'}</span>)}</div>
+                <div className="mt-2 flex flex-wrap gap-2">{parseInterviewPlan(jobForm.interviewPlan).map((round, index) => <span key={`${round.name}-${index}`} className="rounded-lg border border-blue-100 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-800">{index + 1}. {round.name || 'Unnamed round'}</span>)}</div>
               </div>
               <div className="rounded-xl bg-slate-50 p-4 text-center">
-                <button type="button" disabled className="w-full rounded-lg bg-emerald-600 py-2.5 text-sm font-bold text-white opacity-60">Apply Now</button>
+                <button type="button" disabled className="w-full rounded-lg bg-blue-600 py-2.5 text-sm font-bold text-white opacity-60">Apply Now</button>
                 <p className="mt-2 text-[11px] text-slate-500">This is exactly how candidates will see the job. Apply opens after the posting is published.</p>
               </div>
             </div>
@@ -2616,7 +2616,7 @@ export default function RecruitmentPage() {
                 onClick={() => setActiveTab(tab.key)}
                 className={`flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 ${
                   activeTab === tab.key
-                    ? 'bg-teal-600 text-white shadow-sm shadow-teal-500/25'
+                    ? 'bg-blue-600 text-white shadow-sm shadow-teal-500/25'
                     : 'text-thb-text-secondary hover:bg-slate-100 hover:text-thb-text-primary'
                 }`}
               >
@@ -2636,14 +2636,14 @@ export default function RecruitmentPage() {
         {/* ─── Create Jobs Console (2026-12 mock 6) ───
             Ready Reqs → Create Job → edit the Draft → Post locks + Portal Job Board */}
         {/* Console header */}
-        <div className="flex flex-col gap-2 rounded-xl border border-emerald-100 bg-white px-3 py-2.5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-2 rounded-xl border border-blue-100 bg-white px-3 py-2.5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-600 font-bold text-white">3B</span>
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-600 font-bold text-white">3B</span>
             <div>
               <h2 className="text-xl font-bold leading-tight text-slate-900">Post Jobs</h2>
               <p className="text-xs text-slate-500">
-                <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 font-bold text-emerald-700">{displayJobs.length}</span> jobs ·
-                <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 font-bold text-emerald-700"> {approvedRequisitions.length}</span> ready
+                <span className="rounded-full bg-blue-50 px-1.5 py-0.5 font-bold text-blue-700">{displayJobs.length}</span> jobs ·
+                <span className="rounded-full bg-blue-50 px-1.5 py-0.5 font-bold text-blue-700"> {approvedRequisitions.length}</span> ready
               </p>
             </div>
           </div>
@@ -2655,11 +2655,11 @@ export default function RecruitmentPage() {
                 onChange={e => setJobSearch(e.target.value)}
                 placeholder="Search jobs by title or position…"
                 aria-label="Search jobs"
-                className="w-full rounded-lg border border-emerald-100 bg-emerald-50/50 py-2 pl-8 pr-3 text-sm text-thb-text-primary outline-none transition placeholder:text-slate-400 focus:border-emerald-400 focus:bg-white focus:ring-2 focus:ring-emerald-500/15"
+                className="w-full rounded-lg border border-blue-100 bg-blue-50/50 py-2 pl-8 pr-3 text-sm text-thb-text-primary outline-none transition placeholder:text-slate-400 focus:border-blue-400 focus:bg-white focus:ring-2 focus:ring-blue-500/15"
               />
             </div>
             {isAdmin && (
-              <button type="button" onClick={handleOpenAddJobForm} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700">
+              <button type="button" onClick={handleOpenAddJobForm} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700">
                 <FiPlus className="h-4 w-4" />Create Job
               </button>
             )}
@@ -2667,7 +2667,7 @@ export default function RecruitmentPage() {
         </div>
 
         {/* Console tabs */}
-        <div className="flex items-end gap-1 overflow-x-auto rounded-xl border border-emerald-100 bg-white px-2 pt-1.5 shadow-sm" role="tablist" aria-label="Post Jobs sections">
+        <div className="flex items-end gap-1 overflow-x-auto rounded-xl border border-blue-100 bg-white px-2 pt-1.5 shadow-sm" role="tablist" aria-label="Post Jobs sections">
           {([
             ['ready', `Ready Reqs (${approvedRequisitions.length})`],
             ['jobs', `Jobs (${displayJobs.length})`],
@@ -2685,7 +2685,7 @@ export default function RecruitmentPage() {
                 disabled={disabled}
                 onClick={() => setJobsConsoleTab(key)}
                 className={`whitespace-nowrap rounded-t-lg px-3.5 py-2 text-sm font-bold transition ${jobsConsoleTab === key
-                  ? 'bg-emerald-50 text-emerald-700 shadow-[inset_0_-2px_0_0_#059669]'
+                  ? 'bg-blue-50 text-blue-700 shadow-[inset_0_-2px_0_0_#2563eb]'
                   : disabled
                     ? 'cursor-not-allowed text-slate-300'
                     : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'}`}
@@ -2705,13 +2705,13 @@ export default function RecruitmentPage() {
 
             {/* ═══ READY REQS TAB ═══ */}
             {jobsConsoleTab === 'ready' && (
-              <section aria-label="Approved requisitions ready for job creation" className="overflow-hidden rounded-xl border border-emerald-100 bg-white shadow-sm">
-                <div className="border-b border-slate-100 bg-emerald-50/40 px-3 py-2 text-xs font-semibold text-emerald-800">
+              <section aria-label="Approved requisitions ready for job creation" className="overflow-hidden rounded-xl border border-blue-100 bg-white shadow-sm">
+                <div className="border-b border-slate-100 bg-blue-50/40 px-3 py-2 text-xs font-semibold text-blue-800">
                   Approved requisitions land here automatically. Create the job, edit it while Draft, then Post — posting locks it and puts it live on the Portal Job Board.
                 </div>
                 <div className="overflow-x-auto">
                   <div className="min-w-[900px]">
-                    <div className="grid grid-cols-[96px_minmax(0,1fr)_150px_80px_110px_110px_130px] items-center gap-2 border-b border-slate-100 bg-emerald-50/60 px-3 py-2 text-[11px] font-bold uppercase tracking-wide text-emerald-800">
+                    <div className="grid grid-cols-[96px_minmax(0,1fr)_150px_80px_110px_110px_130px] items-center gap-2 border-b border-slate-100 bg-blue-50/60 px-3 py-2 text-[11px] font-bold uppercase tracking-wide text-blue-800">
                       <span>REQ ID</span><span>Position</span><span>Requested by</span><span className="text-center">Openings</span><span className="text-center">Budget</span><span className="text-center">Closes</span><span className="text-center">Action</span>
                     </div>
                     <div className="divide-y divide-slate-50">
@@ -2728,8 +2728,8 @@ export default function RecruitmentPage() {
                       }).map((req) => {
                         const role = req.positionTitle || req.designation?.title || 'Untitled position';
                         return (
-                          <div key={req.id} className="grid min-h-[54px] grid-cols-[96px_minmax(0,1fr)_150px_80px_110px_110px_130px] items-center gap-2 px-3 py-2 transition hover:bg-emerald-50/40">
-                            <span className="break-all text-xs font-bold text-emerald-700">{req.requisitionId}</span>
+                          <div key={req.id} className="grid min-h-[54px] grid-cols-[96px_minmax(0,1fr)_150px_80px_110px_110px_130px] items-center gap-2 px-3 py-2 transition hover:bg-blue-50/40">
+                            <span className="break-all text-xs font-bold text-blue-700">{req.requisitionId}</span>
                             <span className="min-w-0">
                               <span className="block truncate text-sm font-bold text-slate-900">{role}</span>
                               <span className="block truncate text-xs text-slate-500">{req.department?.name || 'Department'}</span>
@@ -2743,7 +2743,7 @@ export default function RecruitmentPage() {
                                 type="button"
                                 onClick={() => handleCreateDraftJob(req)}
                                 disabled={creatingDraftJobId === req.id}
-                                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-50"
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-50"
                               >
                                 <FiBriefcase className="h-3.5 w-3.5" />
                                 {creatingDraftJobId === req.id ? 'Creating…' : 'Create Job'}
@@ -2760,11 +2760,11 @@ export default function RecruitmentPage() {
 
             {/* ═══ JOBS TAB — the board ═══ */}
             {jobsConsoleTab === 'jobs' && (
-              <section aria-label="Jobs board" className="overflow-hidden rounded-xl border border-emerald-100 bg-white shadow-sm">
+              <section aria-label="Jobs board" className="overflow-hidden rounded-xl border border-blue-100 bg-white shadow-sm">
                 {/* Filter pills: All / Draft editable / Posted locked */}
                 <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-100 px-3 py-2">
                   {([['all', `All jobs (${displayJobs.length})`], ['draft', `Draft — editable (${draftJobs.length})`], ['posted', `Posted — locked (${postedJobs.length})`]] as Array<[typeof jobsBoardFilter, string]>).map(([key, label]) => (
-                    <button key={key} type="button" onClick={() => setJobsBoardFilter(key)} className={`rounded-full px-2.5 py-1 text-xs font-semibold transition ${jobsBoardFilter === key ? 'bg-emerald-600 text-white shadow-sm' : 'border border-thb-border bg-white text-slate-700 hover:border-emerald-400 hover:text-emerald-700'}`}>{label}</button>
+                    <button key={key} type="button" onClick={() => setJobsBoardFilter(key)} className={`rounded-full px-2.5 py-1 text-xs font-semibold transition ${jobsBoardFilter === key ? 'bg-blue-600 text-white shadow-sm' : 'border border-thb-border bg-white text-slate-700 hover:border-blue-400 hover:text-blue-700'}`}>{label}</button>
                   ))}
                 </div>
                 {/* Delete confirmation strip (set by the board's delete icon) */}
@@ -2783,7 +2783,7 @@ export default function RecruitmentPage() {
                 })()}
                 <div className="overflow-x-auto">
                   <div className="min-w-[980px]">
-                    <div className="grid grid-cols-[96px_minmax(0,1fr)_150px_56px_90px_minmax(0,1fr)_110px_120px] items-center gap-2 border-b border-slate-100 bg-emerald-50/60 px-3 py-2 text-[11px] font-bold uppercase tracking-wide text-emerald-800">
+                    <div className="grid grid-cols-[96px_minmax(0,1fr)_150px_56px_90px_minmax(0,1fr)_110px_120px] items-center gap-2 border-b border-slate-100 bg-blue-50/60 px-3 py-2 text-[11px] font-bold uppercase tracking-wide text-blue-800">
                       <span>JOB ID</span><span>Position</span><span>Department</span><span className="text-center">Open.</span><span className="text-center">Type</span><span>Location</span><span className="text-center">Status</span><span className="text-center">Action</span>
                     </div>
                     <div className="divide-y divide-slate-50">
@@ -2805,9 +2805,9 @@ export default function RecruitmentPage() {
                             role="button" tabIndex={0}
                             onClick={() => handleOpenJobInfo(job)}
                             onKeyDown={(e) => { if (e.key === 'Enter') handleOpenJobInfo(job); }}
-                            className={`grid min-h-[54px] w-full cursor-pointer grid-cols-[96px_minmax(0,1fr)_150px_56px_90px_minmax(0,1fr)_110px_120px] items-center gap-2 px-3 py-2 text-left transition ${selectedJobId === job.id ? 'bg-emerald-50' : 'hover:bg-emerald-50/40'}`}
+                            className={`grid min-h-[54px] w-full cursor-pointer grid-cols-[96px_minmax(0,1fr)_150px_56px_90px_minmax(0,1fr)_110px_120px] items-center gap-2 px-3 py-2 text-left transition ${selectedJobId === job.id ? 'bg-blue-50' : 'hover:bg-blue-50/40'}`}
                           >
-                            <span className="break-all text-xs font-bold text-emerald-700">{jobDisplayId(job)}</span>
+                            <span className="break-all text-xs font-bold text-blue-700">{jobDisplayId(job)}</span>
                             <span className="min-w-0">
                               <span className="block truncate text-sm font-bold text-slate-900">{job.title}</span>
                             </span>
@@ -2822,7 +2822,7 @@ export default function RecruitmentPage() {
                             <span className="flex items-center justify-center gap-1" onClick={(e) => e.stopPropagation()}>
                               {isDraft ? (
                                 <>
-                                  <button type="button" onClick={() => handleOpenJobInfo(job)} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-emerald-700">Edit</button>
+                                  <button type="button" onClick={() => handleOpenJobInfo(job)} className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-blue-700">Edit</button>
                                   {isAdmin && <button type="button" onClick={() => setDeleteConfirmId(job.id)} aria-label={`Delete ${job.title}`} className="rounded-lg border border-red-200 p-1.5 text-red-500 hover:bg-red-50"><FiTrash2 className="h-3.5 w-3.5" /></button>}
                                 </>
                               ) : (
@@ -2835,34 +2835,34 @@ export default function RecruitmentPage() {
                     </div>
                   </div>
                 </div>
-                <div className="border-t border-slate-100 bg-emerald-50/40 px-3 py-2 text-[11px] font-semibold text-emerald-800">Click any row to open its Job Info — Draft opens editable, Posted opens locked.</div>
+                <div className="border-t border-slate-100 bg-blue-50/40 px-3 py-2 text-[11px] font-semibold text-blue-800">Click any row to open its Job Info — Draft opens editable, Posted opens locked.</div>
               </section>
             )}
 
             {/* ═══ JOB INFO TAB — editable draft / locked posted ═══ */}
             {jobsConsoleTab === 'jobinfo' && (!selectedConsoleJob ? (
-              <section aria-label="No job selected" className="rounded-xl border border-emerald-100 bg-white px-4 py-16 text-center shadow-sm">
+              <section aria-label="No job selected" className="rounded-xl border border-blue-100 bg-white px-4 py-16 text-center shadow-sm">
                 <FiBriefcase className="mx-auto h-8 w-8 text-slate-300" />
                 <p className="mt-2 text-sm font-bold text-slate-700">No job selected</p>
                 <p className="mt-1 text-xs text-slate-400">Open a job from the Jobs tab — Drafts open editable, Posted jobs open locked.</p>
-                <button type="button" onClick={() => setJobsConsoleTab('jobs')} className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700">Back to the Jobs board</button>
+                <button type="button" onClick={() => setJobsConsoleTab('jobs')} className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-blue-700">Back to the Jobs board</button>
               </section>
             ) : (() => {
               const job = selectedConsoleJob;
               const isDraft = job.status === 'on_hold';
               const inputCls = isDraft
-                ? 'w-full rounded-lg border border-thb-border bg-white px-3 py-2 text-sm text-thb-text-primary outline-none transition focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/15'
+                ? 'w-full rounded-lg border border-thb-border bg-white px-3 py-2 text-sm text-thb-text-primary outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-500/15'
                 : 'w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-500 cursor-not-allowed';
               return (
-                <section aria-label="Job info" className="overflow-hidden rounded-xl border border-emerald-100 bg-white shadow-sm">
+                <section aria-label="Job info" className="overflow-hidden rounded-xl border border-blue-100 bg-white shadow-sm">
                   {/* Header band */}
-                  <div className="flex flex-col gap-2 bg-emerald-600 px-4 py-3 text-white sm:flex-row sm:items-start sm:justify-between">
+                  <div className="flex flex-col gap-2 bg-blue-600 px-4 py-3 text-white sm:flex-row sm:items-start sm:justify-between">
                     <div className="flex min-w-0 items-start gap-2.5">
                       <span className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/15 font-bold">3B</span>
                       <div className="min-w-0">
-                        <p className="text-xs font-bold uppercase tracking-wide text-emerald-100">{jobDisplayId(job)}</p>
+                        <p className="text-xs font-bold uppercase tracking-wide text-blue-100">{jobDisplayId(job)}</p>
                         <h3 className="break-words text-xl font-bold leading-tight">{isDraft ? (jobInfo.title || job.title) : job.title}</h3>
-                        <p className="mt-1 flex flex-wrap gap-x-2 text-xs text-emerald-50">
+                        <p className="mt-1 flex flex-wrap gap-x-2 text-xs text-blue-50">
                           <span>{job.department?.name || 'Department'}</span>
                           <span>·</span>
                           <span className="capitalize">{isDraft ? jobInfo.type : job.type}</span>
@@ -2871,7 +2871,7 @@ export default function RecruitmentPage() {
                       </div>
                     </div>
                     <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                      <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold ${isDraft ? 'bg-amber-400 text-amber-900' : 'bg-white text-emerald-700'}`}>{isDraft ? 'Draft — editable' : 'Posted — locked'}</span>
+                      <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold ${isDraft ? 'bg-amber-400 text-amber-900' : 'bg-white text-blue-700'}`}>{isDraft ? 'Draft — editable' : 'Posted — locked'}</span>
                       <span className="inline-flex items-center rounded-full bg-white/15 px-2.5 py-1 text-xs font-semibold">{isDraft ? 'Not on portal yet' : 'Live on Portal Job Board'}</span>
                     </div>
                   </div>
@@ -2887,7 +2887,7 @@ export default function RecruitmentPage() {
 
                     {/* Editable / locked fields */}
                     <div>
-                      <p className="text-xs font-bold uppercase tracking-wide text-emerald-700">{isDraft ? 'JOB DETAILS — EDITABLE WHILE DRAFT' : 'JOB DETAILS — LOCKED (POSTED)'}</p>
+                      <p className="text-xs font-bold uppercase tracking-wide text-blue-700">{isDraft ? 'JOB DETAILS — EDITABLE WHILE DRAFT' : 'JOB DETAILS — LOCKED (POSTED)'}</p>
                       <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                         <label className="block">
                           <span className="text-xs font-semibold text-slate-600">Job title</span>
@@ -2925,11 +2925,11 @@ export default function RecruitmentPage() {
                         <div>
                           <span className="text-xs font-semibold text-slate-600">Skills</span>
                           {isDraft ? (
-                            <div className="flex min-h-[38px] w-full flex-wrap items-center gap-1 rounded-lg border border-thb-border bg-white px-1.5 py-1 transition focus-within:border-emerald-400 focus-within:ring-2 focus-within:ring-emerald-500/15">
+                            <div className="flex min-h-[38px] w-full flex-wrap items-center gap-1 rounded-lg border border-thb-border bg-white px-1.5 py-1 transition focus-within:border-blue-400 focus-within:ring-2 focus-within:ring-blue-500/15">
                               {jobInfoSkills.map((chip) => (
-                                <span key={chip} className="inline-flex items-center gap-1 rounded-md bg-emerald-100 px-1.5 py-0.5 text-xs font-semibold text-emerald-800">
+                                <span key={chip} className="inline-flex items-center gap-1 rounded-md bg-blue-100 px-1.5 py-0.5 text-xs font-semibold text-blue-800">
                                   {chip}
-                                  <button type="button" onClick={() => setJobInfoSkills(s => s.filter(c => c !== chip))} className="text-emerald-600 hover:text-red-500" aria-label={`Remove skill ${chip}`}><FiX className="h-3 w-3" /></button>
+                                  <button type="button" onClick={() => setJobInfoSkills(s => s.filter(c => c !== chip))} className="text-blue-600 hover:text-red-500" aria-label={`Remove skill ${chip}`}><FiX className="h-3 w-3" /></button>
                                 </span>
                               ))}
                               <input
@@ -2964,10 +2964,10 @@ export default function RecruitmentPage() {
                     {/* Actions */}
                     {isDraft ? (
                       <div className="flex flex-wrap items-center gap-2">
-                        <button type="button" onClick={() => handleSaveJobInfo('draft')} disabled={savingJobInfo} className="inline-flex items-center gap-2 rounded-lg border-2 border-emerald-600 bg-white px-4 py-2 text-sm font-bold text-emerald-700 transition hover:bg-emerald-50 disabled:opacity-50">
+                        <button type="button" onClick={() => handleSaveJobInfo('draft')} disabled={savingJobInfo} className="inline-flex items-center gap-2 rounded-lg border-2 border-blue-600 bg-white px-4 py-2 text-sm font-bold text-blue-700 transition hover:bg-blue-50 disabled:opacity-50">
                           {savingJobInfo ? 'Saving…' : 'Save Draft'}
                         </button>
-                        <button type="button" onClick={() => handleSaveJobInfo('post')} disabled={savingJobInfo} className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-50">
+                        <button type="button" onClick={() => handleSaveJobInfo('post')} disabled={savingJobInfo} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-50">
                           <FiUpload className="h-4 w-4" />{savingJobInfo ? 'Posting…' : 'Post to Portal'}
                         </button>
                         <span className="text-xs text-slate-500">Posting publishes it on the Portal Job Board and locks every field.</span>
@@ -2976,23 +2976,23 @@ export default function RecruitmentPage() {
                       <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
                         <FiEye className="h-4 w-4 text-slate-400" />
                         <p className="text-xs font-semibold text-slate-600">This job is posted and locked — every field is read-only. Only History keeps recording.</p>
-                        <Link href={`/recruitment/${job.id}`} className="ml-auto text-xs font-bold text-emerald-700 hover:underline">Open full detail →</Link>
+                        <Link href={`/recruitment/${job.id}`} className="ml-auto text-xs font-bold text-blue-700 hover:underline">Open full detail →</Link>
                       </div>
                     )}
 
                     {/* Portal preview */}
-                    <div className="rounded-xl border-2 border-dashed border-emerald-200 bg-emerald-50/40 p-3">
-                      <p className="text-[11px] font-bold uppercase tracking-wide text-emerald-700">Portal preview — candidate view {isDraft ? 'once posted' : '(live)'}</p>
+                    <div className="rounded-xl border-2 border-dashed border-blue-200 bg-blue-50/40 p-3">
+                      <p className="text-[11px] font-bold uppercase tracking-wide text-blue-700">Portal preview — candidate view {isDraft ? 'once posted' : '(live)'}</p>
                       <div className="mt-2 rounded-lg bg-white p-3.5 shadow-sm">
                         <p className="text-sm font-bold text-slate-900">{isDraft ? (jobInfo.title || job.title) : job.title}</p>
                         <p className="mt-0.5 text-xs text-slate-500">{job.department?.name || 'Department'} · <span className="capitalize">{isDraft ? jobInfo.type : job.type}</span>{(isDraft ? jobInfo.location : job.location) ? ` · ${isDraft ? jobInfo.location : job.location}` : ''}</p>
                         <p className="mt-1.5 line-clamp-2 text-xs leading-5 text-slate-600">{String((isDraft ? jobInfo.description : job.description) || '').slice(0, 180)}{String((isDraft ? jobInfo.description : job.description) || '').length > 180 ? '…' : ''}</p>
                         <div className="mt-2 flex items-center justify-between">
                           <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">portal.3boxes.com/jobs</span>
-                          <span className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white">Apply now</span>
+                          <span className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white">Apply now</span>
                         </div>
                       </div>
-                      <p className="mt-1.5 text-[11px] text-emerald-800">The job appears on the Portal Job Board the moment it is posted. Before posting, it stays inside this console only.</p>
+                      <p className="mt-1.5 text-[11px] text-blue-800">The job appears on the Portal Job Board the moment it is posted. Before posting, it stays inside this console only.</p>
                     </div>
                   </div>
                 </section>
@@ -3001,10 +3001,10 @@ export default function RecruitmentPage() {
 
             {/* ═══ HISTORY TAB — job audit trail ═══ */}
             {jobsConsoleTab === 'history' && (
-              <section aria-label="Job history" className="rounded-xl border border-emerald-100 bg-white shadow-sm">
+              <section aria-label="Job history" className="rounded-xl border border-blue-100 bg-white shadow-sm">
                 <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2.5">
                   <h3 className="text-sm font-bold text-slate-900">History — all jobs</h3>
-                  {jobAuditFeed.length > 0 && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">{jobAuditFeed.length} EVENTS</span>}
+                  {jobAuditFeed.length > 0 && <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700">{jobAuditFeed.length} EVENTS</span>}
                 </div>
                 <div className="max-h-[520px] space-y-1.5 overflow-y-auto p-2.5">
                   {!canSeeJobAudit ? (
@@ -3015,7 +3015,7 @@ export default function RecruitmentPage() {
                     <p className="px-2 py-8 text-center text-xs text-slate-400">No recorded job events yet.</p>
                   ) : jobAuditFeed.map((it) => (
                     <div key={it.id} className="flex items-start gap-2 rounded-lg border border-slate-100 bg-white p-2.5">
-                      <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-emerald-500" aria-hidden />
+                      <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-blue-500" aria-hidden />
                       <div className="min-w-0 flex-1">
                         <p className="text-xs font-bold text-slate-800">{it.title}</p>
                         <p className="mt-0.5 text-[11px] text-slate-400">{it.actor || 'System'} · {it.at}</p>
@@ -3023,7 +3023,7 @@ export default function RecruitmentPage() {
                     </div>
                   ))}
                 </div>
-                <div className="border-t border-slate-100 bg-emerald-50/40 px-3 py-2 text-[11px] font-semibold text-emerald-800">Recorded automatically — job created, job edited, job posted — each with actor and timestamp. Posted jobs are locked, so History is the only thing that still changes.</div>
+                <div className="border-t border-slate-100 bg-blue-50/40 px-3 py-2 text-[11px] font-semibold text-blue-800">Recorded automatically — job created, job edited, job posted — each with actor and timestamp. Posted jobs are locked, so History is the only thing that still changes.</div>
               </section>
             )}
           </div>
@@ -3193,7 +3193,7 @@ export default function RecruitmentPage() {
                                     <p className="text-sm font-medium text-thb-text-primary truncate">{app.candidateName}</p>
                                     {maskedFields.length > 0 && (
                                       <span
-                                        className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[9px] font-semibold ring-1 ring-emerald-200 flex-shrink-0"
+                                        className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[9px] font-semibold ring-1 ring-blue-200 flex-shrink-0"
                                         title={piiTooltip}
                                       >
                                         <FiShield className="w-2 h-2" />
@@ -3213,7 +3213,7 @@ export default function RecruitmentPage() {
                                   <button
                                     onClick={() => handleRunSentiment(app.id)}
                                     disabled={runningSentimentAppId === app.id}
-                                    className="p-1 rounded text-thb-text-muted hover:text-teal-600 hover:bg-teal-50 transition-colors disabled:opacity-50"
+                                    className="p-1 rounded text-thb-text-muted hover:text-teal-600 hover:bg-blue-50 transition-colors disabled:opacity-50"
                                     title="Run sentiment analysis"
                                   >
                                     {runningSentimentAppId === app.id ? <FiRefreshCw className="w-3 h-3 animate-spin" /> : <FiActivity className="w-3 h-3" />}
@@ -3241,7 +3241,7 @@ export default function RecruitmentPage() {
                             <td className="px-5 py-3">
                               {isEditing ? (
                                 <div className="flex items-center justify-end gap-1">
-                                  <button onClick={() => handleSaveAppStatus(app.id)} className="px-2.5 py-1 bg-teal-600 text-white text-xs font-medium rounded hover:bg-teal-700 transition-colors">
+                                  <button onClick={() => handleSaveAppStatus(app.id)} className="px-2.5 py-1 bg-blue-600 text-white text-xs font-medium rounded hover:bg-blue-700 transition-colors">
                                     Save
                                   </button>
                                   <button onClick={handleCancelAppEdit} className="px-2.5 py-1 border border-thb-border text-xs font-medium rounded hover:bg-slate-50 transition-colors">
@@ -3260,7 +3260,7 @@ export default function RecruitmentPage() {
                                       // Prime the department dropdown — fires once per page mount
                                       // (idempotent via the modalDepartmentsLoaded guard inside).
                                       fetchModalDepartments();
-                                    }} className="p-2 rounded-lg text-thb-text-muted hover:text-teal-600 hover:bg-teal-50 transition-colors" title="Schedule Interview">
+                                    }} className="p-2 rounded-lg text-thb-text-muted hover:text-teal-600 hover:bg-blue-50 transition-colors" title="Schedule Interview">
                                       <FiCalendar className="w-4 h-4" />
                                     </button>
                                   )}
@@ -3312,7 +3312,7 @@ export default function RecruitmentPage() {
                                         position: jobPostings.find(j => j.id === app.jobPostingId)?.title || '',
                                       });
                                       window.location.href = `/offers?${params.toString()}`;
-                                    }} className="p-2 rounded-lg text-thb-text-muted hover:text-emerald-600 hover:bg-emerald-50 transition-colors" title="Extend Offer">
+                                    }} className="p-2 rounded-lg text-thb-text-muted hover:text-blue-600 hover:bg-blue-50 transition-colors" title="Extend Offer">
                                       <FiFileText className="w-4 h-4" />
                                     </button>
                                   )}
@@ -3418,7 +3418,7 @@ export default function RecruitmentPage() {
                       <div className="flex items-center gap-1">
                         <button
                           onClick={() => { if (!isDemo) handleToggleAppExpand(app.id); }}
-                          className="p-1.5 rounded-lg text-thb-text-muted hover:text-teal-600 hover:bg-teal-50 transition-colors"
+                          className="p-1.5 rounded-lg text-thb-text-muted hover:text-teal-600 hover:bg-blue-50 transition-colors"
                           title="View"
                         >
                           <FiEye className="w-3.5 h-3.5" />
@@ -3427,7 +3427,7 @@ export default function RecruitmentPage() {
                           <>
                             <button
                               onClick={() => { handleSaveAppStatus(app.id, 'shortlisted'); }}
-                              className="p-1.5 rounded-lg text-thb-text-muted hover:text-emerald-600 hover:bg-emerald-50 transition-colors"
+                              className="p-1.5 rounded-lg text-thb-text-muted hover:text-blue-600 hover:bg-blue-50 transition-colors"
                               title="Shortlist"
                             >
                               <FiUserCheck className="w-3.5 h-3.5" />
@@ -3579,7 +3579,7 @@ export default function RecruitmentPage() {
               <button
                 onClick={runCandidateSearch}
                 disabled={searching}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:bg-slate-300 text-white text-sm font-medium transition-colors"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 text-white text-sm font-medium transition-colors"
               >
                 {searching ? (
                   <><div className="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" /> Searching…</>
@@ -3688,7 +3688,7 @@ export default function RecruitmentPage() {
                               </span>
                               {matchScore !== null && (
                                 <span className={`text-[10px] px-2 py-0.5 rounded font-medium ${
-                                  matchScore >= 75 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
+                                  matchScore >= 75 ? 'bg-blue-50 text-blue-700 border border-blue-200' :
                                   matchScore >= 50 ? 'bg-amber-50 text-amber-700 border border-amber-200' :
                                   'bg-rose-50 text-rose-700 border border-rose-200'
                                 }`}>
@@ -3825,7 +3825,7 @@ export default function RecruitmentPage() {
                       // can still add them and pick a date afterwards.
                       const isBlocked = m.availability === 'Busy' || m.availability === 'On Leave';
                       const availBadge: Record<string, string> = {
-                        Available: 'bg-emerald-50 text-emerald-700',
+                        Available: 'bg-blue-50 text-blue-700',
                         Busy: 'bg-red-50 text-red-700',
                         'On Leave': 'bg-amber-50 text-amber-700',
                         Tentative: 'bg-blue-50 text-blue-700',
@@ -3871,7 +3871,7 @@ export default function RecruitmentPage() {
               <button onClick={() => setScheduleAppId(null)} className="px-4 py-2.5 rounded-lg border border-thb-border text-sm font-medium text-thb-text-secondary hover:bg-slate-50">
                 Cancel
               </button>
-              <button onClick={handleScheduleInterview} disabled={schedulingInterview} className="px-6 py-2.5 rounded-lg bg-teal-600 text-white text-sm font-medium hover:bg-teal-700 disabled:opacity-50">
+              <button onClick={handleScheduleInterview} disabled={schedulingInterview} className="px-6 py-2.5 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 disabled:opacity-50">
                 {schedulingInterview ? 'Scheduling...' : 'Schedule Interview'}
               </button>
             </div>
@@ -3913,12 +3913,12 @@ function ParsedResumePanel({
           {parse && (
             <div className="flex items-center gap-2 ml-2">
               <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600 uppercase">{parse.language || '—'}</span>
-              <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${parse.confidence >= 0.8 ? 'bg-emerald-100 text-emerald-700' : parse.confidence >= 0.5 ? 'bg-amber-100 text-amber-700' : 'bg-red-100 text-red-700'}`}>
+              <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${parse.confidence >= 0.8 ? 'bg-blue-100 text-blue-700' : parse.confidence >= 0.5 ? 'bg-amber-100 text-amber-700' : 'bg-red-100 text-red-700'}`}>
                 {Math.round(parse.confidence * 100)}% conf
               </span>
               <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-50 text-sky-700 uppercase">{parse.sourceFormat}</span>
               {parse.matchScore != null && (
-                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${parse.matchScore >= 75 ? 'bg-emerald-100 text-emerald-700 border border-emerald-300' : parse.matchScore >= 50 ? 'bg-amber-100 text-amber-700 border border-amber-300' : 'bg-rose-100 text-rose-700 border border-rose-300'}`} title={`Matched: ${(parse.matchedSkills || []).join(', ') || 'none'}\nMissing: ${(parse.unmatchedSkills || []).join(', ') || 'none'}`}>
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${parse.matchScore >= 75 ? 'bg-blue-100 text-blue-700 border border-blue-300' : parse.matchScore >= 50 ? 'bg-amber-100 text-amber-700 border border-amber-300' : 'bg-rose-100 text-rose-700 border border-rose-300'}`} title={`Matched: ${(parse.matchedSkills || []).join(', ') || 'none'}\nMissing: ${(parse.unmatchedSkills || []).join(', ') || 'none'}`}>
                   ★ Match: {Math.round(parse.matchScore)}%
                 </span>
               )}
@@ -3939,7 +3939,7 @@ function ParsedResumePanel({
           />
           <label
             htmlFor={`resume-upload-${appId}`}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-teal-600 text-white text-xs font-medium rounded-lg hover:bg-teal-700 cursor-pointer transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-xs font-medium rounded-lg hover:bg-blue-700 cursor-pointer transition-colors"
           >
             <FiUpload className="w-3.5 h-3.5" />
             Upload &amp; Parse
@@ -4017,7 +4017,7 @@ function ParsedResumePanel({
                       key={`${s}-${i}`}
                       className={`px-2 py-0.5 rounded-full text-xs font-medium border ${
                         isMatched
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          ? 'bg-blue-50 text-blue-700 border-blue-200'
                           : isUnmatched
                           ? 'bg-rose-50 text-rose-600 border-rose-200'
                           : 'bg-sky-50 text-sky-700 border-sky-100'
@@ -4031,7 +4031,7 @@ function ParsedResumePanel({
               </div>
               {parse?.matchScore != null && (parse.matchedSkills || []).length + (parse.unmatchedSkills || []).length > 0 && (
                 <p className="text-[11px] text-thb-text-muted mt-2">
-                  <span className="text-emerald-600 font-medium">{(parse.matchedSkills || []).length} matched</span>
+                  <span className="text-blue-600 font-medium">{(parse.matchedSkills || []).length} matched</span>
                   {' · '}
                   <span className="text-rose-600 font-medium">{(parse.unmatchedSkills || []).length} not in job reqs</span>
                   {' · '}
