@@ -1,348 +1,251 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import {
-  FiSettings, FiMail, FiFileText, FiGift, FiCheckCircle, FiCircle,
-  FiSave, FiRefreshCw, FiUsers, FiSend, FiShield, FiMonitor,
-} from 'react-icons/fi';
+/**
+ * PREBOARDING SETTINGS (Tab 7) — indigo theme.
+ *
+ * Makes the module's code conditions CONFIGURABLE where the code honours it:
+ *   • Document checklist     — the documents requested in every invitation
+ *                              (add / remove / Required-Optional).
+ *   • BGV timing             — 'parallel' (default): employee can be created
+ *                              while BGV is in process (view-only access until
+ *                              cleared). 'strict': creation blocked until BGV
+ *                              passes. Enforced server-side in
+ *                              /api/onboarding/convert-to-employee.
+ * Fixed rules (shown read-only — they are the module's guarantees):
+ *   • Employee ID is auto and continues from the last Marq number.
+ *   • Full Access = hired + BGV passed; otherwise view-only Leave & Attendance.
+ *   • Invitation requires joining date, department and CTC.
+ *   • Document rejection always needs remarks (candidate re-uploads).
+ */
+import { useCallback, useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
-import { useAuthStore } from '@/store/authStore';
+import { FiPlus, FiTrash2, FiSave, FiInfo, FiShield, FiHash, FiMail, FiAlertTriangle } from 'react-icons/fi';
+import { PbShell, getAuthHeaders } from '@/components/preboarding/pb-ui';
 
-function getAuthHeaders() {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
-  return { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
-}
-
-interface CommItem {
-  label: string;
-  description: string;
-  enabled: boolean;
-}
-
-interface DocItem {
-  label: string;
-  requirement: string;
-}
-
-interface Settings {
-  communicationItems: CommItem[];
-  documentChecklist: DocItem[];
-  autoAssignBuddy: boolean;
-  sendWelcomeEmail: boolean;
-  autoCreateAccounts: boolean;
-  bgvOnAccept: boolean;
-}
-
-const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
-  'Offer Letter Email': FiMail,
-  'Document Collection Portal': FiFileText,
-  'Welcome Kit': FiGift,
-};
+interface ChecklistItem { label: string; requirement: string }
 
 export default function PreboardingSettingsPage() {
-  const { user } = useAuthStore();
-  const isAdmin = user?.role === 'admin' || user?.role === 'super_admin' || (user?.role === 'tenant_admin' || user?.role === 'ceo');
-
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [settings, setSettings] = useState<Settings | null>(null);
+  const [checklist, setChecklist] = useState<ChecklistItem[]>([]);
+  const [bgvTiming, setBgvTiming] = useState<'parallel' | 'strict'>('parallel');
+  const [joiningDateRequired, setJoiningDateRequired] = useState(true);
+  const [ctcRequired, setCtcRequired] = useState(true);
+  const [fullAccessRequiresBgv, setFullAccessRequiresBgv] = useState(true);
+  const [newLabel, setNewLabel] = useState('');
 
-  const fetchSettings = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     try {
-      const r = await fetch('/api/preboarding-settings', { headers: getAuthHeaders() });
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.error || 'Failed to load settings');
-      setSettings(d.settings);
+      const res = await fetch('/api/preboarding-settings', { headers: getAuthHeaders() });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to load settings');
+      setChecklist((json.settings?.documentChecklist || []) as ChecklistItem[]);
+      setBgvTiming(json.settings?.bgvTiming === 'strict' ? 'strict' : 'parallel');
+      setJoiningDateRequired(json.settings?.joiningDateRequired !== false);
+      setCtcRequired(json.settings?.ctcRequired !== false);
+      setFullAccessRequiresBgv(json.settings?.fullAccessRequiresBgv !== false);
     } catch (e: unknown) {
-      toast.error(e instanceof Error ? e.message : 'Failed to load preboarding settings');
+      toast.error(e instanceof Error ? e.message : 'Failed to load settings');
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  useEffect(() => { queueMicrotask(() => fetchSettings()); }, []);
+  useEffect(() => { load(); }, [load]);
 
-  const toggleComm = (idx: number) => {
-    if (!settings) return;
-    const updated = settings.communicationItems.map((item, i) =>
-      i === idx ? { ...item, enabled: !item.enabled } : item
-    );
-    setSettings({ ...settings, communicationItems: updated });
-  };
-
-  const toggleDocRequirement = (idx: number) => {
-    if (!settings) return;
-    const updated = settings.documentChecklist.map((item, i) =>
-      i === idx ? { ...item, requirement: item.requirement === 'Required' ? 'Optional' : 'Required' } : item
-    );
-    setSettings({ ...settings, documentChecklist: updated });
-  };
-
-  const toggleSetting = (key: keyof Settings) => {
-    if (!settings) return;
-    setSettings({ ...settings, [key]: !settings[key] });
-  };
-
-  const handleSave = async () => {
-    if (!settings) return;
+  const save = async () => {
     setSaving(true);
     try {
-      const r = await fetch('/api/preboarding-settings', {
+      const res = await fetch('/api/preboarding-settings', {
         method: 'PUT',
         headers: getAuthHeaders(),
-        body: JSON.stringify(settings),
+        body: JSON.stringify({
+          documentChecklist: checklist.map(c => ({ label: c.label.trim(), requirement: c.requirement })),
+          bgvTiming,
+          joiningDateRequired,
+          ctcRequired,
+          fullAccessRequiresBgv,
+        }),
       });
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.error || 'Failed to save');
-      setSettings(d.settings);
-      toast.success('Preboarding settings saved successfully');
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to save');
+      toast.success('Settings saved');
     } catch (e: unknown) {
-      toast.error(e instanceof Error ? e.message : 'Failed to save settings');
+      toast.error(e instanceof Error ? e.message : 'Failed to save');
     } finally {
       setSaving(false);
     }
   };
 
-  const handleRefresh = () => { fetchSettings(); toast.success('Settings refreshed'); };
+  const addItem = () => {
+    const label = newLabel.trim();
+    if (!label) { toast.error('Enter a document name'); return; }
+    if (checklist.some(c => c.label.toLowerCase() === label.toLowerCase())) { toast.error('Already in the list'); return; }
+    setChecklist(list => [...list, { label, requirement: 'Required' }]);
+    setNewLabel('');
+  };
 
   if (loading) {
-    return (
-      <div className="space-y-6">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-xl bg-green-50">
-            <FiSettings className="w-5 h-5 text-green-600" />
-          </div>
-          <div>
-            <h1 className="text-xl font-bold text-thb-text-primary">Preboarding Settings</h1>
-            <p className="text-sm text-thb-text-secondary">Configure pre-joining communication and document requirements</p>
-          </div>
-        </div>
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {[1, 2].map(i => (
-            <div key={i} className="thb-card p-6 space-y-4 animate-pulse">
-              <div className="h-5 bg-slate-200 rounded w-40" />
-              <div className="h-12 bg-slate-100 rounded" />
-              <div className="h-12 bg-slate-100 rounded" />
-              <div className="h-12 bg-slate-100 rounded" />
-            </div>
-          ))}
-        </div>
-      </div>
-    );
-  }
-
-  if (!settings) {
-    return (
-      <div className="space-y-6">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-xl bg-green-50">
-            <FiSettings className="w-5 h-5 text-green-600" />
-          </div>
-          <div>
-            <h1 className="text-xl font-bold text-thb-text-primary">Preboarding Settings</h1>
-            <p className="text-sm text-thb-text-secondary">Configure pre-joining communication and document requirements</p>
-          </div>
-        </div>
-        <div className="thb-card p-8 text-center">
-          <FiSettings className="w-12 h-12 text-thb-text-muted mx-auto mb-3" />
-          <p className="text-sm text-thb-text-muted">Unable to load settings. Please try refreshing.</p>
-        </div>
-      </div>
-    );
+    return <div className="p-10 text-center text-sm text-slate-400">Loading settings…</div>;
   }
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-xl bg-green-50">
-            <FiSettings className="w-5 h-5 text-green-600" />
-          </div>
-          <div>
-            <h1 className="text-xl font-bold text-thb-text-primary">Preboarding Settings</h1>
-            <p className="text-sm text-thb-text-secondary">Configure pre-joining communication and document requirements</p>
+    <div className="space-y-4">
+      <PbShell
+        title="Preboarding Settings"
+        subtitle="Configure the module's rules — checklist and BGV timing; other guarantees are fixed"
+        onRefresh={load}
+        refreshing={loading}
+      />
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        {/* Document checklist */}
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <h3 className="text-sm font-bold text-slate-800">Required Documents (invitation checklist)</h3>
+          <p className="mt-0.5 text-xs text-slate-500">Requested in every Send Invitation mail — HR can untick per candidate before sending.</p>
+
+          <ul className="mt-3 space-y-1.5">
+            {checklist.map((c, i) => (
+              <li key={`${c.label}-${i}`} className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2">
+                <input
+                  value={c.label}
+                  onChange={e => setChecklist(list => list.map((x, xi) => xi === i ? { ...x, label: e.target.value } : x))}
+                  className="min-w-0 flex-1 bg-transparent text-sm font-medium text-slate-700 focus:outline-none"
+                />
+                <select
+                  value={c.requirement}
+                  onChange={e => setChecklist(list => list.map((x, xi) => xi === i ? { ...x, requirement: e.target.value } : x))}
+                  className={`rounded-md px-2 py-1 text-xs font-semibold ${c.requirement === 'Required' ? 'bg-rose-50 text-rose-600' : 'bg-slate-100 text-slate-500'}`}
+                >
+                  <option value="Required">Required</option>
+                  <option value="Optional">Optional</option>
+                </select>
+                <button onClick={() => setChecklist(list => list.filter((_, xi) => xi !== i))}
+                  className="rounded-md p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600" title="Remove">
+                  <FiTrash2 className="h-3.5 w-3.5" />
+                </button>
+              </li>
+            ))}
+            {!checklist.length && <li className="rounded-lg border border-dashed border-slate-200 p-3 text-center text-xs text-slate-400">No documents — add at least one.</li>}
+          </ul>
+
+          <div className="mt-3 flex gap-2">
+            <input
+              value={newLabel}
+              onChange={e => setNewLabel(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter') addItem(); }}
+              placeholder="Add a document (e.g. Degree Certificate)"
+              className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-indigo-400 focus:outline-none"
+            />
+            <button onClick={addItem} className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700">
+              <FiPlus className="h-3.5 w-3.5" /> Add
+            </button>
           </div>
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={handleRefresh}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-thb-border text-sm font-medium text-thb-text-secondary hover:bg-slate-50 transition-colors"
-          >
-            <FiRefreshCw className="w-3.5 h-3.5" />
-            Refresh
-          </button>
-          {isAdmin && (
+
+        {/* BGV timing */}
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-800"><FiShield className="h-4 w-4 text-indigo-500" /> BGV Timing</h3>
+          <p className="mt-0.5 text-xs text-slate-500">Can HR create the employee while the background check is still running?</p>
+
+          <div className="mt-3 space-y-2">
             <button
-              onClick={handleSave}
-              disabled={saving}
-              className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-green-600 text-white text-sm font-medium hover:bg-green-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              onClick={() => setBgvTiming('parallel')}
+              className={`w-full rounded-lg border p-3 text-left transition ${bgvTiming === 'parallel' ? 'border-indigo-400 bg-indigo-50 ring-1 ring-indigo-300' : 'border-slate-200 hover:bg-slate-50'}`}
             >
-              <FiSave className="w-3.5 h-3.5" />
-              {saving ? 'Saving...' : 'Save'}
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-bold text-slate-800">Parallel (recommended)</span>
+                {bgvTiming === 'parallel' && <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white">ACTIVE</span>}
+              </div>
+              <p className="mt-0.5 text-xs text-slate-500">Create employee once all documents are approved — even if BGV is in process. The hire gets view-only Leave &amp; Attendance until BGV passes.</p>
             </button>
-          )}
+            <button
+              onClick={() => setBgvTiming('strict')}
+              className={`w-full rounded-lg border p-3 text-left transition ${bgvTiming === 'strict' ? 'border-indigo-400 bg-indigo-50 ring-1 ring-indigo-300' : 'border-slate-200 hover:bg-slate-50'}`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-bold text-slate-800">Strict</span>
+                {bgvTiming === 'strict' && <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white">ACTIVE</span>}
+              </div>
+              <p className="mt-0.5 text-xs text-slate-500">Employee creation is blocked until BGV is passed. Enforced on the server, not just the screen.</p>
+            </button>
+          </div>
+        </div>
+
+        {/* Process gates */}
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-800"><FiAlertTriangle className="h-4 w-4 text-indigo-500" /> Process Gates</h3>
+          <p className="mt-0.5 text-xs text-slate-500">Switch the module's built-in requirements on or off. All are ON by default (the code's original rules).</p>
+          <ul className="mt-3 space-y-2">
+            <li className={`flex items-center justify-between rounded-lg border p-3 ${joiningDateRequired ? 'border-indigo-200 bg-indigo-50/60' : 'border-slate-200'}`}>
+              <div className="min-w-0 pr-3">
+                <div className="text-sm font-semibold text-slate-800">Joining date required to invite</div>
+                <p className="text-xs text-slate-500">HR must set an expected joining date before Send Invitation.</p>
+              </div>
+              <button
+                onClick={() => setJoiningDateRequired(v => !v)}
+                className={`relative h-6 w-11 shrink-0 rounded-full transition ${joiningDateRequired ? 'bg-indigo-600' : 'bg-slate-300'}`}
+                aria-pressed={joiningDateRequired}
+              >
+                <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition ${joiningDateRequired ? 'left-[22px]' : 'left-0.5'}`} />
+              </button>
+            </li>
+            <li className={`flex items-center justify-between rounded-lg border p-3 ${ctcRequired ? 'border-indigo-200 bg-indigo-50/60' : 'border-slate-200'}`}>
+              <div className="min-w-0 pr-3">
+                <div className="text-sm font-semibold text-slate-800">CTC required to invite</div>
+                <p className="text-xs text-slate-500">HR must enter the CTC before Send Invitation.</p>
+              </div>
+              <button
+                onClick={() => setCtcRequired(v => !v)}
+                className={`relative h-6 w-11 shrink-0 rounded-full transition ${ctcRequired ? 'bg-indigo-600' : 'bg-slate-300'}`}
+                aria-pressed={ctcRequired}
+              >
+                <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition ${ctcRequired ? 'left-[22px]' : 'left-0.5'}`} />
+              </button>
+            </li>
+            <li className={`flex items-center justify-between rounded-lg border p-3 ${fullAccessRequiresBgv ? 'border-indigo-200 bg-indigo-50/60' : 'border-slate-200'}`}>
+              <div className="min-w-0 pr-3">
+                <div className="text-sm font-semibold text-slate-800">Full access requires BGV passed</div>
+                <p className="text-xs text-slate-500">ON: hires without cleared BGV see Leave &amp; Attendance view-only. OFF: every hire gets full access immediately.</p>
+              </div>
+              <button
+                onClick={() => setFullAccessRequiresBgv(v => !v)}
+                className={`relative h-6 w-11 shrink-0 rounded-full transition ${fullAccessRequiresBgv ? 'bg-indigo-600' : 'bg-slate-300'}`}
+                aria-pressed={fullAccessRequiresBgv}
+              >
+                <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition ${fullAccessRequiresBgv ? 'left-[22px]' : 'left-0.5'}`} />
+              </button>
+            </li>
+          </ul>
+        </div>
+
+        {/* Fixed rules */}
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-800"><FiInfo className="h-4 w-4 text-indigo-500" /> Fixed module rules (guaranteed by the code)</h3>
+          <div className="mt-3 grid gap-2.5">
+            <div className="rounded-lg bg-indigo-50 p-3">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-700"><FiHash className="h-3.5 w-3.5" /> Employee ID</div>
+              <p className="mt-1 text-xs text-indigo-600">Auto-generated and continues from the last employee number (Marq018 → Marq019). Not editable.</p>
+            </div>
+            <div className="rounded-lg bg-indigo-50 p-3">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-700"><FiMail className="h-3.5 w-3.5" /> Invitation</div>
+              <p className="mt-1 text-xs text-indigo-600">One standard mail with the portal link. Department is always required before sending.</p>
+            </div>
+            <div className="rounded-lg bg-indigo-50 p-3">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-700"><FiAlertTriangle className="h-3.5 w-3.5" /> Rejections</div>
+              <p className="mt-1 text-xs text-indigo-600">Rejecting a document always needs remarks — the candidate is notified and re-uploads.</p>
+            </div>
+          </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Pre-joining Communication */}
-        <div className="thb-card overflow-hidden">
-          <div className="px-5 py-4 border-b border-thb-border bg-slate-50">
-            <h3 className="font-semibold text-thb-text-primary">Pre-joining Communication</h3>
-            <p className="text-xs text-thb-text-muted mt-0.5">Configure automated touchpoints with new hires</p>
-          </div>
-          <div className="divide-y divide-thb-border">
-            {settings.communicationItems.length === 0 ? (
-              <div className="px-5 py-6 text-center">
-                <FiMail className="w-8 h-8 text-thb-text-muted mx-auto mb-2" />
-                <p className="text-sm text-thb-text-muted">No communication items configured</p>
-              </div>
-            ) : (
-              settings.communicationItems.map((item, idx) => {
-                const Icon = ICON_MAP[item.label] || FiMail;
-                return (
-                  <div key={item.label} className="flex items-center gap-4 px-5 py-4">
-                    <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${item.enabled ? 'bg-green-50 text-green-600' : 'bg-slate-100 text-slate-400'}`}>
-                      <Icon className="w-4.5 h-4.5" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-thb-text-primary">{item.label}</p>
-                      <p className="text-xs text-thb-text-muted mt-0.5">{item.description}</p>
-                    </div>
-                    <button
-                      onClick={() => toggleComm(idx)}
-                      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${item.enabled ? 'bg-green-500' : 'bg-slate-200'}`}
-                    >
-                      <span className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${item.enabled ? 'translate-x-6' : 'translate-x-1'}`} />
-                    </button>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
-
-        {/* Document Checklist */}
-        <div className="thb-card overflow-hidden">
-          <div className="px-5 py-4 border-b border-thb-border bg-slate-50">
-            <h3 className="font-semibold text-thb-text-primary">Document Checklist</h3>
-            <p className="text-xs text-thb-text-muted mt-0.5">Required documents from pre-joiners before day one</p>
-          </div>
-          <div className="divide-y divide-thb-border">
-            {settings.documentChecklist.length === 0 ? (
-                <div className="px-5 py-6 text-center">
-                  <FiFileText className="w-8 h-8 text-thb-text-muted mx-auto mb-2" />
-                  <p className="text-sm text-thb-text-muted">No document checklist items configured</p>
-                </div>
-            ) : (
-              settings.documentChecklist.map((doc, idx) => {
-                const Icon = doc.requirement === 'Required' ? FiCheckCircle : FiCircle;
-                const isRequired = doc.requirement === 'Required';
-                return (
-                  <div key={doc.label} className="flex items-center gap-4 px-5 py-4">
-                    <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${isRequired ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-400'}`}>
-                      <Icon className="w-4.5 h-4.5" />
-                    </div>
-                    <div className="flex-1">
-                      <p className="text-sm font-medium text-thb-text-primary">{doc.label}</p>
-                    </div>
-                    <button
-                      onClick={() => toggleDocRequirement(idx)}
-                      className={`inline-flex px-2.5 py-1 rounded-full text-xs font-medium transition-colors ${isRequired ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}
-                    >
-                      {doc.requirement}
-                    </button>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Additional Settings */}
-      <div className="thb-card p-6 space-y-5">
-        <h2 className="text-base font-semibold text-thb-text-primary">Additional Settings</h2>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {/* Auto-assign Buddy */}
-          <div className="flex items-center justify-between p-4 rounded-lg border border-thb-border">
-            <div className="flex items-center gap-3">
-              <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${settings.autoAssignBuddy ? 'bg-green-50 text-green-600' : 'bg-slate-100 text-slate-400'}`}>
-                <FiUsers className="w-4.5 h-4.5" />
-              </div>
-              <div>
-                <p className="text-sm font-medium text-thb-text-primary">Auto-assign Buddy</p>
-                <p className="text-xs text-thb-text-muted">Assign an onboarding buddy automatically</p>
-              </div>
-            </div>
-            <button
-              onClick={() => toggleSetting('autoAssignBuddy')}
-              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${settings.autoAssignBuddy ? 'bg-green-500' : 'bg-slate-200'}`}
-            >
-              <span className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${settings.autoAssignBuddy ? 'translate-x-6' : 'translate-x-1'}`} />
-            </button>
-          </div>
-
-          {/* Send Welcome Email */}
-          <div className="flex items-center justify-between p-4 rounded-lg border border-thb-border">
-            <div className="flex items-center gap-3">
-              <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${settings.sendWelcomeEmail ? 'bg-green-50 text-green-600' : 'bg-slate-100 text-slate-400'}`}>
-                <FiSend className="w-4.5 h-4.5" />
-              </div>
-              <div>
-                <p className="text-sm font-medium text-thb-text-primary">Send Welcome Email</p>
-                <p className="text-xs text-thb-text-muted">Send welcome email on offer acceptance</p>
-              </div>
-            </div>
-            <button
-              onClick={() => toggleSetting('sendWelcomeEmail')}
-              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${settings.sendWelcomeEmail ? 'bg-green-500' : 'bg-slate-200'}`}
-            >
-              <span className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${settings.sendWelcomeEmail ? 'translate-x-6' : 'translate-x-1'}`} />
-            </button>
-          </div>
-
-          {/* Auto-create Accounts */}
-          <div className="flex items-center justify-between p-4 rounded-lg border border-thb-border">
-            <div className="flex items-center gap-3">
-              <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${settings.autoCreateAccounts ? 'bg-green-50 text-green-600' : 'bg-slate-100 text-slate-400'}`}>
-                <FiMonitor className="w-4.5 h-4.5" />
-              </div>
-              <div>
-                <p className="text-sm font-medium text-thb-text-primary">Auto-create Accounts</p>
-                <p className="text-xs text-thb-text-muted">Provision IT accounts before day one</p>
-              </div>
-            </div>
-            <button
-              onClick={() => toggleSetting('autoCreateAccounts')}
-              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${settings.autoCreateAccounts ? 'bg-green-500' : 'bg-slate-200'}`}
-            >
-              <span className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${settings.autoCreateAccounts ? 'translate-x-6' : 'translate-x-1'}`} />
-            </button>
-          </div>
-
-          {/* BGV on Accept */}
-          <div className="flex items-center justify-between p-4 rounded-lg border border-thb-border">
-            <div className="flex items-center gap-3">
-              <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${settings.bgvOnAccept ? 'bg-green-50 text-green-600' : 'bg-slate-100 text-slate-400'}`}>
-                <FiShield className="w-4.5 h-4.5" />
-              </div>
-              <div>
-                <p className="text-sm font-medium text-thb-text-primary">BGV on Accept</p>
-                <p className="text-xs text-thb-text-muted">Start background verification on offer acceptance</p>
-              </div>
-            </div>
-            <button
-              onClick={() => toggleSetting('bgvOnAccept')}
-              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${settings.bgvOnAccept ? 'bg-green-500' : 'bg-slate-200'}`}
-            >
-              <span className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${settings.bgvOnAccept ? 'translate-x-6' : 'translate-x-1'}`} />
-            </button>
-          </div>
-        </div>
+      {/* Save */}
+      <div className="sticky bottom-4 flex justify-end">
+        <button onClick={save} disabled={saving}
+          className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-lg hover:bg-indigo-700 disabled:opacity-60">
+          <FiSave className="h-4 w-4" /> {saving ? 'Saving…' : 'Save Settings'}
+        </button>
       </div>
     </div>
   );

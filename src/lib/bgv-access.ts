@@ -49,6 +49,21 @@ export async function getBgvAccessForUser(db: any, userId: string): Promise<BgvA
       pbId,
     ).catch(() => []) as any[];
     const bgvStatus = pbRows?.[0]?.backgroundCheckStatus ? String(pbRows[0].backgroundCheckStatus) : null;
+
+    // Configurable rule (Preboarding Settings → "Full access requires BGV
+    // passed"). Default ON — hires without cleared BGV get restricted access.
+    // When OFF every hired employee has full access immediately.
+    let fullAccessRequiresBgv = true;
+    try {
+      const cfgRows = await db.$queryRawUnsafe(
+        `SELECT "value" FROM "Setting" WHERE "category"='preboarding' AND "key"='fullAccessRequiresBgv' AND "companyId" IS NULL LIMIT 1`,
+      ).catch(() => []) as any[];
+      if (cfgRows?.length && cfgRows[0].value === 'false') fullAccessRequiresBgv = false;
+    } catch { /* keep default */ }
+    if (!fullAccessRequiresBgv) {
+      return { restricted: false, bgvStatus, preboardingCandidateId: String(pbId) };
+    }
+
     return {
       restricted: bgvStatus !== null && !isBgvCleared(bgvStatus),
       bgvStatus,

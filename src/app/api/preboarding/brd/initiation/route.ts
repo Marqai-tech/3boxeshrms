@@ -46,6 +46,47 @@ const DEFAULT_DOCS = [
   { type: 'address_proof', label: 'Address Proof', required: false },
 ];
 
+/** Preboarding configuration (Preboarding Settings tab) with safe defaults. */
+async function readConfig(db: Tx): Promise<{
+  joiningDateRequired: boolean;
+  ctcRequired: boolean;
+  invitationDocuments: Array<{ type: string; label: string; required: boolean }> | null;
+}> {
+  const rows = await db.$queryRawUnsafe(
+    `SELECT "key", "value", "dataType" FROM "Setting" WHERE "category"='preboarding' AND "companyId" IS NULL`,
+  ).catch(() => []) as any[];
+  const map: Record<string, any> = {};
+  for (const row of rows) {
+    try {
+      map[row.key] = row.dataType === 'json' || row.dataType === 'array' ? JSON.parse(row.value)
+        : row.dataType === 'boolean' ? row.value === 'true'
+        : row.dataType === 'number' ? Number(row.value) : row.value;
+    } catch { map[row.key] = row.value; }
+  }
+  // Preferred key: 'documentChecklist' ({ label, requirement }) — the same key
+  // the Settings tab and the unified endpoint use. Legacy 'invitationDocuments'
+  // ({ type, label, required }) still honoured if present.
+  let docs: Array<{ type: string; label: string; required: boolean }> | null = null;
+  if (Array.isArray(map.documentChecklist) && map.documentChecklist.length) {
+    docs = map.documentChecklist
+      .filter((d: any) => d && d.label)
+      .map((d: any) => ({
+        type: String(d.type || String(d.label).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')).slice(0, 40),
+        label: String(d.label),
+        required: d.requirement !== 'Optional',
+      }));
+  } else if (Array.isArray(map.invitationDocuments) && map.invitationDocuments.length) {
+    docs = map.invitationDocuments.filter((d: any) => d && d.type && d.label).map((d: any) => ({
+      type: String(d.type), label: String(d.label), required: d.required !== false,
+    }));
+  }
+  return {
+    joiningDateRequired: map.joiningDateRequired !== false, // default: required
+    ctcRequired: map.ctcRequired !== false,                   // default: required
+    invitationDocuments: docs,
+  };
+}
+
 const OFFER_SELECT = `SELECT "id","candidateId","candidateName","candidateEmail","position","department",
   "offeredSalary","offeredCurrency","offeredCTC","joiningDate","probationPeriod","reportingTo",
   "status","sentAt","respondedAt","jobPostingId" FROM "Offer"`;
@@ -207,15 +248,18 @@ export async function POST(req: NextRequest) {
     }
 
     // ── validation for save-draft / send-invitation ──
+    // Joining date + CTC requirements are CONFIGURABLE (Preboarding Settings).
+    // Defaults keep the historical behaviour (both required).
+    const config = await readConfig(db);
     const joiningDate = hrDetails.joiningDate ? new Date(hrDetails.joiningDate) : null;
     if (action === 'send-invitation') {
-      if (!joiningDate || Number.isNaN(joiningDate.getTime())) {
+      if (config.joiningDateRequired && (!joiningDate || Number.isNaN(joiningDate.getTime()))) {
         return NextResponse.json({ error: 'HR Details: a valid expected joining date is required before sending the invitation' }, { status: 400, headers: CORS });
       }
       if (!hrDetails.departmentId) {
         return NextResponse.json({ error: 'HR Details: department is required before sending the invitation' }, { status: 400, headers: CORS });
       }
-      if (!hrDetails.ctc || Number(hrDetails.ctc) <= 0) {
+      if (config.ctcRequired && (!hrDetails.ctc || Number(hrDetails.ctc) <= 0)) {
         return NextResponse.json({ error: 'HR Details: CTC is required before sending the invitation' }, { status: 400, headers: CORS });
       }
     }
@@ -223,7 +267,7 @@ export async function POST(req: NextRequest) {
     const documents: Array<{ type: string; label: string; required: boolean }> =
       Array.isArray(checklist.documents) && checklist.documents.length
         ? checklist.documents.filter((d: any) => d && d.type && d.label)
-        : DEFAULT_DOCS;
+        : (config.invitationDocuments || DEFAULT_DOCS);
 
     // ── save-draft: upsert (draft only) ──
     if (action === 'save-draft') {

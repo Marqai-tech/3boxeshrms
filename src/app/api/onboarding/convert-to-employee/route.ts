@@ -34,6 +34,23 @@ import { sendConfiguredEmail } from '@/lib/configured-email';
 import { resolveEmployeeCompanyId } from '@/lib/employee-company';
 import { findJoiningBlockers } from '@/lib/onboarding-documents';
 import { nextMarqEmployeeCode } from '@/lib/employee-code';
+import { isBgvCleared } from '@/lib/bgv-access';
+
+/**
+ * Settings ▸ Preboarding ▸ "BGV timing" (Setting category 'preboarding',
+ * key 'bgvTiming'): 'parallel' (default — employee can be created while BGV
+ * is in process; the hire then has view-only access until BGV passes) or
+ * 'strict' (employee creation is blocked until BGV is passed).
+ */
+async function readBgvTiming(db: any, tenantId: string | null): Promise<'parallel' | 'strict'> {
+  try {
+    const rows = await db.$queryRawUnsafe(
+      `SELECT "value" FROM "Setting" WHERE "category"='preboarding' AND "key"='bgvTiming' AND ("tenantId" = $1 OR "tenantId" IS NULL) LIMIT 1`,
+      tenantId,
+    ) as any[];
+    return String(rows[0]?.value || 'parallel') === 'strict' ? 'strict' : 'parallel';
+  } catch { return 'parallel'; }
+}
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -83,6 +100,8 @@ export async function GET(req: NextRequest) {
     const alreadyLinked = Boolean(pb.employeeId);
     const blockers = await findJoiningBlockers(db, preboardingCandidateId);
     const allDocsApproved = docs.length > 0 && blockers.length === 0 && docs.every((d: any) => d.status === 'approved');
+    const bgvTiming = await readBgvTiming(db, String((decoded as any).tenantId || '') || null);
+    const bgvOk = bgvTiming === 'parallel' || isBgvCleared(pb.backgroundCheckStatus);
 
     const [departments, designations, managers] = await Promise.all([
       db.$queryRawUnsafe(`SELECT id, name FROM "Department" ORDER BY name ASC LIMIT 200`).catch(() => []) as any,
@@ -118,7 +137,10 @@ export async function GET(req: NextRequest) {
         documentsApproved: docs.filter((d: any) => d.status === 'approved').length,
         allDocsApproved,
         blockers,
-        canCreate: !alreadyLinked && allDocsApproved,
+        canCreate: !alreadyLinked && allDocsApproved && bgvOk,
+        bgvTiming,
+        bgvStatus: pb.backgroundCheckStatus || 'pending',
+        bgvBlocking: !bgvOk,
         alreadyLinked,
       },
       options: {
@@ -189,6 +211,37 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         error: `Documents must be reviewed and accepted by HR before creating the employee. Not approved yet: ${labels}.`,
         code: 'DOCUMENTS_NOT_APPROVED', blockers,
+      }, { status: 409, headers: CORS });
+    }
+
+    // ─── Gate 2b (configurable): BGV must be PASSED before hire ───
+    // Preboarding Settings → "Require BGV passed before creating the employee".
+    // Default OFF — BGV may run in parallel and the hire gets restricted
+    // (view-only Leave & Attendance) access until it passes.
+    const bgvGateRow = await db.$queryRawUnsafe(
+      `SELECT "value" FROM "Setting" WHERE "category"='preboarding' AND "key"='bgvRequiredBeforeHire' AND "companyId" IS NULL
+         AND ($1::text IS NULL OR "tenantId" = $1) LIMIT 1`,
+      String((decoded as any).tenantId || '') || null,
+    ).catch(() => []) as any[];
+    const bgvRequired = bgvGateRow[0]?.value === 'true';
+    const bgvMarker = String(pb.backgroundCheckStatus || '').toLowerCase();
+    const bgvCleared = ['cleared', 'approved', 'passed'].includes(bgvMarker);
+    if (bgvRequired && !bgvCleared) {
+      return NextResponse.json({
+        error: `Preboarding Settings require BGV to be PASSED before creating the employee. Current BGV status: ${pb.backgroundCheckStatus || 'pending'}. Initiate/complete BGV first, or turn the rule off in Preboarding Settings.`,
+        code: 'BGV_NOT_PASSED',
+      }, { status: 409, headers: CORS });
+    }
+
+    // ─── Gate 3 (configurable — Settings ▸ Preboarding ▸ BGV timing): ───
+    // 'strict' blocks employee creation until BGV is passed; 'parallel'
+    // (default) allows the hire while BGV is in process (view-only access
+    // until cleared — src/lib/bgv-access.ts).
+    const bgvTiming = await readBgvTiming(db, tenantId);
+    if (bgvTiming === 'strict' && !isBgvCleared(pb.backgroundCheckStatus)) {
+      return NextResponse.json({
+        error: `Strict BGV timing is enabled in Preboarding Settings: employee creation is blocked until BGV is passed. Current BGV status: ${pb.backgroundCheckStatus || 'pending'}.`,
+        code: 'BGV_NOT_PASSED',
       }, { status: 409, headers: CORS });
     }
 

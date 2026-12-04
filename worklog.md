@@ -6072,3 +6072,51 @@ FEATURE: New "Bulk Policy Mapping" wizard in the Leave module (deployed & E2E-ve
   in browser: cards → selected Madhuri N + Manoj T → apply → "2 employees now on Casual
   Leave - Standard"; GET mode=policies now reports Standard mapped=2. Mobile viewport 390px
   verified. No console errors.
+
+── PREBOARDING MODULE REWORK (2026-12-04) ──
+SIMPLIFIED 4-STEP PREBOARDING (indigo theme, per HR's process spec) — deployed & E2E-verified.
+Flow: Send Invitation → Review Documents → Initiate BGV → Create Employee. ALL candidates visible
+in every tab (interview-management style), one action per row, 7 sidebar items:
+Dashboard / Send Invitation / Review Documents / Initiate BGV / Create Employee / Reports / Settings.
+
+API: NEW src/app/api/preboarding/brd/unified/route.ts — the ONE endpoint powering all 7 tabs
+(rows with per-step state: invitation sent, doc progress, BGV case+vendor+checks, employee code,
+fullAccess; counts: hired/bgvInProcess/bgvPassed/bgvFailed/fullAccess/notFullAccess + pipeline
+queues; needsAction; meta: departments, vendors, documentChecklist, bgvTiming, process-gate flags).
+Legacy routes /preboarding/{initiation,readiness,joining-formalities,activity,candidates,candidates/[id]}
+now redirect (initiation → invitation; rest → dashboard/documents). Old pages replaced.
+
+Pages (all indigo): preboarding/page.tsx (dashboard: 6 BGV/access cards, clickable pipeline,
+needs-action list), invitation/ (filters All/Not Sent/Sent + one-click invite popup with
+checklist prefills from Settings), documents/ (per-candidate review workspace: doc preview +
+approve/reject with mandatory remarks + read-only My Profile), bgv/ (status chips, vendor case
+info, initiate popup → existing /api/bgv/initiate), employee/ (create popup: auto Marq code via
+convert-to-employee GET, HR password, hired + invitation mail; Access/Not-Full-Access pills),
+reports/ (BGV/Access/Hires/Pipeline + CSV export), settings/ (checklist editor, BGV timing
+parallel|strict, process gates: joiningDateRequired / ctcRequired / fullAccessRequiresBgv).
+
+Configurable gates (settings PUT → Setting category 'preboarding'): bgvTiming strict now ENFORCED
+server-side in /api/onboarding/convert-to-employee (Gate 3, code BGV_NOT_PASSED; parallel default
+= hire while BGV in process, view-only access until cleared via src/lib/bgv-access.ts). Invitation
+gates joiningDateRequired/ctcRequired configurable in /api/preboarding/brd/initiation (readConfig;
+defaults keep old behaviour). fullAccessRequiresBgv wired into bgv-access.getBgvAccessForUser.
+Initiation invitation-docs fallback now prefers Setting 'documentChecklist' (legacy
+'invitationDocuments' still honoured).
+
+BUG FIXES found by E2E: (1) preboarding-settings PUT was broken for ALL tenant DBs — Prisma 7
+rejects NULL companyId inside the compound-unique where; replaced upsert with find-then-update/
+create + JWT-tenantId resolution (tenant users live in the tenant DB; platform lookup only a
+fallback). (2) react-icons/fi has no FiFileCheck (bgv page 500). (3) Missing Pill import
+(employee page crash).
+
+E2E: scripts/e2e-preboarding.cjs — 47 assertions, ALL PASS (dev: Neon platform DB +
+TEST_TENANT_SLUG=3boxes-hrms-demo via scripts/start-dev-preboarding-e2e.sh; reset/seed via
+scripts/reset-preboarding-e2e.mjs / seed-preboarding-e2e.mjs). Covers: unified rows/counts,
+invitation (validation gates 400, send 201, duplicate 409), documents (approve / reject-mandatory-
+remarks / re-approve / real upload path), BGV initiate (case + vendor + duplicate 409), create
+employee (prefill Marq code, short-password 400, hire 201, duplicate 409, DB row check), BGV
+approve → cleared → Full Access, strict-mode blocks creation 409 BGV_NOT_PASSED, checklist config
+reflects in unified meta. Browser-verified: all 7 tabs, invite popup send, review workspace,
+BGV popup initiate, create-employee popup hire (Marq002), reports (Access shows Full + Not Full),
+settings saves, old-route redirects, mobile 390px. NOTE: dev server OOM-killed repeatedly at
+~2.3GB RSS — close the agent-browser session and restart via the script when resuming.

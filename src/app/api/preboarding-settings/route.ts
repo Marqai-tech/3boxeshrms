@@ -37,6 +37,10 @@ const DEFAULTS = {
   sendWelcomeEmail: true,
   autoCreateAccounts: false,
   bgvOnAccept: true,
+  bgvTiming: 'parallel',
+  joiningDateRequired: true,
+  ctcRequired: true,
+  fullAccessRequiresBgv: true,
 };
 
 /** Helper: read all preboarding settings for a tenant */
@@ -64,6 +68,10 @@ async function readSettings(db: any, tenantId: string) {
     sendWelcomeEmail: map.sendWelcomeEmail ?? DEFAULTS.sendWelcomeEmail,
     autoCreateAccounts: map.autoCreateAccounts ?? DEFAULTS.autoCreateAccounts,
     bgvOnAccept: map.bgvOnAccept ?? DEFAULTS.bgvOnAccept,
+    bgvTiming: map.bgvTiming === 'strict' ? 'strict' : 'parallel',
+    joiningDateRequired: map.joiningDateRequired !== false,
+    ctcRequired: map.ctcRequired !== false,
+    fullAccessRequiresBgv: map.fullAccessRequiresBgv !== false,
   };
 }
 
@@ -79,17 +87,20 @@ export async function GET(request: NextRequest) {
 
     await withSchemaSync(() => Promise.resolve());
 
-    // Resolve tenant
-    const user = await platformDb.user.findUnique({ where: { id: decoded.userId as string } });
-    if (!user) return NextResponse.json({ error: 'User not found' }, { status: 404, headers: corsHeaders() });
-
+    // Resolve tenant — x-tenant-slug header first, then the JWT's tenantId
+    // (tenant users live in the tenant DB, so the platform user lookup is a
+    // fallback only, never a hard requirement).
     let tenantId: string | null = null;
     const tenantSlug = request.headers.get('x-tenant-slug');
     if (tenantSlug) {
       const tenant = await platformDb.tenant.findUnique({ where: { slug: tenantSlug } });
       if (tenant) tenantId = tenant.id;
     }
-    if (!tenantId && user.tenantId) tenantId = user.tenantId;
+    if (!tenantId && (decoded as any).tenantId) tenantId = String((decoded as any).tenantId);
+    if (!tenantId) {
+      const user = await platformDb.user.findUnique({ where: { id: decoded.userId as string } }).catch(() => null);
+      if (user?.tenantId) tenantId = user.tenantId;
+    }
     if (!tenantId) return NextResponse.json({ settings: DEFAULTS }, { headers: corsHeaders() });
 
     const settings = await readSettings(db, tenantId);
@@ -112,17 +123,26 @@ export async function PUT(request: NextRequest) {
 
     await withSchemaSync(() => Promise.resolve());
 
-    const employee = await safeQuery(() => db.employee.findFirst({ where: { userId: decoded.userId as string } }));
-    if (!employee) return NextResponse.json({ error: 'Employee not found' }, { status: 404, headers: corsHeaders() });
+    // HR/admin roles may administer preboarding settings — an Employee row is
+    // NOT required (tenant admins / super admins often have none).
+    const HR_ROLES = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin', 'hrhead'];
+    if (!HR_ROLES.includes(String((decoded as any).role || ''))) {
+      return NextResponse.json({ error: 'Forbidden — HR/Admin access only' }, { status: 403, headers: corsHeaders() });
+    }
 
-    const user = await platformDb.user.findUnique({ where: { id: decoded.userId as string } });
+    // Resolve tenant — header first, then the JWT's tenantId, then the
+    // platform user row as a last resort.
     let tenantId: string | null = null;
     const tenantSlug = request.headers.get('x-tenant-slug');
     if (tenantSlug) {
       const tenant = await platformDb.tenant.findUnique({ where: { slug: tenantSlug } });
       if (tenant) tenantId = tenant.id;
     }
-    if (!tenantId && user?.tenantId) tenantId = user.tenantId;
+    if (!tenantId && (decoded as any).tenantId) tenantId = String((decoded as any).tenantId);
+    if (!tenantId) {
+      const user = await platformDb.user.findUnique({ where: { id: decoded.userId as string } }).catch(() => null);
+      if (user?.tenantId) tenantId = user.tenantId;
+    }
     if (!tenantId) return NextResponse.json({ error: 'Tenant not found' }, { status: 404, headers: corsHeaders() });
 
     const body = await request.json();
@@ -133,6 +153,10 @@ export async function PUT(request: NextRequest) {
       sendWelcomeEmail,
       autoCreateAccounts,
       bgvOnAccept,
+      bgvTiming,
+      joiningDateRequired,
+      ctcRequired,
+      fullAccessRequiresBgv,
     } = body as {
       communicationItems?: any[];
       documentChecklist?: any[];
@@ -140,33 +164,46 @@ export async function PUT(request: NextRequest) {
       sendWelcomeEmail?: boolean;
       autoCreateAccounts?: boolean;
       bgvOnAccept?: boolean;
+      bgvTiming?: string;
+      joiningDateRequired?: boolean;
+      ctcRequired?: boolean;
+      fullAccessRequiresBgv?: boolean;
     };
 
-    // Upsert each setting key
-    const upserts: Promise<any>[] = [];
-
-    const upsertSetting = (key: string, value: any, dataType: string) => {
+    // Upsert each setting key.
+    // NOTE: Prisma 7 does not accept a NULL component inside a compound-unique
+    // `where` (tenantId_companyId_category_key with companyId: null) — the old
+    // upsert form therefore failed on every tenant DB. Find-then-update/create
+    // is equivalent and works.
+    let fail = false;
+    const upsertSetting = async (key: string, value: any, dataType: string): Promise<boolean> => {
       const serialized = dataType === 'json' || dataType === 'array' ? JSON.stringify(value) : String(value);
-      upserts.push(
-        safeQuery(() => db.setting.upsert({
-          where: { tenantId_companyId_category_key: { tenantId, companyId: null, category: CATEGORY, key } },
-          update: { value: serialized, dataType },
-          create: { tenantId, companyId: null, category: CATEGORY, key, value: serialized, dataType },
-        }))
-      );
+      try {
+        const existing = await db.setting.findFirst({ where: { tenantId, companyId: null, category: CATEGORY, key } });
+        if (existing) {
+          await db.setting.update({ where: { id: existing.id }, data: { value: serialized, dataType } });
+        } else {
+          await db.setting.create({ data: { tenantId, companyId: null, category: CATEGORY, key, value: serialized, dataType } });
+        }
+        return true;
+      } catch (e) {
+        console.error(`[preboarding-settings] upsert failed for key '${key}':`, e instanceof Error ? e.message : e);
+        return false;
+      }
     };
 
-    if (communicationItems !== undefined) upsertSetting('communicationItems', communicationItems, 'json');
-    if (documentChecklist !== undefined) upsertSetting('documentChecklist', documentChecklist, 'json');
-    if (autoAssignBuddy !== undefined) upsertSetting('autoAssignBuddy', autoAssignBuddy, 'boolean');
-    if (sendWelcomeEmail !== undefined) upsertSetting('sendWelcomeEmail', sendWelcomeEmail, 'boolean');
-    if (autoCreateAccounts !== undefined) upsertSetting('autoCreateAccounts', autoCreateAccounts, 'boolean');
-    if (bgvOnAccept !== undefined) upsertSetting('bgvOnAccept', bgvOnAccept, 'boolean');
+    if (communicationItems !== undefined && !(await upsertSetting('communicationItems', communicationItems, 'json'))) fail = true;
+    if (documentChecklist !== undefined && !(await upsertSetting('documentChecklist', documentChecklist, 'json'))) fail = true;
+    if (autoAssignBuddy !== undefined && !(await upsertSetting('autoAssignBuddy', autoAssignBuddy, 'boolean'))) fail = true;
+    if (sendWelcomeEmail !== undefined && !(await upsertSetting('sendWelcomeEmail', sendWelcomeEmail, 'boolean'))) fail = true;
+    if (autoCreateAccounts !== undefined && !(await upsertSetting('autoCreateAccounts', autoCreateAccounts, 'boolean'))) fail = true;
+    if (bgvOnAccept !== undefined && !(await upsertSetting('bgvOnAccept', bgvOnAccept, 'boolean'))) fail = true;
+    if (bgvTiming !== undefined && !(await upsertSetting('bgvTiming', bgvTiming === 'strict' ? 'strict' : 'parallel', 'string'))) fail = true;
+    if (joiningDateRequired !== undefined && !(await upsertSetting('joiningDateRequired', joiningDateRequired, 'boolean'))) fail = true;
+    if (ctcRequired !== undefined && !(await upsertSetting('ctcRequired', ctcRequired, 'boolean'))) fail = true;
+    if (fullAccessRequiresBgv !== undefined && !(await upsertSetting('fullAccessRequiresBgv', fullAccessRequiresBgv, 'boolean'))) fail = true;
 
-    const upsertResults = await Promise.all(upserts);
-    // Check if any upsert failed
-    const failedIndex = upsertResults.findIndex(r => r === null);
-    if (failedIndex !== -1) {
+    if (fail) {
       return NextResponse.json({ error: 'Failed to upsert one or more settings' }, { status: 500, headers: corsHeaders() });
     }
 

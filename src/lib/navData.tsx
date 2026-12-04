@@ -497,28 +497,26 @@ export const navSections: NavSection[] = [
     label: 'Preboarding',
     sectionIcon: FiFileText,
     sectionColor: C.preboarding,
-    description: 'Pre-hire preparation & documentation',
+    description: 'Offer accepted → invitation → documents → BGV → employee',
     dashboardTabs: [
       { label: 'Overview', key: 'overview', icon: <FiGrid className="w-4 h-4" /> },
       { label: 'Reports', key: 'reports', icon: <FiFileText className="w-4 h-4" />, isNew: true },
     ],
     items: [
-      // BRD Section 4 — Preboarding sidebar structure (9 recommended screens)
-      { label: 'Preboarding Dashboard', href: '/preboarding', icon: <FiGrid className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
-      { label: 'Preboarding Candidates', href: '/preboarding/candidates', icon: <FiUsers className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
-      { label: 'Initiation', href: '/preboarding/initiation', icon: <FiUserPlus className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
-      { label: 'Documents', href: '/preboarding/documents', icon: <FiFileText className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
-      { label: 'Joining Readiness', href: '/preboarding/readiness', icon: <FiCheckSquare className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
-      { label: 'Joining Formalities', href: '/preboarding/joining-formalities', icon: <FiCalendar className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
-      { label: 'Activity & History', href: '/preboarding/activity', icon: <FiClock className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
+      // Simplified 4-step flow — ALL candidates visible in every tab.
+      { label: 'Dashboard', href: '/preboarding', icon: <FiGrid className="w-4 h-4" />, moduleKey: 'onboarding' },
+      { label: 'Send Invitation', href: '/preboarding/invitation', icon: <FiMail className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
+      { label: 'Review Documents', href: '/preboarding/documents', icon: <FiFileText className="w-4 h-4" />, moduleKey: 'onboarding' },
+      { label: 'Initiate BGV', href: '/preboarding/bgv', icon: <FiShield className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
+      { label: 'Create Employee', href: '/preboarding/employee', icon: <FiUserPlus className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
 
       // ── Settings ──
       { label: 'Settings', href: '#settings-divider', icon: <FiSettings className="w-3.5 h-3.5" />, moduleKey: 'onboarding', isDivider: true },
-      { label: 'Preboarding Settings', href: '/preboarding/settings', icon: <FiSettings className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
+      { label: 'Preboarding Settings', href: '/preboarding/settings', icon: <FiSettings className="w-4 h-4" />, moduleKey: 'onboarding' },
 
       // ── Reports ──
       { label: 'Reports', href: '#reports-divider', icon: <FiFileText className="w-3.5 h-3.5" />, moduleKey: 'onboarding', isDivider: true },
-      { label: 'Preboarding Reports', href: '/preboarding/reports', icon: <FiFileText className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
+      { label: 'Preboarding Reports', href: '/preboarding/reports', icon: <FiFileText className="w-4 h-4" />, moduleKey: 'onboarding' },
     ],
   },
 
