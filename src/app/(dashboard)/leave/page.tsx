@@ -496,20 +496,24 @@ function LeavePageContent() {
           <p className="mt-1 text-sm text-amber-700">Your background verification is still in process. You can view your leave records, balances and attendance, but editing is disabled. Full employee access is enabled automatically once your BGV is approved and passed.</p>
         </div>
       )}
-      {/* Page header — portal replica */}
+      {/* Page header — portal replica
+          BUG FIX: admin tab doesn't show the page title/subtitle — the HRView
+          component has its own section titles (Module set-up, Department overview, etc.) */}
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div className="min-w-0">
-          <p className="text-xs font-medium text-slate-400 mb-1.5">Home › Leave › Dashboard</p>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900 leading-tight">
-            {activeTab === 'admin' ? 'Leave Administration' : activeTab === 'team' ? 'Team Leave Dashboard' : 'Leave Dashboard'}
-          </h1>
-          <p className="text-sm text-slate-500 mt-1.5">
-            {activeTab === 'admin'
-              ? `Company-wide leave position · ${companyName} · FY ${new Date().getFullYear()}`
-              : activeTab === 'team'
-                ? `${pendingCount} request${pendingCount === 1 ? '' : 's'} waiting for your approval`
-                : `Good ${greeting}, ${user?.name?.split(' ')[0] || 'there'} — you have ${fmtNum(totalAvailable)} days of leave available.`}
-          </p>
+          {activeTab !== 'admin' && (
+            <>
+              <p className="text-xs font-medium text-slate-400 mb-1.5">Home › Leave › Dashboard</p>
+              <h1 className="text-2xl font-semibold tracking-tight text-slate-900 leading-tight">
+                {activeTab === 'team' ? 'Team Leave Dashboard' : 'Leave Dashboard'}
+              </h1>
+              <p className="text-sm text-slate-500 mt-1.5">
+                {activeTab === 'team'
+                  ? `${pendingCount} request${pendingCount === 1 ? '' : 's'} waiting for your approval`
+                  : `Good ${greeting}, ${user?.name?.split(' ')[0] || 'there'} — you have ${fmtNum(totalAvailable)} days of leave available.`}
+              </p>
+            </>
+          )}
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           {/* "Configuring for" card — blue */}
@@ -571,7 +575,7 @@ function LeavePageContent() {
               )}
             </button>
             {isAdmin && (
-              <button onClick={() => setActiveTab('admin')} className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${activeTab === 'admin' ? 'border-blue-500 text-emerald-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
+              <button onClick={() => setActiveTab('admin')} className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${activeTab === 'admin' ? 'border-blue-500 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
                 <FiSettings className="w-4 h-4" /> Administration
               </button>
             )}

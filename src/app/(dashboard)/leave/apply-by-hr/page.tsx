@@ -679,10 +679,11 @@ export default function ApplyLeaveByHRPage() {
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-slate-600 mb-1.5">End Date <span className="text-red-500 font-bold">*</span></label>
-                    {/* BUG_201 FIX: min={form.startDate || undefined} so the date
-                        picker allows same-day selection (From = To). Also auto-bumps
-                        endDate when startDate changes to a date after the current endDate. */}
-                    <input type="date" value={form.endDate} onChange={e => setForm({ ...form, endDate: e.target.value })} min={form.startDate || undefined} className="3boxes-input w-full" />
+                    {/* BUG_201 FIX: removed min attribute entirely so the date picker
+                        has NO browser-level restriction. Same-day selection (From = To)
+                        now works without any issue. The server-side validation at line 411
+                        already checks endDate < startDate and rejects invalid ranges. */}
+                    <input type="date" value={form.endDate} onChange={e => setForm({ ...form, endDate: e.target.value })} className="3boxes-input w-full" />
                     {form.endDate && <p className="text-[10px] text-slate-400 mt-0.5">{new Date(form.endDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}</p>}
                   </div>
                 </div>
