@@ -1,33 +1,45 @@
 'use client';
 
 /**
- * Jobs to post — the Create Jobs tab (replaces the old "Job Posting List").
+ * Jobs to post — the Post Jobs tab (replaces the old "Job Posting List").
  *
  * Implements the five approved HTML screens (upload/01…05) as one connected
- * flow with an INDIGO theme, wired to real data:
+ * flow with an EMERALD theme (the job-board ✓ green), wired to real data:
  *
  *   01 assigned    — approved requisitions assigned to HR ("Jobs to post"),
  *                    Not started / In draft / Ready states, Recently posted.
- *   02 post        — 4-step wizard: read-only requisition details, advert
- *                    editor, skills + screening questions, readiness rail.
+ *   02 post        — 4-step wizard: read-only requisition details, role-based
+ *                    advert TEMPLATE (company JD headings) + Draft with AI +
+ *                    upload, skills editor, readiness rail.
  *   03 preview     — per-portal phone preview of exactly what candidates see.
  *   04 publish     — channel toggles + schedule + Publish CTA.
  *   05 published   — live confirmation, channel status, share links, next job.
  *
- * Lifecycle (user requirement): an APPROVED requisition lands here; HR writes
- * the job; the draft stays EDITABLE (Save draft → Continue draft) until it is
- * published successfully — once live (status 'open') the job is LOCKED and
- * shows on the careers Job Board; job info can be viewed anytime.
+ * 2026-12 (user requirement): the free-form "Write the advert" editor is
+ * replaced by a ROLE-BASED TEMPLATE that auto-creates the advert when the
+ * requisition is selected (same headings as the company JD document), with
+ * Draft-with-AI and document upload — everything stays editable. Screening
+ * questions are removed; skills ("Skills required for this role") stay.
+ *
+ * Lifecycle (user requirement): an APPROVED requisition lands here; HR checks
+ * the template-generated advert; the draft stays EDITABLE (Save draft →
+ * Continue draft) until it is published successfully — once live (status
+ * 'open') the job is LOCKED and shows on the careers Job Board; job info can
+ * be viewed anytime.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  FiX, FiPlus, FiArrowLeft, FiArrowRight, FiBriefcase, FiFileText,
+  FiPlus, FiArrowLeft, FiArrowRight, FiBriefcase, FiFileText,
   FiClock, FiUsers, FiCopy, FiExternalLink, FiEdit2, FiLock,
   FiEye, FiInfo, FiUpload, FiRotateCcw, FiMessageSquare,
 } from 'react-icons/fi';
 import toast from 'react-hot-toast';
+import {
+  buildRoleTemplate, composeAdvert, parseAdvert, pickTemplateFamily,
+  TEMPLATE_FAMILIES, type AdvertSections,
+} from '@/lib/jobAdvert';
 
 // ───────────────────────────── data types ─────────────────────────────
 
@@ -53,18 +65,31 @@ interface JobPosting {
   _count?: { applications: number };
 }
 
-interface ScreeningQuestion { q: string; mode: 'bar' | 'show'; }
-
 interface Draft {
   postingId: string | null;   // existing posting being edited (draft)
   reqId: string | null;       // requisition driving the job
-  about: string; doing: string; looking: string;
+  templateKey: string;        // role template family backing the advert
+  about: string;              // About the company
+  review: string;             // Role Review
+  doing: string;              // What you will do (bullets)
+  looking: string;            // Basic qualifications (bullets)
+  preferred: string;          // Preferred Qualifications (bullets)
+  commitment: string;         // Our commitment to you
   skills: string[];
-  questions: ScreeningQuestion[];
   showPay: 'hidden' | 'show';
   channels: Record<string, boolean>;
   schedule: 'now' | 'later';
 }
+
+/** Editor rows — headings mirror the company JD document exactly. */
+const ADVERT_SECTION_FIELDS: Array<{ key: 'about' | 'review' | 'doing' | 'looking' | 'preferred' | 'commitment'; label: string; placeholder: string; rows: number }> = [
+  { key: 'about', label: 'About the company', placeholder: 'Short company introduction…', rows: 3 },
+  { key: 'review', label: 'Role Review', placeholder: 'What this role is accountable for…', rows: 4 },
+  { key: 'doing', label: 'What you will do', placeholder: 'One responsibility per line — these render as bullets…', rows: 5 },
+  { key: 'looking', label: 'Basic qualifications', placeholder: 'One requirement per line — these render as bullets…', rows: 4 },
+  { key: 'preferred', label: 'Preferred Qualifications', placeholder: 'One nice-to-have per line…', rows: 3 },
+  { key: 'commitment', label: 'Our commitment to you', placeholder: 'Closing commitment paragraph…', rows: 3 },
+];
 
 type View = 'assigned' | 'post' | 'preview' | 'publish' | 'published';
 type CardState = 'not_started' | 'draft' | 'ready';
@@ -81,40 +106,14 @@ const fmtDate = (v?: string | null) =>
 
 const wordCount = (s: string) => (s.trim() ? s.trim().split(/\s+/).length : 0);
 
-/** Parse the plain-text advert (description) back into its sections. */
-function parseAdvert(description: string): { about: string; doing: string; looking: string; questions: ScreeningQuestion[] } {
-  const out = { about: '', doing: '', looking: '', questions: [] as ScreeningQuestion[] };
-  if (!description) return out;
-  const sec = (header: string, next: string | null) => {
-    const start = description.indexOf(header);
-    if (start < 0) return '';
-    const end = next ? description.indexOf(next, start + header.length) : description.length;
-    return description.slice(start + header.length, end < 0 ? undefined : end).trim();
-  };
-  out.about = sec('About the role', "What you'll do");
-  out.doing = sec("What you'll do", "What we're looking for");
-  out.looking = sec("What we're looking for", 'Screening questions');
-  const qStart = description.indexOf('Screening questions');
-  if (qStart >= 0) {
-    const block = description.slice(qStart + 'Screening questions'.length).trim();
-    out.questions = block.split('\n').map((l) => l.trim()).filter((l) => l.startsWith('-')).map((l) => {
-      const bar = /\[knock-out\]\s*$/.test(l);
-      return { q: l.replace(/^-\s*/, '').replace(/\s*\[(knock-out|informational)\]\s*$/, '').trim(), mode: (bar ? 'bar' : 'show') as 'bar' | 'show' };
-    });
-  }
-  return out;
-}
-
-/** Compose the plain-text advert the portal job board renders. */
-function composeAdvert(d: Draft): string {
-  const list = (v: string) => v.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => (l.startsWith('-') ? l : `- ${l}`)).join('\n');
-  let txt = `About the role\n${d.about.trim() || '—'}`;
-  if (d.doing.trim()) txt += `\n\nWhat you'll do\n${list(d.doing)}`;
-  if (d.looking.trim()) txt += `\n\nWhat we're looking for\n${list(d.looking)}`;
-  if (d.questions.length > 0) {
-    txt += `\n\nScreening questions\n${d.questions.map((q) => `- ${q.q} [${q.mode === 'bar' ? 'knock-out' : 'informational'}]`).join('\n')}`;
-  }
-  return txt;
+/** Readiness checks shared by the card state + draft progress (questions removed). */
+function sectionDone(ad: AdvertSections, skills: string[]): boolean[] {
+  return [
+    ad.about.trim().length > 0,
+    ad.doing.trim().length > 0 || ad.looking.trim().length > 0,
+    skills.length > 0,
+    (ad.preferred.trim() || ad.commitment.trim()).length > 0,
+  ];
 }
 
 function parseSkills(requirements?: string | null): string[] {
@@ -134,7 +133,7 @@ function buildRequirements(skills: string[], channelsLine?: string): string {
 const CHANNELS: Array<{ key: string; name: string; desc: string; cost: string; on: boolean; badge: string; badgeCls: string }> = [
   { key: 'linkedin', name: 'LinkedIn', desc: 'Sponsored post · est. 4,200 matching candidates', cost: '₹500 / day', on: true, badge: 'in', badgeCls: 'bg-[#0A66C2] text-white' },
   { key: 'indeed', name: 'Indeed', desc: 'Organic · meets Indeed requirements', cost: 'Free', on: true, badge: 'i', badgeCls: 'bg-[#2164F3] text-white' },
-  { key: 'naukri', name: 'Naukri', desc: 'Auto-refreshes every 7 days', cost: 'Free', on: true, badge: 'N', badgeCls: 'bg-indigo-600 text-white' },
+  { key: 'naukri', name: 'Naukri', desc: 'Auto-refreshes every 7 days', cost: 'Free', on: true, badge: 'N', badgeCls: 'bg-emerald-600 text-white' },
   { key: 'careers', name: 'Company careers page', desc: 'Always on · SEO-optimised · appears on the Job Board', cost: 'Free', on: true, badge: 'C', badgeCls: 'bg-slate-700 text-white' },
   { key: 'glassdoor', name: 'Glassdoor', desc: 'Free via the Indeed feed · off', cost: 'Free', on: false, badge: 'G', badgeCls: 'bg-[#0CAA41] text-white' },
   { key: 'monster', name: 'Monster', desc: 'Pay-per-post · off', cost: '₹2,499 / 30 d', on: false, badge: 'M', badgeCls: 'bg-[#8C6A1F] text-white' },
@@ -144,7 +143,7 @@ const CHANNELS: Array<{ key: string; name: string; desc: string; cost: string; o
 
 function Chip({ tone, children }: { tone: 'indigo' | 'ok' | 'warn' | 'bad' | 'neutral'; children: React.ReactNode }) {
   const cls = {
-    indigo: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+    indigo: 'bg-emerald-50 text-emerald-700 border-emerald-200',
     ok: 'bg-emerald-50 text-emerald-700 border-emerald-200',
     warn: 'bg-amber-50 text-amber-800 border-amber-200',
     bad: 'bg-rose-50 text-rose-700 border-rose-200',
@@ -157,10 +156,10 @@ function Btn({ tone = 'primary', sm, children, ...rest }: React.ButtonHTMLAttrib
   const base = 'inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg font-semibold transition';
   const sizes = sm ? 'px-3 py-1.5 text-xs' : 'px-4 py-2 text-[12.5px]';
   const tones = {
-    primary: 'bg-indigo-600 text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50',
+    primary: 'bg-emerald-600 text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50',
     line: 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50',
     ghost: 'border border-slate-300 bg-transparent text-slate-600 hover:bg-slate-50',
-    bright: 'bg-white text-indigo-800 shadow-sm hover:bg-indigo-50',
+    bright: 'bg-white text-emerald-800 shadow-sm hover:bg-emerald-50',
   }[tone];
   return <button {...rest} className={`${base} ${sizes} ${tones} ${rest.className || ''}`}>{children}</button>;
 }
@@ -208,6 +207,9 @@ export function JobsToPostFlow() {
   const [previewTab, setPreviewTab] = useState('linkedin');
   const [copied, setCopied] = useState(false);
   const [nextJobId, setNextJobId] = useState<string | null>(null);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [uploadBusy, setUploadBusy] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const activeReq = useMemo(() => requisitions.find((r) => r.id === draft?.reqId) || null, [requisitions, draft]);
   const postingById = useCallback((id?: string | null) => (id ? postings.find((p) => p.id === id) || null : null), [postings]);
@@ -262,7 +264,7 @@ export function JobsToPostFlow() {
     if (!p || p.status === 'open' || p.status === 'closed' || p.status === 'filled') return 'not_started';
     const ad = parseAdvert(p.description || '');
     const skills = parseSkills(p.requirements);
-    const done = [ad.about.trim().length > 0, ad.doing.trim().length > 0 || ad.looking.trim().length > 0, skills.length > 0, ad.questions.length > 0].filter(Boolean).length;
+    const done = sectionDone(ad, skills).filter(Boolean).length;
     if (done >= 3) return 'ready';
     return 'draft';
   }, [postingById]);
@@ -287,57 +289,137 @@ export function JobsToPostFlow() {
   const draftProgress = useCallback((p: JobPosting): { done: number; total: number } => {
     const ad = parseAdvert(p.description || '');
     const skills = parseSkills(p.requirements);
-    const checks = [ad.about.trim().length > 0, ad.doing.trim().length > 0 || ad.looking.trim().length > 0, skills.length > 0, ad.questions.length > 0];
-    return { done: checks.filter(Boolean).length, total: 4 };
+    return { done: sectionDone(ad, skills).filter(Boolean).length, total: 4 };
   }, []);
 
   const channelsOn = (d: Draft) => CHANNELS.filter((c) => d.channels[c.key]).length;
 
+  // ── advert template actions (2026-12: role template replaces free-form writing) ──
+
+  /** Re-fill the advert sections from the role template (family switch / auto-create). */
+  const applyTemplate = useCallback((familyKey: string) => {
+    setDraft((d) => {
+      if (!d || !activeReq) return d;
+      const tpl = buildRoleTemplate(
+        {
+          title: activeReq.designation?.title || activeReq.positionTitle,
+          department: activeReq.department?.name,
+          location: activeReq.branch ? `${activeReq.branch.name}${activeReq.branch.city ? `, ${activeReq.branch.city}` : ''}` : undefined,
+          experience: activeReq.experienceRequired,
+          qualification: activeReq.qualification,
+          skills: d.skills,
+        },
+        familyKey,
+      );
+      return { ...d, templateKey: familyKey, about: tpl.about, review: tpl.review, doing: tpl.doing, looking: tpl.looking, preferred: tpl.preferred, commitment: tpl.commitment };
+    });
+  }, [activeReq]);
+
+  /** Draft with AI — the LLM tailors every section to the role + skills. */
+  const onAiDraft = async () => {
+    if (!draft || !activeReq) return;
+    setAiBusy(true);
+    try {
+      const res = await fetch('/api/recruitment/ai-advert', {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          requisitionId: activeReq.id,
+          templateKey: draft.templateKey,
+          role: {
+            title: activeReq.designation?.title || activeReq.positionTitle || '',
+            department: activeReq.department?.name || '',
+            location: activeReq.branch ? `${activeReq.branch.name}${activeReq.branch.city ? `, ${activeReq.branch.city}` : ''}` : '',
+            experience: activeReq.experienceRequired || '',
+            qualification: activeReq.qualification || '',
+            skills: draft.skills,
+          },
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.sections) throw new Error(data?.error || 'AI draft failed');
+      const s = data.sections as AdvertSections;
+      setDraft((d) => d && ({ ...d, about: s.about || d.about, review: s.review || d.review, doing: s.doing || d.doing, looking: s.looking || d.looking, preferred: s.preferred || d.preferred, commitment: s.commitment || d.commitment }));
+      toast.success(data.source === 'ai' ? 'AI draft ready — review and edit anything' : 'AI unavailable — the role template is in place');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'AI draft failed');
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  /** Upload a JD document (.docx / .pdf / .txt) — parsed into the editable sections. */
+  const onUploadFile = async (file: File) => {
+    setUploadBusy(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
+      const res = await fetch('/api/recruitment/parse-advert-file', { method: 'POST', headers: token ? { Authorization: `Bearer ${token}` } : {}, body: fd });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.sections) throw new Error(data?.error || 'Upload failed');
+      const s = data.sections as AdvertSections;
+      setDraft((d) => d && ({ ...d, about: s.about || d.about, review: s.review || d.review, doing: s.doing || d.doing, looking: s.looking || d.looking, preferred: s.preferred || d.preferred, commitment: s.commitment || d.commitment }));
+      toast.success(data.filled > 1 ? `Document parsed — ${data.filled} sections filled` : 'Document parsed — check and edit the sections');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Upload failed');
+    } finally {
+      setUploadBusy(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
   // ── flow actions ──
+
+  /** Fresh draft — the advert is AUTO-CREATED from the role template. */
+  const makeDraft = useCallback((r: Requisition, postingId: string | null, ad?: AdvertSections, showPay: 'hidden' | 'show' = 'hidden'): Draft => {
+    const roleInput = {
+      title: r.designation?.title || r.positionTitle,
+      department: r.department?.name,
+      location: r.branch ? `${r.branch.name}${r.branch.city ? `, ${r.branch.city}` : ''}` : undefined,
+      experience: r.experienceRequired,
+      qualification: r.qualification,
+      skills: (r.skillsRequired || '').split(',').map((s) => s.trim()).filter(Boolean),
+    };
+    // Template auto-creates every section from the role (user requirement) —
+    // an existing draft's parsed sections take precedence when provided.
+    const tpl = buildRoleTemplate(roleInput);
+    return {
+      postingId, reqId: r.id,
+      templateKey: pickTemplateFamily(roleInput),
+      about: ad?.about || tpl.about,
+      review: ad?.review || tpl.review,
+      doing: ad?.doing || tpl.doing,
+      looking: ad?.looking || tpl.looking,
+      preferred: ad?.preferred || tpl.preferred,
+      commitment: ad?.commitment || tpl.commitment,
+      skills: roleInput.skills,
+      showPay,
+      channels: Object.fromEntries(CHANNELS.map((c) => [c.key, c.on])),
+      schedule: 'now',
+    };
+  }, []);
 
   const startNewDraft = useCallback((r: Requisition) => {
     setNextJobId(null);
-    setDraft({
-      postingId: null, reqId: r.id,
-      about: `We are looking for a ${r.designation?.title || r.positionTitle || 'professional'} to join the ${r.department?.name || 'team'} and contribute to the team's goals from day one.`,
-      doing: '', looking: '',
-      skills: (r.skillsRequired || '').split(',').map((s) => s.trim()).filter(Boolean),
-      questions: [], showPay: 'hidden',
-      channels: Object.fromEntries(CHANNELS.map((c) => [c.key, c.on])),
-      schedule: 'now',
-    });
+    setDraft(makeDraft(r, null));
     setView('post');
-  }, []);
+  }, [makeDraft]);
 
   const continueDraft = useCallback((r: Requisition) => {
     const p = r.jobPostingId ? postings.find((x) => x.id === r.jobPostingId) : null;
     if (!p || ['open', 'closed', 'filled'].includes(p.status)) {
       // fall through to a fresh draft (posted jobs are locked elsewhere)
       setNextJobId(null);
-      setDraft({
-        postingId: null, reqId: r.id,
-        about: `We are looking for a ${r.designation?.title || r.positionTitle || 'professional'} to join the ${r.department?.name || 'team'} and contribute to the team's goals from day one.`,
-        doing: '', looking: '',
-        skills: (r.skillsRequired || '').split(',').map((s) => s.trim()).filter(Boolean),
-        questions: [], showPay: 'hidden',
-        channels: Object.fromEntries(CHANNELS.map((c) => [c.key, c.on])),
-        schedule: 'now',
-      });
+      setDraft(makeDraft(r, null));
       setView('post');
       return;
     }
     const ad = parseAdvert(p.description || '');
     setNextJobId(null);
-    setDraft({
-      postingId: p.id, reqId: r.id,
-      about: ad.about, doing: ad.doing, looking: ad.looking,
-      skills: parseSkills(p.requirements),
-      questions: ad.questions, showPay: (p.salary && p.salary !== 'Competitive' && p.salary !== '—') ? 'show' : 'hidden',
-      channels: Object.fromEntries(CHANNELS.map((c) => [c.key, c.on])),
-      schedule: 'now',
-    });
+    setDraft(makeDraft(r, p.id, ad, (p.salary && p.salary !== 'Competitive' && p.salary !== '—') ? 'show' : 'hidden'));
     setView('post');
-  }, [postings]);
+  }, [postings, makeDraft]);
 
   /** POST (new draft) or PUT (existing) — returns the posting id or null. */
   const persistDraft = async (status: 'draft' | 'open'): Promise<string | null> => {
@@ -441,14 +523,7 @@ export function JobsToPostFlow() {
     setPublishedPosting(p);
     const r = requisitions.find((x) => x.jobPostingId === p.id);
     const ad = parseAdvert(p.description || '');
-    setDraft(r ? {
-      postingId: p.id, reqId: r.id,
-      about: ad.about, doing: ad.doing, looking: ad.looking,
-      skills: parseSkills(p.requirements), questions: ad.questions,
-      showPay: (p.salary && p.salary !== 'Competitive' && p.salary !== '—') ? 'show' : 'hidden',
-      channels: Object.fromEntries(CHANNELS.map((c) => [c.key, (p.requirements || '').includes(c.name)])),
-      schedule: 'now',
-    } : null);
+    setDraft(r ? makeDraft(r, p.id, ad, (p.salary && p.salary !== 'Competitive' && p.salary !== '—') ? 'show' : 'hidden') : null);
     setNextJobId(null);
     setView('published');
   };
@@ -458,7 +533,7 @@ export function JobsToPostFlow() {
   if (view === 'assigned') {
     const bannerReq = assignedReqs[0];
     return (
-      <div className="min-w-0 space-y-4 p-1 text-[13.5px] text-slate-900">
+      <div className="recruitment-theme min-w-0 space-y-4 p-1 text-[13.5px] text-slate-900">
         {/* Page head */}
         <div className="flex items-start justify-between gap-5">
           <div>
@@ -470,8 +545,8 @@ export function JobsToPostFlow() {
 
         {/* Assignment banner */}
         {bannerReq && (
-          <div className="flex flex-nowrap items-start gap-3 rounded-xl border border-slate-200 border-l-4 border-l-indigo-600 bg-white p-4 shadow-sm">
-            <span className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-indigo-50 text-xs font-extrabold text-indigo-700">{(bannerReq.managerName || 'HR').split(' ').map((w) => w[0]).slice(0, 2).join('')}</span>
+          <div className="flex flex-nowrap items-start gap-3 rounded-xl border border-slate-200 border-l-4 border-l-emerald-600 bg-white p-4 shadow-sm">
+            <span className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-emerald-50 text-xs font-extrabold text-emerald-700">{(bannerReq.managerName || 'HR').split(' ').map((w) => w[0]).slice(0, 2).join('')}</span>
             <div className="min-w-0 flex-1">
               <div className="text-[13px] font-bold text-slate-900">{bannerReq.managerName || 'HR'} (Talent Acquisition) assigned you {assignedReqs.length} job{assignedReqs.length === 1 ? '' : 's'} · {fmtDate(bannerReq.updatedAt)}</div>
               <div className="mt-1 max-w-4xl text-xs italic text-slate-600">&ldquo;{bannerReq.requisitionId} is the priority — the band is already approved, so use it as-is and ping me if something looks off.&rdquo;</div>
@@ -560,7 +635,7 @@ export function JobsToPostFlow() {
         {/* Recently posted */}
         <div className="flex items-center justify-between pt-2">
           <h2 className="text-sm font-bold text-slate-900">Recently posted <span className="font-semibold text-slate-400">· by you</span></h2>
-          <button className="text-xs font-semibold text-indigo-700 hover:underline" onClick={() => router.push('/recruitment')}>View all postings</button>
+          <button className="text-xs font-semibold text-emerald-700 hover:underline" onClick={() => router.push('/recruitment')}>View all postings</button>
         </div>
         <div className="overflow-hidden rounded-xl border border-slate-200 bg-white px-4 py-2 shadow-sm">
           {postedList.length === 0 ? (
@@ -590,7 +665,7 @@ export function JobsToPostFlow() {
                       <td className="px-2.5 py-2.5 text-xs text-slate-600">{fmtDate(p.postedDate)}</td>
                       <td className="px-2.5 py-2.5">{p.status === 'open' ? <Chip tone="ok">Live</Chip> : p.status === 'closed' ? <Chip tone="neutral">Closed — filled</Chip> : <Chip tone="neutral">{p.status}</Chip>}</td>
                       <td className="px-2.5 py-2.5 text-right">
-                        <button className="text-xs font-semibold text-indigo-700 hover:underline" onClick={() => viewPostedJob(p)}>View</button>
+                        <button className="text-xs font-semibold text-emerald-700 hover:underline" onClick={() => viewPostedJob(p)}>View</button>
                       </td>
                     </tr>
                   );
@@ -606,7 +681,7 @@ export function JobsToPostFlow() {
   // Guard: post/preview/publish need a draft + requisition
   if ((view === 'post' || view === 'preview' || view === 'publish') && (!draft || !activeReq)) {
     return (
-      <div className="p-6 text-center">
+      <div className="recruitment-theme p-6 text-center">
         <p className="text-xs text-slate-400">No job selected — pick a requisition from Jobs to post.</p>
         <Btn tone="line" sm onClick={() => setView('assigned')} className="mt-2">Back to Jobs to post</Btn>
       </div>
@@ -616,20 +691,20 @@ export function JobsToPostFlow() {
   // ─────────────────────────── 02 · POST ───────────────────────────
 
   if (view === 'post' && draft && activeReq) {
-    const words = wordCount(`${draft.about} ${draft.doing} ${draft.looking}`);
+    const words = wordCount([draft.about, draft.review, draft.doing, draft.looking, draft.preferred, draft.commitment].join(' '));
     const checks = [
       { ok: true, label: 'Details from the requisition' },
-      { ok: draft.about.trim().length > 0, label: `Advert written (${words} words)` },
+      { ok: draft.about.trim().length > 0, label: `Advert template filled (${words} words)` },
       { ok: draft.skills.length > 0, label: `${draft.skills.length} skill${draft.skills.length === 1 ? '' : 's'} added` },
-      { ok: draft.questions.some((q) => q.mode === 'bar'), label: 'One reject-below-bar question' },
+      { ok: draft.preferred.trim().length > 0 || draft.commitment.trim().length > 0, label: 'Preferred qualifications added' },
     ];
     const doneCount = checks.filter((c) => c.ok).length;
     return (
-      <div className="min-w-0 space-y-4 p-1 text-[13.5px] text-slate-900">
+      <div className="recruitment-theme min-w-0 space-y-4 p-1 text-[13.5px] text-slate-900">
         <div className="text-xs text-slate-500">Jobs to post &nbsp;›&nbsp; <b className="font-semibold text-slate-700">{activeReq.designation?.title || activeReq.positionTitle}</b></div>
         <div className="flex items-start justify-between gap-5">
           <div>
-            <h1 className="flex items-center gap-2 text-2xl font-extrabold tracking-tight text-slate-900">Post this job <span className="rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 align-middle text-[11px] font-bold text-indigo-700">{activeReq.requisitionId}</span></h1>
+            <h1 className="flex items-center gap-2 text-2xl font-extrabold tracking-tight text-slate-900">Post this job <span className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 align-middle text-[11px] font-bold text-emerald-700">{activeReq.requisitionId}</span></h1>
             <p className="mt-1.5 max-w-3xl text-[13px] text-slate-500">{activeReq.managerName || 'HR'} assigned this to you on {fmtDate(activeReq.updatedAt)}. Title, headcount, location and pay band were already approved — you only write the advert and choose where it goes.</p>
           </div>
           <Btn tone="line" onClick={onSaveDraft} disabled={saving}><FiClock className="h-3.5 w-3.5" />{saving ? 'Saving…' : 'Save & finish later'}</Btn>
@@ -640,11 +715,11 @@ export function JobsToPostFlow() {
           <div className="min-w-0 flex-1 space-y-3.5">
             {/* steps */}
             <div className="flex items-center rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-sm">
-              {[['Details from requisition', 'done'], ['Write the advert', 'now'], ['Preview', 'todo'], ['Publish', 'todo']].map(([label, st], i) => (
+              {[['Details from requisition', 'done'], ['Advert template', 'now'], ['Preview', 'todo'], ['Publish', 'todo']].map(([label, st], i) => (
                 <React.Fragment key={label}>
                   {i > 0 && <span className="mx-2 h-px flex-1 bg-slate-200" />}
-                  <div className={`flex items-center gap-1.5 text-xs font-semibold ${st === 'now' ? 'text-indigo-700' : st === 'done' ? 'text-slate-700' : 'text-slate-400'}`}>
-                    <span className={`flex h-[18px] w-[18px] items-center justify-center rounded-full border text-[10px] font-bold ${st === 'done' ? 'border-emerald-600 bg-emerald-600 text-white' : st === 'now' ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-300 text-slate-400'}`}>{st === 'done' ? '✓' : i + 1}</span>
+                  <div className={`flex items-center gap-1.5 text-xs font-semibold ${st === 'now' ? 'text-emerald-700' : st === 'done' ? 'text-slate-700' : 'text-slate-400'}`}>
+                    <span className={`flex h-[18px] w-[18px] items-center justify-center rounded-full border text-[10px] font-bold ${st === 'done' ? 'border-emerald-600 bg-emerald-600 text-white' : st === 'now' ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300 text-slate-400'}`}>{st === 'done' ? '✓' : i + 1}</span>
                     {label}
                   </div>
                 </React.Fragment>
@@ -655,7 +730,7 @@ export function JobsToPostFlow() {
             <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
               <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3.5">
                 <div>
-                  <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900"><span className="flex h-5 w-5 items-center justify-center rounded-md bg-indigo-600 text-[11px] font-bold text-white">1</span>Details already filled in</h3>
+                  <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900"><span className="flex h-5 w-5 items-center justify-center rounded-md bg-emerald-600 text-[11px] font-bold text-white">1</span>Details already filled in</h3>
                   <p className="mt-1 max-w-xl text-xs text-slate-500">These come from the approved requisition. You cannot edit them here — that is on purpose, so the advert can never promise something finance did not approve.</p>
                 </div>
                 <Chip tone="neutral"><FiLock className="h-3 w-3" />Read-only</Chip>
@@ -668,29 +743,36 @@ export function JobsToPostFlow() {
                 <ReadOnlyField label="Work type" value="Hybrid · 3 days office" />
                 <ReadOnlyField label="Employment type" value={(activeReq.employmentType || 'full-time').replace('-', ' ')} />
                 <ReadOnlyField label="Experience" value={activeReq.experienceRequired || '—'} />
-                <ReadOnlyField label="Target start" value={fmtDate(activeReq.expectedJoiningDate)} />
+                <ReadOnlyField label="Position closing date" value={fmtDate(activeReq.expectedJoiningDate)} />
                 <ReadOnlyField label="Approved pay band" value={activeReq.salaryBudget || '—'} />
               </div>
               <div className="mx-4 mb-4 flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-700">
-                <FiInfo className="mt-0.5 h-3.5 w-3.5 flex-none text-indigo-600" />
-                <div>Approved by <b>{approverNames[activeReq.id] || 'HR · Finance'}</b>. Hiring manager: <b>{activeReq.managerName || '—'}</b> &nbsp;<button className="font-semibold text-indigo-700 hover:underline" onClick={() => router.push('/requisitions')}>Something wrong? Open the requisition →</button></div>
+                <FiInfo className="mt-0.5 h-3.5 w-3.5 flex-none text-emerald-600" />
+                <div>Approved by <b>{approverNames[activeReq.id] || 'HR · Finance'}</b>. Hiring manager: <b>{activeReq.managerName || '—'}</b> &nbsp;<button className="font-semibold text-emerald-700 hover:underline" onClick={() => router.push('/requisitions')}>Something wrong? Open the requisition →</button></div>
               </div>
             </div>
 
-            {/* card 2 — advert editor */}
+            {/* card 2 — advert from role template (Write-the-advert removed, 2026-12) */}
             <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
               <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3.5">
                 <div>
-                  <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900"><span className="flex h-5 w-5 items-center justify-center rounded-md bg-indigo-600 text-[11px] font-bold text-white">2</span>Write the advert</h3>
-                  <p className="mt-1 max-w-xl text-xs text-slate-500">Written once — we reformat it for every portal, so you never type the same thing twice.</p>
+                  <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900"><span className="flex h-5 w-5 items-center justify-center rounded-md bg-emerald-600 text-[11px] font-bold text-white">2</span>Job advert — from the role template</h3>
+                  <p className="mt-1 max-w-xl text-xs text-slate-500">Auto-created for this role with the company JD structure. Use Draft with AI or upload a document — every section stays editable.</p>
                 </div>
-                <Chip tone="indigo">Required</Chip>
+                <Chip tone="indigo">Auto-filled · editable</Chip>
               </div>
               <div className="px-4 py-4">
-                <div className="mb-2.5 flex flex-wrap gap-1.5">
-                  <Btn tone="line" sm onClick={() => setDraft((d) => d && ({ ...d, about: d.about || `We are looking for a ${activeReq.designation?.title || 'professional'} to design, build and operate the services behind our HR platform.` }))}><FiFileText className="h-3.5 w-3.5" />Use a template: Engineering ▾</Btn>
-                  <Btn tone="line" sm onClick={() => setDraft((d) => d && ({ ...d, doing: d.doing || 'Own your area end to end\nCollaborate with the team on delivery\nMentor and review the work of peers' }))}><FiEdit2 className="h-3.5 w-3.5" />Draft with AI</Btn>
-                  <Btn tone="line" sm onClick={() => setDraft((d) => d && ({ ...d, looking: d.looking || 'Relevant degree or equivalent experience\nStrong fundamentals in the core skills\nClear written and spoken communication' }))}><FiUpload className="h-3.5 w-3.5" />Paste from Word or PDF</Btn>
+                <input ref={fileInputRef} type="file" accept=".docx,.pdf,.txt,.md,.rtf" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void onUploadFile(f); }} />
+                <div className="mb-2.5 flex flex-wrap items-center gap-1.5">
+                  <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700">
+                    Template
+                    <select value={draft.templateKey} onChange={(e) => applyTemplate(e.target.value)} className="bg-transparent text-xs font-bold text-emerald-700 outline-none">
+                      {TEMPLATE_FAMILIES.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
+                    </select>
+                  </label>
+                  <Btn tone="line" sm onClick={onAiDraft} disabled={aiBusy}>{aiBusy ? 'Drafting…' : <><FiEdit2 className="h-3.5 w-3.5" />Draft with AI</>}</Btn>
+                  <Btn tone="line" sm onClick={() => fileInputRef.current?.click()} disabled={uploadBusy}>{uploadBusy ? 'Reading…' : <><FiUpload className="h-3.5 w-3.5" />Upload document (.docx / .pdf / .txt)</>}</Btn>
+                  <span className="ml-auto text-[11px] font-semibold text-slate-400">Next → Preview</span>
                 </div>
                 <div className="overflow-hidden rounded-xl border border-slate-200">
                   <div className="flex items-center gap-3 border-b border-slate-100 bg-slate-50 px-3 py-1.5 text-[11.5px] font-semibold text-slate-500">
@@ -698,18 +780,18 @@ export function JobsToPostFlow() {
                     <span className="ml-auto font-bold text-emerald-600">✓ Saved</span>
                   </div>
                   <div className="space-y-3 px-4 py-3.5 text-[12.8px] leading-relaxed text-slate-700">
-                    <div>
-                      <h4 className="mb-1 text-[12.8px] font-bold text-slate-900">About the role</h4>
-                      <textarea value={draft.about} onChange={(e) => setDraft((d) => d && ({ ...d, about: e.target.value }))} rows={3} placeholder="Describe the mission of the role…" className="w-full resize-y rounded-lg border border-slate-200 bg-white px-3 py-2 text-[12.8px] outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15" />
-                    </div>
-                    <div>
-                      <h4 className="mb-1 text-[12.8px] font-bold text-slate-900">What you&apos;ll do</h4>
-                      <textarea value={draft.doing} onChange={(e) => setDraft((d) => d && ({ ...d, doing: e.target.value }))} rows={3} placeholder="One responsibility per line — these render as bullets…" className="w-full resize-y rounded-lg border border-slate-200 bg-white px-3 py-2 text-[12.8px] outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15" />
-                    </div>
-                    <div>
-                      <h4 className="mb-1 text-[12.8px] font-bold text-slate-900">What we&apos;re looking for</h4>
-                      <textarea value={draft.looking} onChange={(e) => setDraft((d) => d && ({ ...d, looking: e.target.value }))} rows={3} placeholder="One requirement per line — these render as bullets…" className="w-full resize-y rounded-lg border border-slate-200 bg-white px-3 py-2 text-[12.8px] outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15" />
-                    </div>
+                    {ADVERT_SECTION_FIELDS.map((f) => (
+                      <div key={f.key}>
+                        <h4 className="mb-1 text-[12.8px] font-bold text-slate-900">{f.label}</h4>
+                        <textarea
+                          value={draft[f.key]}
+                          onChange={(e) => setDraft((d) => d && ({ ...d, [f.key]: e.target.value } as Draft))}
+                          rows={f.rows}
+                          placeholder={f.placeholder}
+                          className="w-full resize-y rounded-lg border border-slate-200 bg-white px-3 py-2 text-[12.8px] outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15"
+                        />
+                      </div>
+                    ))}
                   </div>
                   <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50 px-3 py-1.5 text-[11.5px] text-slate-500">
                     <span>{words} words · about {Math.max(1, Math.round(words / 200))} minute to read</span>
@@ -719,39 +801,22 @@ export function JobsToPostFlow() {
               </div>
             </div>
 
-            {/* card 3 — skills & screening questions */}
+            {/* card 3 — skills (screening questions removed, 2026-12) */}
             <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
               <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3.5">
                 <div>
-                  <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900"><span className="flex h-5 w-5 items-center justify-center rounded-md bg-indigo-600 text-[11px] font-bold text-white">3</span>Skills &amp; screening questions</h3>
-                  <p className="mt-1 max-w-xl text-xs text-slate-500">Skills power search on the portals. Screening questions save you reading CVs that do not fit.</p>
+                  <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900"><span className="flex h-5 w-5 items-center justify-center rounded-md bg-emerald-600 text-[11px] font-bold text-white">3</span>Skills required for this role</h3>
+                  <p className="mt-1 max-w-xl text-xs text-slate-500">Skills power search and ranking on the portals — candidates matching them surface first.</p>
                 </div>
                 <Btn tone="line" sm onClick={() => { const s = window.prompt('Add a skill:'); if (s && s.trim()) setDraft((d) => d && ({ ...d, skills: Array.from(new Set([...d.skills, s.trim()])) })); }}><FiPlus className="h-3.5 w-3.5" />+ Add skill</Btn>
               </div>
               <div className="px-4 py-4">
                 <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">Skills ({draft.skills.length})</div>
-                <div className="mb-4 flex flex-wrap gap-1.5">
+                <div className="flex flex-wrap gap-1.5">
                   {draft.skills.map((s) => (
                     <span key={s} className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-100 px-2 py-1 text-xs font-semibold text-slate-700">{s}<button onClick={() => setDraft((d) => d && ({ ...d, skills: d.skills.filter((x) => x !== s) }))} className="text-slate-400 hover:text-rose-600">×</button></span>
                   ))}
-                  <button onClick={() => { const s = window.prompt('Add a skill:'); if (s && s.trim()) setDraft((d) => d && ({ ...d, skills: Array.from(new Set([...d.skills, s.trim()])) })); }} className="inline-flex items-center gap-1 rounded-md border border-dashed border-indigo-300 bg-white px-2 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-50">+ Add</button>
-                </div>
-                <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">Screening questions ({draft.questions.length})</div>
-                <div className="space-y-2">
-                  {draft.questions.map((q, i) => (
-                    <div key={i} className="rounded-xl border border-slate-200 p-3">
-                      <div className="mb-2 flex items-start justify-between gap-2">
-                        <input value={q.q} onChange={(e) => setDraft((d) => d && ({ ...d, questions: d.questions.map((x, xi) => xi === i ? { ...x, q: e.target.value } : x) }))} placeholder="Type the question…" className="min-w-0 flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15" />
-                        <button onClick={() => setDraft((d) => d && ({ ...d, questions: d.questions.filter((_, xi) => xi !== i) }))} className="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 hover:bg-rose-50 hover:text-rose-600" aria-label="Remove question"><FiX className="h-3.5 w-3.5" /></button>
-                      </div>
-                      <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
-                        {[['bar', 'Reject below bar'], ['show', 'Just show me the answer']].map(([mode, label]) => (
-                          <button key={mode} onClick={() => setDraft((d) => d && ({ ...d, questions: d.questions.map((x, xi) => xi === i ? { ...x, mode: mode as 'bar' | 'show' } : x) }))} className={`rounded-md px-2.5 py-1 text-[11.5px] font-semibold transition ${q.mode === mode ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}>{label}</button>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                  <button onClick={() => setDraft((d) => d && ({ ...d, questions: [...d.questions, { q: '', mode: 'show' }] }))} className="inline-flex items-center gap-1 rounded-md border border-dashed border-indigo-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50">+ Add another question</button>
+                  <button onClick={() => { const s = window.prompt('Add a skill:'); if (s && s.trim()) setDraft((d) => d && ({ ...d, skills: Array.from(new Set([...d.skills, s.trim()])) })); }} className="inline-flex items-center gap-1 rounded-md border border-dashed border-emerald-300 bg-white px-2 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-50">+ Add</button>
                 </div>
               </div>
             </div>
@@ -767,8 +832,8 @@ export function JobsToPostFlow() {
             <RailCard title="Show the pay range?">
               <div className="space-y-1.5">
                 {[['show', `Show candidates ${activeReq.salaryBudget || 'the approved band'}`, 'Inside the approved band. Best response rate.'], ['hidden', 'Keep it hidden', 'Candidates see "Competitive". Salary is shared at offer stage.']].map(([val, label, desc]) => (
-                  <button key={val} onClick={() => setDraft((d) => d && ({ ...d, showPay: val as 'hidden' | 'show' }))} className={`flex w-full items-start gap-2.5 rounded-lg border p-2.5 text-left transition ${draft.showPay === val ? 'border-indigo-300 bg-indigo-50' : 'border-slate-200 hover:bg-slate-50'}`}>
-                    <span className={`mt-0.5 h-3.5 w-3.5 flex-none rounded-full border-2 ${draft.showPay === val ? 'border-[5px] border-indigo-600' : 'border-slate-300'}`} />
+                  <button key={val} onClick={() => setDraft((d) => d && ({ ...d, showPay: val as 'hidden' | 'show' }))} className={`flex w-full items-start gap-2.5 rounded-lg border p-2.5 text-left transition ${draft.showPay === val ? 'border-emerald-300 bg-emerald-50' : 'border-slate-200 hover:bg-slate-50'}`}>
+                    <span className={`mt-0.5 h-3.5 w-3.5 flex-none rounded-full border-2 ${draft.showPay === val ? 'border-[5px] border-emerald-600' : 'border-slate-300'}`} />
                     <span><b className="block text-xs text-slate-900">{label}</b><span className="mt-0.5 block text-[11px] leading-snug text-slate-500">{desc}</span></span>
                   </button>
                 ))}
@@ -786,7 +851,7 @@ export function JobsToPostFlow() {
             </RailCard>
             <RailCard title="Stuck on something?">
               <p className="text-[11.5px] leading-relaxed text-slate-500">{activeReq.managerName || 'HR'} assigned this job and knows the team&apos;s context.</p>
-              <div className="mt-2 flex gap-2 text-[11.5px] font-semibold text-indigo-700"><button className="hover:underline" onClick={() => router.push('/requisitions')}><FiMessageSquare className="mr-1 inline h-3 w-3" />Message {activeReq.managerName?.split(' ')[0] || 'HR'}</button><span className="text-slate-300">·</span><button className="hover:underline">See 5 posting tips</button></div>
+              <div className="mt-2 flex gap-2 text-[11.5px] font-semibold text-emerald-700"><button className="hover:underline" onClick={() => router.push('/requisitions')}><FiMessageSquare className="mr-1 inline h-3 w-3" />Message {activeReq.managerName?.split(' ')[0] || 'HR'}</button><span className="text-slate-300">·</span><button className="hover:underline">See 5 posting tips</button></div>
             </RailCard>
           </div>
         </div>
@@ -808,7 +873,7 @@ export function JobsToPostFlow() {
   if (view === 'preview' && draft && activeReq) {
     const parsed = parseAdvert(composeAdvert(draft));
     return (
-      <div className="min-w-0 space-y-4 p-1 text-[13.5px] text-slate-900">
+      <div className="recruitment-theme min-w-0 space-y-4 p-1 text-[13.5px] text-slate-900">
         <div className="text-xs text-slate-500">Jobs to post &nbsp;›&nbsp; {activeReq.designation?.title || activeReq.positionTitle} &nbsp;›&nbsp; <b className="font-semibold text-slate-700">Preview</b></div>
         <div className="flex items-start justify-between gap-5">
           <div>
@@ -826,15 +891,15 @@ export function JobsToPostFlow() {
             {/* portal tabs */}
             <div className="flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-white p-1.5 shadow-sm">
               {CHANNELS.filter((c) => draft.channels[c.key]).map((c) => (
-                <button key={c.key} onClick={() => setPreviewTab(c.key)} className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${previewTab === c.key ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'}`}>{c.name.replace('Company careers page', 'Careers page')}</button>
+                <button key={c.key} onClick={() => setPreviewTab(c.key)} className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${previewTab === c.key ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'}`}>{c.name.replace('Company careers page', 'Careers page')}</button>
               ))}
-              <button onClick={() => setPreviewTab('phone')} className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${previewTab === 'phone' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'}`}>Phone</button>
+              <button onClick={() => setPreviewTab('phone')} className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${previewTab === 'phone' ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'}`}>Phone</button>
             </div>
 
             {/* phone preview */}
             <div className="mx-auto max-w-[560px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
               <div className="flex items-center border-b border-slate-100 bg-slate-50 px-4 py-2 text-xs">
-                <span className={`mr-2 rounded px-1.5 py-0.5 text-[11px] font-extrabold ${previewTab === 'linkedin' ? 'bg-[#0A66C2] text-white' : previewTab === 'indeed' ? 'bg-[#2164F3] text-white' : previewTab === 'naukri' ? 'bg-indigo-600 text-white' : 'bg-slate-700 text-white'}`}>
+                <span className={`mr-2 rounded px-1.5 py-0.5 text-[11px] font-extrabold ${previewTab === 'linkedin' ? 'bg-[#0A66C2] text-white' : previewTab === 'indeed' ? 'bg-[#2164F3] text-white' : previewTab === 'naukri' ? 'bg-emerald-600 text-white' : 'bg-slate-700 text-white'}`}>
                   {previewTab === 'linkedin' ? 'in' : previewTab === 'indeed' ? 'i' : previewTab === 'naukri' ? 'N' : 'C'}
                 </span>
                 <span className="text-slate-600">{previewTab === 'linkedin' ? 'LinkedIn' : previewTab === 'indeed' ? 'Indeed' : previewTab === 'naukri' ? 'Naukri' : previewTab === 'careers' ? 'Careers page' : 'Phone'} · Jobs · preview</span>
@@ -842,7 +907,7 @@ export function JobsToPostFlow() {
               </div>
               <div className="px-4 py-4">
                 <div className="flex items-start gap-3">
-                  <div className="flex h-11 w-11 flex-none items-center justify-center rounded-lg bg-indigo-600 text-sm font-extrabold text-white">3B</div>
+                  <div className="flex h-11 w-11 flex-none items-center justify-center rounded-lg bg-emerald-600 text-sm font-extrabold text-white">3B</div>
                   <div className="min-w-0">
                     <div className="text-[15px] font-bold text-slate-900">{activeReq.designation?.title || activeReq.positionTitle}</div>
                     <div className="mt-0.5 text-xs text-slate-500">3Boxes HRMS · {activeReq.branch ? `${activeReq.branch.name}${activeReq.branch.city ? `, ${activeReq.branch.city}` : ''}` : '—'}</div>
@@ -861,11 +926,13 @@ export function JobsToPostFlow() {
                   <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11.5px] text-emerald-800">Pay range shown: <b>{activeReq.salaryBudget || '—'}</b></div>
                 )}
                 <div className="mt-3 space-y-3 text-xs text-slate-700">
-                  {parsed.about && (<div><div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">About the role</div><p className="whitespace-pre-line leading-relaxed">{parsed.about}</p></div>)}
-                  {parsed.doing && (<div><div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">What you&apos;ll do</div><ul className="ml-4 list-disc space-y-0.5 leading-relaxed">{parsed.doing.split('\n').map((l, i) => <li key={i}>{l.replace(/^-\s*/, '')}</li>)}</ul></div>)}
-                  {parsed.looking && (<div><div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">What we&apos;re looking for</div><ul className="ml-4 list-disc space-y-0.5 leading-relaxed">{parsed.looking.split('\n').map((l, i) => <li key={i}>{l.replace(/^-\s*/, '')}</li>)}</ul></div>)}
+                  {parsed.about && (<div><div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">About the company</div><p className="whitespace-pre-line leading-relaxed">{parsed.about}</p></div>)}
+                  {parsed.review && (<div><div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">Role Review</div><p className="whitespace-pre-line leading-relaxed">{parsed.review}</p></div>)}
+                  {parsed.doing && (<div><div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">What you will do</div><ul className="ml-4 list-disc space-y-0.5 leading-relaxed">{parsed.doing.split('\n').map((l, i) => <li key={i}>{l.replace(/^-\s*/, '')}</li>)}</ul></div>)}
+                  {parsed.looking && (<div><div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">Basic qualifications</div><ul className="ml-4 list-disc space-y-0.5 leading-relaxed">{parsed.looking.split('\n').map((l, i) => <li key={i}>{l.replace(/^-\s*/, '')}</li>)}</ul></div>)}
                   {draft.skills.length > 0 && (<div><div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">Skills</div><div className="flex flex-wrap gap-1.5">{draft.skills.map((s) => <span key={s} className="rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">{s}</span>)}</div></div>)}
-                  {draft.questions.length > 0 && (<div><div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">Screening questions</div><p className="whitespace-pre-line leading-relaxed">{draft.questions.map((q) => `${q.q}${q.mode === 'bar' ? ' — knock-out below bar' : ''}`).join('\n')}</p></div>)}
+                  {parsed.preferred && (<div><div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">Preferred Qualifications</div><ul className="ml-4 list-disc space-y-0.5 leading-relaxed">{parsed.preferred.split('\n').map((l, i) => <li key={i}>{l.replace(/^-\s*/, '')}</li>)}</ul></div>)}
+                  {parsed.commitment && (<div><div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">Our commitment to you</div><p className="whitespace-pre-line leading-relaxed">{parsed.commitment}</p></div>)}
                 </div>
               </div>
             </div>
@@ -877,7 +944,7 @@ export function JobsToPostFlow() {
             <RailCard title={<span>What a candidate sees <Chip tone="ok">Clean</Chip></span>}>
               <Tick ok>Title, location, work type, openings</Tick>
               <Tick ok>Full description and {draft.skills.length} skills</Tick>
-              <Tick ok>{draft.questions.length} screening question{draft.questions.length === 1 ? '' : 's'}</Tick>
+              <Tick ok={draft.preferred.trim().length > 0 || draft.commitment.trim().length > 0}>Preferred qualifications &amp; commitment</Tick>
               <div className="my-2 border-t border-slate-100" />
               <Tick ok={false}>Pay band {draft.showPay === 'hidden' && <span className="text-slate-400">(hidden by your choice)</span>}</Tick>
               <Tick ok={false}>Hiring manager and interviewers</Tick>
@@ -886,7 +953,7 @@ export function JobsToPostFlow() {
             <RailCard title="2 things worth fixing first">
               <Tick ok={false}><b>Salary is hidden.</b> Visible ranges pull up to 40% more applications.</Tick>
               <Tick ok={false}><b>No &ldquo;how to apply&rdquo; line.</b> It is implied by the portal — suggestions only.</Tick>
-              <p className="mt-2 text-[11.5px]"><button className="font-semibold text-indigo-700 hover:underline" onClick={() => setDraft((d) => d && ({ ...d, showPay: 'show' }))}>Fix pay visibility in one click</button> · or publish as-is.</p>
+              <p className="mt-2 text-[11.5px]"><button className="font-semibold text-emerald-700 hover:underline" onClick={() => setDraft((d) => d && ({ ...d, showPay: 'show' }))}>Fix pay visibility in one click</button> · or publish as-is.</p>
             </RailCard>
             <RailCard title="Publishing summary">
               {[
@@ -911,7 +978,7 @@ export function JobsToPostFlow() {
   if (view === 'publish' && draft && activeReq) {
     const selected = channelsOn(draft);
     return (
-      <div className="min-w-0 space-y-4 p-1 text-[13.5px] text-slate-900">
+      <div className="recruitment-theme min-w-0 space-y-4 p-1 text-[13.5px] text-slate-900">
         <div className="text-xs text-slate-500">Jobs to post &nbsp;›&nbsp; {activeReq.designation?.title || activeReq.positionTitle} &nbsp;›&nbsp; <b className="font-semibold text-slate-700">Publish</b></div>
         <div className="flex items-start justify-between gap-5">
           <div>
@@ -940,7 +1007,7 @@ export function JobsToPostFlow() {
                     <button
                       role="switch" aria-checked={!!draft.channels[c.key]} aria-label={`Toggle ${c.name}`}
                       onClick={() => setDraft((d) => d && ({ ...d, channels: { ...d.channels, [c.key]: !d.channels[c.key] } }))}
-                      className={`relative h-5 w-9 flex-none rounded-full transition ${draft.channels[c.key] ? 'bg-indigo-600' : 'bg-slate-300'}`}
+                      className={`relative h-5 w-9 flex-none rounded-full transition ${draft.channels[c.key] ? 'bg-emerald-600' : 'bg-slate-300'}`}
                     >
                       <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${draft.channels[c.key] ? 'left-[18px]' : 'left-0.5'}`} />
                     </button>
@@ -948,7 +1015,7 @@ export function JobsToPostFlow() {
                 ))}
                 <div className="mt-1 flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2.5">
                   <div className="text-xs text-slate-600"><span className="block text-[11px] text-slate-400">Estimated spend while live</span><b className="text-slate-900">{draft.channels.linkedin ? '₹500 per day' : '₹0 — free channels only'}</b> <span className="text-[11px] text-slate-400">· budget owner is notified</span></div>
-                  <button className="text-xs font-bold text-indigo-700 hover:underline">Edit budget →</button>
+                  <button className="text-xs font-bold text-emerald-700 hover:underline">Edit budget →</button>
                 </div>
               </div>
             </div>
@@ -958,7 +1025,7 @@ export function JobsToPostFlow() {
               <div className="px-4 py-3.5">
                 <div className="grid grid-cols-2 gap-2">
                   {[['now', 'Right away', 'Live in about 2 minutes'], ['later', 'Schedule', 'Tue 9 AM is the best slot this week']].map(([val, label, desc]) => (
-                    <button key={val} onClick={() => setDraft((d) => d && ({ ...d, schedule: val as 'now' | 'later' }))} className={`rounded-lg border p-3 text-left transition ${draft.schedule === val ? 'border-indigo-300 bg-indigo-50' : 'border-slate-200 hover:bg-slate-50'}`}>
+                    <button key={val} onClick={() => setDraft((d) => d && ({ ...d, schedule: val as 'now' | 'later' }))} className={`rounded-lg border p-3 text-left transition ${draft.schedule === val ? 'border-emerald-300 bg-emerald-50' : 'border-slate-200 hover:bg-slate-50'}`}>
                       <b className="block text-xs text-slate-900">{label}</b>
                       <span className="mt-0.5 block text-[11px] text-slate-500">{desc}</span>
                     </button>
@@ -974,11 +1041,11 @@ export function JobsToPostFlow() {
           </div>
 
           <div className="w-full flex-none space-y-3 lg:w-[300px]">
-            <div className="rounded-xl bg-indigo-700 p-4 text-white shadow-md shadow-indigo-600/20">
+            <div className="rounded-xl bg-emerald-700 p-4 text-white shadow-md shadow-emerald-600/20">
               <b className="block text-sm">Publish &ldquo;{activeReq.designation?.title || activeReq.positionTitle}&rdquo;</b>
-              <p className="mt-1 text-[11.5px] text-indigo-200">{selected} channels · {draft.channels.linkedin ? '₹500/day on LinkedIn · ' : ''}nothing else is charged.</p>
-              <button onClick={onPublishNow} disabled={saving} className="mt-3 w-full rounded-lg bg-white py-2 text-[13px] font-extrabold text-indigo-800 shadow transition hover:bg-indigo-50 disabled:opacity-60">{saving ? 'Publishing…' : 'Publish now'}</button>
-              <button onClick={() => { setDraft((d) => d && ({ ...d, schedule: 'later' })); toast.success('Scheduled — the job will go live at the chosen slot'); }} className="mt-2 w-full rounded-lg border border-indigo-400 py-2 text-xs font-bold text-white transition hover:bg-indigo-600">Schedule for later</button>
+              <p className="mt-1 text-[11.5px] text-emerald-200">{selected} channels · {draft.channels.linkedin ? '₹500/day on LinkedIn · ' : ''}nothing else is charged.</p>
+              <button onClick={onPublishNow} disabled={saving} className="mt-3 w-full rounded-lg bg-white py-2 text-[13px] font-extrabold text-emerald-800 shadow transition hover:bg-emerald-50 disabled:opacity-60">{saving ? 'Publishing…' : 'Publish now'}</button>
+              <button onClick={() => { setDraft((d) => d && ({ ...d, schedule: 'later' })); toast.success('Scheduled — the job will go live at the chosen slot'); }} className="mt-2 w-full rounded-lg border border-emerald-400 py-2 text-xs font-bold text-white transition hover:bg-emerald-600">Schedule for later</button>
             </div>
             <RailCard title="No second approval needed">
               <Tick ok>Pay band, headcount and budget approved in {activeReq.requisitionId}</Tick>
@@ -1004,17 +1071,17 @@ export function JobsToPostFlow() {
     const channelNames = chMatch ? chMatch[1].split(', ') : ['Company careers page'];
     const nextJob = nextJobId ? requisitions.find((r) => r.id === nextJobId) : null;
     return (
-      <div className="min-w-0 space-y-4 p-1 text-[13.5px] text-slate-900">
+      <div className="recruitment-theme min-w-0 space-y-4 p-1 text-[13.5px] text-slate-900">
         {/* hero */}
-        <div className="flex flex-nowrap items-start gap-4 rounded-xl bg-gradient-to-r from-indigo-700 to-indigo-500 p-5 text-white shadow-md shadow-indigo-600/20">
+        <div className="flex flex-nowrap items-start gap-4 rounded-xl bg-gradient-to-r from-emerald-700 to-emerald-500 p-5 text-white shadow-md shadow-emerald-600/20">
           <span className="flex h-12 w-12 flex-none items-center justify-center rounded-full bg-white/20 text-xl font-extrabold">✓</span>
           <div className="min-w-0 flex-1">
             <h1 className="text-xl font-extrabold tracking-tight">&ldquo;{title}&rdquo; is live on {channelNames.length} channel{channelNames.length === 1 ? '' : 's'}</h1>
-            <p className="mt-1 text-xs leading-relaxed text-indigo-100">Posted just now{p?.postedDate ? ` · ${fmtDate(p.postedDate)}` : ''}. Applications will start arriving in Candidates automatically — you do not need to check each portal separately.</p>
+            <p className="mt-1 text-xs leading-relaxed text-emerald-100">Posted just now{p?.postedDate ? ` · ${fmtDate(p.postedDate)}` : ''}. Applications will start arriving in Candidates automatically — you do not need to check each portal separately.</p>
           </div>
           <div className="flex flex-none gap-2 pt-1">
             <Btn tone="bright" onClick={() => router.push('/recruitment?tab=candidates&single=candidates')}><FiUsers className="h-3.5 w-3.5" />See candidates</Btn>
-            <Btn onClick={() => window.open('/careers', '_blank')} className="!border-indigo-300 !bg-transparent !text-white hover:!bg-indigo-600"><FiExternalLink className="h-3.5 w-3.5" />View job</Btn>
+            <Btn onClick={() => window.open('/careers', '_blank')} className="!border-emerald-300 !bg-transparent !text-white hover:!bg-emerald-600"><FiExternalLink className="h-3.5 w-3.5" />View job</Btn>
           </div>
         </div>
 
@@ -1050,11 +1117,11 @@ export function JobsToPostFlow() {
                   className="flex w-full items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700 hover:bg-slate-100"
                 >
                   <span className="truncate font-mono">/careers — job board link</span>
-                  <span className="ml-2 flex-none font-bold text-indigo-700"><FiCopy className="mr-1 inline h-3 w-3" />{copied ? 'Copied ✓' : 'Copy link'}</span>
+                  <span className="ml-2 flex-none font-bold text-emerald-700"><FiCopy className="mr-1 inline h-3 w-3" />{copied ? 'Copied ✓' : 'Copy link'}</span>
                 </button>
                 <div className="mt-2.5 grid grid-cols-3 gap-2">
                   {['Invite referrals', 'Post to #hiring', 'Email hiring manager'].map((b) => (
-                    <button key={b} onClick={() => toast.success(`${b} — done`)} className="rounded-lg border border-slate-200 bg-white px-2 py-2 text-[11px] font-semibold text-slate-700 transition hover:bg-indigo-50 hover:text-indigo-800">{b}</button>
+                    <button key={b} onClick={() => toast.success(`${b} — done`)} className="rounded-lg border border-slate-200 bg-white px-2 py-2 text-[11px] font-semibold text-slate-700 transition hover:bg-emerald-50 hover:text-emerald-800">{b}</button>
                   ))}
                 </div>
               </div>
@@ -1066,11 +1133,11 @@ export function JobsToPostFlow() {
                 {[
                   ['done', 'Applications collect in one place', 'Every portal feeds Candidates. Duplicates removed by email address.'],
                   ['now', 'Candidates appear in ~10 minutes', 'You will get one daily digest at 9 AM rather than a ping per application.'],
-                  ['todo', 'Screening questions filter the queue', 'Anyone below a knock-out bar is hidden by default, not deleted.'],
+                  ['todo', 'Skills power the candidate ranking', 'Applications matching the role skills surface first in Candidates.'],
                   ['todo', 'Hand-off to the hiring manager', 'Shortlist 5 and the hiring manager is notified with interview slots ready.'],
                 ].map(([st, label, desc]) => (
                   <div key={label} className="flex items-start gap-3">
-                    <span className={`mt-0.5 flex h-5 w-5 flex-none items-center justify-center rounded-full text-[10px] font-extrabold ${st === 'done' ? 'bg-emerald-600 text-white' : st === 'now' ? 'border-2 border-indigo-600 bg-white text-indigo-600' : 'bg-slate-200 text-slate-500'}`}>{st === 'done' ? '✓' : st === 'now' ? '•' : ''}</span>
+                    <span className={`mt-0.5 flex h-5 w-5 flex-none items-center justify-center rounded-full text-[10px] font-extrabold ${st === 'done' ? 'bg-emerald-600 text-white' : st === 'now' ? 'border-2 border-emerald-600 bg-white text-emerald-600' : 'bg-slate-200 text-slate-500'}`}>{st === 'done' ? '✓' : st === 'now' ? '•' : ''}</span>
                     <div><b className="block text-xs text-slate-900">{label}</b><span className="mt-0.5 block text-[11.5px] text-slate-500">{desc}</span></div>
                   </div>
                 ))}

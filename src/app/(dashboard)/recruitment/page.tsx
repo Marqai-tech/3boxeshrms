@@ -162,7 +162,7 @@ function getAppStatusBadge(status: string) {
     interview: 'bg-amber-50 text-amber-700 thb-badge',
     interview_completed: 'bg-violet-50 text-violet-700 thb-badge',
     offered: 'thb-badge thb-badge-success',
-    offer_accepted: 'bg-indigo-50 text-indigo-700 thb-badge',
+    offer_accepted: 'bg-emerald-50 text-emerald-700 thb-badge',
     offer_declined: 'bg-red-50 text-red-700 thb-badge',
     offer_expired: 'bg-slate-100 text-slate-700 thb-badge',
     preboarding: 'bg-sky-50 text-sky-700 thb-badge',
@@ -2304,15 +2304,15 @@ export default function RecruitmentPage() {
   // Create Jobs — dedicated "Jobs to post" flow. The sidebar entry links to
   // /recruitment?tab=jobs&single=jobs; in that single mode render the
   // JobsToPostFlow implementing the five approved HTML screens (01 assigned,
-  // 02 post wizard, 03 preview, 04 publish, 05 published — indigo theme)
+  // 02 post wizard, 03 preview, 04 publish, 05 published — emerald theme)
   // instead of the ATS Jobs console.
   if (urlSingle === 'jobs') {
     return <JobsToPostFlow />;
   }
 
   return (
-    <div className="space-y-6">
-      {/* Header — hidden on the Create Jobs flow (?single=jobs): that screen
+    <div className="recruitment-theme space-y-6">
+      {/* Header — hidden on the Post Jobs flow (?single=jobs): that screen
           renders its own "Jobs to post" page head from the approved HTML. */}
       {urlSingle !== 'jobs' && (
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -2640,7 +2640,7 @@ export default function RecruitmentPage() {
           <div className="flex items-center gap-2.5">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-600 font-bold text-white">3B</span>
             <div>
-              <h2 className="text-xl font-bold leading-tight text-slate-900">Create Jobs</h2>
+              <h2 className="text-xl font-bold leading-tight text-slate-900">Post Jobs</h2>
               <p className="text-xs text-slate-500">
                 <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 font-bold text-emerald-700">{displayJobs.length}</span> jobs ·
                 <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 font-bold text-emerald-700"> {approvedRequisitions.length}</span> ready
@@ -2667,7 +2667,7 @@ export default function RecruitmentPage() {
         </div>
 
         {/* Console tabs */}
-        <div className="flex items-end gap-1 overflow-x-auto rounded-xl border border-emerald-100 bg-white px-2 pt-1.5 shadow-sm" role="tablist" aria-label="Create Jobs sections">
+        <div className="flex items-end gap-1 overflow-x-auto rounded-xl border border-emerald-100 bg-white px-2 pt-1.5 shadow-sm" role="tablist" aria-label="Post Jobs sections">
           {([
             ['ready', `Ready Reqs (${approvedRequisitions.length})`],
             ['jobs', `Jobs (${displayJobs.length})`],

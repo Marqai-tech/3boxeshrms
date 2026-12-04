@@ -137,7 +137,7 @@ export default function RecruitmentAnalyticsPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-slate-500"><Link href="/recruitment?tab=jobs" className="hover:text-emerald-700">Recruitment</Link><span>/</span><span>Create Jobs</span><span>/</span><span className="text-emerald-700">Analytics</span></div>
+          <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-slate-500"><Link href="/recruitment?tab=jobs" className="hover:text-emerald-700">Recruitment</Link><span>/</span><span>Post Jobs</span><span>/</span><span className="text-emerald-700">Analytics</span></div>
           <h1 className="text-3xl font-bold tracking-tight text-thb-text-primary flex items-center gap-2">
             <FiBarChart2 className="w-6 h-6 text-teal-500" />
             Job Posting Analytics

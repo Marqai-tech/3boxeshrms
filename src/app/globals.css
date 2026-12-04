@@ -476,3 +476,22 @@ textarea[required]:not(:placeholder-shown):invalid {
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+/* ───────────────────────────────────────────────────────────────────────────
+ * Recruitment module font theme (2026-12, user requirement)
+ * Applies ONLY to the recruitment module screens (requisitions + post jobs +
+ * the recruitment hub) via the .recruitment-theme wrapper class:
+ *   - font family: Times New Roman
+ *   - base text: 10px, headings/titles: 12px
+ *   - accent colour: the job-board ✓ green (emerald), set in the components
+ * ─────────────────────────────────────────────────────────────────────────── */
+.recruitment-theme,
+.recruitment-theme * {
+  font-family: 'Times New Roman', Times, serif;
+}
+.recruitment-theme :is(p, span, li, td, th, label, input, select, textarea, button, a, div, small, b, strong, em, i, h5, h6) {
+  font-size: 10px;
+}
+.recruitment-theme :is(h1, h2, h3, h4) {
+  font-size: 12px;
+}
