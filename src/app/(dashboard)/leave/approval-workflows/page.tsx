@@ -157,6 +157,18 @@ export default function ApprovalWorkflowsPage() {
           >
             <FiRefreshCw className={`w-4 h-4 ${(loadingShared || tabLoading) ? 'animate-spin' : ''}`} /> Refresh
           </button>
+          {/* Proxy Management redirect button — always visible, with hover tooltip */}
+          <button
+            onClick={() => router.push('/employees/proxy-management')}
+            className="h-9 px-3 rounded-lg border border-blue-200 bg-blue-50 text-sm font-semibold text-blue-700 hover:bg-blue-100 flex items-center gap-1.5 relative group"
+          >
+            <FiUsers className="w-4 h-4" />
+            Proxy Management
+            <div className="absolute bottom-full right-0 mb-2 px-3 py-2 bg-slate-800 text-white text-xs rounded-lg whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none shadow-lg z-50">
+              Manage proxy approvers — delegate leave approval authority during absences, set activation dates, escalation matrix limits, and scope
+              <div className="absolute top-full right-4 w-2 h-2 bg-slate-800 rotate-45 -mt-1" />
+            </div>
+          </button>
         </div>
       </div>
 
