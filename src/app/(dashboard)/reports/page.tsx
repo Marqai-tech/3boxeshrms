@@ -415,6 +415,9 @@ export default function ReportsPage() {
           summary: payload.summary,
           filename: payload.filename,
           data: payload.rows,
+          // CSV Download Enhancement: pass the selected company so the
+          // server resolves the correct Company Name for the metadata header.
+          companyId: filterCompany || undefined,
         }),
       });
       if (!res.ok) throw new Error('Export failed');

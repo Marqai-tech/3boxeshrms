@@ -314,25 +314,41 @@ async function collectReportData(db: any, reportType: string, tenantId: string) 
   }
 }
 
-// Generate CSV string
+// Generate CSV string with Report Name, Company Name, and Download Date
+// at the top (per CSV Download Enhancement requirement).
 function generateCSV(data: any): string {
-  if (!data.rows || data.rows.length === 0) return 'No data available';
+  if (!data.rows || data.rows.length === 0) {
+    // Even with no data, still output the metadata header
+    const emptyLines: string[] = [];
+    emptyLines.push(`Report Name: ${data.reportName || data.title || 'Report'}`);
+    emptyLines.push(`Company Name: ${data.companyName || data.tenantName || '—'}`);
+    emptyLines.push(`Download Date: ${formatDownloadDate()}`);
+    emptyLines.push('');
+    return emptyLines.join('\n') + 'No data available';
+  }
 
   const headers = Object.keys(data.rows[0]);
   const lines: string[] = [];
 
-  // Tenant branding header
-  lines.push(`# ${data.tenantName || '3Boxes HRMS'}`);
-  lines.push(`# ${data.reportName || data.title || 'Report'}`);
-  lines.push(`# Generated: ${new Date().toLocaleString()}`);
+  // ─── Metadata header (Report Name / Company Name / Download Date) ───
+  // This block is REQUIRED on every CSV download per the enhancement spec.
+  // The lines are plain "Field: Value" (not # comments) so they're easy to
+  // parse and visible when the CSV is opened in Excel/Sheets.
+  lines.push(`Report Name: ${data.reportName || data.title || 'Report'}`);
+  lines.push(`Company Name: ${data.companyName || data.tenantName || '—'}`);
+  lines.push(`Download Date: ${formatDownloadDate()}`);
+
+  // Optional summary lines (kept for backward compat, prefixed with # so
+  // parsers can skip them).
   if (data.summary) {
+    lines.push('');
     for (const [k, v] of Object.entries(data.summary)) {
       lines.push(`# ${k}: ${v}`);
     }
   }
   lines.push('');
 
-  // Header
+  // Column header
   lines.push(headers.map(h => `"${h}"`).join(','));
 
   // Data rows
@@ -346,15 +362,25 @@ function generateCSV(data: any): string {
   return lines.join('\n');
 }
 
+// Format the download date as DD-MM-YYYY (per the spec example: 04-12-2026).
+function formatDownloadDate(): string {
+  const d = new Date();
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  return `${dd}-${mm}-${yyyy}`;
+}
+
 // Generate Excel buffer
 function generateExcel(data: any): Buffer {
   const wb = XLSX.utils.book_new();
 
-  // Branded header sheet with tenant name + report name
+  // Branded header sheet with Report Name / Company Name / Download Date
+  // (per CSV Download Enhancement requirement — same metadata as CSV).
   const headerRows: any[][] = [
-    [data.tenantName || '3Boxes HRMS'],
-    [data.reportName || data.title || 'Report'],
-    [`Generated: ${new Date().toLocaleString()}`],
+    [`Report Name: ${data.reportName || data.title || 'Report'}`],
+    [`Company Name: ${data.companyName || data.tenantName || '—'}`],
+    [`Download Date: ${formatDownloadDate()}`],
     [],
   ];
   if (data.summary && Object.keys(data.summary).length > 0) {
@@ -546,7 +572,7 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json();
-    const { reportType, format, tenantId, data: inlineData, title: inlineTitle, summary: inlineSummary, filename: inlineFilename } = body;
+    const { reportType, format, tenantId, companyId, data: inlineData, title: inlineTitle, summary: inlineSummary, filename: inlineFilename } = body;
 
     if (!reportType || !format) {
       return NextResponse.json({ error: 'reportType and format are required' }, { status: 400, headers: corsHeaders() });
@@ -623,6 +649,29 @@ export async function POST(request: Request) {
     reportData.tenantLogo = tenantInfo.logo;
     reportData.tenantAddress = tenantInfo.address;
     reportData.reportName = inlineTitle || `${reportType.charAt(0).toUpperCase() + reportType.slice(1)} Report`;
+
+    // ─── CSV Download Enhancement: resolve the Company Name ───
+    // The CSV/Excel/PDF metadata header requires "Company Name" which may
+    // differ from the tenant name. If a companyId is provided in the body,
+    // fetch that company's name. Otherwise, use the company name already
+    // resolved in tenantInfo (from the first active company), falling back
+    // to the tenant name.
+    if (companyId) {
+      try {
+        const comp = await db.company.findUnique({
+          where: { id: companyId },
+          select: { name: true },
+        }).catch(() => null);
+        if (comp?.name) {
+          reportData.companyName = comp.name;
+        }
+      } catch { /* non-fatal */ }
+    }
+    // If companyName wasn't set above, use the tenantInfo.name (which may
+    // already be the company name from the first-active-company lookup).
+    if (!reportData.companyName) {
+      reportData.companyName = tenantInfo.name || '—';
+    }
     const fileBase = (typeof inlineFilename === 'string' && inlineFilename.trim())
       ? inlineFilename.trim().replace(/[^a-zA-Z0-9-_ ]/g, '').replace(/\s+/g, '_') || 'report'
       : `${reportType}-report`;
