@@ -577,7 +577,7 @@ function RequisitionsInner() {
 
   // ─── Mock design CSS (rq- prefixed, from requisitions_redesign.html) ───
   const rqCss = `
-.rq-page{--rqink:#1e1b3a;--rqink2:#4b4766;--rqmut:#8b87a3;--rqline:#e6e4f0;--rqbg:#f6f5fb;--rqbrand:#059669;--rqbrand2:#047857;--rqbrandsoft:#ecfdf5;--rqok:#0e9f6e;--rqoksoft:#e3f7ef;--rqwarn:#b45309;--rqwarnsoft:#fdf3e0;--rqbad:#c2373b;--rqbadsoft:#fdeaea;--rqinfo:#0b6fb8;--rqinfosoft:#e5f2fb;--rqviolet:#7c3aed;--rqvioletsoft:#f3ecfe;background:var(--rqbg);color:var(--rqink);max-width:1180px;margin:0 auto;padding:20px 24px 60px;font-family:'Times New Roman',Times,serif;font-size:10px;}
+.rq-page{--rqink:#1e1b3a;--rqink2:#4b4766;--rqmut:#8b87a3;--rqline:#e6e4f0;--rqbg:#f6f5fb;--rqbrand:#059669;--rqbrand2:#047857;--rqbrandsoft:#ecfdf5;--rqok:#0e9f6e;--rqoksoft:#e3f7ef;--rqwarn:#b45309;--rqwarnsoft:#fdf3e0;--rqbad:#c2373b;--rqbadsoft:#fdeaea;--rqinfo:#0b6fb8;--rqinfosoft:#e5f2fb;--rqviolet:#7c3aed;--rqvioletsoft:#f3ecfe;background:var(--rqbg);color:var(--rqink);max-width:1180px;margin:0 auto;padding:20px 24px 60px;font-family:'Times New Roman',Times,serif;font-size:12px;}
 .rq-page h1{font-size:12px;letter-spacing:-.2px;font-weight:700;}
 .rq-mut{color:var(--rqmut);}
 .rq-btn{border-radius:9px;padding:9px 16px;font-size:13px;font-weight:600;border:1px solid var(--rqline);background:#fff;cursor:pointer;color:var(--rqink);transition:.15s;}
@@ -720,10 +720,9 @@ function RequisitionsInner() {
 .rq-retdlg h4{font-size:12.5px;color:var(--rqwarn);margin-bottom:10px;}
 .rq-hl{background:var(--rqbadsoft);color:var(--rqbad);border-radius:6px;padding:1px 6px;font-weight:800;}
 @media (max-width:760px){.rq-page{padding:14px 12px 40px;}}
-/* Recruitment module font theme (2026-12): Times New Roman, 10px base / 12px headings */
+/* Recruitment module font theme (2026-12): Times New Roman, 12px uniform */
 .rq-page, .rq-page *{font-family:'Times New Roman',Times,serif;}
-.rq-page :is(p,span,li,td,th,label,input,select,textarea,button,a,div,b,strong,em,small,h5,h6){font-size:10px;}
-.rq-page :is(h1,h2,h3,h4){font-size:12px;}
+.rq-page :is(p,span,li,td,th,label,input,select,textarea,button,a,div,b,strong,em,small,h1,h2,h3,h4,h5,h6){font-size:12px;}
 `;
 
   if (showForm) {

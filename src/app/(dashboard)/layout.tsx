@@ -50,6 +50,14 @@ export default function DashboardLayout({
   const [showMobileProfile, setShowMobileProfile] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
 
+  // Recruitment module font theme (2026-12): Times New Roman + 12px across ALL
+  // recruitment screens — requisitions, post jobs hub + sub pages, interview
+  // management, my interviews, scheduled interviews, offers (+ detail),
+  // referrals, talent pool, reports, job boards, analytics, AI interview and
+  // the recruitment settings tabs. Applied at the layout level so every screen
+  // of the module (including nested detail routes) gets the same theme.
+  const isRecruitmentRoute = /^\/(requisitions|recruitment|interviews|my-interviews|schedule-interview|offers|referrals|dashboards\/recruitment|analytics\/candidate-flow|ai-interview|settings\/(recruitment|requisition-approval|pii-policy))(\/|$|\?)/.test(pathname || '');
+
   // Module selection state
   const [explicitModuleKey, setExplicitModuleKey] = useState<string | null>(null);
   const userRole = navRoleOrLeastPrivilege(user?.role);
@@ -427,7 +435,7 @@ export default function DashboardLayout({
             </div>
           </div>
         )}
-        <main className="flex-1 overflow-y-auto p-3 pb-24">{children}</main>
+        <main className={`flex-1 overflow-y-auto p-3 pb-24 ${isRecruitmentRoute ? 'recruitment-theme' : ''}`}>{children}</main>
         <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 z-30 safe-area-bottom">
           {/* Task 153 — PhonePe-style dock: the AI Assistant is a raised violet
               circle at the CENTER of the footer icons. Tapping it opens the
@@ -497,7 +505,7 @@ export default function DashboardLayout({
       {/* MAIN CONTENT */}
       <div className={`transition-all duration-300 ${sidebarCollapsed ? 'ml-[68px]' : 'ml-[260px]'}`}>
         <Header onSidebarToggle={handleSidebarToggle} />
-        <main className="p-6 pb-24">{children}</main>
+        <main className={`p-6 pb-24 ${isRecruitmentRoute ? 'recruitment-theme' : ''}`}>{children}</main>
       </div>
     </div>
   );
