@@ -14,6 +14,8 @@
 
 import { useEffect, useState, useCallback, Fragment } from 'react';
 import { useRouter } from 'next/navigation';
+import Image from 'next/image';
+import { ProcessSteps } from '@/components/hrms/process-steps';
 import {
   FiClock, FiVideo, FiMapPin, FiCheck, FiStar, FiX,
   FiAlertCircle, FiRefreshCw, FiChevronDown, FiSearch, FiPlus, FiUser,
@@ -449,7 +451,20 @@ export default function MyInterviewsPage({ embedded = false }: { embedded?: bool
           <h1 className="text-[19px] font-bold text-slate-900 tracking-tight">My Interviews</h1>
           <p className="text-[12px] text-slate-500 mt-0.5">Your panel assignments — confirm, prepare, review the candidate profile, join, and submit feedback.</p>
         </div>
+        <Image src="/images/interviews/miv-hero.png" alt="Panel member ready for a video interview" width={72} height={72} className="hidden h-[72px] w-[72px] flex-none rounded-2xl object-cover shadow-md shadow-emerald-900/10 sm:block" />
       </div>
+
+      {/* Panel-member flow — Step 1..5 with 3D human art (2026-12 brief) */}
+      <ProcessSteps
+        label="My Interviews — 5 steps"
+        steps={[
+          { title: 'Accept invite', desc: 'Confirm the panel invite from your inbox', img: '/images/interviews/miv-step1-accept.png' },
+          { title: 'Prepare', desc: 'Review the candidate profile and evaluation areas', img: '/images/interviews/miv-step2-prepare.png' },
+          { title: 'Attend', desc: 'Join the video call or meet onsite at the slot', img: '/images/interviews/miv-step3-attend.png' },
+          { title: 'Submit feedback', desc: 'Score the areas and write your notes', img: '/images/interviews/miv-step4-feedback.png' },
+          { title: 'Mark complete', desc: 'The round closes once feedback is in', img: '/images/interviews/miv-step5-complete.png' },
+        ]}
+      />
 
       {/* KPI cards double as filters */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

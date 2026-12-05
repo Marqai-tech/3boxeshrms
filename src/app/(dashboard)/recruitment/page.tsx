@@ -3,7 +3,9 @@
 import { useEffect, useState, useCallback, Fragment, useMemo } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import Image from 'next/image';
 import { FindCandidates } from '@/components/hrms/find-candidates';
+import { ProcessSteps } from '@/components/hrms/process-steps';
 import { JobsToPostFlow } from '@/components/recruitment/JobsToPostFlow';
 import {
   FiBriefcase,
@@ -2635,8 +2637,11 @@ export default function RecruitmentPage() {
         <>
         {/* ─── Create Jobs Console (2026-12 mock 6) ───
             Ready Reqs → Create Job → edit the Draft → Post locks + Portal Job Board */}
-        {/* Console header */}
-        <div className="flex flex-col gap-2 rounded-xl border border-green-100 bg-white px-3 py-2.5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+        {/* Console header — soft gradient with 3D hero art (2026-12 brief) */}
+        <div className="relative overflow-hidden rounded-xl border border-green-100 bg-gradient-to-r from-green-50 via-white to-emerald-50 px-3 py-2.5 shadow-sm">
+          <div className="pointer-events-none absolute -right-10 -top-12 h-28 w-28 rounded-full bg-emerald-200/40 blur-2xl" />
+          <div className="pointer-events-none absolute -bottom-12 right-48 h-24 w-24 rounded-full bg-teal-200/40 blur-2xl" />
+          <div className="relative flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2.5">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-green-600 font-bold text-white">3B</span>
             <div>
@@ -2647,6 +2652,7 @@ export default function RecruitmentPage() {
               </p>
             </div>
           </div>
+          <Image src="/images/jobs/pj-hero.png" alt="HR manager posting a job on the job board" width={88} height={88} className="hidden h-[88px] w-[88px] flex-none rounded-2xl object-cover shadow-md shadow-emerald-900/10 sm:block" />
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative min-w-[180px] flex-1 sm:w-56 sm:flex-none">
               <FiSearch className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" aria-hidden />
@@ -2664,7 +2670,20 @@ export default function RecruitmentPage() {
               </button>
             )}
           </div>
+          </div>
         </div>
+
+        {/* Post-Jobs lifecycle — Step 1..5 with 3D human art (2026-12 brief) */}
+        <ProcessSteps
+          label="Post Jobs — the 5-step flow"
+          steps={[
+            { title: 'Requisition approved', desc: 'Approved requisitions land in Ready Reqs automatically', img: '/images/jobs/pj-step1-approve.png' },
+            { title: 'Create the job', desc: 'One click on Ready Reqs creates the job draft', img: '/images/jobs/pj-step2-create.png' },
+            { title: 'Edit while draft', desc: 'Fine-tune details in Job Info — editable until posted', img: '/images/jobs/pj-step3-edit.png' },
+            { title: 'Post it live', desc: 'Posting locks the job & puts it on the Portal Job Board', img: '/images/jobs/pj-step4-post.png' },
+            { title: 'Track applicants', desc: 'Applications arrive and flow into Find Candidates', img: '/images/jobs/pj-step5-applicants.png' },
+          ]}
+        />
 
         {/* Console tabs */}
         <div className="flex items-end gap-1 overflow-x-auto rounded-xl border border-green-100 bg-white px-2 pt-1.5 shadow-sm" role="tablist" aria-label="Post Jobs sections">
@@ -2716,8 +2735,8 @@ export default function RecruitmentPage() {
                     </div>
                     <div className="divide-y divide-slate-50">
                       {loadingApprovedReqs ? Array.from({ length: 3 }).map((_, i) => <div key={i} className="h-14 animate-pulse bg-slate-50" />) : approvedRequisitions.length === 0 ? (
-                        <div className="px-4 py-12 text-center">
-                          <FiFileText className="mx-auto h-6 w-6 text-slate-300" />
+                        <div className="px-4 py-8 text-center">
+                          <Image src="/images/jobs/pj-empty-ready.png" alt="No approved requisitions waiting illustration" width={132} height={132} className="mx-auto rounded-2xl opacity-90" />
                           <p className="mt-2 text-sm font-semibold text-slate-700">No approved requisitions waiting</p>
                           <p className="mt-1 text-xs text-slate-400">Requisitions appear here once they are fully approved in the Requisitions module and don&apos;t have a job posting yet.</p>
                         </div>
@@ -2788,8 +2807,8 @@ export default function RecruitmentPage() {
                     </div>
                     <div className="divide-y divide-slate-50">
                       {loading ? Array.from({ length: 4 }).map((_, i) => <div key={i} className="h-14 animate-pulse bg-slate-50" />) : boardJobs.length === 0 ? (
-                        <div className="px-4 py-12 text-center">
-                          <FiBriefcase className="mx-auto h-6 w-6 text-slate-300" />
+                        <div className="px-4 py-8 text-center">
+                          <Image src="/images/jobs/pj-board.png" alt="No jobs on the board illustration" width={132} height={132} className="mx-auto rounded-2xl opacity-90" />
                           <p className="mt-2 text-sm font-semibold text-slate-700">No jobs here yet</p>
                           <p className="mt-1 text-xs text-slate-400">Create one from the Ready Reqs tab or press Create Job.</p>
                         </div>
@@ -2841,8 +2860,8 @@ export default function RecruitmentPage() {
 
             {/* ═══ JOB INFO TAB — editable draft / locked posted ═══ */}
             {jobsConsoleTab === 'jobinfo' && (!selectedConsoleJob ? (
-              <section aria-label="No job selected" className="rounded-xl border border-green-100 bg-white px-4 py-16 text-center shadow-sm">
-                <FiBriefcase className="mx-auto h-8 w-8 text-slate-300" />
+              <section aria-label="No job selected" className="rounded-xl border border-green-100 bg-white px-4 py-12 text-center shadow-sm">
+                <Image src="/images/jobs/pj-info.png" alt="Job details presentation illustration" width={140} height={140} className="mx-auto rounded-2xl opacity-90" />
                 <p className="mt-2 text-sm font-bold text-slate-700">No job selected</p>
                 <p className="mt-1 text-xs text-slate-400">Open a job from the Jobs tab — Drafts open editable, Posted jobs open locked.</p>
                 <button type="button" onClick={() => setJobsConsoleTab('jobs')} className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-green-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-green-700">Back to the Jobs board</button>

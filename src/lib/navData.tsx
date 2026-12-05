@@ -16,7 +16,7 @@ import {
   FiHome, FiChevronLeft, FiChevronRight, FiChevronDown,
   FiLogOut, FiBell, FiZap, FiHardDrive, FiGitBranch,
   FiMoreHorizontal, FiArrowRight, FiPieChart, FiAward, FiCheckCircle,
-  FiPlus, FiDownload, FiPenTool, FiInbox, FiColumns, FiShare2,
+  FiDownload, FiPenTool, FiInbox, FiColumns, FiShare2,
   FiImage, FiLink2,
 } from 'react-icons/fi';
 
@@ -436,13 +436,11 @@ export const navSections: NavSection[] = [
       { label: 'Additional Tools', href: '#pipeline-divider', icon: <FiBriefcase className="w-3.5 h-3.5" />, moduleKey: 'recruitment', isDivider: true },
       { label: 'AI Interview', href: '/ai-interview', icon: <FiCpu className="w-4 h-4" />, moduleKey: 'recruitment' },
 
-      // ── Offer Management (mock-approved 2026-11: every item = its own screen,
-      //    so Offer Dashboard can never be confused with Create Offer again) ──
-      { label: 'Offer Management', href: '#offer-divider', icon: <FiStar className="w-3.5 h-3.5" />, moduleKey: 'recruitment', isDivider: true },
-      { label: 'Offer Dashboard', href: '/offers/dashboard', icon: <FiGrid className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
-      { label: 'Create Offer', href: '/offers/create', icon: <FiPlus className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
-      { label: 'All Offers', href: '/offers', icon: <FiList className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
-      { label: 'Offer Templates', href: '/offers/templates', icon: <FiFileText className="w-4 h-4" />, moduleKey: 'recruitment' },
+      // ── Offer Management (2026-12 user request: ONE entry. The old divider
+      //    with Offer Dashboard / Create Offer / All Offers / Offer Templates
+      //    sub-tabs was collapsed — the /offers/templates screen already has
+      //    those areas as its internal tabs, so nothing is lost.) ──
+      { label: 'Offer Management', href: '/offers/templates', icon: <FiStar className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
 
       // ── Analytics ──
       { label: 'Analytics', href: '#analytics-divider', icon: <FiBarChart2 className="w-3.5 h-3.5" />, moduleKey: 'recruitment', isDivider: true },
