@@ -62,6 +62,7 @@ export default function LeaveApprovalWorkflowConfig() {
     requireAllTiers: true,
     autoApproveShortLeave: false,
     shortLeaveMaxDays: 1,
+    // Unified policy defaults (mirror legacy LeavePolicyRule defaults)
     sandwichRuleEnabled: true,
     proRataEnabled: false,
     probationRestriction: true,
@@ -72,9 +73,6 @@ export default function LeaveApprovalWorkflowConfig() {
   });
   const [configId, setConfigId] = useState<string | null>(null);
   const [configName, setConfigName] = useState('Default Leave Approval Workflow');
-  // BUG_207-210 fix: workflow list + selection + delete + active toggle.
-  const [workflowList, setWorkflowList] = useState<Array<{ id: string; name: string; isActive: boolean; description?: string }>>([]);
-  const [selectedWorkflowId, setSelectedWorkflowId] = useState<string | null>(null);
   const [configDescription, setConfigDescription] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -112,22 +110,17 @@ export default function LeaveApprovalWorkflowConfig() {
     });
   }, []);
 
-  const loadConfig = async (wfId?: string) => {
+  const loadConfig = async () => {
     setLoading(true);
     try {
-      // BUG_207-210 fix: fetch the workflow list AND the selected config.
-      const [cfgRes, listRes] = await Promise.all([
-        fetch(wfId ? `/api/leave/workflow-config?id=${wfId}` : '/api/leave/workflow-config', { headers: getAuthHeadersWF() }),
-        fetch('/api/leave/workflow-config?list=all', { headers: getAuthHeadersWF() }),
-      ]);
-      if (listRes.ok) {
-        const listData = await listRes.json();
-        setWorkflowList(listData.workflows || []);
-      }
-      if (cfgRes.ok) {
-        const data = await cfgRes.json();
+      const res = await fetch('/api/leave/workflow-config', { headers: getAuthHeadersWF() });
+      if (res.ok) {
+        const data = await res.json();
         if (data.config) {
+          // Merge unified-policy defaults so old saved configs (without the
+          // new sandwich/probation/carry-forward fields) still render correctly.
           setConfig({
+            // defaults
             sandwichRuleEnabled: true,
             proRataEnabled: false,
             probationRestriction: true,
@@ -135,13 +128,14 @@ export default function LeaveApprovalWorkflowConfig() {
             encashmentAllowed: false,
             carryForwardGlobal: true,
             maxCarryForwardDays: 5,
+            // saved values override defaults
             ...data.config,
           });
           setConfigId(data.configId);
-          setSelectedWorkflowId(data.configId);
           setConfigName(data.name || 'Default Leave Approval Workflow');
           setConfigDescription(data.description || '');
           setConfigSource(data.source || 'default');
+          // Scope fields (unification pass)
           setPolicyDocumentId(data.policyDocumentId || null);
           setEmploymentType(data.employmentType || 'all');
           setBranchId(data.branchId || null);
@@ -155,65 +149,6 @@ export default function LeaveApprovalWorkflowConfig() {
     } finally {
       setLoading(false);
     }
-  };
-
-  // BUG_209 fix: delete a workflow.
-  const handleDeleteWorkflow = async (id: string, name: string) => {
-    if (!confirm(`Delete "${name}"? This cannot be undone.`)) return;
-    try {
-      const res = await fetch(`/api/leave/workflow-config?id=${id}`, { method: 'DELETE', headers: getAuthHeadersWF() });
-      if (!res.ok) throw new Error('Failed to delete');
-      toast.success('Workflow deleted');
-      // Reload list + reset to the first available workflow
-      loadConfig();
-    } catch { toast.error('Failed to delete workflow'); }
-  };
-
-  // BUG_210 fix: toggle isActive on a workflow.
-  const handleToggleActive = async (id: string, currentActive: boolean) => {
-    try {
-      const res = await fetch('/api/leave/workflow-config', {
-        method: 'PATCH',
-        headers: { ...getAuthHeadersWF(), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, isActive: !currentActive }),
-      });
-      if (!res.ok) throw new Error('Failed to toggle');
-      toast.success(`Workflow ${!currentActive ? 'activated' : 'deactivated'}`);
-      // Update the list locally for instant feedback
-      setWorkflowList(prev => prev.map(w => w.id === id ? { ...w, isActive: !currentActive } : (currentActive === false ? w : { ...w, isActive: false })));
-    } catch { toast.error('Failed to toggle workflow'); }
-  };
-
-  // BUG_207 fix: select a specific workflow to edit.
-  const handleSelectWorkflow = (id: string) => {
-    loadConfig(id);
-  };
-
-  // Create a new blank workflow.
-  const handleNewWorkflow = () => {
-    setConfigId(null);
-    setSelectedWorkflowId(null);
-    setConfigName('New Leave Approval Workflow');
-    setConfigDescription('');
-    setConfigSource('default');
-    setConfig({
-      tiers: [{ tier: 1, approverType: 'reporting_manager', label: 'Reporting Manager' }],
-      requireAllTiers: true,
-      autoApproveShortLeave: false,
-      shortLeaveMaxDays: 1,
-      sandwichRuleEnabled: true,
-      proRataEnabled: false,
-      probationRestriction: true,
-      probationMonths: 6,
-      encashmentAllowed: false,
-      carryForwardGlobal: true,
-      maxCarryForwardDays: 5,
-    });
-    setPolicyDocumentId(null);
-    setEmploymentType('all');
-    setBranchId(null);
-    setDepartmentId(null);
-    setEmployeeStatus('all');
   };
 
   const handleAddTier = () => {
@@ -275,7 +210,7 @@ export default function LeaveApprovalWorkflowConfig() {
         headers: getAuthHeadersWF(),
         body: JSON.stringify({
           leaveTypeId: null,
-          configId: configId, // BUG_207 fix: pass the selected workflow's ID
+          configId: configId, // Pass the selected workflow's ID for upsert
           name: configName,
           description: configDescription,
           config,
@@ -290,13 +225,7 @@ export default function LeaveApprovalWorkflowConfig() {
       if (!res.ok) throw new Error(data.error || 'Failed to save');
       toast.success('Leave approval workflow saved successfully');
       setConfigId(data.configId);
-      setSelectedWorkflowId(data.configId);
       setConfigSource('tenant');
-      // Reload the workflow list so the sidebar shows the new/updated entry.
-      fetch('/api/leave/workflow-config?list=all', { headers: getAuthHeadersWF() })
-        .then(r => r.json())
-        .then(d => setWorkflowList(d.workflows || []))
-        .catch(() => {});
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed to save workflow config');
     } finally {
@@ -315,48 +244,6 @@ export default function LeaveApprovalWorkflowConfig() {
 
   return (
     <div className="space-y-6">
-      {/* ─── Workflow list sidebar (BUG_207-210 fix) ─── */}
-      {/* Shows all workflows with active/inactive status, select, delete,
-          and toggle. Clicking a workflow loads its approval chain. */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
-          <h3 className="text-sm font-bold text-slate-900">Workflows ({workflowList.length})</h3>
-          <button onClick={handleNewWorkflow} className="text-xs font-semibold text-blue-600 hover:text-blue-700 flex items-center gap-1">
-            <FiPlus className="w-3.5 h-3.5" /> New
-          </button>
-        </div>
-        <div className="divide-y divide-slate-50 max-h-40 overflow-y-auto">
-          {workflowList.length === 0 ? (
-            <p className="px-4 py-3 text-xs text-slate-400">No workflows created yet.</p>
-          ) : workflowList.map(wf => (
-            <div key={wf.id} className={`flex items-center gap-2 px-4 py-2.5 hover:bg-slate-50 cursor-pointer ${selectedWorkflowId === wf.id ? 'bg-blue-50 border-l-2 border-blue-500' : ''}`} onClick={() => handleSelectWorkflow(wf.id)}>
-              {/* BUG_210 fix: the active dot reflects the REAL isActive state. */}
-              <span className={`w-2 h-2 rounded-full flex-shrink-0 ${wf.isActive ? 'bg-blue-500' : 'bg-slate-300'}`} title={wf.isActive ? 'Active' : 'Inactive'} />
-              <div className="flex-1 min-w-0">
-                <p className={`text-xs font-semibold truncate ${selectedWorkflowId === wf.id ? 'text-blue-700' : 'text-slate-700'}`}>{wf.name}</p>
-                {wf.description && <p className="text-[10px] text-slate-400 truncate">{wf.description}</p>}
-              </div>
-              {/* BUG_210 fix: toggle active/inactive */}
-              <button
-                onClick={(e) => { e.stopPropagation(); handleToggleActive(wf.id, wf.isActive); }}
-                className={`relative inline-flex h-4 w-7 items-center rounded-full transition-colors flex-shrink-0 ${wf.isActive ? 'bg-blue-500' : 'bg-slate-300'}`}
-                title={wf.isActive ? 'Click to deactivate' : 'Click to activate'}
-              >
-                <span className={`inline-block h-3 w-3 transform rounded-full bg-white transition-transform ${wf.isActive ? 'translate-x-4' : 'translate-x-0.5'}`} />
-              </button>
-              {/* BUG_209 fix: delete button */}
-              <button
-                onClick={(e) => { e.stopPropagation(); handleDeleteWorkflow(wf.id, wf.name); }}
-                className="p-1 rounded text-slate-300 hover:text-red-500 hover:bg-red-50 flex-shrink-0"
-                title="Delete workflow"
-              >
-                <FiTrash2 className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          ))}
-        </div>
-      </div>
-
       {/* Header */}
       <div className="thb-card p-6 rounded-xl bg-gradient-to-r from-teal-50 to-cyan-50 border-teal-200">
         <div className="flex items-start gap-4">
