@@ -102,6 +102,9 @@ export const MODULE_ACCESS: Record<string, string[]> = {
   vendors: ['super_admin', 'tenant_admin', 'ceo', 'admin'],
   ai_admin: ['super_admin'],
   governance: ['super_admin', 'tenant_admin', 'ceo', 'admin'],
+  // HR Letters (R74) — letter templates, letterhead & module-integrated
+  // generation. HR/admin staff manage; recruiters view & issue offer letters.
+  letters: ['super_admin', 'tenant_admin', 'ceo', 'admin', 'manager', 'recruiter'],
 };
 
 /**
@@ -209,6 +212,7 @@ export const TENANT_MODULE_WHITELIST: Record<string, string[]> = {
     'preboarding',
     'appraisal',
     'learning',
+    'letters',
     // Operations
     'project',
     'travel-expense',

@@ -17,6 +17,7 @@ import {
   FiLogOut, FiBell, FiZap, FiHardDrive, FiGitBranch,
   FiMoreHorizontal, FiArrowRight, FiPieChart, FiAward, FiCheckCircle,
   FiPlus, FiDownload, FiPenTool, FiInbox, FiColumns, FiShare2,
+  FiImage, FiLink2,
 } from 'react-icons/fi';
 
 export interface NavItem {
@@ -82,6 +83,7 @@ const C: Record<string, string> = {
   superadmin:   'from-red-500 to-rose-600',
   accounts:     'from-emerald-500 to-green-600',
   learning:     'from-violet-500 to-purple-600',
+  letters:      'from-indigo-500 to-violet-600',
 };
 
 // ══════════════════════════════════════════════════════════════
@@ -457,6 +459,28 @@ export const navSections: NavSection[] = [
       // ── Reports ──
       { label: 'Reports', href: '#reports-divider', icon: <FiFileText className="w-3.5 h-3.5" />, moduleKey: 'recruitment', isDivider: true },
       { label: 'Recruitment Reports', href: '/recruitment/reports', icon: <FiFileText className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
+    ],
+  },
+
+  // ─── 7b. HR LETTERS MODULE ───
+  // Letter templates, company letterhead & module-integrated letter
+  // generation (offer / appointment / termination / F&F settlement).
+  // Single screen with 5 tabs: dashboard | templates | letters | letterhead | integrations.
+  {
+    key: 'hr-letters',
+    label: 'HR Letters',
+    sectionIcon: FiFileText,
+    sectionColor: C.letters,
+    description: 'Letter templates, company letterhead & module-integrated generation (offer, appointment, termination, F&F)',
+    dashboardTabs: [
+      { label: 'Overview', key: 'overview', icon: <FiGrid className="w-4 h-4" /> },
+    ],
+    items: [
+      { label: 'Letters Dashboard', href: '/hr-letters', icon: <FiFileText className="w-4 h-4" />, moduleKey: 'letters', isNew: true },
+      { label: 'Letter Templates', href: '/hr-letters?tab=templates', icon: <FiEdit3 className="w-4 h-4" />, moduleKey: 'letters', isNew: true },
+      { label: 'Generated Letters', href: '/hr-letters?tab=letters', icon: <FiList className="w-4 h-4" />, moduleKey: 'letters', isNew: true },
+      { label: 'Company Letterhead', href: '/hr-letters?tab=letterhead', icon: <FiImage className="w-4 h-4" />, moduleKey: 'letters', isNew: true },
+      { label: 'Module Integrations', href: '/hr-letters?tab=integrations', icon: <FiLink2 className="w-4 h-4" />, moduleKey: 'letters', isNew: true },
     ],
   },
 
