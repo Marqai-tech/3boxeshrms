@@ -103,6 +103,26 @@ export async function GET(
           ...(decodedRec.role === 'recruiter' && decodedRec.userId
             ? { where: { recruiterId: String(decodedRec.userId) } }
             : {}),
+          // RESUME FIX (same as the list route): never ship the raw base64
+          // resume in the payload — the applicant's profile shows
+          // resumeAvailable and the file streams from
+          // /api/recruitment/applications/[id]/resume.
+          select: {
+            id: true,
+            candidateName: true,
+            candidateEmail: true,
+            candidatePhone: true,
+            source: true,
+            status: true,
+            appliedDate: true,
+            rating: true,
+            expectedSalary: true,
+            notes: true,
+            jobPostingId: true,
+            recruiterId: true,
+            coverLetter: true,
+            resume: true,
+          },
           orderBy: { appliedDate: 'desc' },
         },
         _count: {
@@ -116,6 +136,16 @@ export async function GET(
         { error: 'Job posting not found' },
         { status: 404, headers: corsHeaders() }
       );
+    }
+
+    // RESUME FIX — swap the raw resume blob for a lightweight availability
+    // boolean per application (the resume streams from its own endpoint).
+    if (jobPosting.applications) {
+      const apps = jobPosting.applications as Array<Record<string, unknown>>;
+      for (const a of apps) {
+        a.resumeAvailable = typeof a.resume === 'string' && a.resume.length > 0;
+        delete a.resume;
+      }
     }
 
     return NextResponse.json(
