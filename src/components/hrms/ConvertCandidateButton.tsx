@@ -148,7 +148,7 @@ export default function ConvertCandidateButton({
         type="button"
         onClick={() => offerId ? router.push(`/preboarding/initiation?offerId=${encodeURIComponent(offerId)}`) : setOpen(true)}
         title={offerId ? 'Start the canonical preboarding workflow' : 'Convert to Draft Employee (start onboarding)'}
-        className={className || 'inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg bg-blue-600 text-white hover:bg-blue-700'}
+        className={className || 'inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg bg-green-600 text-white hover:bg-green-700'}
       >
         <FiUserPlus className="w-3.5 h-3.5" /> {offerId ? 'Start preboarding' : (label || 'Convert to Employee')}
       </button>
@@ -228,7 +228,7 @@ export default function ConvertCandidateButton({
             </div>
             <div className="flex justify-end gap-3 px-5 py-4 border-t sticky bottom-0 bg-white">
               <button onClick={() => setOpen(false)} disabled={converting} className="px-4 py-2 text-sm text-slate-600">Cancel</button>
-              <button onClick={convert} disabled={converting} className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium disabled:opacity-50 flex items-center gap-2">
+              <button onClick={convert} disabled={converting} className="px-4 py-2 bg-green-600 text-white rounded-lg text-sm font-medium disabled:opacity-50 flex items-center gap-2">
                 {converting ? <><FiLoader className="w-4 h-4 animate-spin" /> Converting…</> : <><FiUserPlus className="w-4 h-4" /> Convert & Start Onboarding</>}
               </button>
             </div>

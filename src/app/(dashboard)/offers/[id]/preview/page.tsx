@@ -235,7 +235,7 @@ function OfferPreviewContent() {
 
 export default function OfferPreviewPage() {
   return (
-    <Suspense fallback={<div className="flex items-center justify-center min-h-[40vh]"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500 mx-auto" /></div>}>
+    <Suspense fallback={<div className="flex items-center justify-center min-h-[40vh]"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-green-500 mx-auto" /></div>}>
       <OfferPreviewContent />
     </Suspense>
   );

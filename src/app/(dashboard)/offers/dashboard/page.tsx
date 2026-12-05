@@ -37,7 +37,7 @@ interface Offer {
 const STATUS_BADGE: Record<string, { cls: string; icon: string; label: string }> = {
   draft: { cls: 'bg-slate-100 text-slate-600 border border-slate-200', icon: '✎', label: 'Draft' },
   pending_approval: { cls: 'bg-amber-50 text-amber-700 border border-amber-200', icon: '⏳', label: 'Pending Approval' },
-  approved: { cls: 'bg-blue-50 text-blue-700 border border-blue-200', icon: '✔', label: 'Approved' },
+  approved: { cls: 'bg-green-50 text-green-700 border border-green-200', icon: '✔', label: 'Approved' },
   sent: { cls: 'bg-violet-50 text-violet-700 border border-violet-200', icon: '📨', label: 'Sent' },
   accepted: { cls: 'bg-green-50 text-green-700 border border-green-200', icon: '✓', label: 'Accepted' },
   rejected: { cls: 'bg-red-50 text-red-700 border border-red-200', icon: '✕', label: 'Declined' },
@@ -204,7 +204,7 @@ export default function OfferDashboardPage() {
   const pipeline = [
     { label: 'DRAFT', count: stats.draft.length, color: 'text-slate-500' },
     { label: 'IN APPROVAL', count: stats.pending.length, color: 'text-amber-600' },
-    { label: 'APPROVED', count: stats.approved.length, color: 'text-blue-600' },
+    { label: 'APPROVED', count: stats.approved.length, color: 'text-green-600' },
     { label: 'SENT', count: stats.awaiting.length, color: 'text-violet-600' },
     { label: 'ACCEPTED', count: stats.accepted.length, color: 'text-green-700' },
   ];
@@ -230,7 +230,7 @@ export default function OfferDashboardPage() {
         </div>
         <div className="flex items-center gap-2">
           <Link href="/offers" className="h-8 px-3 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5">All Offers</Link>
-          <Link href="/offers/create" className="h-8 px-3 rounded-lg bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 inline-flex items-center gap-1.5 shadow-sm shadow-blue-600/25">
+          <Link href="/offers/create" className="h-8 px-3 rounded-lg bg-green-600 text-white text-xs font-bold hover:bg-green-700 inline-flex items-center gap-1.5 shadow-sm shadow-green-600/25">
             <FiPlus className="w-3.5 h-3.5" /> New Offer
           </Link>
         </div>
@@ -239,7 +239,7 @@ export default function OfferDashboardPage() {
       {/* KPI cards — each jumps to the filtered list */}
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
         {kpis.map(k => (
-          <Link key={k.label} href={k.href} className="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 flex items-center gap-3 hover:border-blue-300 transition-colors">
+          <Link key={k.label} href={k.href} className="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 flex items-center gap-3 hover:border-green-300 transition-colors">
             <div className={`w-[34px] h-[34px] rounded-lg grid place-items-center text-[15px] flex-shrink-0 ${k.ic}`} aria-hidden>{k.icon}</div>
             <div className="min-w-0">
               <p className="text-[9.5px] font-extrabold tracking-wider text-slate-400">{k.label}</p>
@@ -282,7 +282,7 @@ export default function OfferDashboardPage() {
               <div className="mt-1 flex items-center gap-1.5">
                 {mySignableFor(attention.pending.id) && (
                   <>
-                    <button onClick={() => signFromCard(attention.pending!.id, 'approve')} disabled={busyId === attention.pending!.id} className="h-7 px-2.5 rounded-lg bg-blue-600 text-white text-[11px] font-bold hover:bg-blue-700 disabled:opacity-50 inline-flex items-center gap-1">✓ Approve</button>
+                    <button onClick={() => signFromCard(attention.pending!.id, 'approve')} disabled={busyId === attention.pending!.id} className="h-7 px-2.5 rounded-lg bg-green-600 text-white text-[11px] font-bold hover:bg-green-700 disabled:opacity-50 inline-flex items-center gap-1">✓ Approve</button>
                     <button onClick={() => signFromCard(attention.pending!.id, 'reject')} disabled={busyId === attention.pending!.id} className="h-7 px-2.5 rounded-lg border border-red-200 bg-white text-red-600 text-[11px] font-bold hover:bg-red-50 disabled:opacity-50 inline-flex items-center gap-1">✕ Reject</button>
                   </>
                 )}
@@ -298,7 +298,7 @@ export default function OfferDashboardPage() {
             <>
               <b className="text-[12.5px] text-slate-900">{attention.approved.candidateName} · {attention.approved.position}</b>
               <small className="text-[11px] text-slate-500 leading-relaxed">Fully approved but not sent yet. The candidate link stays valid for 14 days once sent.</small>
-              <button onClick={() => sendOffer(attention.approved!.id)} className="mt-1 h-7 px-2.5 rounded-lg bg-blue-600 text-white text-[11px] font-bold hover:bg-blue-700 self-start inline-flex items-center gap-1"><FiSend className="w-3 h-3" /> Send Offer</button>
+              <button onClick={() => sendOffer(attention.approved!.id)} className="mt-1 h-7 px-2.5 rounded-lg bg-green-600 text-white text-[11px] font-bold hover:bg-green-700 self-start inline-flex items-center gap-1"><FiSend className="w-3 h-3" /> Send Offer</button>
             </>
           ) : <p className="text-[11.5px] text-slate-400">No approved offers waiting to be sent.</p>}
         </div>
@@ -347,7 +347,7 @@ export default function OfferDashboardPage() {
                   <td colSpan={6} className="px-4 py-10 text-center">
                     <FiFileText className="w-8 h-8 text-slate-300 mx-auto mb-2" />
                     <p className="text-sm font-semibold text-slate-600">No offers yet</p>
-                    <Link href="/offers/create" className="mt-3 inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-blue-600 text-white text-xs font-bold hover:bg-blue-700"><FiPlus className="w-3.5 h-3.5" /> Create your first offer</Link>
+                    <Link href="/offers/create" className="mt-3 inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-green-600 text-white text-xs font-bold hover:bg-green-700"><FiPlus className="w-3.5 h-3.5" /> Create your first offer</Link>
                   </td>
                 </tr>
               ) : recent.map(o => {
@@ -372,9 +372,9 @@ export default function OfferDashboardPage() {
                     <td className="px-3.5 py-2.5"><span className="text-[11px] font-bold text-green-700 whitespace-nowrap">{next}</span></td>
                     <td className="px-3.5 py-2.5">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        {o.status === 'draft' && <Link href={`/offers/create?edit=${o.id}`} className="h-[26px] px-2.5 rounded-md bg-blue-600 text-white text-[10.5px] font-bold hover:bg-blue-700 inline-flex items-center gap-1"><FiEdit2 className="w-3 h-3" /> Continue Draft</Link>}
-                        {o.status === 'approved' && <button onClick={() => sendOffer(o.id)} className="h-[26px] px-2.5 rounded-md bg-blue-600 text-white text-[10.5px] font-bold hover:bg-blue-700 inline-flex items-center gap-1"><FiSend className="w-3 h-3" /> Send Offer</button>}
-                        {o.status === 'accepted' && <ConvertCandidateButton offerId={o.id} defaultJoiningDate={o.joiningDate} defaultProbationDays={o.probationPeriod} className="h-[26px] px-2.5 rounded-md bg-blue-600 text-white text-[10.5px] font-bold hover:bg-blue-700 inline-flex items-center gap-1" label="Start Onboarding" />}
+                        {o.status === 'draft' && <Link href={`/offers/create?edit=${o.id}`} className="h-[26px] px-2.5 rounded-md bg-green-600 text-white text-[10.5px] font-bold hover:bg-green-700 inline-flex items-center gap-1"><FiEdit2 className="w-3 h-3" /> Continue Draft</Link>}
+                        {o.status === 'approved' && <button onClick={() => sendOffer(o.id)} className="h-[26px] px-2.5 rounded-md bg-green-600 text-white text-[10.5px] font-bold hover:bg-green-700 inline-flex items-center gap-1"><FiSend className="w-3 h-3" /> Send Offer</button>}
+                        {o.status === 'accepted' && <ConvertCandidateButton offerId={o.id} defaultJoiningDate={o.joiningDate} defaultProbationDays={o.probationPeriod} className="h-[26px] px-2.5 rounded-md bg-green-600 text-white text-[10.5px] font-bold hover:bg-green-700 inline-flex items-center gap-1" label="Start Onboarding" />}
                         {o.status !== 'draft' && <Link href={`/offers/${o.id}`} className="h-[26px] px-2.5 rounded-md border border-slate-200 text-slate-600 text-[10.5px] font-bold hover:bg-slate-50 inline-flex items-center gap-1" title="Open offer detail"><FiEye className="w-3 h-3" /> View</Link>}
                         {o.status === 'sent' && <button onClick={() => withdraw(o.id)} className="h-[26px] px-2.5 rounded-md border border-red-200 text-red-600 text-[10.5px] font-bold hover:bg-red-50 inline-flex items-center gap-1"><FiXCircle className="w-3 h-3" /> Withdraw</button>}
                       </div>
