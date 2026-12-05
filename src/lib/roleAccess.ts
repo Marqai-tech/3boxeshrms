@@ -302,6 +302,16 @@ export function isNavSectionEnabled(role: string, tenantSlug: string, moduleKey:
     moduleKey === 'employees' &&
     ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin', 'hrhead', 'employee'].includes(role)
   ) return true;
+  // HR Letters shipped after most tenants were provisioned — their module
+  // overrides contain no 'hr-letters' entry, which hid the section from the
+  // sidebar and the Modules page entirely. Mirror the ai-insights fallback:
+  // without an explicit override, show the section for the roles the module
+  // supports (MODULE_ACCESS['letters']); item-level checks still gate pages.
+  if (moduleKey === 'hr-letters') {
+    if (!enabledModules) return true;
+    return enabledModules.has('hr-letters') ||
+      ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin', 'manager', 'recruiter'].includes(role);
+  }
   return enabledModules ? enabledModules.has(moduleKey) : isModuleEnabledForTenant(tenantSlug, moduleKey);
 }
 

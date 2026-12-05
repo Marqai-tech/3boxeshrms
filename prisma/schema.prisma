@@ -9372,3 +9372,68 @@ model SkillGap {
   @@index([employeeId])
   @@index([status])
 }
+
+// ============ HR LETTERS MODULE ============
+// Letter templates, company letterhead & generated letters. The API routes
+// address these tables via raw SQL (quoted default table names), so the
+// models must keep their default mappings (no @@map).
+
+model LetterTemplate {
+  id             String   @id @default(cuid())
+  companyId      String?
+  name           String
+  type           String   @default("custom") // LETTER_TYPES code
+  subject        String   @default("")
+  body           String   // HTML with {{placeholders}}
+  mergeFields    String   @default("[]") // JSON [{ key, label }]
+  moduleMappings String   @default("[]") // JSON [{ module, action }]
+  aiGenerated    Boolean  @default(false)
+  sourceType     String   @default("manual") // ai | manual | system-seed
+  useLetterhead  Boolean  @default(true)
+  status         String   @default("active") // active | inactive
+  createdById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([companyId])
+  @@index([type])
+}
+
+model Letter {
+  id             String   @id @default(cuid())
+  companyId      String?
+  templateId     String?
+  type           String   @default("custom")
+  title          String
+  content        String   // rendered, letterhead-wrapped HTML
+  employeeId     String?
+  recipientName  String?
+  recipientEmail String?
+  sourceModule   String? // recruitment | onboarding | employees | exit | manual
+  sourceId       String?
+  dataSnapshot   String   @default("{}") // JSON of merged values
+  status         String   @default("generated") // generated | sent | archived
+  generatedById  String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([companyId])
+  @@index([type])
+}
+
+model CompanyLetterhead {
+  id             String   @id @default(cuid())
+  companyId      String
+  companyName    String?
+  logoUrl        String?
+  headerImageUrl String?
+  addressLines   String?
+  footerHtml     String?
+  signatureName  String?
+  signatureTitle String?
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([companyId])
+}

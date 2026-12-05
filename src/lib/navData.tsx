@@ -1019,9 +1019,9 @@ export const MODULE_GROUPS: ModuleGroup[] = [
   },
   {
     groupLabel: 'Organization',
-    groupDescription: 'Company & workforce management',
+    groupDescription: 'Company, workforce management & HR letters',
     groupIcon: FiBriefcase,
-    sections: navSections.filter(s => ['company', 'employees'].includes(s.key)),
+    sections: navSections.filter(s => ['company', 'employees', 'hr-letters'].includes(s.key)),
   },
   {
     groupLabel: 'Time & Leave',
