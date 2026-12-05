@@ -19,14 +19,15 @@
  *      accept link for the candidate).
  *
  * Also hosted here (kept identical to the HR Letters module, which stays
- * untouched): Offer Templates (AI-draftable), Generated Letters, Letterhead
- * (AI builder) and the legacy Country Templates CRUD (used by Create Offer).
+ * untouched): the one setup tab — Offer Templates (AI-draftable) + Company
+ * Letterhead (AI builder). The legacy Country Templates CRUD lives on the
+ * Create Offer page (/offers/create) and is untouched.
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import {
-  FiArrowLeft, FiArrowRight, FiClock, FiEdit2, FiEye, FiFileText, FiGlobe,
-  FiImage, FiPlus, FiSend, FiTrash2, FiUsers, FiX, FiZap,
+  FiAlertCircle, FiArrowLeft, FiArrowRight, FiCheckCircle, FiClock, FiEdit2,
+  FiEye, FiFileText, FiGrid, FiImage, FiPlus, FiSend, FiTrash2, FiUsers, FiX, FiZap,
 } from 'react-icons/fi';
 import { getAuthHeaders } from '@/lib/token-storage';
 import {
@@ -36,7 +37,6 @@ import { LetterPreviewModal } from '@/components/hrms/letter-generator';
 import { LetterSendDialog, SendDialogLetter } from '@/components/hrms/letter-send-dialog';
 import { useCompanyContextStore } from '@/store/companyContextStore';
 import { BackButton } from '@/components/hrms/BackButton';
-import CountryOfferTemplates from '@/components/offers/country-offer-templates';
 
 // ───────────────────────────── types ─────────────────────────────
 
@@ -48,13 +48,15 @@ interface ViewingLetter { id: string; title: string; content: string; recipientN
 
 const READY_FOR_OFFER = ['shortlisted', 'interview', 'interview_completed'];
 
+// Tabs follow the offer process exactly (2026-12 user brief):
+//   Dashboard → pick a candidate → generate the letter → send the offer.
+//   Templates & Letterhead is the one setup tab both steps rely on.
 const TABS = [
-  { key: 'candidates', label: 'Candidates', icon: <FiUsers className="w-4 h-4" /> },
-  { key: 'generate', label: 'Generate Offer', icon: <FiFileText className="w-4 h-4" /> },
-  { key: 'templates', label: 'Offer Templates', icon: <FiEdit2 className="w-4 h-4" /> },
-  { key: 'letters', label: 'Generated Letters', icon: <FiSend className="w-4 h-4" /> },
-  { key: 'letterhead', label: 'Letterhead', icon: <FiImage className="w-4 h-4" /> },
-  { key: 'country', label: 'Country Templates', icon: <FiGlobe className="w-4 h-4" /> },
+  { key: 'dashboard', label: 'Offer Dashboard', icon: <FiGrid className="w-4 h-4" /> },
+  { key: 'candidates', label: 'Candidates Ready for Offer', icon: <FiUsers className="w-4 h-4" /> },
+  { key: 'generate', label: 'Generate Offer Letter', icon: <FiFileText className="w-4 h-4" /> },
+  { key: 'offers', label: 'Sent Offers', icon: <FiSend className="w-4 h-4" /> },
+  { key: 'setup', label: 'Templates & Letterhead', icon: <FiEdit2 className="w-4 h-4" /> },
 ] as const;
 
 type TabKey = typeof TABS[number]['key'];
@@ -111,12 +113,14 @@ function statusTone(status: string): 'indigo' | 'ok' | 'warn' | 'neutral' {
 export default function OfferLettersPage() {
   const selectedCompanyId = useCompanyContextStore((s) => s.selectedCompanyId);
   const companyQuery = selectedCompanyId ? `companyId=${encodeURIComponent(selectedCompanyId)}` : '';
-  const [tab, setTab] = useState<TabKey>('candidates');
+  const [tab, setTab] = useState<TabKey>('dashboard');
+  const [setupSub, setSetupSub] = useState<'templates' | 'letterhead'>('templates');
   const [templates, setTemplates] = useState<TemplateRow[]>([]);
   const [letters, setLetters] = useState<LetterRow[]>([]);
   const [letterhead, setLetterhead] = useState<LetterheadRow | null>(null);
   const [companyName, setCompanyName] = useState<string>('');
   const [candidates, setCandidates] = useState<CandidateOption[]>([]);
+  const [departments, setDepartments] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [prefillAppId, setPrefillAppId] = useState<string | null>(null);
   const [viewing, setViewing] = useState<ViewingLetter | null>(null);
@@ -163,6 +167,22 @@ export default function OfferLettersPage() {
     return () => { alive = false; };
   }, []);
 
+  // Company departments feed the auto-filled Department dropdown in the
+  // generator — the candidate's own department stays pre-selected (2026-12
+  // user brief: "department should autofetch but keep dropdown").
+  useEffect(() => {
+    let alive = true;
+    fetch(`/api/departments${companyQuery ? `?${companyQuery}` : ''}`, { headers: getAuthHeaders() })
+      .then((r) => r.json())
+      .then((d) => {
+        if (!alive) return;
+        const names = (Array.isArray(d?.data) ? d.data : []).map((x: { name?: string }) => x?.name).filter(Boolean);
+        setDepartments(Array.from(new Set(names as string[])));
+      })
+      .catch(() => { if (alive) setDepartments([]); });
+    return () => { alive = false; };
+  }, [companyQuery]);
+
   useEffect(() => { reload(); }, [reload]);
 
   const offerTemplates = useMemo(() => templates.filter((t) => t.type === 'offer_letter'), [templates]);
@@ -185,7 +205,7 @@ export default function OfferLettersPage() {
   const handleGenerated = (letter: { id: string; title: string; content: string; recipientName?: string | null; recipientEmail?: string | null }) => {
     setViewing({ id: letter.id, title: letter.title, content: letter.content, recipientName: letter.recipientName || null, recipientEmail: letter.recipientEmail || null });
     setPrefillAppId(null);
-    setTab('letters');
+    setTab('offers');
     reload();
   };
 
@@ -215,7 +235,7 @@ export default function OfferLettersPage() {
           </div>
         </div>
         <div className="hidden flex-none sm:block">
-          <Btn tone="bright" onClick={() => { setPrefillAppId(null); setTab('generate'); }}><FiPlus className="h-3.5 w-3.5" />Generate Offer Letter</Btn>
+          <Btn tone="bright" onClick={() => setTab('candidates')}><FiArrowRight className="h-3.5 w-3.5" />Start — pick a candidate</Btn>
         </div>
       </div>
 
@@ -246,10 +266,23 @@ export default function OfferLettersPage() {
         </div>
       ) : (
         <>
+          {tab === 'dashboard' && (
+            <DashboardTab
+              readyCount={readyCandidates.length}
+              pipelineCount={candidates.length}
+              templatesCount={offerTemplates.length}
+              letters={letters}
+              letterhead={letterhead}
+              onGoCandidates={() => setTab('candidates')}
+              onGoGenerate={() => { setPrefillAppId(null); setTab('generate'); }}
+              onGoOffers={() => setTab('offers')}
+              onGoSetup={(sub) => { setSetupSub(sub); setTab('setup'); }}
+              onViewLetter={openLetter}
+            />
+          )}
           {tab === 'candidates' && (
             <CandidatesTab
-              candidates={readyCandidates}
-              allCount={candidates.length}
+              candidates={candidates}
               letterBySource={letterBySource}
               onContinue={continueToGenerate}
               onViewLetter={openLetter}
@@ -257,24 +290,26 @@ export default function OfferLettersPage() {
           )}
           {tab === 'generate' && (
             <GenerateTab
-              candidates={readyCandidates}
+              candidates={readyCandidates.length ? readyCandidates : candidates}
+              departments={departments}
               prefillAppId={prefillAppId}
               templates={offerTemplates}
               companyQuery={companyQuery}
               onBack={() => { setPrefillAppId(null); setTab('candidates'); }}
               onGenerated={handleGenerated}
+              onCreateTemplate={() => { setSetupSub('templates'); setTab('setup'); }}
             />
           )}
-          {tab === 'templates' && (
-            <OfferTemplatesTab templates={offerTemplates} allTemplates={templates.length} reload={reload} companyQuery={companyQuery} />
+          {tab === 'offers' && (
+            <LettersTab letters={letters} onGenerateNew={() => { setPrefillAppId(null); setTab('candidates'); }} onView={openLetter} onSend={setSending} reload={reload} />
           )}
-          {tab === 'letters' && (
-            <LettersTab letters={letters} onGenerateNew={() => { setPrefillAppId(null); setTab('generate'); }} onView={openLetter} onSend={setSending} reload={reload} />
+          {tab === 'setup' && (
+            <SetupTab sub={setupSub} setSub={setSetupSub}>
+              {setupSub === 'templates'
+                ? <OfferTemplatesTab templates={offerTemplates} allTemplates={templates.length} reload={reload} companyQuery={companyQuery} />
+                : <LetterheadTab letterhead={letterhead} companyName={companyName} reload={reload} companyQuery={companyQuery} />}
+            </SetupTab>
           )}
-          {tab === 'letterhead' && (
-            <LetterheadTab letterhead={letterhead} companyName={companyName} reload={reload} companyQuery={companyQuery} />
-          )}
-          {tab === 'country' && <CountryOfferTemplates />}
         </>
       )}
 
@@ -296,100 +331,242 @@ export default function OfferLettersPage() {
   );
 }
 
-// ───────────────────── tab 01 · candidates ready for offer ─────────────────────
+// ───────────────────── tab 01 · offer dashboard ─────────────────────
 
-function CandidatesTab({ candidates, allCount, letterBySource, onContinue, onViewLetter }: {
-  candidates: CandidateOption[];
-  allCount: number;
-  letterBySource: Map<string, LetterRow>;
-  onContinue: (applicationId: string) => void;
-  onViewLetter: (letterId: string) => void;
-}) {
-  const [filter, setFilter] = useState<'all' | 'shortlisted' | 'interview' | 'interview_completed'>('all');
-  const filtered = useMemo(
-    () => (filter === 'all' ? candidates : candidates.filter((c) => c.status === filter)),
-    [candidates, filter],
-  );
-
+function StatCard({ label, value, hint, tone = 'slate', onClick }: { label: string; value: number | string; hint?: string; tone?: 'slate' | 'green' | 'amber' | 'emerald'; onClick?: () => void }) {
+  const tones = {
+    slate: 'border-slate-200 bg-white',
+    green: 'border-green-200 bg-green-50/60',
+    amber: 'border-amber-200 bg-amber-50/60',
+    emerald: 'border-emerald-200 bg-emerald-50/60',
+  }[tone];
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <h2 className="text-sm font-bold text-slate-900">Candidates ready for offer <span className="font-semibold text-slate-400">· {filtered.length} of {allCount} applications</span></h2>
-        <div className="flex items-center gap-1.5">
-          {([['all', 'All ready'], ['shortlisted', 'Shortlisted'], ['interview', 'Interview'], ['interview_completed', 'Interview done']] as const).map(([k, label]) => (
-            <button key={k} onClick={() => setFilter(k)} className={`rounded-full px-3 py-1 text-xs font-semibold transition ${filter === k ? 'border border-slate-200 bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}>{label}</button>
+    <button type="button" onClick={onClick} className={`${tones} rounded-xl border p-4 text-left shadow-sm transition hover:shadow-md ${onClick ? 'cursor-pointer' : 'cursor-default'}`}>
+      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{label}</p>
+      <p className="mt-1 text-2xl font-bold tracking-tight text-slate-900">{value}</p>
+      {hint && <p className="mt-0.5 text-[11px] text-slate-500">{hint}</p>}
+    </button>
+  );
+}
+
+function DashboardTab({ readyCount, pipelineCount, templatesCount, letters, letterhead, onGoCandidates, onGoGenerate, onGoOffers, onGoSetup, onViewLetter }: {
+  readyCount: number;
+  pipelineCount: number;
+  templatesCount: number;
+  letters: LetterRow[];
+  letterhead: LetterheadRow | null;
+  onGoCandidates: () => void;
+  onGoGenerate: () => void;
+  onGoOffers: () => void;
+  onGoSetup: (sub: 'templates' | 'letterhead') => void;
+  onViewLetter: (id: string) => void;
+}) {
+  const sent = letters.filter((l) => l.status === 'sent').length;
+  const pending = letters.length - sent;
+  const recent = letters.slice(0, 5);
+  const steps = [
+    { n: 1, title: 'Pick a candidate ready for offer', desc: `${readyCount} candidate${readyCount === 1 ? '' : 's'} at a pre-offer stage right now${pipelineCount > readyCount ? ` · ${pipelineCount - readyCount} more in the pipeline` : ''}.`, cta: 'Candidates list', action: onGoCandidates },
+    { n: 2, title: 'Generate the offer letter', desc: 'Details auto-fill from the candidate (name, role, department, CTC…), print on the company letterhead, optional payroll CTC annexure.', cta: 'Generator', action: onGoGenerate },
+    { n: 3, title: 'Send the offer to the candidate', desc: 'Preview → send by email — the mail also carries the candidate-portal login and the one-click accept link.', cta: 'Sent offers', action: onGoOffers },
+  ];
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatCard label="Ready for offer" value={readyCount} hint={pipelineCount > readyCount ? `${pipelineCount} total in pipeline` : 'from Recruitment'} tone="green" onClick={onGoCandidates} />
+        <StatCard label="Offer letters generated" value={letters.length} hint={`${pending} awaiting send`} onClick={onGoOffers} />
+        <StatCard label="Offers sent" value={sent} hint="emailed to candidates" tone="emerald" onClick={onGoOffers} />
+        <StatCard label="Offer templates" value={templatesCount} hint={templatesCount ? 'ready to use' : 'create the first one'} tone={templatesCount ? 'slate' : 'amber'} onClick={() => onGoSetup('templates')} />
+      </div>
+
+      {/* Process — exactly the 3 steps HR follows */}
+      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <h2 className="text-sm font-bold text-slate-900">The offer process <span className="font-semibold text-slate-400">· three steps, in order</span></h2>
+        <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
+          {steps.map((s) => (
+            <div key={s.n} className="relative rounded-xl border border-slate-100 bg-slate-50/60 p-3">
+              <div className="flex items-center gap-2">
+                <span className="flex h-6 w-6 flex-none items-center justify-center rounded-full bg-green-600 text-xs font-bold text-white">{s.n}</span>
+                <b className="text-xs font-bold text-slate-900">{s.title}</b>
+              </div>
+              <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500">{s.desc}</p>
+              <button onClick={s.action} className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-green-700 hover:text-green-800">{s.cta}<FiArrowRight className="h-3 w-3" /></button>
+            </div>
           ))}
         </div>
       </div>
-      <p className="text-xs text-slate-400">Everyone at a pre-offer stage in Recruitment lands here automatically. Continue takes you straight to the offer letter generator with the candidate&apos;s details filled in.</p>
 
-      {filtered.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-10 text-center shadow-sm">
-          <FiUsers className="mx-auto h-6 w-6 text-slate-300" />
-          <p className="mt-2 text-sm font-semibold text-slate-700">No candidates waiting for an offer</p>
-          <p className="mt-1 text-xs text-slate-400">Move candidates to Shortlisted / Interview in Recruitment and they appear here. Use Generate Offer Letter on any tab to issue one manually.</p>
+      {/* Setup health — template + letterhead the process depends on */}
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <div className={`flex items-center justify-between rounded-xl border p-4 shadow-sm ${templatesCount ? 'border-emerald-200 bg-emerald-50/50' : 'border-amber-200 bg-amber-50/50'}`}>
+          <div className="flex min-w-0 items-center gap-2.5">
+            {templatesCount ? <FiCheckCircle className="h-5 w-5 flex-none text-emerald-600" /> : <FiAlertCircle className="h-5 w-5 flex-none text-amber-600" />}
+            <div className="min-w-0">
+              <b className="block text-xs font-bold text-slate-900">Offer template</b>
+              <span className="block text-[11px] text-slate-500">{templatesCount ? `${templatesCount} template${templatesCount === 1 ? '' : 's'} available — the generator picks them up` : 'No offer template yet — the built-in standard offer is used until you create one'}</span>
+            </div>
+          </div>
+          <Btn tone="line" sm onClick={() => onGoSetup('templates')}><FiEdit2 className="h-3.5 w-3.5" />{templatesCount ? 'Manage' : 'Create'}</Btn>
         </div>
-      ) : filtered.map((c) => {
-        const existing = letterBySource.get(c.applicationId);
-        return (
-          <article key={c.applicationId} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="flex items-start justify-between gap-4">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 text-sm font-bold tracking-tight text-slate-900">
-                  {c.candidateName}
-                  <Chip tone={statusTone(c.status)}>{c.status.replace(/_/g, ' ')}</Chip>
-                  {existing && <Chip tone="ok">offer letter {existing.status === 'sent' ? 'sent' : 'ready'}</Chip>}
-                </div>
-                <div className="mt-1 text-xs text-slate-500">
-                  {c.jobTitle || 'Role TBD'}<span className="mx-1.5 inline-block h-0.5 w-0.5 rounded-full bg-slate-300 align-middle" />
-                  {c.department || '—'}<span className="mx-1.5 inline-block h-0.5 w-0.5 rounded-full bg-slate-300 align-middle" />
-                  {c.location || 'Location on file'}<span className="mx-1.5 inline-block h-0.5 w-0.5 rounded-full bg-slate-300 align-middle" />
-                  {c.candidateEmail || 'no email on file'}
-                </div>
-              </div>
-              <Chip tone={c.expectedSalary ? 'indigo' : 'neutral'}>{c.expectedSalary ? `Expected ₹${c.expectedSalary}` : 'CTC on file'}</Chip>
+        <div className={`flex items-center justify-between rounded-xl border p-4 shadow-sm ${letterhead ? 'border-emerald-200 bg-emerald-50/50' : 'border-amber-200 bg-amber-50/50'}`}>
+          <div className="flex min-w-0 items-center gap-2.5">
+            {letterhead ? <FiCheckCircle className="h-5 w-5 flex-none text-emerald-600" /> : <FiAlertCircle className="h-5 w-5 flex-none text-amber-600" />}
+            <div className="min-w-0">
+              <b className="block text-xs font-bold text-slate-900">Company letterhead</b>
+              <span className="block truncate text-[11px] text-slate-500">{letterhead ? `Configured for ${letterhead.companyName || 'your company'} — every letter prints on it` : 'Not configured yet — letters still generate, but without the letterhead'}</span>
             </div>
-            <div className="my-3 flex flex-wrap gap-y-2 border-y border-slate-100 py-2.5">
-              {([
-                ['Applied role', c.jobTitle || '—'],
-                ['Department', c.department || '—'],
-                ['Candidate email', c.candidateEmail || '—'],
-                ['Job posted CTC', c.jobSalary ? `₹${c.jobSalary}` : 'On file'],
-              ] as const).map(([label, value]) => (
-                <div key={label} className="min-w-0 flex-1 px-1">
-                  <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">{label}</span>
-                  <b className="mt-0.5 block truncate text-xs font-semibold text-slate-800" title={value}>{value}</b>
+          </div>
+          <Btn tone="line" sm onClick={() => onGoSetup('letterhead')}><FiImage className="h-3.5 w-3.5" />{letterhead ? 'Edit' : 'Set up'}</Btn>
+        </div>
+      </div>
+
+      {/* Recent offers */}
+      <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+        <div className="flex items-center justify-between">
+          <h3 className="text-xs font-bold text-slate-900">Recent offer letters</h3>
+          {letters.length > 0 && <button onClick={onGoOffers} className="text-[11px] font-bold text-green-700 hover:text-green-800">View all ({letters.length})</button>}
+        </div>
+        {recent.length === 0 ? (
+          <p className="py-6 text-center text-xs text-slate-400">Nothing generated yet — start with step 1 above and the candidate&apos;s offer letter lands here.</p>
+        ) : (
+          <ul className="divide-y divide-slate-100">
+            {recent.map((l) => (
+              <li key={l.id} className="flex items-center justify-between gap-3 py-2.5">
+                <div className="min-w-0">
+                  <b className="block truncate text-xs font-semibold text-slate-900">{l.title}</b>
+                  <span className="text-[11px] text-slate-400">{l.recipientName || '—'}{l.recipientEmail ? ` · ${l.recipientEmail}` : ''} · {new Date(l.createdAt).toLocaleDateString()}</span>
                 </div>
-              ))}
-            </div>
-            <div className="flex flex-nowrap items-center justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-2 text-xs font-semibold text-slate-600">
-                <span className={`h-[7px] w-[7px] flex-none rounded-full ${existing ? 'bg-emerald-600' : 'bg-amber-500'}`} />
-                {existing
-                  ? <>Offer letter generated — {existing.status === 'sent' ? 'already emailed to the candidate' : 'ready to send'}</>
-                  : <>Awaiting offer — continue to generate and send</>}
-              </div>
-              <div className="flex flex-none gap-2">
-                {existing && <Btn tone="line" sm onClick={() => onViewLetter(existing.id)}><FiEye className="h-3.5 w-3.5" />View letter</Btn>}
-                <Btn onClick={() => onContinue(c.applicationId)}>{existing ? 'Regenerate offer' : 'Generate offer'}<FiArrowRight className="h-3.5 w-3.5" /></Btn>
-              </div>
-            </div>
-          </article>
-        );
-      })}
+                <div className="flex flex-none items-center gap-2">
+                  {l.status === 'sent' ? <Chip tone="ok">sent</Chip> : <Chip tone="warn">awaiting send</Chip>}
+                  <Btn tone="ghost" sm onClick={() => onViewLetter(l.id)}><FiEye className="h-3.5 w-3.5" />View</Btn>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }
 
-// ───────────────────── tab 02 · generate the offer letter ─────────────────────
+// ───────────────────── tab 02 · candidates ready for offer ─────────────────────
 
-function GenerateTab({ candidates, prefillAppId, templates, companyQuery, onBack, onGenerated }: {
+function CandidatesTab({ candidates, letterBySource, onContinue, onViewLetter }: {
   candidates: CandidateOption[];
+  letterBySource: Map<string, LetterRow>;
+  onContinue: (applicationId: string) => void;
+  onViewLetter: (letterId: string) => void;
+}) {
+  const [filter, setFilter] = useState<'all' | 'ready' | 'pipeline'>('all');
+  const ready = useMemo(() => candidates.filter((c) => READY_FOR_OFFER.includes(c.status)), [candidates]);
+  const rest = useMemo(() => candidates.filter((c) => !READY_FOR_OFFER.includes(c.status)), [candidates]);
+  const showRest = filter !== 'ready';
+  const showReady = filter !== 'pipeline';
+  const card = (c: CandidateOption) => {
+    const existing = letterBySource.get(c.applicationId);
+    const isReady = READY_FOR_OFFER.includes(c.status);
+    return (
+      <article key={c.applicationId} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-sm font-bold tracking-tight text-slate-900">
+              {c.candidateName}
+              <Chip tone={statusTone(c.status)}>{c.status.replace(/_/g, ' ')}</Chip>
+              {existing && <Chip tone="ok">offer letter {existing.status === 'sent' ? 'sent' : 'ready'}</Chip>}
+            </div>
+            <div className="mt-1 text-xs text-slate-500">
+              {c.jobTitle || 'Role TBD'}<span className="mx-1.5 inline-block h-0.5 w-0.5 rounded-full bg-slate-300 align-middle" />
+              {c.department || '—'}<span className="mx-1.5 inline-block h-0.5 w-0.5 rounded-full bg-slate-300 align-middle" />
+              {c.location || 'Location on file'}<span className="mx-1.5 inline-block h-0.5 w-0.5 rounded-full bg-slate-300 align-middle" />
+              {c.candidateEmail || 'no email on file'}
+            </div>
+          </div>
+          <Chip tone={c.expectedSalary ? 'indigo' : 'neutral'}>{c.expectedSalary ? `Expected ₹${c.expectedSalary}` : 'CTC on file'}</Chip>
+        </div>
+        <div className="my-3 flex flex-wrap gap-y-2 border-y border-slate-100 py-2.5">
+          {([
+            ['Applied role', c.jobTitle || '—'],
+            ['Department', c.department || '—'],
+            ['Candidate email', c.candidateEmail || '—'],
+            ['Job posted CTC', c.jobSalary ? `₹${c.jobSalary}` : 'On file'],
+          ] as const).map(([label, value]) => (
+            <div key={label} className="min-w-0 flex-1 px-1">
+              <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">{label}</span>
+              <b className="mt-0.5 block truncate text-xs font-semibold text-slate-800" title={value}>{value}</b>
+            </div>
+          ))}
+        </div>
+        <div className="flex flex-nowrap items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2 text-xs font-semibold text-slate-600">
+            <span className={`h-[7px] w-[7px] flex-none rounded-full ${existing ? 'bg-emerald-600' : 'bg-amber-500'}`} />
+            {existing
+              ? <>Offer letter generated — {existing.status === 'sent' ? 'already emailed to the candidate' : 'ready to send'}</>
+              : isReady ? <>Ready for offer — continue to generate and send</> : <>Still in the pipeline — you can still issue the offer now</>}
+          </div>
+          <div className="flex flex-none gap-2">
+            {existing && <Btn tone="line" sm onClick={() => onViewLetter(existing.id)}><FiEye className="h-3.5 w-3.5" />View letter</Btn>}
+            <Btn onClick={() => onContinue(c.applicationId)}>{existing ? 'Regenerate offer' : 'Generate offer'}<FiArrowRight className="h-3.5 w-3.5" /></Btn>
+          </div>
+        </div>
+      </article>
+    );
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between">
+        <h2 className="text-sm font-bold text-slate-900">Candidates ready for offer <span className="font-semibold text-slate-400">· {ready.length} ready · {candidates.length} total applications</span></h2>
+        <div className="flex items-center gap-1.5">
+          {([['all', 'Everyone'], ['ready', 'Ready for offer'], ['pipeline', 'Rest of pipeline']] as const).map(([k, label]) => (
+            <button key={k} onClick={() => setFilter(k)} className={`rounded-full px-3 py-1 text-xs font-semibold transition ${filter === k ? 'border border-slate-200 bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}>{label}</button>
+          ))}
+        </div>
+      </div>
+      <p className="text-xs text-slate-400">Candidates at a pre-offer stage in Recruitment land here automatically. Select a candidate and continue — the offer letter generator opens with all their details filled in.</p>
+
+      {candidates.length === 0 ? (
+        <div className="rounded-xl border border-slate-200 bg-white p-10 text-center shadow-sm">
+          <FiUsers className="mx-auto h-6 w-6 text-slate-300" />
+          <p className="mt-2 text-sm font-semibold text-slate-700">No applications from Recruitment yet</p>
+          <p className="mt-1 text-xs text-slate-400">Once candidates apply to your job postings they appear here. You can still issue an offer manually from the Generate Offer Letter tab.</p>
+        </div>
+      ) : (
+        <>
+          {showReady && (
+            <>
+              {ready.length === 0 && filter === 'ready' ? (
+                <div className="rounded-xl border border-dashed border-slate-200 bg-white p-8 text-center shadow-sm">
+                  <p className="text-sm font-semibold text-slate-700">No candidates at a ready-for-offer stage</p>
+                  <p className="mt-1 text-xs text-slate-400">Move candidates to Shortlisted / Interview in Recruitment, or open the &quot;Rest of pipeline&quot; filter to issue an offer anyway.</p>
+                </div>
+              ) : ready.map(card)}
+            </>
+          )}
+          {showRest && rest.length > 0 && (
+            <>
+              <div className="flex items-center gap-2 pt-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Rest of the pipeline — offers can still be issued</span>
+                <span className="h-px flex-1 bg-slate-100" />
+              </div>
+              {rest.map(card)}
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+// ───────────────────── tab 03 · generate the offer letter ─────────────────────
+
+function GenerateTab({ candidates, departments, prefillAppId, templates, companyQuery, onBack, onGenerated, onCreateTemplate }: {
+  candidates: CandidateOption[];
+  departments: string[];
   prefillAppId: string | null;
   templates: TemplateRow[];
   companyQuery: string;
   onBack: () => void;
   onGenerated: (letter: { id: string; title: string; content: string; recipientName?: string | null; recipientEmail?: string | null }) => void;
+  onCreateTemplate: () => void;
 }) {
   const meta = letterTypeMeta('offer_letter');
   const [genSource, setGenSource] = useState<'candidate' | 'manual'>('candidate');
@@ -412,6 +589,8 @@ function GenerateTab({ candidates, prefillAppId, templates, companyQuery, onBack
   const [ctcPreview, setCtcPreview] = useState<Record<string, any> | null>(null);
   const [calcBusy, setCalcBusy] = useState(false);
 
+  const isoPlusDays = (days: number) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+
   const applyCandidate = useCallback((applicationId: string) => {
     setGenApplicationId(applicationId);
     const c = candidates.find((x) => x.applicationId === applicationId);
@@ -419,6 +598,8 @@ function GenerateTab({ candidates, prefillAppId, templates, companyQuery, onBack
     setGenRecipient(c.candidateName);
     setGenEmail(c.candidateEmail || '');
     if (c.expectedSalary || c.jobSalary) setCtcAmount(String(c.expectedSalary || c.jobSalary || '').replace(/[^0-9.]/g, ''));
+    // 2026-12 brief — EVERY field auto-fetches from the candidate; the
+    // department auto-fills too but stays a dropdown so HR can override it.
     setGenValues((v) => ({
       ...v,
       candidateName: c.candidateName,
@@ -428,6 +609,10 @@ function GenerateTab({ candidates, prefillAppId, templates, companyQuery, onBack
       candidateLocation: v.candidateLocation || c.location || '',
       ctc: v.ctc || c.expectedSalary || c.jobSalary || '',
       candidateEmail: c.candidateEmail || '',
+      offerDate: v.offerDate || isoPlusDays(0),
+      joiningDate: v.joiningDate || isoPlusDays(30),
+      validUntil: v.validUntil || isoPlusDays(30),
+      probationMonths: v.probationMonths || '6',
     }));
   }, [candidates]);
 
@@ -553,28 +738,40 @@ function GenerateTab({ candidates, prefillAppId, templates, companyQuery, onBack
         {/* Template + recipient */}
         <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-3">
           <Field label="Offer template">
-            <select value={genTemplateId} onChange={(e) => setGenTemplateId(e.target.value)} className={`${inputCls} bg-white`}>
-              <option value="">Company default</option>
-              {templates.map((t) => <option key={t.id} value={t.id}>{t.name}{t.aiGenerated ? ' · AI' : ''}</option>)}
-            </select>
-            <p className="mt-1 text-[10px] text-slate-400">{templates.length === 0 ? 'No offer templates yet — the built-in standard offer is used. Create one under the Offer Templates tab.' : 'Pick one of the company offer templates.'}</p>
+            <div className="flex gap-1.5">
+              <select value={genTemplateId} onChange={(e) => setGenTemplateId(e.target.value)} className={`${inputCls} bg-white min-w-0 flex-1`}>
+                <option value="">Company default</option>
+                {templates.map((t) => <option key={t.id} value={t.id}>{t.name}{t.aiGenerated ? ' · AI' : ''}</option>)}
+              </select>
+              <Btn tone="line" sm onClick={onCreateTemplate} title="Create a new offer template"><FiPlus className="h-3.5 w-3.5" /></Btn>
+            </div>
+            <p className="mt-1 text-[10px] text-slate-400">{templates.length === 0 ? 'No offer templates yet — the built-in standard offer is used. Use the + button to create one.' : 'Pick one of the company offer templates.'}</p>
           </Field>
-          <Field label="Recipient name">
+          <Field label="Recipient name (auto-filled from the candidate)">
             <input value={genRecipient} onChange={(e) => setGenRecipient(e.target.value)} placeholder="Full name" className={inputCls} />
           </Field>
-          <Field label="Email ID (used by Send)">
+          <Field label="Email ID (auto-filled — used by Send)">
             <input type="email" value={genEmail} onChange={(e) => setGenEmail(e.target.value)} placeholder="candidate@email.com" className={inputCls} />
           </Field>
         </div>
 
-        {/* Offer fields */}
+        {/* Offer fields — everything auto-fills from the selected candidate */}
         {meta && meta.fields.length > 0 && (
           <div className="mt-4">
-            <p className="mb-1.5 text-xs font-semibold text-slate-500">Offer fields{genSource === 'candidate' ? ' (auto-filled where possible — editable)' : ''}</p>
+            <p className="mb-1.5 text-xs font-semibold text-slate-500">Offer fields <span className="font-normal text-slate-400">— all auto-filled from the candidate, edit anything before generating</span></p>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {meta.fields.map((f) => (
                 <Field key={f.key} label={f.label}>
-                  <input value={genValues[f.key] || ''} onChange={(e) => setGenValues((v) => ({ ...v, [f.key]: e.target.value }))} placeholder={'{{' + f.key + '}}'} className={inputCls} />
+                  {f.key === 'department' ? (
+                    <select value={genValues[f.key] || ''} onChange={(e) => setGenValues((v) => ({ ...v, [f.key]: e.target.value }))} className={`${inputCls} bg-white`}>
+                      <option value="">— select department —</option>
+                      {Array.from(new Set([...departments, genValues[f.key] || ''].filter(Boolean))).map((d) => <option key={d} value={d}>{d}</option>)}
+                    </select>
+                  ) : /^(offerDate|joiningDate|validUntil)$/.test(f.key) ? (
+                    <input type="date" value={genValues[f.key] || ''} onChange={(e) => setGenValues((v) => ({ ...v, [f.key]: e.target.value }))} className={inputCls} />
+                  ) : (
+                    <input value={genValues[f.key] || ''} onChange={(e) => setGenValues((v) => ({ ...v, [f.key]: e.target.value }))} placeholder={'{{' + f.key + '}}'} className={inputCls} />
+                  )}
                 </Field>
               ))}
             </div>
@@ -625,14 +822,48 @@ function GenerateTab({ candidates, prefillAppId, templates, companyQuery, onBack
 
         <div className="mt-4 flex items-center justify-between">
           <p className="text-[11px] text-slate-400">The generated letter opens for review — send it to the candidate by email from the preview (offer emails also carry the candidate portal login &amp; accept link).</p>
-          <Btn onClick={generate} disabled={busy || !genRecipient.trim()}>{busy ? 'Generating…' : 'Generate offer letter'}<FiFileText className="h-3.5 w-3.5" /></Btn>
+          <Btn onClick={generate} disabled={busy || !genRecipient.trim()} title={!genRecipient.trim() ? 'Pick a candidate or type the recipient name first' : 'Generate the offer letter'}>{busy ? 'Generating…' : 'Generate offer letter'}<FiFileText className="h-3.5 w-3.5" /></Btn>
         </div>
       </div>
     </div>
   );
 }
 
-// ───────────────────── tab 03 · offer templates (HR Letters engine) ─────────────────────
+// ───────────────────── tab 05 · templates & letterhead (setup) ─────────────────────
+
+function SetupTab({ sub, setSub, children }: {
+  sub: 'templates' | 'letterhead';
+  setSub: (s: 'templates' | 'letterhead') => void;
+  children: React.ReactNode;
+}) {
+  const items = [
+    { key: 'templates' as const, label: 'Offer Templates', icon: <FiFileText className="h-3.5 w-3.5" />, hint: 'Create & edit the offer letter templates the generator uses' },
+    { key: 'letterhead' as const, label: 'Company Letterhead', icon: <FiImage className="h-3.5 w-3.5" />, hint: 'Logo, address, signatory — every offer letter prints on it' },
+  ];
+  return (
+    <div className="space-y-3">
+      <div className="thb-card p-1.5">
+        <div className="flex flex-wrap gap-1">
+          {items.map((it) => (
+            <button
+              key={it.key}
+              onClick={() => setSub(it.key)}
+              title={it.hint}
+              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-all duration-200 ${
+                sub === it.key ? 'bg-green-600 text-white shadow-sm shadow-green-500/25' : 'text-thb-text-secondary hover:bg-slate-100 hover:text-thb-text-primary'
+              }`}
+            >
+              {it.icon}{it.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+// ───────────────────── setup · offer templates (HR Letters engine) ─────────────────────
 
 function OfferTemplatesTab({ templates, allTemplates, reload, companyQuery }: {
   templates: TemplateRow[];
@@ -796,7 +1027,7 @@ function OfferTemplateEditor({ template, onClose, onSaved, companyQuery }: {
   );
 }
 
-// ───────────────────── tab 04 · generated offer letters ─────────────────────
+// ───────────────────── tab 04 · sent offers ─────────────────────
 
 function LettersTab({ letters, onGenerateNew, onView, onSend, reload }: {
   letters: LetterRow[];
@@ -808,8 +1039,8 @@ function LettersTab({ letters, onGenerateNew, onView, onSend, reload }: {
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-bold text-slate-900">Generated offer letters <span className="font-semibold text-slate-400">· {letters.length} total</span></h2>
-        <Btn onClick={onGenerateNew}><FiPlus className="h-3.5 w-3.5" />Generate Offer Letter</Btn>
+        <h2 className="text-sm font-bold text-slate-900">Sent offers <span className="font-semibold text-slate-400">· {letters.length} total · {letters.filter((l) => l.status === 'sent').length} emailed</span></h2>
+        <Btn onClick={onGenerateNew}><FiPlus className="h-3.5 w-3.5" />New offer letter</Btn>
       </div>
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white px-4 py-2 shadow-sm">
         <table className="w-full">

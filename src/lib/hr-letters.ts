@@ -43,6 +43,19 @@ export async function ensureLetterSchema(db: any): Promise<void> {
     `ALTER TABLE "CompanyLetterhead" ADD COLUMN IF NOT EXISTS "contactLines" TEXT`,
     `ALTER TABLE "CompanyLetterhead" ADD COLUMN IF NOT EXISTS "signatureImageUrl" TEXT`,
     `ALTER TABLE "CompanyLetterhead" ADD COLUMN IF NOT EXISTS "accentColor" TEXT`,
+    // 2026-12 offer-management hotfix — databases provisioned via `prisma db
+    // push` (build-time schema-sync) create these tables WITHOUT a NOW()
+    // default on createdAt/updatedAt (Prisma manages @updatedAt client-side
+    // only), while this module's raw-SQL INSERTs omit both columns. On those
+    // databases EVERY template create / letter generate failed with
+    // "null value in column \"updatedAt\" violates not-null constraint".
+    // Re-assert the defaults idempotently so writes always succeed.
+    `ALTER TABLE "LetterTemplate" ALTER COLUMN "createdAt" SET DEFAULT NOW()`,
+    `ALTER TABLE "LetterTemplate" ALTER COLUMN "updatedAt" SET DEFAULT NOW()`,
+    `ALTER TABLE "Letter" ALTER COLUMN "createdAt" SET DEFAULT NOW()`,
+    `ALTER TABLE "Letter" ALTER COLUMN "updatedAt" SET DEFAULT NOW()`,
+    `ALTER TABLE "CompanyLetterhead" ALTER COLUMN "createdAt" SET DEFAULT NOW()`,
+    `ALTER TABLE "CompanyLetterhead" ALTER COLUMN "updatedAt" SET DEFAULT NOW()`,
   ];
   for (const s of statements) {
     try { await db.$executeRawUnsafe(s); } catch { /* already exists */ }
