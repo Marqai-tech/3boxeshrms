@@ -201,6 +201,7 @@ export async function PUT(
       interviewPlan,
       hiringTeam,
       status,
+      goLiveAt,
     } = body;
 
     // Check if job posting exists AND belongs to caller's tenant
@@ -274,6 +275,28 @@ export async function PUT(
     try {
       await db.$executeRawUnsafe(`ALTER TABLE "JobPosting" ADD COLUMN IF NOT EXISTS "hiringTeam" TEXT`);
     } catch { /* already exists */ }
+
+    // Fix-6 (2026-12): scheduled publishing — a PUT may store the posting as
+    // status 'scheduled' with goLiveAt = the recruiter's chosen slot (the
+    // recruitment GET flips it to 'open' once the slot passes). Validate the
+    // pair: 'scheduled' requires a FUTURE goLiveAt; going live now clears it.
+    if (goLiveAt !== undefined || status === 'scheduled') {
+      try {
+        await db.$executeRawUnsafe(`ALTER TABLE "JobPosting" ADD COLUMN IF NOT EXISTS "goLiveAt" TIMESTAMP(3)`);
+      } catch { /* already exists */ }
+      if (status === 'scheduled') {
+        const when = goLiveAt ? new Date(goLiveAt) : null;
+        if (!when || Number.isNaN(when.getTime()) || when.getTime() <= Date.now()) {
+          return NextResponse.json(
+            { error: 'A scheduled publish needs a valid future date and time' },
+            { status: 400, headers: corsHeaders() }
+          );
+        }
+        updateData.goLiveAt = when;
+      } else if (goLiveAt !== undefined) {
+        updateData.goLiveAt = goLiveAt ? new Date(goLiveAt) : null;
+      }
+    }
 
     const jobPosting = await db.jobPosting.update({
       where: { id },

@@ -382,6 +382,29 @@ function RequisitionsInner() {
 
   const tierLabels = useMemo(() => wfTiers.map((t) => t.label || `Tier ${t.tier}`), [wfTiers]);
   const stages = useMemo(() => journeyStages(tierLabels), [tierLabels]);
+  // Fix-2 (2026-12): the workflow config labels tiers "HR Approval" /
+  // "Finance Approval" (the STEP). Once a tier is DONE the journey must read
+  // "HR Approved" / "Finance Approved" (the RESULT) — the user's explicit
+  // requirement. Derive the done-form from the configured label, whatever the
+  // tier is called (works for "Manager Approval" → "Manager Approved" too).
+  const doneLabelFor = (label: string): string => {
+    const l = label.trim();
+    if (/approval$/i.test(l)) return l.replace(/approval$/i, 'Approved');
+    if (/approve$/i.test(l)) return `${l}d`.replace(/eed$/, 'ed');
+    return `${l} ✓`;
+  };
+  // Stage names AS DISPLAYED for a given requisition: for the stage the
+  // requisition is currently WAITING on, the configured label ("HR Approval");
+  // for stages already passed, the done form ("HR Approved"). Used by the
+  // list "Current step" chip and the detail stage chip.
+  const stageDisplay = (r: Requisition, stageName: string, stageIdx: number, tierCount: number): string => {
+    const s = r.approvalStatus || 'pending';
+    const tierDone = STATUS_TO_TIER[s] ?? 0;
+    const stageIsTierStage = stageIdx >= 1 && stageIdx <= tierCount;
+    if (!stageIsTierStage) return stageName;
+    const isWaiting = stageIdx === tierDone + 1 && !['draft', 'returned', 'rejected', 'budget_approved'].includes(s);
+    return isWaiting ? stageName : doneLabelFor(stageName);
+  };
 
   // Hiring-manager dropdown options: all department heads; the current user
   // is always included (so anyone can raise in their own name even before
@@ -511,15 +534,17 @@ function RequisitionsInner() {
         const data = await res.json();
         setApprovalHistory(data.approvalHistory || []);
         if (data.requisition) {
-          const listRow = requisitions.find(r => r.id === id);
-          // Req-fix (issue 4): the detail API resolves nextTier with retries,
-          // but if a transient error still nulls it while the list row had an
-          // eligible tier, keep the list's tier so the top decision bar never
-          // silently disappears right after opening.
+          // Fix-1 (2026-12): never resurrect a STALE list-row nextTier on a
+          // successful detail fetch. The old fallback copied the pre-action
+          // tier back onto the fresh row, so after Approve the bar kept
+          // showing the OLD tier's Approve/Return/Reject buttons. The list
+          // snapshot is not a fallback at all here — the detail endpoint
+          // already retries tier resolution internally, and a successful 200
+          // with nextTier: null means "no pending tier" (fully approved /
+          // returned / rejected), which must be honoured.
           const fresh = data.requisition as Requisition;
-          if (!fresh.nextTier && listRow?.nextTier) fresh.nextTier = listRow.nextTier;
           setDetailRequisition(fresh);
-          if (listRow) setRequisitions(prev => prev.map(r => (r.id === id ? { ...r, ...fresh } : r)));
+          setRequisitions(prev => prev.map(r => (r.id === id ? { ...r, ...fresh } : r)));
         }
       }
     } catch { /* non-fatal */ }
@@ -1096,7 +1121,7 @@ function RequisitionsInner() {
     const tier = r.nextTier;
     return (
       <span>
-        <span className="rq-chip" style={{ background: 'var(--rqwarnsoft)', color: 'var(--rqwarn)' }}>Step {idx + 1} · {stages[idx]}</span>
+        <span className="rq-chip" style={{ background: 'var(--rqwarnsoft)', color: 'var(--rqwarn)' }}>Step {idx + 1} · {stageDisplay(r, stages[idx], idx, tierLabels.length)}</span>
         {tier && <span className="rq-sub">next approval: {tier.approverRole || tier.label}</span>}
       </span>
     );
@@ -1138,7 +1163,12 @@ function RequisitionsInner() {
         return <span className="rq-rowact"><button className="rq-btn" title="Read-only requisition summary — outcomes and full approval history" onClick={() => openDetailById(r.id)}>Summary</button></span>;
       }
       if (rStatus === 'in_progress' || r.jobPostingId) {
-        return <span className="rq-rowact"><button className="rq-btn" title="Open the recruitment dashboard to track this job's applications" onClick={() => router.push('/recruitment?tab=jobs')}>▦ Dashboard</button></span>;
+        // Fix-7 (2026-12, user requirement): "Dashboard" on a requisition row
+        // must open the REQUISITION-RELATED Post Jobs screen (JobsToPostFlow —
+        // the wizard this requisition's job came from, with the posting's
+        // applicants), NOT the old ATS recruitment board. Same deep-link the
+        // Post Job button uses, so the flow lands on this requisition's card.
+        return <span className="rq-rowact"><button className="rq-btn" title="Open the Post Jobs screen for this requisition — posting status and applicants" onClick={() => router.push(`/recruitment?tab=jobs&single=jobs&fromRequisition=${encodeURIComponent(r.id)}`)}>▦ Dashboard</button></span>;
       }
       if (isHr || r.assignedRecruiterId === user?.id) {
         return <span className="rq-rowact"><button className="rq-btn pri" title="Create the job posting — details auto-filled from this requisition" onClick={() => handleCreateJobPosting(r)}>➔ Post Job</button></span>;
@@ -1287,7 +1317,7 @@ function RequisitionsInner() {
                   : isReturned ? '↩ Returned for correction — changes requested'
                   : s === 'draft' ? 'Draft — not submitted yet'
                   : s === 'budget_approved' ? (r.status === 'in_progress' ? 'Tracking applications' : '✓ Fully approved')
-                  : `Currently at Step ${stageIdx + 1} · ${stages[stageIdx]}`}
+                  : `Currently at Step ${stageIdx + 1} · ${stageDisplay(r, stages[stageIdx], stageIdx, tierLabels.length)}`}
               </span>
             </div>
             <span className={`rq-chip ${r.priority === 'critical' || r.priority === 'high' ? 'rq-c-p' : r.priority === 'medium' ? 'rq-c-m' : 'rq-c-l'}`} style={{ fontSize: 11 }}>

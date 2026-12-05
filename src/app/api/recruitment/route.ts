@@ -6,12 +6,14 @@ import { isTestPlatformHost } from '@/lib/tenant-filter';
 import { validateEmail, validatePhone } from '@/lib/validators';
 import { isSuperAdminWithoutScope } from '@/lib/superAdminGuard';
 import { resolveRecruitmentConfig } from '@/lib/recruitment-workflow';
-import { ensureJobApprovalColumns, releaseLegacyPendingApprovals } from '@/lib/job-approval';
+import { ensureJobApprovalColumns, releaseLegacyPendingApprovals, releaseDueScheduledPostings } from '@/lib/job-approval';
 
 // Release postings stranded by the removed job-posting approval flow once per
 // process (idempotent SQL — a no-op when no rows are stuck in pending_approval).
+// Fix-6: also flips 'scheduled' postings whose go-live moment has arrived.
 function releaseStrandedPendingPostings(db: Record<string, any>): void {
   releaseLegacyPendingApprovals(db).catch(() => null);
+  releaseDueScheduledPostings(db).catch(() => null);
 }
 
 function corsHeaders() {

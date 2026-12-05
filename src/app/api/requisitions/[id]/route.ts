@@ -203,8 +203,8 @@ const REQUISITION_EVENT_LABELS: Record<string, string> = {
   REQUISITION_RECRUITER_ASSIGNED: 'Recruiter assigned — they now own this requisition',
   REQUISITION_SUBMITTED: 'Submitted for review',
   REQUISITION_RESUBMITTED: 'Resubmitted after changes',
-  REQUISITION_TIER_APPROVED: 'Approved (tier)',
-  REQUISITION_APPROVED: 'Approved',
+  REQUISITION_TIER_APPROVED: 'Approved',
+  REQUISITION_APPROVED: 'Fully approved',
   REQUISITION_REJECTED: 'Rejected',
   REQUISITION_RETURNED: 'Returned for changes',
   REQUISITION_EDITED: 'Requisition edited',
@@ -880,8 +880,19 @@ export async function PATCH(
       auditAction = prevApprovalStatus === 'returned' ? 'REQUISITION_RESUBMITTED' : 'REQUISITION_SUBMITTED';
     } else if (action === 'approve' || action === 'hr_approve' || action === 'finance_approve') {
       auditAction = updateData.approvalStatus === 'budget_approved' ? 'REQUISITION_APPROVED' : 'REQUISITION_TIER_APPROVED';
-      const doneTier = updateData.approvalStatus ? (STATUS_TO_TIER_INDEX[String(updateData.approvalStatus)] ?? 0) : 0;
-      auditNote = doneTier > 0 ? `Tier ${doneTier} of ${effectiveTotalTiers} approved` : '';
+      // Fix-2 (2026-12): the history entry names WHO approved in the
+      // user's wording — "HR Approved" / "Finance Approved", not the vague
+      // "Approved (tier)". The tier that just signed is tierIdxDone (the
+      // tier the approval was waiting on before this call advanced it).
+      const tierIdxDone = STATUS_TO_TIER_INDEX[currentStatus] ?? 0;
+      const approvingTier = effectiveTiers[tierIdxDone];
+      const approvingLabel = approvingTier ? (approvingTier.label || approvingTier.approverType) : '';
+      const doneForm = approvingLabel
+        ? (/approval$/i.test(approvingLabel) ? approvingLabel.replace(/approval$/i, 'Approved') : `${approvingLabel} approved`)
+        : `Tier ${tierIdxDone + 1}`;
+      auditNote = updateData.approvalStatus === 'budget_approved'
+        ? `${doneForm} — all ${effectiveTotalTiers} approval steps complete`
+        : `${doneForm} — next: ${(effectiveTiers[tierIdxDone + 1]?.label || 'posting')}`;
     } else if (action === 'reject' || action === 'hr_reject' || action === 'finance_reject') {
       auditAction = 'REQUISITION_REJECTED';
       auditNote = String(updateData.rejectionReason || comments || '');

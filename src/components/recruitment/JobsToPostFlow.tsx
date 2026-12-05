@@ -63,6 +63,8 @@ interface JobPosting {
   description: string; requirements?: string | null; status: string;
   postedDate?: string; closingDate?: string | null; vacancies?: number;
   department?: { id: string; name: string } | null;
+  // Fix-6: scheduled publishing — the moment a 'scheduled' posting goes live.
+  goLiveAt?: string | null;
   _count?: { applications: number };
 }
 
@@ -80,6 +82,9 @@ interface Draft {
   showPay: 'hidden' | 'show';
   channels: Record<string, boolean>;
   schedule: 'now' | 'later';
+  // Fix-6 (2026-12): the chosen go-live moment when schedule === 'later'.
+  // ISO datetime-local string; sent as goLiveAt and stored on the posting.
+  scheduleAt?: string;
 }
 
 /** Editor rows — headings mirror the company JD document exactly. */
@@ -149,12 +154,11 @@ function buildRequirements(skills: string[], channelsLine?: string): string {
 }
 
 const CHANNELS: Array<{ key: string; name: string; desc: string; cost: string; on: boolean; badge: string; badgeCls: string }> = [
-  { key: 'linkedin', name: 'LinkedIn', desc: 'Sponsored post · est. 4,200 matching candidates', cost: '₹500 / day', on: true, badge: 'in', badgeCls: 'bg-[#0A66C2] text-white' },
-  { key: 'indeed', name: 'Indeed', desc: 'Organic · meets Indeed requirements', cost: 'Free', on: true, badge: 'i', badgeCls: 'bg-[#2164F3] text-white' },
-  { key: 'naukri', name: 'Naukri', desc: 'Auto-refreshes every 7 days', cost: 'Free', on: true, badge: 'N', badgeCls: 'bg-green-600 text-white' },
+  // Fix-4 (2026-12, user requirement): ALL external portals removed —
+  // LinkedIn, Indeed, Naukri, Glassdoor, Monster are gone. The only publish
+  // channel is the company's own careers page (public Job Board), where every
+  // application arrives directly and no external spend exists.
   { key: 'careers', name: 'Company careers page', desc: 'Always on · SEO-optimised · appears on the Job Board', cost: 'Free', on: true, badge: 'C', badgeCls: 'bg-slate-700 text-white' },
-  { key: 'glassdoor', name: 'Glassdoor', desc: 'Free via the Indeed feed · off', cost: 'Free', on: false, badge: 'G', badgeCls: 'bg-[#0CAA41] text-white' },
-  { key: 'monster', name: 'Monster', desc: 'Pay-per-post · off', cost: '₹2,499 / 30 d', on: false, badge: 'M', badgeCls: 'bg-[#8C6A1F] text-white' },
 ];
 
 // ───────────────────────────── small ui pieces ─────────────────────────────
@@ -223,7 +227,7 @@ export function JobsToPostFlow() {
   const [publishedPosting, setPublishedPosting] = useState<JobPosting | null>(null);
   const [saving, setSaving] = useState(false);
   const [approverNames, setApproverNames] = useState<Record<string, string>>({});
-  const [previewTab, setPreviewTab] = useState('linkedin');
+  const [previewTab, setPreviewTab] = useState('careers');
   const [copied, setCopied] = useState(false);
   const [nextJobId, setNextJobId] = useState<string | null>(null);
   const [aiBusy, setAiBusy] = useState(false);
@@ -382,7 +386,7 @@ export function JobsToPostFlow() {
   // Card state per requisition (Not started / In draft / Ready)
   const cardState = useCallback((r: Requisition): CardState => {
     const p = postingById(r.jobPostingId);
-    if (!p || p.status === 'open' || p.status === 'closed' || p.status === 'filled') return 'not_started';
+    if (!p || p.status === 'open' || p.status === 'closed' || p.status === 'filled' || p.status === 'scheduled') return 'not_started';
     const ad = parseAdvert(p.description || '');
     const skills = parseSkills(p.requirements);
     const done = sectionDone(ad, skills).filter(Boolean).length;
@@ -394,7 +398,9 @@ export function JobsToPostFlow() {
     if (r.approvalStatus !== 'budget_approved') return false;
     const p = postingById(r.jobPostingId);
     // posted jobs leave the assigned list — they live in "Recently posted"
-    if (p && ['open', 'closed', 'filled'].includes(p.status)) return false;
+    // (a 'scheduled' job has been decided too: it stays out of the to-do list
+    // and shows under Recently posted with its go-live moment)
+    if (p && ['open', 'closed', 'filled', 'scheduled'].includes(p.status)) return false;
     return true;
   }), [requisitions, postingById]);
 
@@ -404,7 +410,7 @@ export function JobsToPostFlow() {
     return filter === 'not_started' ? st === 'not_started' : filter === 'in_draft' ? st === 'draft' : st === 'ready';
   }), [assignedReqs, filter, cardState]);
 
-  const postedList = useMemo(() => postings.filter((p) => ['open', 'closed', 'filled'].includes(p.status)), [postings]);
+  const postedList = useMemo(() => postings.filter((p) => ['open', 'closed', 'filled', 'scheduled'].includes(p.status)), [postings]);
 
   // Draft progress per posting — sections done out of 4
   const draftProgress = useCallback((p: JobPosting): { done: number; total: number } => {
@@ -639,6 +645,49 @@ export function JobsToPostFlow() {
     }
   };
 
+  // Fix-6 (2026-12): "Schedule" is now REAL. The posting is stored with
+  // status 'scheduled' + goLiveAt = the chosen slot; the recruitment GET
+  // release pass flips it to 'open' the moment the slot passes, so the job
+  // genuinely goes live at the scheduled time (not just a toast).
+  const onSchedulePublish = async () => {
+    if (!draft) return;
+    if (draft.schedule === 'later' && !draft.scheduleAt) {
+      toast.error('Pick the date and time the job should go live');
+      return;
+    }
+    let pid = draft.postingId;
+    if (!pid) {
+      pid = await persistDraft('draft');
+      if (!pid) return;
+      setDraft((d) => (d ? { ...d, postingId: pid } : d));
+    }
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/recruitment/${pid}`, {
+        method: 'PUT',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          status: 'scheduled',
+          goLiveAt: draft.scheduleAt,
+          requirements: buildRequirements(draft.skills, `Posted to: ${CHANNELS.filter((c) => draft.channels[c.key]).map((c) => c.name).join(', ')}`),
+        }),
+      });
+      if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || 'Scheduling failed'); }
+      const fresh = await fetch('/api/recruitment?limit=100', { headers: getAuthHeaders() });
+      const jd = fresh.ok ? await fresh.json() : { jobPostings: [] };
+      const list = (jd.jobPostings || []) as JobPosting[];
+      setPostings(list);
+      setPublishedPosting(list.find((x) => x.id === pid) || null);
+      setNextJobId(null);
+      toast.success(`Scheduled — the job goes live on the careers page at ${new Date(draft.scheduleAt as string).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}`);
+      setView('published');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Scheduling failed');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const viewPostedJob = (p: JobPosting) => {
     // Posted jobs are LOCKED — open the published screen in read-only mode.
     setPublishedPosting(p);
@@ -652,7 +701,6 @@ export function JobsToPostFlow() {
   // ─────────────────────────── 01 · ASSIGNED ───────────────────────────
 
   if (view === 'assigned') {
-    const bannerReq = assignedReqs[0];
     return (
       <div className="min-w-0 space-y-4 p-1 text-[13px] text-slate-900">
         {/* Page head */}
@@ -683,17 +731,10 @@ export function JobsToPostFlow() {
           </div>
         </div>
 
-        {/* Assignment banner */}
-        {bannerReq && (
-          <div className="flex flex-nowrap items-start gap-3 rounded-xl border border-slate-200 border-l-4 border-l-blue-600 bg-white p-4 shadow-sm">
-            <span className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-green-50 text-xs font-bold text-green-700">{(bannerReq.managerName || 'HR').split(' ').map((w) => w[0]).slice(0, 2).join('')}</span>
-            <div className="min-w-0 flex-1">
-              <div className="text-[13px] font-bold text-slate-900">{bannerReq.managerName || 'HR'} (Talent Acquisition) assigned you {assignedReqs.length} job{assignedReqs.length === 1 ? '' : 's'} · {fmtDate(bannerReq.updatedAt)}</div>
-              <div className="mt-1 max-w-4xl text-xs italic text-slate-600">&ldquo;{bannerReq.requisitionId} is the priority — the band is already approved, so use it as-is and ping me if something looks off.&rdquo;</div>
-            </div>
-            <Btn tone="line" sm><FiMessageSquare className="h-3.5 w-3.5" />Message {bannerReq.managerName?.split(' ')[0] || 'HR'}</Btn>
-          </div>
-        )}
+        {/* Fix-5 (2026-12, user requirement): the assignment banner —
+            "Tenant Admin (Talent Acquisition) assigned you 4 jobs · … /
+            REQ-0010 is the priority … / Message Tenant" — is REMOVED.
+            Only the real job-posting filters stay on this screen. */}
 
         {/* List head + filters */}
         <div className="flex items-center justify-between">
@@ -762,7 +803,7 @@ export function JobsToPostFlow() {
                   {st === 'draft' && <Btn onClick={() => continueDraft(r)}><FiEdit2 className="h-3.5 w-3.5" />Continue draft</Btn>}
                   {st === 'ready' && (
                     <>
-                      <Btn tone="line" sm onClick={() => { continueDraft(r); setPreviewTab('linkedin'); setTimeout(() => setView('preview'), 0); }}><FiEye className="h-3.5 w-3.5" />Preview</Btn>
+                      <Btn tone="line" sm onClick={() => { continueDraft(r); setPreviewTab('careers'); setTimeout(() => setView('preview'), 0); }}><FiEye className="h-3.5 w-3.5" />Preview</Btn>
                       <Btn onClick={() => { continueDraft(r); setTimeout(() => setView('publish'), 0); }}><FiArrowRight className="h-3.5 w-3.5" />Publish →</Btn>
                     </>
                   )}
@@ -797,7 +838,9 @@ export function JobsToPostFlow() {
                     <tr key={p.id} className="border-t border-slate-100">
                       <td className="px-2.5 py-2.5 text-xs">
                         <b className="font-bold text-slate-900">{p.title}</b>
-                        <span className="ml-1.5 rounded border border-slate-200 bg-slate-100 px-1 py-0.5 text-[10px] font-bold text-slate-500">live</span>
+                        {p.status === 'scheduled'
+                          ? <span className="ml-1.5 rounded border border-amber-200 bg-amber-50 px-1 py-0.5 text-[10px] font-bold text-amber-700" title={p.goLiveAt ? `Goes live ${new Date(p.goLiveAt).toLocaleString('en-IN')}` : ''}>⏰ scheduled</span>
+                          : <span className="ml-1.5 rounded border border-slate-200 bg-slate-100 px-1 py-0.5 text-[10px] font-bold text-slate-500">live</span>}
                         <div className="mt-0.5 text-[11px] text-slate-400">{p.department?.name || '—'} · <span className="capitalize">{p.type || 'full-time'}</span></div>
                       </td>
                       <td className="px-2.5 py-2.5 text-xs text-slate-600">{nCh} channels</td>
@@ -810,7 +853,7 @@ export function JobsToPostFlow() {
                         </button>
                       </td>
                       <td className="px-2.5 py-2.5 text-xs text-slate-600">{fmtDate(p.postedDate)}</td>
-                      <td className="px-2.5 py-2.5">{p.status === 'open' ? <Chip tone="ok">Live</Chip> : p.status === 'closed' ? <Chip tone="neutral">Closed — filled</Chip> : <Chip tone="neutral">{p.status}</Chip>}</td>
+                      <td className="px-2.5 py-2.5">{p.status === 'open' ? <Chip tone="ok">Live</Chip> : p.status === 'scheduled' ? <Chip tone="warn">Goes live {p.goLiveAt ? new Date(p.goLiveAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'soon'}</Chip> : p.status === 'closed' ? <Chip tone="neutral">Closed — filled</Chip> : <Chip tone="neutral">{p.status}</Chip>}</td>
                       <td className="px-2.5 py-2.5 text-right">
                         <button className="text-xs font-semibold text-green-700 hover:underline" onClick={() => viewPostedJob(p)}>View</button>
                       </td>
@@ -988,17 +1031,17 @@ export function JobsToPostFlow() {
               <p className="mt-2 text-[11px] leading-relaxed text-slate-500">Either choice is fine — this is your call, not an approval step.</p>
             </RailCard>
             <RailCard title="Where it will appear">
-              {CHANNELS.slice(0, 4).map((c) => (
+              {CHANNELS.map((c) => (
                 <div key={c.key} className="flex items-start gap-2 py-[3px] text-xs text-slate-700">
                   <span className={`mt-0.5 flex h-[15px] w-[15px] flex-none items-center justify-center rounded-full text-[10px] font-bold text-white ${draft.channels[c.key] ? 'bg-green-600' : 'bg-slate-300'}`}>{draft.channels[c.key] ? '✓' : '!'}</span>
-                  <div>{c.name} {c.key === 'linkedin' && <span className="text-slate-400">sponsored, ₹500/day</span>}{c.key !== 'linkedin' && <span className="text-slate-400">{c.cost.toLowerCase()}</span>}</div>
+                  <div>{c.name} <span className="text-slate-400">{c.cost.toLowerCase()}</span></div>
                 </div>
               ))}
               <p className="mt-2 text-[11px] text-slate-500">You can change this on the next screen.</p>
             </RailCard>
             <RailCard title="Stuck on something?">
               <p className="text-[11px] leading-relaxed text-slate-500">{activeReq.managerName || 'HR'} assigned this job and knows the team&apos;s context.</p>
-              <div className="mt-2 flex gap-2 text-[11px] font-semibold text-green-700"><button className="hover:underline" onClick={() => router.push('/requisitions')}><FiMessageSquare className="mr-1 inline h-3 w-3" />Message {activeReq.managerName?.split(' ')[0] || 'HR'}</button><span className="text-slate-300">·</span><button className="hover:underline">See 5 posting tips</button></div>
+              <div className="mt-2 flex gap-2 text-[11px] font-semibold text-green-700"><button className="hover:underline" onClick={() => router.push('/requisitions')}><FiMessageSquare className="mr-1 inline h-3 w-3" />Open requisitions</button><span className="text-slate-300">·</span><button className="hover:underline">See 5 posting tips</button></div>
             </RailCard>
           </div>
         </div>
@@ -1046,10 +1089,8 @@ export function JobsToPostFlow() {
             {/* phone preview */}
             <div className="mx-auto max-w-[560px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
               <div className="flex items-center border-b border-slate-100 bg-slate-50 px-4 py-2 text-xs">
-                <span className={`mr-2 rounded px-1.5 py-0.5 text-[11px] font-bold ${previewTab === 'linkedin' ? 'bg-[#0A66C2] text-white' : previewTab === 'indeed' ? 'bg-[#2164F3] text-white' : previewTab === 'naukri' ? 'bg-green-600 text-white' : 'bg-slate-700 text-white'}`}>
-                  {previewTab === 'linkedin' ? 'in' : previewTab === 'indeed' ? 'i' : previewTab === 'naukri' ? 'N' : 'C'}
-                </span>
-                <span className="text-slate-600">{previewTab === 'linkedin' ? 'LinkedIn' : previewTab === 'indeed' ? 'Indeed' : previewTab === 'naukri' ? 'Naukri' : previewTab === 'careers' ? 'Careers page' : 'Phone'} · Jobs · preview</span>
+                <span className="mr-2 rounded bg-slate-700 px-1.5 py-0.5 text-[11px] font-bold text-white">C</span>
+                <span className="text-slate-600">{previewTab === 'careers' ? 'Careers page' : 'Phone'} · Jobs · preview</span>
                 <span className="ml-auto text-slate-400">390 wide</span>
               </div>
               <div className="px-4 py-4">
@@ -1064,7 +1105,6 @@ export function JobsToPostFlow() {
                 <div className="mt-3 flex flex-wrap gap-1.5">
                   <Chip tone="indigo">Easy Apply</Chip>
                   <Chip tone="neutral">Save</Chip>
-                  <Chip tone="warn">Promoted</Chip>
                 </div>
                 {draft.showPay === 'hidden' && (
                   <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">Salary hidden by you — candidates see &ldquo;Competitive salary&rdquo;. The pay step lets you show {activeReq.salaryBudget || 'the band'} instead.</div>
@@ -1083,7 +1123,7 @@ export function JobsToPostFlow() {
                 </div>
               </div>
             </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-3 text-[11px] leading-relaxed text-slate-500 shadow-sm">The advert is identical on every portal. Only the wrapper changes — LinkedIn adds &ldquo;Easy Apply&rdquo; and a promoted label, Indeed adds &ldquo;Be an early applicant&rdquo;, Naukri adds a 7-day refresh date.</div>
+            <div className="rounded-xl border border-slate-200 bg-white p-3 text-[11px] leading-relaxed text-slate-500 shadow-sm">One advert, everywhere it appears: the careers page and the phone view render the same content — title, description, skills and the pay range you chose. No third-party portal wrapper applies.</div>
           </div>
 
           {/* right rail */}
@@ -1105,14 +1145,14 @@ export function JobsToPostFlow() {
             <RailCard title="Publishing summary">
               {[
                 ['Channels', `${channelsOn(draft)} (${CHANNELS.filter((c) => draft.channels[c.key]).map((c) => c.name.replace('Company careers page', 'Careers page')).join(', ')})`],
-                ['Cost', draft.channels.linkedin ? '₹500/day · LinkedIn sponsored' : 'Free — no sponsored channels'],
+                ['Cost', 'Free — company careers page only'],
                 ['Start', draft.schedule === 'now' ? 'Immediately' : 'Scheduled'],
                 ['Applications', 'Sync into Candidates'],
                 ['Second approval', `Not needed — ${activeReq.requisitionId} approved`],
               ].map(([k, v]) => <div key={k} className="flex items-start justify-between gap-2 border-b border-slate-50 py-1.5 text-xs last:border-0"><span className="text-slate-400">{k}</span><b className="min-w-0 text-right font-semibold text-slate-800">{v}</b></div>)}
             </RailCard>
-            <RailCard title="Assigned by">
-              <div className="text-[11px] leading-relaxed text-slate-500"><b className="text-slate-900">{activeReq.managerName || 'HR'}</b> · Talent Acquisition<br />&ldquo;{activeReq.requisitionId} is the priority — the team&apos;s offer is on hold until this is live.&rdquo;</div>
+            <RailCard title="Approved requisition">
+              <div className="text-[11px] leading-relaxed text-slate-500"><b className="text-slate-900">{activeReq.requisitionId}</b> · {activeReq.department?.name || '—'}<br />Pay band, headcount and budget were approved on this requisition — the advert you built carries them.</div>
             </RailCard>
           </div>
         </div>
@@ -1161,8 +1201,7 @@ export function JobsToPostFlow() {
                   </div>
                 ))}
                 <div className="mt-1 flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2.5">
-                  <div className="text-xs text-slate-600"><span className="block text-[11px] text-slate-400">Estimated spend while live</span><b className="text-slate-900">{draft.channels.linkedin ? '₹500 per day' : '₹0 — free channels only'}</b> <span className="text-[11px] text-slate-400">· budget owner is notified</span></div>
-                  <button className="text-xs font-bold text-green-700 hover:underline">Edit budget →</button>
+                  <div className="text-xs text-slate-600"><span className="block text-[11px] text-slate-400">Estimated spend while live</span><b className="text-slate-900">₹0 — company careers page only</b> <span className="text-[11px] text-slate-400">· no external portals, no spend</span></div>
                 </div>
               </div>
             </div>
@@ -1171,13 +1210,25 @@ export function JobsToPostFlow() {
               <div className="border-b border-slate-100 px-4 py-3.5"><h3 className="text-sm font-bold text-slate-900">When it starts</h3></div>
               <div className="px-4 py-3.5">
                 <div className="grid grid-cols-2 gap-2">
-                  {[['now', 'Right away', 'Live in about 2 minutes'], ['later', 'Schedule', 'Tue 9 AM is the best slot this week']].map(([val, label, desc]) => (
+                  {[['now', 'Right away', 'Live in about 2 minutes'], ['later', 'Schedule', 'Pick the exact date and time below']].map(([val, label, desc]) => (
                     <button key={val} onClick={() => setDraft((d) => d && ({ ...d, schedule: val as 'now' | 'later' }))} className={`rounded-lg border p-3 text-left transition ${draft.schedule === val ? 'border-green-300 bg-green-50' : 'border-slate-200 hover:bg-slate-50'}`}>
                       <b className="block text-xs text-slate-900">{label}</b>
                       <span className="mt-0.5 block text-[11px] text-slate-500">{desc}</span>
                     </button>
                   ))}
                 </div>
+                {draft.schedule === 'later' && (
+                  <div className="mt-3 rounded-lg border border-green-200 bg-green-50 px-3 py-2.5">
+                    <label className="block text-[11px] font-bold uppercase tracking-wide text-green-800" htmlFor="goLiveAt">Goes live at</label>
+                    <input
+                      id="goLiveAt" type="datetime-local" value={draft.scheduleAt || ''}
+                      min={new Date(Date.now() + 5 * 60 * 1000).toISOString().slice(0, 16)}
+                      onChange={(e) => setDraft((d) => d && ({ ...d, scheduleAt: e.target.value }))}
+                      className="mt-1.5 w-full rounded-lg border border-green-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-green-500"
+                    />
+                    <p className="mt-1 text-[11px] text-green-700">The job stays hidden until this moment, then publishes itself automatically — no one has to press anything.</p>
+                  </div>
+                )}
                 <div className="mt-3 space-y-1 text-xs">
                   {[['Applications from all channels', 'Appear in Candidates in ~10 min, duplicates removed by email'], ['Who gets notified', `${activeReq.managerName || 'Hiring manager'} (hiring manager) · you (assigned)`], ['Job ID', `JOB-${activeReq.requisitionId}`]].map(([k, v]) => (
                     <div key={k} className="flex items-start justify-between gap-3 border-b border-slate-50 py-1.5 last:border-0"><span className="text-slate-400">{k}</span><b className="min-w-0 text-right font-semibold text-slate-800">{v}</b></div>
@@ -1190,9 +1241,23 @@ export function JobsToPostFlow() {
           <div className="w-full flex-none space-y-3 lg:w-[300px]">
             <div className="rounded-xl bg-green-600 p-4 text-white shadow-md shadow-green-600/20">
               <b className="block text-sm">Publish &ldquo;{activeReq.designation?.title || activeReq.positionTitle}&rdquo;</b>
-              <p className="mt-1 text-[11px] text-green-200">{selected} channels · {draft.channels.linkedin ? '₹500/day on LinkedIn · ' : ''}nothing else is charged.</p>
-              <button onClick={onPublishNow} disabled={saving} className="mt-3 w-full rounded-lg bg-white py-2 text-[13px] font-bold text-green-800 shadow transition hover:bg-green-50 disabled:opacity-60">{saving ? 'Publishing…' : 'Publish now'}</button>
-              <button onClick={() => { setDraft((d) => d && ({ ...d, schedule: 'later' })); toast.success('Scheduled — the job will go live at the chosen slot'); }} className="mt-2 w-full rounded-lg border border-green-400 py-2 text-xs font-bold text-white transition hover:bg-green-600">Schedule for later</button>
+              <p className="mt-1 text-[11px] text-green-200">
+                {draft.schedule === 'later'
+                  ? (draft.scheduleAt ? `Scheduled for ${new Date(draft.scheduleAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` : 'Pick a go-live date and time first')
+                  : `${selected} channel${selected === 1 ? '' : 's'} · nothing is charged.`}
+              </p>
+              {draft.schedule === 'now' && (
+                <button onClick={onPublishNow} disabled={saving} className="mt-3 w-full rounded-lg bg-white py-2 text-[13px] font-bold text-green-800 shadow transition hover:bg-green-50 disabled:opacity-60">{saving ? 'Publishing…' : 'Publish now'}</button>
+              )}
+              {draft.schedule === 'later' && (
+                <button onClick={onSchedulePublish} disabled={saving || !draft.scheduleAt} className="mt-3 w-full rounded-lg bg-white py-2 text-[13px] font-bold text-green-800 shadow transition hover:bg-green-50 disabled:opacity-60">{saving ? 'Scheduling…' : 'Schedule publish'}</button>
+              )}
+              {draft.schedule === 'now' && (
+                <button onClick={() => setDraft((d) => d && ({ ...d, schedule: 'later' }))} className="mt-2 w-full rounded-lg border border-green-400 py-2 text-xs font-bold text-white transition hover:bg-green-600">Switch to Schedule</button>
+              )}
+              {draft.schedule === 'later' && (
+                <button onClick={() => setDraft((d) => d && ({ ...d, schedule: 'now', scheduleAt: undefined }))} className="mt-2 w-full rounded-lg border border-green-400 py-2 text-xs font-bold text-white transition hover:bg-green-600">Switch to Right away</button>
+              )}
             </div>
             <RailCard title="No second approval needed">
               <Tick ok>Pay band, headcount and budget approved in {activeReq.requisitionId}</Tick>
@@ -1220,11 +1285,19 @@ export function JobsToPostFlow() {
     return (
       <div className="min-w-0 space-y-4 p-1 text-[13px] text-slate-900">
         {/* hero */}
-        <div className="flex flex-nowrap items-start gap-4 rounded-xl bg-gradient-to-r from-green-700 to-green-500 p-5 text-white shadow-md shadow-green-600/20">
-          <span className="flex h-12 w-12 flex-none items-center justify-center rounded-full bg-white/20 text-xl font-bold">✓</span>
+        <div className={`flex flex-nowrap items-start gap-4 rounded-xl p-5 text-white shadow-md ${p?.status === 'scheduled' ? 'bg-gradient-to-r from-slate-700 to-slate-500' : 'bg-gradient-to-r from-green-700 to-green-500'} ${p?.status === 'scheduled' ? 'shadow-slate-600/20' : 'shadow-green-600/20'}`}>
+          <span className="flex h-12 w-12 flex-none items-center justify-center rounded-full bg-white/20 text-xl font-bold">{p?.status === 'scheduled' ? '⏰' : '✓'}</span>
           <div className="min-w-0 flex-1">
-            <h1 className="text-xl font-bold tracking-tight">&ldquo;{title}&rdquo; is live on {channelNames.length} channel{channelNames.length === 1 ? '' : 's'}</h1>
-            <p className="mt-1 text-xs leading-relaxed text-green-100">Posted just now{p?.postedDate ? ` · ${fmtDate(p.postedDate)}` : ''}. Applications will start arriving in Candidates automatically — you do not need to check each portal separately.</p>
+            <h1 className="text-xl font-bold tracking-tight">
+              {p?.status === 'scheduled'
+                ? <>&ldquo;{title}&rdquo; is scheduled</>
+                : <>&ldquo;{title}&rdquo; is live on {channelNames.length} channel{channelNames.length === 1 ? '' : 's'}</>}
+            </h1>
+            <p className="mt-1 text-xs leading-relaxed text-green-100">
+              {p?.status === 'scheduled'
+                ? <>Goes live automatically {p?.goLiveAt ? new Date(p.goLiveAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'at the chosen slot'} — nobody has to press anything. Candidates see the job from that moment and applications land in Candidates automatically.</>
+                : <>Posted just now{p?.postedDate ? ` · ${fmtDate(p.postedDate)}` : ''}. Applications will start arriving in Candidates automatically — you do not need to check each portal separately.</>}
+            </p>
           </div>
           <div className="flex flex-none gap-2 pt-1">
             <Btn tone="bright" onClick={() => router.push('/recruitment?tab=candidates&single=candidates')}><FiUsers className="h-3.5 w-3.5" />See candidates</Btn>
@@ -1247,7 +1320,7 @@ export function JobsToPostFlow() {
                       <span className={`flex h-8 w-8 flex-none items-center justify-center rounded-lg text-xs font-bold ${meta?.badgeCls || 'bg-slate-700 text-white'}`}>{meta?.badge || name[0]}</span>
                       <div className="min-w-0 flex-1">
                         <div className="text-xs font-bold text-slate-900">{name}</div>
-                        <div className="text-[11px] text-slate-400">{name === 'LinkedIn' ? 'Sponsored · ₹500/day' : name === 'Naukri' ? 'Refreshes automatically every 7 days' : name === 'Company careers page' ? 'Job Board · visible to every candidate' : 'Organic listing'}</div>
+                        <div className="text-[11px] text-slate-400">{name === 'Company careers page' ? 'Job Board · visible to every candidate' : 'Listing'} · <b>Live</b></div>
                       </div>
                       {i === channelNames.length - 1 && channelNames.length > 1 ? <Chip tone="warn">Syncing · ~1 min</Chip> : <Chip tone="ok">Live</Chip>}
                     </div>

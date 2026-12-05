@@ -9,7 +9,7 @@ import {
   FiMail, FiPhone, FiUser, FiDollarSign, FiFileText,
   FiHeart, FiShare2, FiChevronRight, FiExternalLink,
   FiGrid, FiZap, FiAward, FiTarget, FiLayers,
-  FiShield, FiCpu, FiUnlock, FiAlertCircle, FiLogOut,
+  FiShield, FiCpu, FiUnlock, FiAlertCircle, FiLogOut, FiChevronDown,
 } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 
@@ -1205,6 +1205,17 @@ export default function CareersPage() {
 /* Job Card                                                             */
 /* ──────────────────────────────────────────────────────────────────── */
 function JobCard({ job, onApply, isReferred }: { job: PublicJob; onApply: () => void; isReferred?: boolean }) {
+  // Fix-3 (2026-12, user requirement): clicking a job card on the careers
+  // page opens the FULL job requirement — description, skills/requirements,
+  // pay, openings — with the Apply button inside the expanded detail. The
+  // collapsed card keeps its summary + quick Apply.
+  const [open, setOpen] = useState(false);
+  const plainDescription = job.description.replace(/<[^>]+>/g, '');
+  const skills = (job.requirements || '')
+    .replace(/Key Skills:\s*/i, '')
+    .split(/[,;\n]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
   return (
     <div
       className={`group bg-white border rounded-2xl p-5 hover:shadow-lg hover:shadow-slate-200/50 transition-all flex flex-col relative ${
@@ -1228,10 +1239,24 @@ function JobCard({ job, onApply, isReferred }: { job: PublicJob; onApply: () => 
             {job.company?.name || 'Confidential'}
             {job.tenant && <span className="text-slate-400"> · {job.tenant.name}</span>}
           </p>
-          <p className="font-bold text-slate-900 truncate group-hover:text-emerald-600 transition-colors">
+          <button
+            type="button"
+            onClick={() => setOpen((v) => !v)}
+            title="Open the full job requirement"
+            className="font-bold text-slate-900 truncate group-hover:text-emerald-600 transition-colors text-left hover:underline decoration-emerald-400 decoration-2 underline-offset-2"
+          >
             {job.title}
-          </p>
+          </button>
         </div>
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          aria-label={open ? 'Collapse job details' : 'Expand full job details'}
+          className={`ml-auto flex-none w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 transition-all ${open ? 'rotate-180 text-emerald-600' : ''}`}
+        >
+          <FiChevronDown className="w-4 h-4" />
+        </button>
       </div>
 
       <div className="flex flex-wrap gap-2 mb-3">
@@ -1250,12 +1275,71 @@ function JobCard({ job, onApply, isReferred }: { job: PublicJob; onApply: () => 
             <FiBriefcase className="w-3 h-3" /> {job.experience}
           </span>
         )}
+        {job.vacancies > 0 && (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-teal-50 text-teal-700 text-[11px] font-semibold ring-1 ring-teal-100">
+            <FiUsers className="w-3 h-3" /> {job.vacancies} opening{job.vacancies === 1 ? '' : 's'}
+          </span>
+        )}
       </div>
 
       <p className="text-xs text-slate-600 leading-relaxed line-clamp-2 mb-4 flex-1">
-        {job.description.replace(/<[^>]+>/g, '').slice(0, 180)}
+        {plainDescription.slice(0, 180)}
         {job.description.length > 180 && '…'}
       </p>
+
+      {/* ── FULL JOB REQUIREMENT (Fix-3): opens when the card is clicked ── */}
+      {open && (
+        <div className="mb-4 rounded-xl border border-emerald-100 bg-emerald-50/40 p-4 space-y-4">
+          <div>
+            <h4 className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 mb-1.5">About this role</h4>
+            <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-line">
+              {plainDescription || 'Full description available at apply.'}
+            </p>
+          </div>
+          {skills.length > 0 && (
+            <div>
+              <h4 className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 mb-1.5">Skills required</h4>
+              <div className="flex flex-wrap gap-1.5">
+                {skills.map((s) => (
+                  <span key={s} className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[11px] font-semibold text-slate-700">{s}</span>
+                ))}
+              </div>
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-2 text-[11px]">
+            <div className="rounded-lg bg-white border border-slate-200 px-3 py-2">
+              <span className="block text-slate-400 font-bold uppercase tracking-wide text-[10px]">Salary</span>
+              <b className="text-slate-800">{job.salary || 'Shared at offer stage'}</b>
+            </div>
+            <div className="rounded-lg bg-white border border-slate-200 px-3 py-2">
+              <span className="block text-slate-400 font-bold uppercase tracking-wide text-[10px]">Openings</span>
+              <b className="text-slate-800">{job.vacancies || 1}</b>
+            </div>
+            {job.department?.name && (
+              <div className="rounded-lg bg-white border border-slate-200 px-3 py-2">
+                <span className="block text-slate-400 font-bold uppercase tracking-wide text-[10px]">Department</span>
+                <b className="text-slate-800">{job.department.name}</b>
+              </div>
+            )}
+            {job.closingDate && (
+              <div className="rounded-lg bg-white border border-slate-200 px-3 py-2">
+                <span className="block text-slate-400 font-bold uppercase tracking-wide text-[10px]">Apply by</span>
+                <b className="text-slate-800">{new Date(job.closingDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</b>
+              </div>
+            )}
+          </div>
+          <button
+            onClick={onApply}
+            className={`w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg text-sm font-bold text-white transition-all ${
+              isReferred
+                ? 'bg-gradient-to-r from-teal-500 to-teal-600 hover:shadow-md hover:shadow-teal-500/30'
+                : 'bg-gradient-to-r from-emerald-500 to-teal-500 hover:shadow-md hover:shadow-emerald-500/30'
+            }`}
+          >
+            Apply for this job <FiArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       <div className="flex items-center justify-between pt-3 border-t border-slate-100">
         <div className="text-[11px] text-slate-500 flex items-center gap-3">

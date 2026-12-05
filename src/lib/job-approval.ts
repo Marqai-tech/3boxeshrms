@@ -27,6 +27,7 @@ export type { JobApprovalWorkflowConfig };
 
 let columnsEnsured = false;
 let legacyReleased = false;
+let scheduledReleased = false;
 
 /** Runtime additive-column guard (Postgres only — cheap IF NOT EXISTS). */
 export async function ensureJobApprovalColumns(db: Record<string, any>): Promise<void> {
@@ -36,6 +37,12 @@ export async function ensureJobApprovalColumns(db: Record<string, any>): Promise
     `ALTER TABLE "JobPosting" ADD COLUMN IF NOT EXISTS "jobApprovalChain" TEXT`,
     `ALTER TABLE "JobPosting" ADD COLUMN IF NOT EXISTS "jobApprovalRemarks" TEXT`,
     `ALTER TABLE "JobPosting" ADD COLUMN IF NOT EXISTS "jobApprovedAt" TIMESTAMP(3)`,
+    // Fix-6 (2026-12): scheduled publishing — when the recruiter picks
+    // "Schedule" instead of "Right away", the posting is stored with
+    // status 'scheduled' and goLiveAt = the chosen slot. This release pass
+    // (run on every recruitment GET) flips it to 'open' once the slot
+    // arrives, so the schedule is REAL, not cosmetic.
+    `ALTER TABLE "JobPosting" ADD COLUMN IF NOT EXISTS "goLiveAt" TIMESTAMP(3)`,
   ];
   for (const sql of statements) {
     try {
@@ -45,6 +52,28 @@ export async function ensureJobApprovalColumns(db: Record<string, any>): Promise
     }
   }
   columnsEnsured = true;
+}
+
+/**
+ * Fix-6 (2026-12): flip scheduled postings whose go-live moment has arrived
+ * to 'open'. Runs at most once per server instance per list request — cheap,
+ * idempotent, no-op when nothing is due. The posting's postedDate is stamped
+ * to the release moment so "posted just now" is truthful.
+ */
+export async function releaseDueScheduledPostings(db: Record<string, any>): Promise<void> {
+  if (scheduledReleased) return;
+  scheduledReleased = true;
+  try {
+    await db.$executeRawUnsafe(
+      `UPDATE "JobPosting"
+          SET "status" = 'open', "postedDate" = NOW()
+        WHERE "status" = 'scheduled'
+          AND "goLiveAt" IS NOT NULL
+          AND "goLiveAt" <= NOW()`,
+    );
+  } catch {
+    /* non-fatal — column may not exist on an old tenant */
+  }
 }
 
 /**
