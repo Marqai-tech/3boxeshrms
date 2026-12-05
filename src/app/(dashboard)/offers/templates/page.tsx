@@ -591,13 +591,25 @@ function GenerateTab({ candidates, departments, prefillAppId, templates, company
 
   const isoPlusDays = (days: number) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
 
+  // Indian ATS salary strings ("3.5-4LPA", "4-5LPA", "6.5 LPA", "600000")
+  // → an annual rupee figure for the CTC annexure + {{ctc}} merge field.
+  const salaryToAnnual = (s: string | null | undefined): string => {
+    if (!s) return '';
+    const nums = (s.match(/\d+(\.\d+)?/g) || []).map(Number);
+    if (nums.length === 0) return '';
+    const last = nums[nums.length - 1];
+    if (/lpa|lakh|lac/i.test(s) || (/-/.test(s) && last > 0 && last <= 100)) return String(Math.round(last * 100000));
+    return String(Math.round(last));
+  };
+
   const applyCandidate = useCallback((applicationId: string) => {
     setGenApplicationId(applicationId);
     const c = candidates.find((x) => x.applicationId === applicationId);
     if (!c) return;
     setGenRecipient(c.candidateName);
     setGenEmail(c.candidateEmail || '');
-    if (c.expectedSalary || c.jobSalary) setCtcAmount(String(c.expectedSalary || c.jobSalary || '').replace(/[^0-9.]/g, ''));
+    const annual = salaryToAnnual(c.expectedSalary || c.jobSalary);
+    if (annual) setCtcAmount(annual);
     // 2026-12 brief — EVERY field auto-fetches from the candidate; the
     // department auto-fills too but stays a dropdown so HR can override it.
     setGenValues((v) => ({
@@ -607,7 +619,7 @@ function GenerateTab({ candidates, departments, prefillAppId, templates, company
       department: v.department || c.department || '',
       postingLocation: v.postingLocation || c.location || '',
       candidateLocation: v.candidateLocation || c.location || '',
-      ctc: v.ctc || c.expectedSalary || c.jobSalary || '',
+      ctc: v.ctc || c.expectedSalary || annual || '',
       candidateEmail: c.candidateEmail || '',
       offerDate: v.offerDate || isoPlusDays(0),
       joiningDate: v.joiningDate || isoPlusDays(30),
