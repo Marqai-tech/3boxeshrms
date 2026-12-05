@@ -139,6 +139,23 @@ export async function GET(request: NextRequest) {
       where.status = { not: 'rejected' };
     }
 
+    // ─── 2026-12 (user requirement): recruiter ownership scoping ───
+    // A recruiter only sees candidates of the requisitions assigned to THEM
+    // (applications carry recruiterId, stamped at apply time / re-stamped at
+    // assignment). HR/Admin/tenant admin keep the full company view; other
+    // recruiters never see another recruiter's candidates.
+    const jwtRole = String((decoded as Record<string, unknown>).role || '');
+    const jwtUserId = String((decoded as Record<string, unknown>).userId || '');
+    if (jwtRole === 'recruiter' && jwtUserId) {
+      try {
+        await db.$executeRawUnsafe(`ALTER TABLE "JobApplication" ADD COLUMN IF NOT EXISTS "recruiterId" TEXT`);
+        where.recruiterId = jwtUserId;
+      } catch {
+        // un-synced DB — fail closed: recruiter sees nothing rather than everything
+        where.recruiterId = '__none__';
+      }
+    }
+
     // Fetch applications with their resume parse + job posting context.
     // Note: the Prisma relation is `resumeOptimization` (singular) per schema.prisma
     // line 615 — JobApplication has one CandidateResumeOptimization, not many.

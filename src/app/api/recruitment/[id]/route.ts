@@ -97,6 +97,12 @@ export async function GET(
           select: { id: true, name: true },
         },
         applications: {
+          // ─── 2026-12 (user requirement): recruiter ownership scoping ───
+          // Recruiters only see applications stamped with their own userId —
+          // candidates of requisitions assigned to THEM. HR/Admin see all.
+          ...(decodedRec.role === 'recruiter' && decodedRec.userId
+            ? { where: { recruiterId: String(decodedRec.userId) } }
+            : {}),
           orderBy: { appliedDate: 'desc' },
         },
         _count: {

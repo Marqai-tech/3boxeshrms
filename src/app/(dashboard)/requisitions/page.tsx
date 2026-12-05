@@ -58,7 +58,7 @@ const HIST_LABEL: Record<string, string> = { done: '✓ Completed', approved: '�
 const TIPS = [
   { icon: '✅', title: 'Job Requisition Approval', body: 'All requisitions follow a multi-level approval workflow: Manager → HR → Budget approval before posting.' },
   { icon: '💰', title: 'Budget Alignment', body: 'Ensure salary budgets align with approved departmental budgets and grade-level ranges. The form warns you live if you step outside.' },
-  { icon: '📅', title: 'Timeline Planning', body: 'Set realistic expected joining dates accounting for notice periods and interview pipeline duration.' },
+  { icon: '📅', title: 'Timeline Planning', body: 'Set realistic tentative joining dates accounting for notice periods and interview pipeline duration.' },
   { icon: '🚦', title: 'Priority Levels', body: 'Use Low / Medium / High / Critical to signal urgency and influence recruitment timelines.' },
   { icon: '🤝', title: 'Hiring Manager Coordination', body: "Keep hiring managers informed at each approval stage to avoid delays. They're notified automatically at every step." },
 ];
@@ -866,7 +866,7 @@ function RequisitionsInner() {
                   <span className="rq-lg2"><span className="dot" style={{ background: '#c2373b' }} />Critical · blocks delivery</span>
                 </div>
               </div>
-              <div className="rq-f"><label>Expected joining</label>
+              <div className="rq-f"><label>Tentative joining date</label>
                 <input type="date" value={form.expectedJoiningDate} onChange={(e) => setForm({ ...form, expectedJoiningDate: e.target.value })} className="rq-inp" />
                 <div className="rq-hint2">Allow ~45–60 days for notice periods + interviews.</div>
               </div>
@@ -927,7 +927,12 @@ function RequisitionsInner() {
   const stageChip = (r: Requisition) => {
     const s = r.approvalStatus || 'pending';
     if (s === 'rejected') return <span className="rq-chip rq-c-p">✕ Rejected — with requester</span>;
-    if (s === 'returned') return <span className="rq-chip rq-c-p">↩ Returned — needs your action</span>;
+    if (s === 'returned') {
+      const rfx = (r.returnFields && typeof r.returnFields === 'object') ? r.returnFields : null;
+      return rfx?.proposedBudget
+        ? <span className="rq-chip rq-c-p" title={`Finance proposed budget: ${rfx.originalBudget || 'not set'} → ${rfx.proposedBudget}`}>↩ Returned — proposed budget {rfx.originalBudget || '—'} → <b>{rfx.proposedBudget}</b></span>
+        : <span className="rq-chip rq-c-p">↩ Returned — needs your action</span>;
+    }
     if (s === 'draft') return <span className="rq-chip rq-c-l">Draft</span>;
     if (s === 'budget_approved') {
       if (r.status === 'filled' || r.status === 'closed') return <span className="rq-chip rq-c-ok">✓ Closed — filled</span>;
@@ -1052,7 +1057,9 @@ function RequisitionsInner() {
                     ? `⏳ Your approval is needed — ${nextTier.label} (as ${approverRoleLabel})`
                     : `⏳ Approval in progress — currently waiting on ${approverRoleLabel}`)
                 : isReturned && isRequester
-                  ? "↩ Returned to you for correction — review Finance's highlighted changes below, then edit & resubmit"
+                  ? (rf?.proposedBudget
+                      ? `↩ Returned — Finance proposed budget ${rf.originalBudget || 'not set'} → ${rf.proposedBudget} — review, edit & resubmit`
+                      : "↩ Returned to you for correction — review the proposed changes below, then edit & resubmit")
                   : isAssignedRecruiter
                     ? '🎉 Fully approved — you own this requisition; create the job posting'
                     : '🎉 Fully approved — assign a recruiter; the assigned recruiter creates the job posting'}
@@ -1125,28 +1132,33 @@ function RequisitionsInner() {
           )}
           {isReturned && (
             <div className="rq-approver bad" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
+              {/* 2026-12 (user requirement): the returned banner leads with the
+                  PROPOSED BUDGET (old → new) — not a comment. The reason text
+                  lives in the approval history below, not here. */}
               <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
                 <div className="pulse" />
-                <div><b>{rf?.returnedBy || 'The approver'}{rf?.returnedByRole ? ` · ${rf.returnedByRole}` : ''} returned this requisition</b> — the changes they want are highlighted below. Edit the fields and resubmit; all past approvals are kept.</div>
+                <div>
+                  <b>↩ Returned — Proposed budget: {rf?.originalBudget || 'not set'} → <span style={{ color: 'var(--rqwarn)' }}>{rf?.proposedBudget || 'not specified'}</span></b>
+                  {rf?.proposedGrade ? <span style={{ fontWeight: 600 }}> · Grade: {rf.originalGrade || 'not set'} → {rf.proposedGrade}</span> : null}
+                  <span className="rq-sub" style={{ fontWeight: 400, display: 'block' }}>{rf?.returnedBy || 'The approver'}{rf?.returnedByRole ? ` · ${rf.returnedByRole}` : ''} returned this requisition — update the budget and resubmit; all past approvals are kept.</span>
+                </div>
               </div>
-              {rf && (
+              {rf && (rf.proposedBudget || rf.proposedGrade) && (
                 <div className="rq-dmeta" style={{ marginTop: 10 }}>
-                  <div className="rq-dm">
-                    <div className="l">Budget</div>
-                    <div className="v old">{rf.originalBudget || 'not set'}</div>
-                    <div className="v new">→ {rf.proposedBudget || '—'}</div>
-                  </div>
+                  {rf.proposedBudget && (
+                    <div className="rq-dm">
+                      <div className="l">Proposed budget</div>
+                      <div className="v old">{rf.originalBudget || 'not set'}</div>
+                      <div className="v new">→ {rf.proposedBudget}</div>
+                    </div>
+                  )}
                   {rf.proposedGrade && (
                     <div className="rq-dm">
-                      <div className="l">Grade</div>
+                      <div className="l">Proposed grade</div>
                       <div className="v old">{rf.originalGrade || 'not set'}</div>
                       <div className="v new">→ {rf.proposedGrade}</div>
                     </div>
                   )}
-                  <div className="rq-dm" style={{ flex: 2 }}>
-                    <div className="l">Why</div>
-                    <div className="v" style={{ whiteSpace: 'pre-wrap' }}>{rf.reason || '—'}</div>
-                  </div>
                 </div>
               )}
             </div>
@@ -1160,7 +1172,7 @@ function RequisitionsInner() {
             <div className="rq-dm"><div className="l">Priority</div><div className="v" style={{ textTransform: 'capitalize' }}>{r.priority}</div></div>
             <div className="rq-dm"><div className="l">Budget</div><div className="v">{r.salaryBudget || 'Not specified'}</div></div>
             <div className="rq-dm"><div className="l">Grade</div><div className="v">{r.grade || '—'}</div></div>
-            <div className="rq-dm"><div className="l">Expected joining</div><div className="v">{r.expectedJoiningDate ? new Date(r.expectedJoiningDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'}</div></div>
+            <div className="rq-dm"><div className="l">Tentative joining date</div><div className="v">{r.expectedJoiningDate ? new Date(r.expectedJoiningDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'}</div></div>
             <div className="rq-dm"><div className="l">Location</div><div className="v">{r.branch ? `${r.branch.name}${r.branch.city ? ` — ${r.branch.city}` : ''}` : '—'}</div></div>
             <div className="rq-dm"><div className="l">Shift</div><div className="v">{r.shift ? `${r.shift.name} · ${r.shift.startTime}–${r.shift.endTime}` : '—'}</div></div>
           </div>

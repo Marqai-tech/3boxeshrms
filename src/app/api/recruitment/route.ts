@@ -469,10 +469,21 @@ export async function POST(request: Request) {
         await db.$executeRawUnsafe(`ALTER TABLE "JobPosting" ADD COLUMN IF NOT EXISTS "requisitionId" TEXT`);
         const freshPosting = await db.jobPosting.findUnique({ where: { id: jobPostingId }, select: { requisitionId: true } }).catch(() => null);
         const reqId = (freshPosting as any)?.requisitionId || null;
-        if (reqId) {
+        // Legacy back-link: postings linked only via Requisition.jobPostingId
+        // (no JobPosting.requisitionId) must stamp the recruiter too.
+        let effectiveReqId = reqId;
+        if (!effectiveReqId) {
+          const legacyRow = await db.$queryRawUnsafe(
+            `SELECT "id", "assignedRecruiterId" FROM "Requisition" WHERE "jobPostingId" = $1 LIMIT 1`,
+            jobPostingId,
+          ).catch(() => []) as Array<{ id: string; assignedRecruiterId: string | null }>;
+          if (legacyRow[0]?.assignedRecruiterId) applicationRecruiterId = legacyRow[0].assignedRecruiterId || null;
+          effectiveReqId = legacyRow[0]?.id || null;
+        }
+        if (effectiveReqId && !applicationRecruiterId) {
           const reqRow = await db.$queryRawUnsafe(
             `SELECT "assignedRecruiterId" FROM "Requisition" WHERE "id" = $1 LIMIT 1`,
-            reqId,
+            effectiveReqId,
           ).catch(() => []) as any[];
           applicationRecruiterId = reqRow[0]?.assignedRecruiterId || null;
         }

@@ -778,6 +778,32 @@ export async function PATCH(
         updateData.assignedAt = new Date();
         updateData.assignedBy = decoded.userId;
         // Keep approvedBy/approvedAt untouched — the approval record stays.
+        // ─── Re-stamp EXISTING applications to the new recruiter ───
+        // The posting may already hold candidates (HR posted before assigning,
+        // or the requisition was re-assigned). Every application of this
+        // requisition's postings must be stamped with the assigned recruiter's
+        // userId so ONLY they (plus HR/Admin) see those candidates — other
+        // recruiters never do. Covers postings linked via JobPosting.requisitionId
+        // AND the legacy Requisition.jobPostingId back-link.
+        try {
+          await db.$executeRawUnsafe(`ALTER TABLE "JobApplication" ADD COLUMN IF NOT EXISTS "recruiterId" TEXT`);
+          const postingRows = await db.$queryRawUnsafe(
+            `SELECT DISTINCT jp."id" FROM "JobPosting" jp
+              WHERE jp."requisitionId" = $1
+                 OR jp."id" = (SELECT r2."jobPostingId" FROM "Requisition" r2 WHERE r2."id" = $1 AND r2."jobPostingId" IS NOT NULL)`,
+            existing.id,
+          ) as Array<{ id: string }>;
+          const postingIds = postingRows.map((p) => String(p.id)).filter(Boolean);
+          if (postingIds.length > 0) {
+            const stamped = await db.jobApplication.updateMany({
+              where: { jobPostingId: { in: postingIds } },
+              data: { recruiterId: recruiterUserId },
+            });
+            if (stamped.count > 0) console.log(`[assign_recruiter] re-stamped ${stamped.count} application(s) to recruiter ${recruiterUserId} for requisition ${existing.id}`);
+          }
+        } catch (restampErr) {
+          console.error('[assign_recruiter] application re-stamp failed (non-fatal):', restampErr);
+        }
       }
 
       else {
@@ -919,7 +945,15 @@ export async function PATCH(
             }
           }
           else if (action === 'hr_reject' || action === 'finance_reject') { notifTitle = 'Requisition Rejected'; notifMsg = `Your requisition ${existing.requisitionId} was rejected. Reason: ${comments || 'N/A'}`; }
-          else if (action === 'return') { notifTitle = 'Requisition Returned for Correction'; notifMsg = `Your requisition ${existing.requisitionId} was returned. Please review and resubmit. Comments: ${comments || 'N/A'}`; }
+          else if (action === 'return') {
+            notifTitle = 'Requisition Returned for Correction';
+            // 2026-12 (user requirement): the returned notification leads with
+            // the PROPOSED BUDGET (old → new) instead of a comment block.
+            const rb = returnFieldsInput?.proposedBudget ? String(returnFieldsInput.proposedBudget) : '';
+            notifMsg = rb
+              ? `Your requisition ${existing.requisitionId} was returned. Proposed budget: ${existing.salaryBudget || 'not set'} → ${rb}. Please update the budget and resubmit.`
+              : `Your requisition ${existing.requisitionId} was returned. Please update the proposed budget and resubmit.`;
+          }
           else if (action === 'submit') { notifTitle = 'Requisition Submitted'; notifMsg = `Your requisition ${existing.requisitionId} has been submitted for HR approval.`; }
 
           if (notifTitle) {

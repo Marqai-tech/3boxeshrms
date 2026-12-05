@@ -10,9 +10,13 @@ const nextConfig: NextConfig = {
     ignoreBuildErrors: true,
   },
   // Sandbox has 4 GB RAM — cap Turbopack's memory so dev compiles of the big
-  // module pages don't get the dev server OOM-killed (bytes).
+  // module pages don't get the dev server OOM-killed.
+  // 2026-12: 1.5 GB still let next-server climb past ~2.5 GB RSS and the
+  // kernel OOM-kill reaped the dev server mid-compile. 768 MB (this key is
+  // the one Next 16.2.7 actually validates — a `turbopack.memoryLimit` key
+  // is rejected there) forces Turbopack to spill to disk instead.
   experimental: {
-    turbopackMemoryLimit: 1610612736, // 1.5 GB
+    turbopackMemoryLimit: 805306368, // 768 MB in bytes
   },
   // BUG FIX: allow dev origins — Next.js 16 blocks requests from unknown
   // origins in dev mode. Add all Vercel deployment URLs + localhost.

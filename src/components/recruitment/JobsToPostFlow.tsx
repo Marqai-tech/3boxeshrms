@@ -34,6 +34,7 @@ import {
   FiPlus, FiArrowLeft, FiArrowRight, FiBriefcase, FiFileText,
   FiClock, FiUsers, FiCopy, FiExternalLink, FiEdit2, FiLock,
   FiEye, FiInfo, FiUpload, FiRotateCcw, FiMessageSquare,
+  FiTrash2, FiRefreshCw,
 } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 import {
@@ -152,7 +153,7 @@ function Chip({ tone, children }: { tone: 'indigo' | 'ok' | 'warn' | 'bad' | 'ne
   return <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${cls}`}>{children}</span>;
 }
 
-function Btn({ tone = 'primary', sm, children, ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement> & { tone?: 'primary' | 'line' | 'ghost' | 'bright'; sm?: boolean }) {
+function Btn({ tone = 'primary', sm, children, ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement> & { tone?: 'primary' | 'line' | 'ghost' | 'bright' | 'danger'; sm?: boolean }) {
   const base = 'inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg font-semibold transition';
   const sizes = sm ? 'px-3 py-1.5 text-xs' : 'px-4 py-2 text-xs';
   const tones = {
@@ -160,6 +161,7 @@ function Btn({ tone = 'primary', sm, children, ...rest }: React.ButtonHTMLAttrib
     line: 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50',
     ghost: 'border border-slate-300 bg-transparent text-slate-600 hover:bg-slate-50',
     bright: 'bg-white text-green-800 shadow-sm hover:bg-green-50',
+    danger: 'border border-red-200 bg-white text-red-700 hover:bg-red-50 disabled:opacity-50',
   }[tone];
   return <button {...rest} className={`${base} ${sizes} ${tones} ${rest.className || ''}`}>{children}</button>;
 }
@@ -209,7 +211,44 @@ export function JobsToPostFlow() {
   const [nextJobId, setNextJobId] = useState<string | null>(null);
   const [aiBusy, setAiBusy] = useState(false);
   const [uploadBusy, setUploadBusy] = useState(false);
+  const [deletingCandidate, setDeletingCandidate] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // ─── Delete Test Candidate (restored on the Post Jobs screen) ───
+  // Prompts for a candidate email and permanently wipes EVERY record that
+  // email owns from the recruitment module (applications, interviews, offers,
+  // preboarding, BGV, referrals, talent pool, portal login, candidate row…)
+  // plus the matching employee/user records — same endpoint the ATS console
+  // button uses (/api/recruitment/test-candidate-reset, HR/Admin only).
+  const handleDeleteTestCandidate = async () => {
+    const email = window.prompt('Enter the candidate email whose ENTIRE recruitment-module records must be deleted:')?.trim().toLowerCase();
+    if (!email) return;
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { toast.error('That does not look like a valid email'); return; }
+    const confirmation = window.prompt(`This permanently deletes ALL records for ${email} from the recruitment module (applications, interviews, offers, preboarding, BGV, referrals, talent pool, portal login) and their employee/user records. Type DELETE ${email} to confirm:`);
+    if (confirmation !== `DELETE ${email}`) { toast.error('Confirmation did not match. Nothing was deleted.'); return; }
+    setDeletingCandidate(true);
+    try {
+      const res = await fetch('/api/recruitment/test-candidate-reset', { method: 'DELETE', headers: getAuthHeaders(), body: JSON.stringify({ email, confirmation }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error((data as { error?: string }).error || 'Delete failed');
+      const deleted = ((data as { deleted?: Record<string, number> }).deleted || {}) as Record<string, number>;
+      const failed = ((data as { failed?: Record<string, string> }).failed || {}) as Record<string, string>;
+      const total = Object.values(deleted).reduce((a, b) => a + Number(b), 0);
+      const failedTables = Object.keys(failed);
+      if (failedTables.length) {
+        toast.error(`${total} records deleted for ${email}, but these tables failed: ${failedTables.join(', ')}. Run the delete again to retry.`);
+      } else if (total > 0) {
+        toast.success(`Deleted ${total} records for ${email} — candidate fully removed from the recruitment module`);
+      } else {
+        toast.success(`No records found for ${email} — nothing to delete`);
+      }
+      void fetchData();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Delete failed');
+    } finally {
+      setDeletingCandidate(false);
+    }
+  };
 
   const activeReq = useMemo(() => requisitions.find((r) => r.id === draft?.reqId) || null, [requisitions, draft]);
   const postingById = useCallback((id?: string | null) => (id ? postings.find((p) => p.id === id) || null : null), [postings]);
@@ -540,7 +579,13 @@ export function JobsToPostFlow() {
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">Jobs to post</h1>
             <p className="mt-1.5 max-w-3xl text-[13px] text-slate-500">Requisitions that are approved and assigned to you. Post one and applications start landing in <b>Find candidates</b> — no portals to log into separately.</p>
           </div>
-          <Btn tone="ghost"><FiInfo className="h-3.5 w-3.5" />Posting guide</Btn>
+          <div className="flex flex-none items-center gap-2">
+            <Btn tone="ghost"><FiInfo className="h-3.5 w-3.5" />Posting guide</Btn>
+            <Btn tone="danger" onClick={handleDeleteTestCandidate} disabled={deletingCandidate} title="Testing/admin: enter a candidate email and permanently delete ALL their records from the recruitment module">
+              {deletingCandidate ? <FiRefreshCw className="h-3.5 w-3.5 animate-spin" /> : <FiTrash2 className="h-3.5 w-3.5" />}
+              Delete Test Candidate
+            </Btn>
+          </div>
         </div>
 
         {/* Assignment banner */}

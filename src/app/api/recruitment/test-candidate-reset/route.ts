@@ -120,7 +120,11 @@ export async function DELETE(req: NextRequest) {
     });
     const del = async (model: string, where?: Record<string, unknown>) => {
       try {
-        const r = await store[model].deleteMany(where);
+        // Prisma v7 generated client takes an ARGS OBJECT ({ where }) — a bare
+        // positional where is rejected with a validation error (all delegate
+        // deletes silently failed before this fix; only the raw-SQL paths
+        // ever deleted anything).
+        const r = await store[model].deleteMany({ where });
         if (r.count) deleted[model] = (deleted[model] || 0) + Number(r.count);
       } catch (e) {
         fail(model, e);

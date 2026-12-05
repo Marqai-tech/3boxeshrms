@@ -22,8 +22,11 @@
  *   ?download=1   → Content-Disposition: attachment (forces a file download)
  *   ?name=x.pdf   → suggested filename for the download
  *
- * Auth: employee/staff JWT (any authenticated staff member — recruiters, HR,
- * panel members; candidate-kind tokens are rejected).
+ * Auth: employee/staff JWT (recruiters — only for applications stamped with
+ * their own userId, i.e. candidates of requisitions assigned to them — plus
+ * HR/Admin roles; candidate-kind tokens are rejected).
+ * 2026-12 (user requirement): a recruiter can NEVER open another recruiter's
+ * candidate resume — ownership comes from JobApplication.recruiterId.
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/tenant-db';
@@ -96,12 +99,22 @@ export async function GET(
     }
 
     const { id } = await params;
+    // Runtime column guard — un-synced tenant DBs may lack recruiterId yet.
+    try { await db.$executeRawUnsafe(`ALTER TABLE "JobApplication" ADD COLUMN IF NOT EXISTS "recruiterId" TEXT`); } catch { /* already exists */ }
     const app = await db.jobApplication.findUnique({
       where: { id },
-      select: { id: true, candidateName: true, resume: true, notes: true },
+      select: { id: true, candidateName: true, resume: true, notes: true, recruiterId: true },
     });
     if (!app) {
       return NextResponse.json({ error: 'Application not found' }, { status: 404, headers: CORS });
+    }
+    // ─── 2026-12 (user requirement): recruiter ownership scoping ───
+    // Recruiters may only open resumes of applications stamped with their own
+    // userId (candidates of requisitions assigned to them). HR/Admin see all.
+    const jwtRole = String((decoded as Record<string, unknown>).role || '');
+    const jwtUserId = String((decoded as Record<string, unknown>).userId || '');
+    if (jwtRole === 'recruiter' && app.recruiterId !== jwtUserId) {
+      return NextResponse.json({ error: 'This candidate belongs to another recruiter\'s requisition' }, { status: 403, headers: CORS });
     }
     if (!app.resume) {
       return NextResponse.json({ error: 'No resume uploaded for this application' }, { status: 404, headers: CORS });
