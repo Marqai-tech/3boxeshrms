@@ -154,8 +154,11 @@ function RequisitionsInner() {
   const [howOpen, setHowOpen] = useState(true);
   const [onbVisible, setOnbVisible] = useState(true);
   const [stepFilter, setStepFilter] = useState<number | null>(null);
-  // Finance return-for-correction dialog state (budget + reason — grade field removed per user)
+  // Return-for-correction dialog state. 2026-12 (user requirement): the dialog
+  // is tier-aware — Finance approval returns with proposedBudget + reason;
+  // HR approval (and every other tier) returns with a comment ONLY.
   const [returnDialogId, setReturnDialogId] = useState<string | null>(null);
+  const [returnDialogTier, setReturnDialogTier] = useState<string>('');
   const [returnBudget, setReturnBudget] = useState('');
   const [returnReason, setReturnReason] = useState('');
   // Recruiter assignment (HR, after full approval)
@@ -196,27 +199,67 @@ function RequisitionsInner() {
     (async () => {
       if (!user?.id) return;
       try {
-        const r = await fetch('/api/departments?limit=200&noDedupe=1', { headers: getAuthHeaders() });
-        const json = await r.json().catch(() => null);
-        const rows: any[] = json?.data || [];
-        const mine = rows.find((d) => d?.head?.userId === user.id);
+        // 2026-12 (user requirement): the Hiring-manager dropdown lists ALL
+        // managers — not just department heads. Three sources are merged
+        // (same qualification the Management List page uses):
+        //   1. every department head (headId on the department)
+        //   2. employees designated as Management (isManagement=true)
+        //   3. management-level login roles (manager/admin/tenant_admin/ceo/
+        //      hr_admin/super_admin)
+        // The value stays the person's USER id (the approval chain addresses
+        // managers by user id), with their department for the label.
+        const allRows: any[] = [];
+        let page = 1;
+        for (;;) {
+          const r = await fetch(`/api/departments?limit=500&page=${page}&noDedupe=1`, { headers: getAuthHeaders() });
+          const json = await r.json().catch(() => null);
+          const rows: any[] = json?.data || [];
+          if (!r.ok || rows.length === 0) break;
+          allRows.push(...rows);
+          const total = Number(json?.pagination?.total ?? 0);
+          if (rows.length < 500 || allRows.length >= total) break;
+          page += 1;
+        }
+        const mine = allRows.find((d) => d?.head?.userId === user.id);
         if (!cancelled && mine) setManagerDepartment({ id: mine.id, name: mine.name });
-        // 2026-12 (user requirement): the Hiring-manager dropdown lists EVERY
-        // department head (all managers), so any requisition can be raised on
-        // behalf of any manager — value is the head's User id.
+
         const seenMgr = new Set<string>();
         const mgrs: Array<{ id: string; name: string; departmentName: string }> = [];
-        for (const d of rows) {
+        const addMgr = (id: string, name: string, departmentName: string) => {
+          if (!id || seenMgr.has(id)) return;
+          seenMgr.add(id);
+          mgrs.push({ id, name: name || 'Manager', departmentName: departmentName || '' });
+        };
+        // 1) department heads
+        for (const d of allRows) {
           const h = d?.head;
-          if (!h?.userId || seenMgr.has(h.userId)) continue;
-          seenMgr.add(h.userId);
-          mgrs.push({ id: h.userId, name: h.name || h.email || 'Manager', departmentName: d?.name || '' });
+          if (h?.userId) addMgr(h.userId, h.name || h.email, d?.name || '');
         }
+        // 2) + 3) designated-management employees & management-level roles
+        try {
+          const sq = scopeQuery();
+          const em = await fetch(`/api/employees?limit=500${sq ? `&${sq}` : ''}`, { headers: getAuthHeaders() });
+          if (em.ok) {
+            const ej = await em.json().catch(() => null);
+            const emps: any[] = ej?.employees || [];
+            const MGMT_ROLES = ['manager', 'admin', 'tenant_admin', 'ceo', 'hr_admin', 'super_admin'];
+            for (const e of emps) {
+              if (e.status && !['active', 'on_leave'].includes(e.status)) continue; // separated staff never manage
+              const designated = e.isManagement === true;
+              const roleManager = e.user?.id && MGMT_ROLES.includes(e.user?.role || '');
+              if (!designated && !roleManager) continue;
+              const name = [e.firstName, e.lastName].filter(Boolean).join(' ') || e.user?.email || e.email || 'Manager';
+              addMgr(e.user?.id || e.id, name, e.department?.name || '');
+            }
+          }
+        } catch { /* employee list unavailable — heads alone still populate */ }
+        // Sort alphabetically so the list is easy to scan for a name.
+        mgrs.sort((a, b) => a.name.localeCompare(b.name));
         if (!cancelled) setManagers(mgrs);
       } catch { /* non-fatal */ }
     })();
     return () => { cancelled = true };
-  }, [user?.id]);
+  }, [user?.id, scopeQuery]);
 
   useEffect(() => {
     if (managerDepartment && showForm && !editingId && form.departmentId !== managerDepartment.id) {
@@ -510,7 +553,7 @@ function RequisitionsInner() {
       });
       if (!res.ok) { const d = await res.json(); throw new Error(d.error || 'Failed'); }
       toast.success(action === 'assign_recruiter' ? 'Recruiter assigned — they own this requisition now' : `Requisition ${action.replace('_', ' ')} done`);
-      setReturnDialogId(null); setReturnBudget(''); setReturnReason('');
+      setReturnDialogId(null); setReturnBudget(''); setReturnReason(''); setReturnDialogTier('');
       setShowAssignPicker(false); setAssignPickerId('');
       fetchData();
       fetchDetail(id);
@@ -521,6 +564,9 @@ function RequisitionsInner() {
     setReturnBudget('');
     setReturnReason('');
     setReturnDialogId(r.id);
+    // Remember WHICH tier is returning so the dialog shows the right fields:
+    // finance → budget + reason; anything else (HR approval, …) → comment only.
+    setReturnDialogTier(r.nextTier?.approverType || '');
   };
 
   // 2026-12: rejection needs a reason — shared by the list row and the detail
@@ -534,33 +580,56 @@ function RequisitionsInner() {
   const submitReturn = () => {
     if (!returnDialogId) return;
     if (!returnReason.trim()) { toast.error('Return reason is required'); return; }
-    if (!returnBudget.trim()) { toast.error('Proposed budget is required — Finance returns WITH the budget fields'); return; }
+    // 2026-12 (user requirement): the return fields depend on WHO is
+    // returning. Finance approval returns with proposedBudget + reason; every
+    // other tier (HR approval, manager, …) returns with the COMMENT only.
+    const tier = returnDialogTier;
+    const isFinanceTier = tier === 'finance';
+    if (isFinanceTier && !returnBudget.trim()) { toast.error('Proposed budget is required — Finance returns WITH the budget fields'); return; }
     handleApproval(returnDialogId, 'return', {
       comments: returnReason.trim(),
-      returnFields: { proposedBudget: returnBudget.trim(), reason: returnReason.trim() },
+      ...(isFinanceTier
+        ? { returnFields: { proposedBudget: returnBudget.trim(), reason: returnReason.trim() } }
+        : {}),
     });
   };
 
-  // 2026-12: shared Finance return-for-correction dialog — rendered from the
-  // list row AND the detail top bar (same fields, same submit path).
-  const renderReturnDialog = (rr: Requisition) => (
+  // 2026-12 (user requirement): shared return-for-correction dialog — rendered
+  // from the detail top bar AND the list rows. The FIELDS depend on the tier
+  // doing the return:
+  //   • Finance approval → Proposed budget + Reason (the requester sees the
+  //     budget highlighted old → new and can fix & resubmit)
+  //   • HR approval / any other tier → a comment ONLY (no budget fields)
+  const renderReturnDialog = (rr: Requisition) => {
+    const isFinanceTier = (rr.nextTier?.approverType || '') === 'finance';
+    return (
     <div className="rq-retdlg">
-      <h4>↩ Return for correction — propose the changes you want (Finance)</h4>
-      <div className="rq-r2">
+      <h4>{isFinanceTier
+        ? '↩ Return for correction — propose the changes you want (Finance)'
+        : '↩ Return for correction — leave a comment for the requester'}</h4>
+      {isFinanceTier && (
+      <div className="rq-r2" style={{ marginBottom: 10 }}>
         <div className="rq-f"><label>Proposed budget <span className="req">*</span></label>
           <input value={returnBudget} onChange={(e) => setReturnBudget(e.target.value)} placeholder={rr.salaryBudget ? `e.g. ${rr.salaryBudget} → your revised figure` : 'e.g. 11 LPA'} className="rq-inp" />
           <div className="rq-hint2">Current on the requisition: <b>{rr.salaryBudget || 'not set'}</b>. The requester sees this highlighted.</div>
         </div>
-        <div className="rq-f"><label>Reason <span className="req">*</span></label>
-          <input value={returnReason} onChange={(e) => setReturnReason(e.target.value)} placeholder="e.g. Above band ceiling for contract roles — reduce or re-grade" className="rq-inp" />
-        </div>
+      </div>
+      )}
+      <div className="rq-f"><label>Reason / comment <span className="req">*</span></label>
+        <input value={returnReason} onChange={(e) => setReturnReason(e.target.value)} placeholder={isFinanceTier
+          ? 'e.g. Above band ceiling for contract roles — reduce or re-grade'
+          : 'e.g. Job description missing — add reporting lines and re-submit'} className="rq-inp" />
+        {isFinanceTier
+          ? null
+          : <div className="rq-hint2">HR approval returns with a comment only — the requester sees this message, fixes the details and resubmits.</div>}
       </div>
       <div style={{ display: 'flex', gap: 8, marginTop: 10, justifyContent: 'flex-end' }}>
-        <button className="rq-btn" onClick={() => { setReturnDialogId(null); setReturnBudget(''); setReturnReason(''); }}>Cancel</button>
-        <button className="rq-btn warnb" onClick={submitReturn}>↩ Return with these changes</button>
+        <button className="rq-btn" onClick={() => { setReturnDialogId(null); setReturnBudget(''); setReturnReason(''); setReturnDialogTier(''); }}>Cancel</button>
+        <button className="rq-btn warnb" onClick={submitReturn}>{isFinanceTier ? '↩ Return with these changes' : '↩ Return with this comment'}</button>
       </div>
     </div>
-  );
+    );
+  };
 
   const submitAssignRecruiter = (r: Requisition) => {
     if (!assignPickerId) { toast.error('Pick a recruiter first'); return; }
@@ -571,8 +640,13 @@ function RequisitionsInner() {
     const canPost = isHr || r.assignedRecruiterId === user?.id;
     if (!canPost) { toast.error('Only HR or the assigned recruiter can create job postings'); return; }
     if (r.approvalStatus !== 'budget_approved') { toast.error('Requisition must be fully approved'); return; }
-    router.push(`/recruitment?fromRequisition=${encodeURIComponent(r.id)}`);
-    toast.success('Opening the job form — details auto-filled from the requisition');
+    // 2026-12 (user requirement): the Post Job / Create job posting button
+    // must land on the NEW Post Jobs screen (JobsToPostFlow — the wizard with
+    // the role-based advert template), NOT the old ATS job form. The new
+    // screen handles the fromRequisition deep-link itself: it opens the
+    // requisition preselected in the Post wizard.
+    router.push(`/recruitment?tab=jobs&single=jobs&fromRequisition=${encodeURIComponent(r.id)}`);
+    toast.success('Opening Post Jobs — the requisition is preselected with details auto-filled');
   };
 
   // ─── Derived list data ───
@@ -1196,7 +1270,8 @@ function RequisitionsInner() {
           </div>
         )}
 
-        {/* Inline Finance return-for-correction dialog (budget fields — NOT just a comment) */}
+        {/* Inline return-for-correction dialog — Finance tier shows the budget
+            fields; HR approval (and other tiers) shows a comment only */}
         {returnDialogId === r.id && nextTier?.eligible && renderReturnDialog(r)}
 
         {/* Header */}
@@ -1238,15 +1313,18 @@ function RequisitionsInner() {
           )}
           {isReturned && (
             <div className="rq-approver bad" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
-              {/* 2026-12 (user requirement): the returned banner leads with the
-                  PROPOSED BUDGET (old → new) — not a comment. The reason text
-                  lives in the approval history below, not here. */}
+              {/* Tier-aware returned banner (2026-12): Finance returns lead
+                  with the PROPOSED BUDGET (old → new); HR approval (and other
+                  tiers) return with a COMMENT only — the banner then leads
+                  with the approver's message. */}
               <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
                 <div className="pulse" />
                 <div>
-                  <b>↩ Returned — Proposed budget: {rf?.originalBudget || 'not set'} → <span style={{ color: 'var(--rqwarn)' }}>{rf?.proposedBudget || 'not specified'}</span></b>
+                  {rf?.proposedBudget
+                    ? <b>↩ Returned — Proposed budget: {rf.originalBudget || 'not set'} → <span style={{ color: 'var(--rqwarn)' }}>{rf.proposedBudget}</span></b>
+                    : <b>↩ Returned — {rf?.returnedByRole || 'the approver'} left a comment: “{(rf?.reason || r.rejectionReason || 'see the reason in the history below').slice(0, 140)}”</b>}
                   {rf?.proposedGrade ? <span style={{ fontWeight: 600 }}> · Grade: {rf.originalGrade || 'not set'} → {rf.proposedGrade}</span> : null}
-                  <span className="rq-sub" style={{ fontWeight: 400, display: 'block' }}>{rf?.returnedBy || 'The approver'}{rf?.returnedByRole ? ` · ${rf.returnedByRole}` : ''} returned this requisition — update the budget and resubmit; all past approvals are kept.</span>
+                  <span className="rq-sub" style={{ fontWeight: 400, display: 'block' }}>{rf?.returnedBy || 'The approver'}{rf?.returnedByRole ? ` · ${rf.returnedByRole}` : ''} returned this requisition — {rf?.proposedBudget ? 'update the budget and resubmit' : 'fix the details and resubmit'}; all past approvals are kept.</span>
                 </div>
               </div>
               {rf && (rf.proposedBudget || rf.proposedGrade) && (

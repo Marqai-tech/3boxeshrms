@@ -29,12 +29,12 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   FiPlus, FiArrowLeft, FiArrowRight, FiBriefcase, FiFileText,
   FiClock, FiUsers, FiCopy, FiExternalLink, FiEdit2, FiLock,
   FiEye, FiInfo, FiUpload, FiRotateCcw, FiMessageSquare,
-  FiTrash2, FiRefreshCw,
+  FiTrash2, FiRefreshCw, FiChevronDown,
 } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 import {
@@ -92,8 +92,25 @@ const ADVERT_SECTION_FIELDS: Array<{ key: 'about' | 'review' | 'doing' | 'lookin
   { key: 'commitment', label: 'Our commitment to you', placeholder: 'Closing commitment paragraph…', rows: 3 },
 ];
 
-type View = 'assigned' | 'post' | 'preview' | 'publish' | 'published';
+type View = 'assigned' | 'post' | 'preview' | 'publish' | 'published' | 'applicants';
 type CardState = 'not_started' | 'draft' | 'ready';
+
+// ── Applicants view (2026-12 user requirement): HR sees every applicant of a
+// posted job on the Post Jobs screen — count on the job + a full applicants
+// panel with each candidate's profile and resume. ──
+interface Applicant {
+  id: string;
+  candidateName: string;
+  candidateEmail: string | null;
+  candidatePhone: string | null;
+  source: string;
+  status: string;
+  appliedDate: string;
+  rating: number | null;
+  expectedSalary: string | null;
+  notes: string | null;
+  resumeAvailable?: boolean;
+}
 
 // ───────────────────────────── helpers ─────────────────────────────
 
@@ -213,6 +230,12 @@ export function JobsToPostFlow() {
   const [uploadBusy, setUploadBusy] = useState(false);
   const [deletingCandidate, setDeletingCandidate] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  // ── Applicants view state (2026-12): per-job applicants + resume drawer ──
+  const [applicantsOf, setApplicantsOf] = useState<JobPosting | null>(null);   // job being inspected
+  const [applicants, setApplicants] = useState<Applicant[]>([]);
+  const [applicantsLoading, setApplicantsLoading] = useState(false);
+  const [expandedApplicant, setExpandedApplicant] = useState<Applicant | null>(null);
+  const [resumeBusy, setResumeBusy] = useState(false);
 
   // ─── Delete Test Candidate (restored on the Post Jobs screen) ───
   // Prompts for a candidate email and permanently wipes EVERY record that
@@ -250,6 +273,51 @@ export function JobsToPostFlow() {
     }
   };
 
+  // ── Applicants view (2026-12 user requirement) ──
+  // "Applicants" on a posted job → the full list of candidates who applied
+  // for that role, each expandable to their full profile + resume. Data comes
+  // from the posting detail endpoint (GET /api/recruitment/[id]) which already
+  // returns the applications array.
+  const openApplicants = async (p: JobPosting) => {
+    setApplicantsOf(p);
+    setExpandedApplicant(null);
+    setApplicants([]);
+    setView('applicants');
+    setApplicantsLoading(true);
+    try {
+      const res = await fetch(`/api/recruitment/${p.id}`, { headers: getAuthHeaders() });
+      const data = res.ok ? await res.json() : {};
+      const list = ((data?.jobPosting?.applications || []) as Applicant[]).map((a) => ({
+        ...a,
+        appliedDate: a.appliedDate || new Date().toISOString(),
+      }));
+      setApplicants(list);
+    } catch {
+      toast.error('Failed to load applicants');
+    } finally {
+      setApplicantsLoading(false);
+    }
+  };
+
+  // Resume viewer — streams the Blob from the resume endpoint and opens it in
+  // a new tab (same pattern the Find candidates screen uses).
+  const openApplicantResume = async (a: Applicant) => {
+    if (!a.resumeAvailable) { toast.error('No resume was attached to this application'); return; }
+    setResumeBusy(true);
+    try {
+      const res = await fetch(`/api/recruitment/applications/${a.id}/resume`, { headers: getAuthHeaders() });
+      if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || 'Resume could not be loaded'); }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      window.open(url, '_blank', 'noopener');
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Resume could not be loaded');
+    } finally {
+      setResumeBusy(false);
+    }
+  };
+
   const activeReq = useMemo(() => requisitions.find((r) => r.id === draft?.reqId) || null, [requisitions, draft]);
   const postingById = useCallback((id?: string | null) => (id ? postings.find((p) => p.id === id) || null : null), [postings]);
 
@@ -273,6 +341,20 @@ export function JobsToPostFlow() {
   // Mount fetch via queueMicrotask (repo-wide pattern) — avoids sync
   // setState-in-effect cascades flagged by react-hooks lint.
   useEffect(() => { queueMicrotask(() => { void fetchData(); }); }, [fetchData]);
+
+  // ── fromRequisition deep-link (2026-12 user requirement) ──
+  // /recruitment?tab=jobs&single=jobs&fromRequisition=<id> lands here from the
+  // Requisitions screen's "Post Job" button. Once the requisitions have loaded,
+  // open that requisition directly in the Post wizard (continue an existing
+  // draft when one exists, else a fresh template draft).
+  const fromRequisitionParam = useSearchParams().get('fromRequisition') || '';
+  useEffect(() => {
+    if (!fromRequisitionParam || loading || requisitions.length === 0) return;
+    const target = requisitions.find((r) => r.id === fromRequisitionParam);
+    if (!target) return;
+    continueDraft(target);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fromRequisitionParam, loading, requisitions]);
 
   // "Approved by" — resolve approver names from each requisition's history.
   useEffect(() => {
@@ -580,6 +662,19 @@ export function JobsToPostFlow() {
             <p className="mt-1.5 max-w-3xl text-[13px] text-slate-500">Requisitions that are approved and assigned to you. Post one and applications start landing in <b>Find candidates</b> — no portals to log into separately.</p>
           </div>
           <div className="flex flex-none items-center gap-2">
+            {/* 2026-12 (user requirement): Create Job button lives at the TOP
+                RIGHT corner so HR can start a job from anywhere on this screen.
+                It opens the first approved-but-unposted requisition directly in
+                the Post wizard; with none available it falls back to a hint. */}
+            <Btn onClick={() => {
+              const target = assignedReqs.find((r) => cardState(r) === 'not_started')
+                || assignedReqs.find((r) => ['draft', 'ready'].includes(cardState(r)))
+                || assignedReqs[0];
+              if (!target) { toast.error('No approved requisition is waiting — a job is created from an approved requisition'); return; }
+              const st = cardState(target);
+              if (st === 'not_started') startNewDraft(target);
+              else continueDraft(target);
+            }}><FiPlus className="h-3.5 w-3.5" />Create Job</Btn>
             <Btn tone="ghost"><FiInfo className="h-3.5 w-3.5" />Posting guide</Btn>
             <Btn tone="danger" onClick={handleDeleteTestCandidate} disabled={deletingCandidate} title="Testing/admin: enter a candidate email and permanently delete ALL their records from the recruitment module">
               {deletingCandidate ? <FiRefreshCw className="h-3.5 w-3.5 animate-spin" /> : <FiTrash2 className="h-3.5 w-3.5" />}
@@ -706,7 +801,14 @@ export function JobsToPostFlow() {
                         <div className="mt-0.5 text-[11px] text-slate-400">{p.department?.name || '—'} · <span className="capitalize">{p.type || 'full-time'}</span></div>
                       </td>
                       <td className="px-2.5 py-2.5 text-xs text-slate-600">{nCh} channels</td>
-                      <td className="px-2.5 py-2.5 text-xs"><b className="font-bold text-slate-900">{p._count?.applications ?? 0}</b></td>
+                      {/* 2026-12 (user requirement): applicants COUNT is a link —
+                          opens the Applicants view with every candidate's full
+                          profile + resume for this job. */}
+                      <td className="px-2.5 py-2.5 text-xs">
+                        <button className="font-bold text-slate-900 underline decoration-green-300 decoration-2 underline-offset-2 transition hover:text-green-700" title="See everyone who applied for this job — full profile + resume" onClick={() => void openApplicants(p)}>
+                          {p._count?.applications ?? 0} applicant{(p._count?.applications ?? 0) === 1 ? '' : 's'}
+                        </button>
+                      </td>
                       <td className="px-2.5 py-2.5 text-xs text-slate-600">{fmtDate(p.postedDate)}</td>
                       <td className="px-2.5 py-2.5">{p.status === 'open' ? <Chip tone="ok">Live</Chip> : p.status === 'closed' ? <Chip tone="neutral">Closed — filled</Chip> : <Chip tone="neutral">{p.status}</Chip>}</td>
                       <td className="px-2.5 py-2.5 text-right">
@@ -1215,6 +1317,115 @@ export function JobsToPostFlow() {
             <Btn tone="line" onClick={() => { setPublishedPosting(null); setDraft(null); setView('assigned'); }} className="w-full justify-center"><FiRotateCcw className="h-3.5 w-3.5" />Back to Jobs to post</Btn>
           </div>
         </div>
+      </div>
+    );
+  }
+
+  // ─────────────────────────── 06 · APPLICANTS ───────────────────────────
+  // 2026-12 (user requirement): per-job applicants panel on the Post Jobs
+  // screen — HR sees everyone who applied for the role, each row expandable
+  // to the candidate's FULL profile with their resume.
+
+  if (view === 'applicants' && applicantsOf) {
+    const p = applicantsOf;
+    const initials = (n: string) => (n || '?').split(' ').filter(Boolean).map((w) => w[0]).slice(0, 2).join('').toUpperCase() || '?';
+    return (
+      <div className="min-w-0 space-y-4 p-1 text-[13px] text-slate-900">
+        {/* head */}
+        <div className="flex items-start justify-between gap-5">
+          <div>
+            <div className="text-xs text-slate-500">Jobs to post &nbsp;›&nbsp; <b className="font-semibold text-slate-700">Applicants</b></div>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900">Applicants for &ldquo;{p.title}&rdquo;</h1>
+            <p className="mt-1.5 max-w-3xl text-[13px] text-slate-500">
+              <b className="text-slate-700">{applicants.length}</b> candidate{applicants.length === 1 ? '' : 's'} applied for this role
+              {p.department?.name ? <> · {p.department.name}</> : null}
+              {p.postedDate ? <> · posted {fmtDate(p.postedDate)}</> : null}.
+              Click a candidate to open their full profile and resume.
+            </p>
+          </div>
+          <Btn tone="line" onClick={() => { setApplicantsOf(null); setApplicants([]); setView('assigned'); }}><FiArrowLeft className="h-3.5 w-3.5" />Back to Jobs to post</Btn>
+        </div>
+
+        {/* list */}
+        {applicantsLoading ? (
+          Array.from({ length: 3 }).map((_, i) => <div key={i} className="h-24 animate-pulse rounded-xl bg-white" />)
+        ) : applicants.length === 0 ? (
+          <div className="rounded-xl border border-slate-200 bg-white p-10 text-center shadow-sm">
+            <FiUsers className="mx-auto h-6 w-6 text-slate-300" />
+            <p className="mt-2 text-sm font-semibold text-slate-700">No applicants yet</p>
+            <p className="mt-1 text-xs text-slate-400">Applications for this job land here as soon as candidates apply on the careers page.</p>
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {applicants.map((a) => {
+              const open = expandedApplicant?.id === a.id;
+              return (
+                <article key={a.id} className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+                  {/* row */}
+                  <button
+                    className="flex w-full items-center justify-between gap-4 p-4 text-left"
+                    onClick={() => setExpandedApplicant(open ? null : a)}
+                  >
+                    <span className="flex min-w-0 items-center gap-3">
+                      <span className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-green-50 text-xs font-bold text-green-700">{initials(a.candidateName)}</span>
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-bold tracking-tight text-slate-900">{a.candidateName || 'Candidate'}</span>
+                        <span className="mt-0.5 block truncate text-xs text-slate-500">
+                          {a.candidateEmail || '—'}{a.candidatePhone ? <> · {a.candidatePhone}</> : null} · applied {fmtDate(a.appliedDate)}
+                        </span>
+                      </span>
+                    </span>
+                    <span className="flex flex-none items-center gap-2">
+                      <Chip tone="neutral">{a.status ? a.status.replace(/_/g, ' ') : 'applied'}</Chip>
+                      <FiChevronDown className={`h-4 w-4 text-slate-400 transition ${open ? 'rotate-180' : ''}`} />
+                    </span>
+                  </button>
+
+                  {/* expanded FULL profile */}
+                  {open && (
+                    <div className="border-t border-slate-100 bg-slate-50/60 p-4">
+                      <div className="grid grid-cols-2 gap-x-6 gap-y-3 text-xs sm:grid-cols-4">
+                        {([
+                          ['Email', a.candidateEmail || '—'],
+                          ['Phone', a.candidatePhone || '—'],
+                          ['Source', a.source || '—'],
+                          ['Applied on', fmtDate(a.appliedDate)],
+                          ['Current status', (a.status || 'applied').replace(/_/g, ' ')],
+                          ['Expected salary', a.expectedSalary || '—'],
+                          ['Rating', a.rating != null ? `${a.rating}/5` : '—'],
+                        ] as const).map(([label, value]) => (
+                          <div key={label} className="min-w-0">
+                            <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">{label}</span>
+                            <b className="mt-0.5 block truncate font-semibold text-slate-800" title={value}>{value}</b>
+                          </div>
+                        ))}
+                      </div>
+                      {a.notes ? (
+                        <div className="mt-3 rounded-lg border border-slate-200 bg-white p-3">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Notes from screening</span>
+                          <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-slate-600">{a.notes}</p>
+                        </div>
+                      ) : null}
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        <Btn
+                          tone="line"
+                          sm
+                          disabled={!a.resumeAvailable || resumeBusy}
+                          title={a.resumeAvailable ? 'Open this candidate\'s resume (PDF)' : 'No resume attached to this application'}
+                          onClick={() => void openApplicantResume(a)}
+                        >
+                          <FiFileText className="h-3.5 w-3.5" />
+                          {resumeBusy ? 'Opening…' : a.resumeAvailable ? 'View resume' : 'No resume'}
+                        </Btn>
+                        <Btn tone="line" sm onClick={() => router.push('/recruitment?tab=candidates&single=candidates')}><FiUsers className="h-3.5 w-3.5" />Open in Find candidates</Btn>
+                      </div>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        )}
       </div>
     );
   }

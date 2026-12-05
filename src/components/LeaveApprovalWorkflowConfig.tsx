@@ -9,9 +9,6 @@
  * same unified config payload: approval tiers + workflow options + the
  * policy-rule fields (sandwich, pro-rata, probation, encashment, carry-forward)
  * are saved together as one workflow configuration.
- *
- * UI update: bold green theme + "Understand the Approval Process" banner
- * + "Example Configuration / Key Points" image section. No logic changed.
  */
 
 import { useState, useEffect } from 'react';
@@ -50,22 +47,6 @@ const APPROVER_TYPE_OPTIONS = [
   { value: 'specific_user', label: 'Specific User', description: 'A specific user by ID (enter below)' },
   { value: 'specific_employee', label: 'Specific Employee', description: 'A specific employee by ID (resolved to their linked userId)' },
 ];
-
-// Image paths — files are in /public/images/leave/ (Next.js serves /public at root)
-const WORKFLOW_FLOW_IMAGE = '/images/leave/approval-workflow-example.png';
-const WORKFLOW_EXAMPLE_CONFIG_IMAGE = '/images/leave/approval-example-configuration.png';
-
-// ─── Shared bold-green style tokens ───
-const CARD = 'bg-white rounded-2xl border-2 border-green-200 shadow-md p-6';
-const CARD_ACCENT = 'bg-white rounded-2xl border-2 border-green-200 border-l-8 border-l-green-600 shadow-md p-6';
-const SECTION_TITLE = 'text-base font-extrabold text-green-900';
-const LABEL = 'block text-xs font-bold text-green-900 mb-1';
-const INPUT = 'w-full px-3 py-2 rounded-lg border-2 border-green-200 text-sm font-medium text-slate-900 focus:outline-none focus:ring-4 focus:ring-green-500/20 focus:border-green-600 bg-white';
-const SELECT = `${INPUT} bg-white`;
-const CHECK = 'mt-0.5 w-5 h-5 rounded border-2 border-green-400 text-green-600 focus:ring-green-500';
-const CHIP = 'px-2.5 py-1 rounded-full bg-green-600 text-white font-bold';
-const MINI_CARD = 'p-4 rounded-xl border-2 border-green-200 bg-green-50';
-const MINI_TITLE = 'block text-xs font-extrabold text-green-800 uppercase tracking-wide mb-2';
 
 function getAuthHeadersWF() {
   const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
@@ -326,74 +307,50 @@ export default function LeaveApprovalWorkflowConfig() {
   if (loading) {
     return (
       <div className="flex items-center justify-center py-20">
-        <div className="animate-spin w-10 h-10 border-4 border-green-600 border-t-transparent rounded-full" />
-        <span className="ml-3 text-green-800 font-bold">Loading workflow configuration...</span>
+        <div className="animate-spin w-8 h-8 border-2 border-teal-500 border-t-transparent rounded-full" />
+        <span className="ml-3 text-slate-500">Loading workflow configuration...</span>
       </div>
     );
   }
 
   return (
     <div className="space-y-6">
-      {/* ─── Understand the Approval Process (banner image) ─── */}
-      <div className="rounded-3xl border-2 border-green-300 bg-gradient-to-r from-green-100 via-white to-green-100 p-4 sm:p-6 shadow-lg">
-        <div className="flex flex-col xl:flex-row xl:items-center gap-5">
-          <div className="xl:w-72 flex-shrink-0">
-            <span className="inline-block px-4 py-1.5 rounded-full bg-green-600 text-white text-xs font-extrabold shadow">
-              Leave Approval Workflows
-            </span>
-            <h2 className="mt-3 text-3xl font-black text-slate-900 leading-tight">
-              Understand the<br />Approval Process
-            </h2>
-            <p className="mt-2 text-sm font-semibold text-slate-700">
-              Each leave type can have a different approval workflow based on your organization policy.
-            </p>
-          </div>
-          <div className="flex-1 min-w-0 overflow-x-auto">
-            <img
-              src={WORKFLOW_FLOW_IMAGE}
-              alt="Approval workflow: Employee applies, Reporting Manager reviews, Department Manager approves, HR Manager approves, HR Admin final approval, Leave approved"
-              className="w-full min-w-[640px] h-auto object-contain"
-            />
-          </div>
-        </div>
-      </div>
-
       {/* ─── Workflow list sidebar (BUG_207-210 fix) ─── */}
       {/* Shows all workflows with active/inactive status, select, delete,
           and toggle. Clicking a workflow loads its approval chain. */}
-      <div className="bg-white rounded-2xl border-2 border-green-200 shadow-md overflow-hidden">
-        <div className="px-4 py-3 bg-green-600 flex items-center justify-between">
-          <h3 className="text-sm font-extrabold text-white">Workflows ({workflowList.length})</h3>
-          <button onClick={handleNewWorkflow} className="text-xs font-extrabold text-green-700 bg-white hover:bg-green-50 px-3 py-1 rounded-full flex items-center gap-1 shadow-sm">
+      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+          <h3 className="text-sm font-bold text-slate-900">Workflows ({workflowList.length})</h3>
+          <button onClick={handleNewWorkflow} className="text-xs font-semibold text-blue-600 hover:text-blue-700 flex items-center gap-1">
             <FiPlus className="w-3.5 h-3.5" /> New
           </button>
         </div>
-        <div className="divide-y divide-green-100 max-h-40 overflow-y-auto">
+        <div className="divide-y divide-slate-50 max-h-40 overflow-y-auto">
           {workflowList.length === 0 ? (
-            <p className="px-4 py-3 text-xs font-semibold text-slate-500">No workflows created yet.</p>
+            <p className="px-4 py-3 text-xs text-slate-400">No workflows created yet.</p>
           ) : workflowList.map(wf => (
-            <div key={wf.id} className={`flex items-center gap-2 px-4 py-2.5 hover:bg-green-50 cursor-pointer ${selectedWorkflowId === wf.id ? 'bg-green-100 border-l-4 border-green-600' : ''}`} onClick={() => handleSelectWorkflow(wf.id)}>
+            <div key={wf.id} className={`flex items-center gap-2 px-4 py-2.5 hover:bg-slate-50 cursor-pointer ${selectedWorkflowId === wf.id ? 'bg-blue-50 border-l-2 border-blue-500' : ''}`} onClick={() => handleSelectWorkflow(wf.id)}>
               {/* BUG_210 fix: the active dot reflects the REAL isActive state. */}
-              <span className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${wf.isActive ? 'bg-green-600' : 'bg-slate-300'}`} title={wf.isActive ? 'Active' : 'Inactive'} />
+              <span className={`w-2 h-2 rounded-full flex-shrink-0 ${wf.isActive ? 'bg-blue-500' : 'bg-slate-300'}`} title={wf.isActive ? 'Active' : 'Inactive'} />
               <div className="flex-1 min-w-0">
-                <p className={`text-xs font-bold truncate ${selectedWorkflowId === wf.id ? 'text-green-800' : 'text-slate-800'}`}>{wf.name}</p>
-                {wf.description && <p className="text-[10px] font-medium text-slate-500 truncate">{wf.description}</p>}
+                <p className={`text-xs font-semibold truncate ${selectedWorkflowId === wf.id ? 'text-blue-700' : 'text-slate-700'}`}>{wf.name}</p>
+                {wf.description && <p className="text-[10px] text-slate-400 truncate">{wf.description}</p>}
               </div>
               {/* BUG_210 fix: toggle active/inactive */}
               <button
                 onClick={(e) => { e.stopPropagation(); handleToggleActive(wf.id, wf.isActive); }}
-                className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors flex-shrink-0 ${wf.isActive ? 'bg-green-600' : 'bg-slate-300'}`}
+                className={`relative inline-flex h-4 w-7 items-center rounded-full transition-colors flex-shrink-0 ${wf.isActive ? 'bg-blue-500' : 'bg-slate-300'}`}
                 title={wf.isActive ? 'Click to deactivate' : 'Click to activate'}
               >
-                <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${wf.isActive ? 'translate-x-4' : 'translate-x-0.5'}`} />
+                <span className={`inline-block h-3 w-3 transform rounded-full bg-white transition-transform ${wf.isActive ? 'translate-x-4' : 'translate-x-0.5'}`} />
               </button>
               {/* BUG_209 fix: delete button */}
               <button
                 onClick={(e) => { e.stopPropagation(); handleDeleteWorkflow(wf.id, wf.name); }}
-                className="p-1.5 rounded text-slate-400 hover:text-red-600 hover:bg-red-50 flex-shrink-0"
+                className="p-1 rounded text-slate-300 hover:text-red-500 hover:bg-red-50 flex-shrink-0"
                 title="Delete workflow"
               >
-                <FiTrash2 className="w-4 h-4" />
+                <FiTrash2 className="w-3.5 h-3.5" />
               </button>
             </div>
           ))}
@@ -401,24 +358,24 @@ export default function LeaveApprovalWorkflowConfig() {
       </div>
 
       {/* Header */}
-      <div className="p-6 rounded-2xl bg-gradient-to-r from-green-600 to-emerald-600 border-2 border-green-700 shadow-lg">
+      <div className="thb-card p-6 rounded-xl bg-gradient-to-r from-teal-50 to-cyan-50 border-teal-200">
         <div className="flex items-start gap-4">
-          <div className="w-14 h-14 rounded-2xl bg-white flex items-center justify-center text-green-600 shadow-md">
-            <FiSettings className="w-7 h-7" />
+          <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-teal-500 to-cyan-600 flex items-center justify-center text-white">
+            <FiSettings className="w-6 h-6" />
           </div>
           <div className="flex-1">
-            <h2 className="text-2xl font-black text-white">Leave Approval Workflow</h2>
-            <p className="text-sm font-medium text-green-50 mt-1">
+            <h2 className="text-xl font-bold text-thb-text-primary">Leave Approval Workflow</h2>
+            <p className="text-sm text-slate-600 mt-1">
               Configure a dynamic multi-tier approval chain for leave requests. Each tier routes to a specific
               approver (reporting manager, department head, HR admin, or a specific user). Leave requests
               advance through each tier sequentially — if any tier rejects, the request is rejected.
             </p>
             <div className="mt-3 flex items-center gap-2 flex-wrap">
-              <span className={`px-3 py-1 rounded-full text-[11px] font-extrabold ${configSource === 'tenant' ? 'bg-white text-green-700' : configSource === 'leave_type' ? 'bg-blue-100 text-blue-800' : 'bg-amber-300 text-amber-900'}`}>
+              <span className={`thb-badge text-[10px] ${configSource === 'tenant' ? 'thb-badge-success' : configSource === 'leave_type' ? 'thb-badge-info' : 'thb-badge-warning'}`}>
                 {configSource === 'tenant' ? '✓ Saved (Tenant-wide)' : configSource === 'leave_type' ? 'Leave-type specific' : 'Default (unsaved)'}
               </span>
               {configId && (
-                <span className="text-[10px] text-green-100 font-mono font-semibold">ID: {configId.slice(0, 16)}...</span>
+                <span className="text-[10px] text-slate-400 font-mono">ID: {configId.slice(0, 16)}...</span>
               )}
             </div>
           </div>
@@ -426,26 +383,26 @@ export default function LeaveApprovalWorkflowConfig() {
       </div>
 
       {/* Workflow Info */}
-      <div className={CARD}>
-        <h3 className={`${SECTION_TITLE} mb-4`}>Workflow Information</h3>
+      <div className="thb-card p-6 rounded-xl">
+        <h3 className="text-sm font-semibold text-thb-text-primary mb-4">Workflow Information</h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className={LABEL}>Workflow Name</label>
+            <label className="block text-xs font-medium text-thb-text-secondary mb-1">Workflow Name</label>
             <input
               type="text"
               value={configName}
               onChange={(e) => setConfigName(e.target.value)}
-              className={INPUT}
+              className="w-full px-3 py-2 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400"
               placeholder="Default Leave Approval Workflow"
             />
           </div>
           <div>
-            <label className={LABEL}>Description (optional)</label>
+            <label className="block text-xs font-medium text-thb-text-secondary mb-1">Description (optional)</label>
             <input
               type="text"
               value={configDescription}
               onChange={(e) => setConfigDescription(e.target.value)}
-              className={INPUT}
+              className="w-full px-3 py-2 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400"
               placeholder="e.g., Standard 2-tier approval for all leave types"
             />
           </div>
@@ -453,36 +410,36 @@ export default function LeaveApprovalWorkflowConfig() {
       </div>
 
       {/* ═══ POLICY DOCUMENT LINKAGE + EMPLOYEE SCOPE (unification pass) ═══ */}
-      <div className={CARD_ACCENT}>
-        <h3 className={`${SECTION_TITLE} mb-1 flex items-center gap-2`}>
-          <FiBookOpen className="w-5 h-5 text-green-600" /> Policy Document & Employee Scope
+      <div className="thb-card p-6 rounded-xl border-l-4 border-l-teal-500">
+        <h3 className="text-sm font-semibold text-thb-text-primary mb-1 flex items-center gap-2">
+          <FiBookOpen className="w-4 h-4 text-teal-500" /> Policy Document & Employee Scope
         </h3>
-        <p className="text-xs font-medium text-slate-600 mb-4">
+        <p className="text-xs text-slate-500 mb-4">
           Link this workflow to a policy document and restrict which employees it applies to. At leave submission, the most specific matching config wins.
         </p>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {/* Policy document dropdown */}
           <div className="sm:col-span-2 lg:col-span-1">
-            <label className={LABEL}>Policy Document (Leave)</label>
+            <label className="block text-xs font-medium text-thb-text-secondary mb-1">Policy Document (Leave)</label>
             <select
               value={policyDocumentId || ''}
               onChange={e => setPolicyDocumentId(e.target.value || null)}
-              className={SELECT}
+              className="w-full px-3 py-2 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400 bg-white"
             >
               <option value="">— Not Linked —</option>
               {leavePolicies.map(p => (
                 <option key={p.id} value={p.id}>{p.title} {p.version ? `(v${p.version})` : ''}</option>
               ))}
             </select>
-            <p className="text-[11px] font-medium text-slate-500 mt-1">Pick from the Policy Documents tab (category = leave).</p>
+            <p className="text-[11px] text-slate-400 mt-1">Pick from the Policy Documents tab (category = leave).</p>
           </div>
           {/* Employment type */}
           <div>
-            <label className={LABEL}>Employment Type</label>
+            <label className="block text-xs font-medium text-thb-text-secondary mb-1">Employment Type</label>
             <select
               value={employmentType}
               onChange={e => setEmploymentType(e.target.value)}
-              className={SELECT}
+              className="w-full px-3 py-2 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400 bg-white"
             >
               <option value="all">All Types</option>
               <option value="full-time">Full-Time</option>
@@ -493,11 +450,11 @@ export default function LeaveApprovalWorkflowConfig() {
           </div>
           {/* Employee status */}
           <div>
-            <label className={LABEL}>Employee Status</label>
+            <label className="block text-xs font-medium text-thb-text-secondary mb-1">Employee Status</label>
             <select
               value={employeeStatus}
               onChange={e => setEmployeeStatus(e.target.value)}
-              className={SELECT}
+              className="w-full px-3 py-2 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400 bg-white"
             >
               <option value="all">All Statuses</option>
               <option value="active">Active</option>
@@ -507,11 +464,11 @@ export default function LeaveApprovalWorkflowConfig() {
           </div>
           {/* Branch */}
           <div>
-            <label className={LABEL}>Branch</label>
+            <label className="block text-xs font-medium text-thb-text-secondary mb-1">Branch</label>
             <select
               value={branchId || ''}
               onChange={e => setBranchId(e.target.value || null)}
-              className={SELECT}
+              className="w-full px-3 py-2 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400 bg-white"
             >
               <option value="">All Branches</option>
               {branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
@@ -519,11 +476,11 @@ export default function LeaveApprovalWorkflowConfig() {
           </div>
           {/* Department */}
           <div>
-            <label className={LABEL}>Department</label>
+            <label className="block text-xs font-medium text-thb-text-secondary mb-1">Department</label>
             <select
               value={departmentId || ''}
               onChange={e => setDepartmentId(e.target.value || null)}
-              className={SELECT}
+              className="w-full px-3 py-2 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400 bg-white"
             >
               <option value="">All Departments</option>
               {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
@@ -531,72 +488,72 @@ export default function LeaveApprovalWorkflowConfig() {
           </div>
         </div>
         {/* Scope summary chips */}
-        <div className="mt-4 flex flex-wrap items-center gap-2 text-[11px]">
-          <span className="text-green-800 font-extrabold uppercase tracking-wide">Applies to:</span>
-          <span className={CHIP}>
+        <div className="mt-4 flex flex-wrap items-center gap-1.5 text-[11px]">
+          <span className="text-slate-400 font-semibold uppercase tracking-wide">Applies to:</span>
+          <span className="px-2 py-0.5 rounded-full bg-teal-100 text-teal-700 font-medium">
             {employmentType === 'all' ? 'All employment types' : employmentType}
           </span>
-          <span className={CHIP}>
+          <span className="px-2 py-0.5 rounded-full bg-teal-100 text-teal-700 font-medium">
             {employeeStatus === 'all' ? 'All statuses' : employeeStatus}
           </span>
-          <span className={CHIP}>
+          <span className="px-2 py-0.5 rounded-full bg-teal-100 text-teal-700 font-medium">
             {branchId ? (branches.find(b => b.id === branchId)?.name || 'Branch') : 'All branches'}
           </span>
-          <span className={CHIP}>
+          <span className="px-2 py-0.5 rounded-full bg-teal-100 text-teal-700 font-medium">
             {departmentId ? (departments.find(d => d.id === departmentId)?.name || 'Dept') : 'All departments'}
           </span>
         </div>
       </div>
 
       {/* Approval Tiers */}
-      <div className={CARD}>
+      <div className="thb-card p-6 rounded-xl">
         <div className="flex items-center justify-between mb-4">
           <div>
-            <h3 className={SECTION_TITLE}>Approval Chain (Tiers)</h3>
-            <p className="text-xs font-medium text-slate-600 mt-1">
+            <h3 className="text-sm font-semibold text-thb-text-primary">Approval Chain (Tiers)</h3>
+            <p className="text-xs text-slate-500 mt-1">
               Leave requests flow through tiers in order. Tier 1 approves first, then Tier 2, etc.
             </p>
           </div>
           <button
             onClick={handleAddTier}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-extrabold rounded-lg bg-green-600 text-white hover:bg-green-700 shadow-md transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-teal-600 text-white hover:bg-teal-700 transition-colors"
           >
-            <FiPlus className="w-4 h-4" /> Add Tier
+            <FiPlus className="w-3.5 h-3.5" /> Add Tier
           </button>
         </div>
 
         <div className="space-y-4">
           {config.tiers.sort((a, b) => a.tier - b.tier).map((tier, idx) => (
-            <div key={tier.tier} className="border-2 border-green-200 rounded-xl p-4 bg-green-50/60">
+            <div key={tier.tier} className="border border-slate-200 rounded-xl p-4 bg-slate-50/50">
               <div className="flex items-start gap-3">
                 {/* Tier number circle */}
                 <div className="flex flex-col items-center gap-1">
-                  <div className="w-11 h-11 rounded-full bg-gradient-to-br from-green-500 to-emerald-700 flex items-center justify-center text-white font-black text-base shadow-md ring-4 ring-green-100">
+                  <div className="w-10 h-10 rounded-full bg-gradient-to-br from-teal-500 to-cyan-600 flex items-center justify-center text-white font-bold text-sm">
                     {tier.tier}
                   </div>
                   {idx < config.tiers.length - 1 && (
-                    <div className="w-1 h-6 bg-green-400 rounded" />
+                    <div className="w-0.5 h-6 bg-slate-300" />
                   )}
                 </div>
 
                 {/* Tier config */}
                 <div className="flex-1 grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className={LABEL}>Tier Label</label>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">Tier Label</label>
                     <input
                       type="text"
                       value={tier.label || ''}
                       onChange={(e) => handleTierChange(tier.tier, 'label', e.target.value)}
-                      className={INPUT}
+                      className="w-full px-2.5 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400"
                       placeholder={`Tier ${tier.tier} Approver`}
                     />
                   </div>
                   <div>
-                    <label className={LABEL}>Approver Type</label>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">Approver Type</label>
                     <select
                       value={tier.approverType}
                       onChange={(e) => handleTierChange(tier.tier, 'approverType', e.target.value)}
-                      className={SELECT}
+                      className="w-full px-2.5 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400"
                     >
                       {APPROVER_TYPE_OPTIONS.map(opt => (
                         <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -605,14 +562,14 @@ export default function LeaveApprovalWorkflowConfig() {
                   </div>
                   {(tier.approverType === 'specific_user' || tier.approverType === 'specific_employee') && (
                     <div>
-                      <label className={LABEL}>
+                      <label className="block text-xs font-medium text-slate-600 mb-1">
                         {tier.approverType === 'specific_user' ? 'User ID' : 'Employee ID'}
                       </label>
                       <input
                         type="text"
                         value={tier.approverId || ''}
                         onChange={(e) => handleTierChange(tier.tier, 'approverId', e.target.value)}
-                        className={`${INPUT} font-mono`}
+                        className="w-full px-2.5 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400 font-mono"
                         placeholder={tier.approverType === 'specific_user' ? 'usr_...' : 'emp_...'}
                       />
                     </div>
@@ -624,7 +581,7 @@ export default function LeaveApprovalWorkflowConfig() {
                   <button
                     onClick={() => handleMoveTier(tier.tier, 'up')}
                     disabled={idx === 0}
-                    className="p-1 text-green-700 hover:text-white hover:bg-green-600 rounded disabled:opacity-30 disabled:cursor-not-allowed"
+                    className="p-1 text-slate-400 hover:text-teal-600 hover:bg-teal-50 rounded disabled:opacity-30 disabled:cursor-not-allowed"
                     title="Move up"
                   >
                     <FiChevronDown className="w-4 h-4 rotate-180" />
@@ -632,14 +589,14 @@ export default function LeaveApprovalWorkflowConfig() {
                   <button
                     onClick={() => handleMoveTier(tier.tier, 'down')}
                     disabled={idx === config.tiers.length - 1}
-                    className="p-1 text-green-700 hover:text-white hover:bg-green-600 rounded disabled:opacity-30 disabled:cursor-not-allowed"
+                    className="p-1 text-slate-400 hover:text-teal-600 hover:bg-teal-50 rounded disabled:opacity-30 disabled:cursor-not-allowed"
                     title="Move down"
                   >
                     <FiChevronDown className="w-4 h-4" />
                   </button>
                   <button
                     onClick={() => handleRemoveTier(tier.tier)}
-                    className="p-1 text-red-500 hover:text-white hover:bg-red-600 rounded"
+                    className="p-1 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded"
                     title="Remove tier"
                   >
                     <FiTrash2 className="w-4 h-4" />
@@ -648,7 +605,7 @@ export default function LeaveApprovalWorkflowConfig() {
               </div>
 
               {/* Approver type description */}
-              <p className="text-[11px] font-semibold text-green-800 mt-2 ml-13">
+              <p className="text-[11px] text-slate-500 mt-2 ml-13">
                 {APPROVER_TYPE_OPTIONS.find(o => o.value === tier.approverType)?.description}
               </p>
             </div>
@@ -657,19 +614,19 @@ export default function LeaveApprovalWorkflowConfig() {
       </div>
 
       {/* Workflow Options */}
-      <div className={CARD}>
-        <h3 className={`${SECTION_TITLE} mb-4`}>Workflow Options</h3>
+      <div className="thb-card p-6 rounded-xl">
+        <h3 className="text-sm font-semibold text-thb-text-primary mb-4">Workflow Options</h3>
         <div className="space-y-4">
           <label className="flex items-start gap-3 cursor-pointer">
             <input
               type="checkbox"
               checked={config.requireAllTiers}
               onChange={(e) => setConfig({ ...config, requireAllTiers: e.target.checked })}
-              className={CHECK}
+              className="mt-0.5 w-4 h-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
             />
             <div>
-              <span className="text-sm font-bold text-slate-900">Require all tiers to approve</span>
-              <p className="text-xs font-medium text-slate-600 mt-0.5">
+              <span className="text-sm font-medium text-thb-text-primary">Require all tiers to approve</span>
+              <p className="text-xs text-slate-500 mt-0.5">
                 If enabled, the leave request must pass through ALL tiers before being fully approved.
                 If disabled, any single approval finalizes the request.
               </p>
@@ -681,11 +638,11 @@ export default function LeaveApprovalWorkflowConfig() {
               type="checkbox"
               checked={config.autoApproveShortLeave || false}
               onChange={(e) => setConfig({ ...config, autoApproveShortLeave: e.target.checked })}
-              className={CHECK}
+              className="mt-0.5 w-4 h-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
             />
             <div>
-              <span className="text-sm font-bold text-slate-900">Auto-approve short leaves</span>
-              <p className="text-xs font-medium text-slate-600 mt-0.5">
+              <span className="text-sm font-medium text-thb-text-primary">Auto-approve short leaves</span>
+              <p className="text-xs text-slate-500 mt-0.5">
                 If enabled, leave requests shorter than the threshold below are auto-approved
                 (bypass the workflow entirely).
               </p>
@@ -693,8 +650,8 @@ export default function LeaveApprovalWorkflowConfig() {
           </label>
 
           {config.autoApproveShortLeave && (
-            <div className="ml-8">
-              <label className={LABEL}>
+            <div className="ml-7">
+              <label className="block text-xs font-medium text-thb-text-secondary mb-1">
                 Short Leave Threshold (days)
               </label>
               <input
@@ -704,9 +661,9 @@ export default function LeaveApprovalWorkflowConfig() {
                 step={0.5}
                 value={config.shortLeaveMaxDays || 1}
                 onChange={(e) => setConfig({ ...config, shortLeaveMaxDays: parseFloat(e.target.value) || 1 })}
-                className={`${INPUT} w-32`}
+                className="w-32 px-3 py-2 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400"
               />
-              <p className="text-[11px] font-medium text-slate-500 mt-1">
+              <p className="text-[11px] text-slate-400 mt-1">
                 Leaves of this length or shorter will be auto-approved.
               </p>
             </div>
@@ -715,117 +672,117 @@ export default function LeaveApprovalWorkflowConfig() {
       </div>
 
       {/* ═══ UNIFIED POLICY RULES (absorbed from legacy LeavePolicyRule) ═══ */}
-      <div className={CARD_ACCENT}>
-        <h3 className={`${SECTION_TITLE} mb-1 flex items-center gap-2`}>
-          <FiBookOpen className="w-5 h-5 text-green-600" /> Leave Policy Rules
+      <div className="thb-card p-6 rounded-xl border-l-4 border-l-teal-500">
+        <h3 className="text-sm font-semibold text-thb-text-primary mb-1 flex items-center gap-2">
+          <FiBookOpen className="w-4 h-4 text-teal-500" /> Leave Policy Rules
         </h3>
-        <p className="text-xs font-medium text-slate-600 mb-4">
+        <p className="text-xs text-slate-500 mb-4">
           One unified policy — these rule fields and the approval tiers above are saved together as a single workflow configuration.
         </p>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           {/* Carry-forward */}
-          <div className={MINI_CARD}>
-            <label className={MINI_TITLE}>Carry-Forward</label>
+          <div className="p-3 rounded-lg border border-slate-200 bg-slate-50/50">
+            <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wide mb-2">Carry-Forward</label>
             <label className="flex items-center gap-2 mb-2 cursor-pointer">
               <input
                 type="checkbox"
                 checked={config.carryForwardGlobal ?? true}
                 onChange={(e) => setConfig({ ...config, carryForwardGlobal: e.target.checked })}
-                className={CHECK}
+                className="w-4 h-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
               />
-              <span className="text-sm font-bold text-slate-900">Allow carry-forward of unused leave</span>
+              <span className="text-sm text-thb-text-primary">Allow carry-forward of unused leave</span>
             </label>
             {config.carryForwardGlobal && (
               <div>
-                <label className="block text-[11px] font-bold text-green-800 mb-1">Max days carryable</label>
+                <label className="block text-[11px] text-slate-500 mb-1">Max days carryable</label>
                 <input
                   type="number" min={0} max={30} step={0.5}
                   value={config.maxCarryForwardDays ?? 5}
                   onChange={(e) => setConfig({ ...config, maxCarryForwardDays: parseFloat(e.target.value) || 0 })}
-                  className={`${INPUT} w-32`}
+                  className="w-32 px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400"
                 />
               </div>
             )}
           </div>
 
           {/* Sandwich rule */}
-          <div className={MINI_CARD}>
-            <label className={MINI_TITLE}>Sandwich Rule</label>
+          <div className="p-3 rounded-lg border border-slate-200 bg-slate-50/50">
+            <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wide mb-2">Sandwich Rule</label>
             <label className="flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
                 checked={config.sandwichRuleEnabled ?? true}
                 onChange={(e) => setConfig({ ...config, sandwichRuleEnabled: e.target.checked })}
-                className={CHECK}
+                className="w-4 h-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
               />
               <div>
-                <span className="text-sm font-bold text-slate-900">Enable sandwich rule</span>
-                <p className="text-[11px] font-medium text-slate-600 mt-0.5">Leave between holidays/weekends counts as leave.</p>
+                <span className="text-sm text-thb-text-primary">Enable sandwich rule</span>
+                <p className="text-[11px] text-slate-500 mt-0.5">Leave between holidays/weekends counts as leave.</p>
               </div>
             </label>
           </div>
 
           {/* Pro-rata */}
-          <div className={MINI_CARD}>
-            <label className={MINI_TITLE}>Pro-Rata (Mid-Year Joiners)</label>
+          <div className="p-3 rounded-lg border border-slate-200 bg-slate-50/50">
+            <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wide mb-2">Pro-Rata (Mid-Year Joiners)</label>
             <label className="flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
                 checked={config.proRataEnabled ?? false}
                 onChange={(e) => setConfig({ ...config, proRataEnabled: e.target.checked })}
-                className={CHECK}
+                className="w-4 h-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
               />
               <div>
-                <span className="text-sm font-bold text-slate-900">Enable pro-rata leave allocation</span>
-                <p className="text-[11px] font-medium text-slate-600 mt-0.5">New joiners get leave proportional to joining month.</p>
+                <span className="text-sm text-thb-text-primary">Enable pro-rata leave allocation</span>
+                <p className="text-[11px] text-slate-500 mt-0.5">New joiners get leave proportional to joining month.</p>
               </div>
             </label>
           </div>
 
           {/* Encashment */}
-          <div className={MINI_CARD}>
-            <label className={MINI_TITLE}>Leave Encashment</label>
+          <div className="p-3 rounded-lg border border-slate-200 bg-slate-50/50">
+            <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wide mb-2">Leave Encashment</label>
             <label className="flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
                 checked={config.encashmentAllowed ?? false}
                 onChange={(e) => setConfig({ ...config, encashmentAllowed: e.target.checked })}
-                className={CHECK}
+                className="w-4 h-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
               />
               <div>
-                <span className="text-sm font-bold text-slate-900">Allow leave encashment</span>
-                <p className="text-[11px] font-medium text-slate-600 mt-0.5">Employees can encash unused leave balance.</p>
+                <span className="text-sm text-thb-text-primary">Allow leave encashment</span>
+                <p className="text-[11px] text-slate-500 mt-0.5">Employees can encash unused leave balance.</p>
               </div>
             </label>
           </div>
 
           {/* Probation */}
-          <div className={`${MINI_CARD} md:col-span-2`}>
-            <label className={MINI_TITLE}>Probation Restriction</label>
+          <div className="p-3 rounded-lg border border-slate-200 bg-slate-50/50 md:col-span-2">
+            <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wide mb-2">Probation Restriction</label>
             <label className="flex items-center gap-2 mb-2 cursor-pointer">
               <input
                 type="checkbox"
                 checked={config.probationRestriction ?? true}
                 onChange={(e) => setConfig({ ...config, probationRestriction: e.target.checked })}
-                className={CHECK}
+                className="w-4 h-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
               />
-              <span className="text-sm font-bold text-slate-900">Restrict leave during probation period</span>
+              <span className="text-sm text-thb-text-primary">Restrict leave during probation period</span>
             </label>
             {config.probationRestriction && (
               <div>
-                <label className="block text-[11px] font-bold text-green-800 mb-1">Probation period (months)</label>
+                <label className="block text-[11px] text-slate-500 mb-1">Probation period (months)</label>
                 <input
                   type="number" min={0} max={24}
                   value={config.probationMonths ?? 6}
                   onChange={(e) => setConfig({ ...config, probationMonths: parseInt(e.target.value, 10) || 0 })}
-                  className={`${INPUT} w-32`}
+                  className="w-32 px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400"
                 />
               </div>
             )}
           </div>
         </div>
-        <p className="text-[11px] font-semibold text-slate-500 mt-3">
+        <p className="text-[11px] text-slate-400 mt-3">
           Note: Leave-type quotas (CL/SL/EL days) are configured per Leave Type in the Leave Types master, not here.
         </p>
       </div>
@@ -833,15 +790,15 @@ export default function LeaveApprovalWorkflowConfig() {
       {/* Save Button */}
       <div className="flex justify-end gap-3">
         <button
-          onClick={() => loadConfig()}
-          className="inline-flex items-center gap-2 px-5 py-2.5 bg-white text-green-800 border-2 border-green-600 rounded-xl hover:bg-green-50 font-bold text-sm transition-all"
+          onClick={loadConfig}
+          className="inline-flex items-center gap-2 px-4 py-2.5 bg-white text-thb-text-secondary border border-thb-border rounded-xl hover:bg-slate-50 font-medium text-sm transition-all"
         >
           <FiRefreshCw className="w-4 h-4" /> Reset
         </button>
         <button
           onClick={handleSave}
           disabled={saving}
-          className="inline-flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-green-600 to-emerald-600 text-white rounded-xl hover:from-green-700 hover:to-emerald-700 font-extrabold text-sm shadow-lg transition-all disabled:opacity-50"
+          className="inline-flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-teal-600 to-cyan-600 text-white rounded-xl hover:from-teal-700 hover:to-cyan-700 font-medium text-sm shadow-sm transition-all disabled:opacity-50"
         >
           {saving ? <FiRefreshCw className="w-4 h-4 animate-spin" /> : <FiSave className="w-4 h-4" />}
           {saving ? 'Saving...' : 'Save Workflow Configuration'}
@@ -849,11 +806,11 @@ export default function LeaveApprovalWorkflowConfig() {
       </div>
 
       {/* Workflow Stages Info */}
-      <div className="p-6 rounded-2xl bg-green-50 border-2 border-green-300 shadow-md">
-        <h3 className="text-base font-extrabold text-green-900 mb-3 flex items-center gap-2">
-          <FiBookOpen className="w-5 h-5" /> How the Workflow Operates
+      <div className="thb-card p-6 rounded-xl bg-blue-50/50 border-blue-200">
+        <h3 className="text-sm font-semibold text-blue-900 mb-3 flex items-center gap-2">
+          <FiBookOpen className="w-4 h-4" /> How the Workflow Operates
         </h3>
-        <div className="space-y-2 text-xs font-medium text-green-900">
+        <div className="space-y-2 text-xs text-blue-800">
           <p><b>1. Submission:</b> When an employee submits a leave request, the system creates an approval step for each tier and notifies the Tier 1 approver.</p>
           <p><b>2. Eligibility & Balance Check:</b> The system verifies the employee has enough accrued leave balance before the workflow begins.</p>
           <p><b>3. Manager Review (Tier 1):</b> The Tier 1 approver receives a notification to approve or reject with comments.</p>
@@ -861,15 +818,6 @@ export default function LeaveApprovalWorkflowConfig() {
           <p><b>5. Notification & Syncing:</b> On final approval, the system updates the employee, adjusts the leave balance automatically, and notifies all stakeholders.</p>
         </div>
       </div>
-
-      {/* ─── Example Configuration + Key Points (image) ─── */}
-      <div className="rounded-3xl border-2 border-green-300 bg-white p-3 sm:p-4 shadow-lg overflow-x-auto">
-        <img
-          src={WORKFLOW_EXAMPLE_CONFIG_IMAGE}
-          alt="Example configuration of approvers per leave type, with key points"
-          className="w-full min-w-[720px] h-auto object-contain"
-        />
-      </div>
     </div>
-  );
+  )
 }

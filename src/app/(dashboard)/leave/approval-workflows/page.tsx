@@ -7,7 +7,7 @@ import {
 } from 'react-icons/fi';
 import { useAuthStore } from '@/store/authStore';
 import { useCompanyContextStore } from '@/store/companyContextStore';
-import LeaveApprovalWorkflowConfig from '@/components/LeaveApprovalWorkflowConfig';
+import { WorkflowTab } from './components/WorkflowTab';
 import { FormSettingsTab } from './components/FormSettingsTab';
 import { getAuthHeaders, LeaveType, EmpOption } from './components/shared';
 
@@ -190,7 +190,12 @@ export default function ApprovalWorkflowsPage() {
 
       {/* ═══ Active tab content ═══ */}
       {activeTab === 'workflow' && (
-        <LeaveApprovalWorkflowConfig />
+        <WorkflowTab
+          employees={employees}
+          leaveTypes={leaveTypes}
+          registerRefresh={registerRefresh}
+          onLoadingChange={setTabLoading}
+        />
       )}
       {activeTab === 'form-settings' && (
         <FormSettingsTab
