@@ -66,6 +66,7 @@ const TIPS = [
 const initialForm = {
   departmentId: '', designationId: '', positionTitle: '', positionType: 'new', numberOfOpenings: 1, employmentType: 'full-time',
   skillsRequired: '', experienceRequired: '', qualification: '', salaryBudget: '', priority: 'medium', expectedJoiningDate: '', reason: '',
+  hiringManagerId: '',
   branchId: '', grade: '', shiftId: '',
   interviewPlan: JSON.stringify([{ sequence: 1, name: 'Technical Round 1', type: 'technical' }, { sequence: 2, name: 'HR Round', type: 'hr' }], null, 2),
 };
@@ -152,10 +153,9 @@ function RequisitionsInner() {
   const [howOpen, setHowOpen] = useState(true);
   const [onbVisible, setOnbVisible] = useState(true);
   const [stepFilter, setStepFilter] = useState<number | null>(null);
-  // Finance return-for-correction dialog state (budget fields + reason)
+  // Finance return-for-correction dialog state (budget + reason — grade field removed per user)
   const [returnDialogId, setReturnDialogId] = useState<string | null>(null);
   const [returnBudget, setReturnBudget] = useState('');
-  const [returnGrade, setReturnGrade] = useState('');
   const [returnReason, setReturnReason] = useState('');
   // Recruiter assignment (HR, after full approval)
   const [recruiters, setRecruiters] = useState<RecruiterOption[]>([]);
@@ -169,6 +169,12 @@ function RequisitionsInner() {
   const [departments, setDepartments] = useState<Array<{ id: string; name: string; companyName?: string }>>([]);
   const [designations, setDesignations] = useState<Array<{ id: string; title: string; departmentId: string | null }>>([]);
   const [managerDepartment, setManagerDepartment] = useState<{ id: string; name: string } | null>(null);
+  // 2026-12: Hiring-manager dropdown — every department head (all managers)
+  const [managers, setManagers] = useState<Array<{ id: string; name: string; departmentName: string }>>([]);
+  // List filters: search + department + priority + quick status chips
+  const [deptFilter, setDeptFilter] = useState('');
+  const [priorityFilter, setPriorityFilter] = useState('');
+  const [quickFilter, setQuickFilter] = useState<'' | 'awaiting' | 'returned' | 'mine' | 'approved'>('');
 
   // URL-driven views: ?new=1 opens the full-screen Raise form, ?detail=<id>
   // opens the full-screen detail. Plain /requisitions shows the list.
@@ -194,6 +200,18 @@ function RequisitionsInner() {
         const rows: any[] = json?.data || [];
         const mine = rows.find((d) => d?.head?.userId === user.id);
         if (!cancelled && mine) setManagerDepartment({ id: mine.id, name: mine.name });
+        // 2026-12 (user requirement): the Hiring-manager dropdown lists EVERY
+        // department head (all managers), so any requisition can be raised on
+        // behalf of any manager — value is the head's User id.
+        const seenMgr = new Set<string>();
+        const mgrs: Array<{ id: string; name: string; departmentName: string }> = [];
+        for (const d of rows) {
+          const h = d?.head;
+          if (!h?.userId || seenMgr.has(h.userId)) continue;
+          seenMgr.add(h.userId);
+          mgrs.push({ id: h.userId, name: h.name || h.email || 'Manager', departmentName: d?.name || '' });
+        }
+        if (!cancelled) setManagers(mgrs);
       } catch { /* non-fatal */ }
     })();
     return () => { cancelled = true };
@@ -321,10 +339,22 @@ function RequisitionsInner() {
   const tierLabels = useMemo(() => wfTiers.map((t) => t.label || `Tier ${t.tier}`), [wfTiers]);
   const stages = useMemo(() => journeyStages(tierLabels), [tierLabels]);
 
+  // Hiring-manager dropdown options: all department heads; the current user
+  // is always included (so anyone can raise in their own name even before
+  // department heads sync in).
+  const mgrOptions = useMemo(() => {
+    const list = [...managers];
+    if (user?.id && !list.some(m => m.id === user.id)) {
+      list.unshift({ id: user.id, name: user.name || user.email || 'You', departmentName: managerDepartment?.name || '' });
+    }
+    return list;
+  }, [managers, user, managerDepartment]);
+
   const resetFormExtras = () => { setSkillChips([]); setSkillInput(''); };
 
   const openRaiseForm = () => {
-    setForm(managerDepartment ? { ...initialForm, departmentId: managerDepartment.id } : initialForm);
+    const base = { ...initialForm, hiringManagerId: user?.id || initialForm.hiringManagerId };
+    setForm(managerDepartment ? { ...base, departmentId: managerDepartment.id } : base);
     resetFormExtras();
     setEditingId(null);
     setShowForm(true);
@@ -347,6 +377,7 @@ function RequisitionsInner() {
       priority: item.priority || 'medium',
       expectedJoiningDate: item.expectedJoiningDate ? new Date(item.expectedJoiningDate).toISOString().split('T')[0] : '',
       reason: item.reason || '',
+      hiringManagerId: item.hiringManagerId || user?.id || '',
       branchId: item.branch?.id || '',
       grade: item.grade || '',
       shiftId: item.shift?.id || '',
@@ -388,6 +419,7 @@ function RequisitionsInner() {
 
   const handleSave = async (action: 'draft' | 'submit') => {
     if (!form.departmentId) { toast.error('Department is required'); return; }
+    if (!form.hiringManagerId) { toast.error('Hiring manager is required'); return; }
     if (!form.designationId && !form.positionTitle) { toast.error('Position/Designation is required'); return; }
     if (skillChips.length === 0) { toast.error('Add at least one required skill'); return; }
     const interviewRounds = parseInterviewPlan(form.interviewPlan);
@@ -477,7 +509,7 @@ function RequisitionsInner() {
       });
       if (!res.ok) { const d = await res.json(); throw new Error(d.error || 'Failed'); }
       toast.success(action === 'assign_recruiter' ? 'Recruiter assigned — they own this requisition now' : `Requisition ${action.replace('_', ' ')} done`);
-      setReturnDialogId(null); setReturnBudget(''); setReturnGrade(''); setReturnReason('');
+      setReturnDialogId(null); setReturnBudget(''); setReturnReason('');
       setShowAssignPicker(false); setAssignPickerId('');
       fetchData();
       fetchDetail(id);
@@ -486,7 +518,6 @@ function RequisitionsInner() {
 
   const openReturnDialog = (r: Requisition) => {
     setReturnBudget('');
-    setReturnGrade('');
     setReturnReason('');
     setReturnDialogId(r.id);
   };
@@ -505,7 +536,7 @@ function RequisitionsInner() {
     if (!returnBudget.trim()) { toast.error('Proposed budget is required — Finance returns WITH the budget fields'); return; }
     handleApproval(returnDialogId, 'return', {
       comments: returnReason.trim(),
-      returnFields: { proposedBudget: returnBudget.trim(), proposedGrade: returnGrade.trim() || null, reason: returnReason.trim() },
+      returnFields: { proposedBudget: returnBudget.trim(), reason: returnReason.trim() },
     });
   };
 
@@ -514,23 +545,17 @@ function RequisitionsInner() {
   const renderReturnDialog = (rr: Requisition) => (
     <div className="rq-retdlg">
       <h4>↩ Return for correction — propose the changes you want (Finance)</h4>
-      <div className="rq-r3">
+      <div className="rq-r2">
         <div className="rq-f"><label>Proposed budget <span className="req">*</span></label>
           <input value={returnBudget} onChange={(e) => setReturnBudget(e.target.value)} placeholder={rr.salaryBudget ? `e.g. ${rr.salaryBudget} → your revised figure` : 'e.g. 11 LPA'} className="rq-inp" />
           <div className="rq-hint2">Current on the requisition: <b>{rr.salaryBudget || 'not set'}</b>. The requester sees this highlighted.</div>
-        </div>
-        <div className="rq-f"><label>Proposed grade (optional)</label>
-          <select value={returnGrade} onChange={(e) => setReturnGrade(e.target.value)} className="rq-inp">
-            <option value="">Keep current {rr.grade ? `(${rr.grade})` : ''}</option>
-            {salaryStructures.map(g => <option key={g.id} value={g.name}>{g.name}</option>)}
-          </select>
         </div>
         <div className="rq-f"><label>Reason <span className="req">*</span></label>
           <input value={returnReason} onChange={(e) => setReturnReason(e.target.value)} placeholder="e.g. Above band ceiling for contract roles — reduce or re-grade" className="rq-inp" />
         </div>
       </div>
       <div style={{ display: 'flex', gap: 8, marginTop: 10, justifyContent: 'flex-end' }}>
-        <button className="rq-btn" onClick={() => { setReturnDialogId(null); setReturnBudget(''); setReturnGrade(''); setReturnReason(''); }}>Cancel</button>
+        <button className="rq-btn" onClick={() => { setReturnDialogId(null); setReturnBudget(''); setReturnReason(''); }}>Cancel</button>
         <button className="rq-btn warnb" onClick={submitReturn}>↩ Return with these changes</button>
       </div>
     </div>
@@ -566,9 +591,20 @@ function RequisitionsInner() {
       const matchesSearch = !query || [r.requisitionId, r.designation?.title, r.positionTitle, r.department?.name]
         .some((value) => String(value || '').toLowerCase().includes(query));
       const matchesStep = stepFilter === null || stageIndexOf(r, tierLabels.length, stages.length) === stepFilter;
-      return matchesSearch && matchesStep;
+      const matchesDept = !deptFilter || r.department?.id === deptFilter;
+      const matchesPriority = !priorityFilter || r.priority === priorityFilter;
+      const s = r.approvalStatus || 'pending';
+      let matchesQuick = true;
+      if (quickFilter === 'awaiting') matchesQuick = !!r.nextTier?.eligible;
+      else if (quickFilter === 'returned') matchesQuick = s === 'returned';
+      else if (quickFilter === 'mine') matchesQuick = r.hiringManagerId === user?.id;
+      else if (quickFilter === 'approved') matchesQuick = s === 'budget_approved';
+      return matchesSearch && matchesStep && matchesDept && matchesPriority && matchesQuick;
     });
-  }, [requisitions, search, stepFilter, stages.length, tierLabels.length]);
+  }, [requisitions, search, stepFilter, deptFilter, priorityFilter, quickFilter, stages.length, tierLabels.length, user?.id]);
+
+  const hasActiveFilters = !!(search || deptFilter || priorityFilter || quickFilter || stepFilter !== null);
+  const clearAllFilters = () => { setSearch(''); setDeptFilter(''); setPriorityFilter(''); setQuickFilter(''); setStepFilter(null); };
 
   const isRequesterOf = (r: Requisition) => r.hiringManagerId === user?.id;
   // 2026-12 (user requirement): the Create-posting button is visible to the
@@ -625,6 +661,12 @@ function RequisitionsInner() {
 .rq-chead h3{font-size:14px;}
 .rq-fchip{border:1px solid var(--rqline);border-radius:18px;padding:5px 12px;font-size:11.5px;background:#f8fafc;color:var(--rqink2);}
 .rq-fchip.on{background:var(--rqbrandsoft);border-color:#86efac;color:var(--rqbrand2);font-weight:600;}
+/* 2026-12: list filter bar — search + department + priority + quick status chips */
+.rq-fltbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px;padding:12px 14px;background:#fff;border:1px solid var(--rqline);border-radius:12px;}
+.rq-fltbar .rq-inp{width:auto;}
+.rq-fltbar .rq-fchip{cursor:pointer;user-select:none;transition:.15s;}
+.rq-fltbar .rq-fchip:hover{border-color:#86efac;color:var(--rqbrand2);}
+.rq-fltbar .rq-chead.ml{margin-left:auto;}
 .rq-chead .ml{margin-left:auto;font-size:11.5px;color:var(--rqmut);}
 .rq-twrap{overflow-x:auto;}
 .rq-tbl{width:100%;border-collapse:collapse;font-size:12.5px;}
@@ -873,8 +915,15 @@ function RequisitionsInner() {
             </div>
             <div className="rq-r2" style={{ marginTop: 12 }}>
               <div className="rq-f"><label>Hiring manager <span className="req">*</span></label>
-                <input disabled value={managerDepartment ? `${managerDepartment.name} head — you` : 'You (requester)'} className="rq-inp" style={{ background: '#f8fafc', color: 'var(--rqmut)' }} />
-                <div className="rq-hint2">Raised in your name — approvers come from the configured approval chain.</div>
+                <select value={form.hiringManagerId} onChange={(e) => setForm({ ...form, hiringManagerId: e.target.value })} className="rq-inp">
+                  <option value="">Select hiring manager…</option>
+                  {mgrOptions.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}{m.id === user?.id ? ' (you)' : ''}{m.departmentName ? ` — ${m.departmentName} head` : ''}
+                    </option>
+                  ))}
+                </select>
+                <div className="rq-hint2">The requisition is raised for this manager — every department head is listed; approvers follow the configured chain.</div>
               </div>
               <div className="rq-f"><label>Justification (optional)</label>
                 <input value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} placeholder="Why this hire, in one line" className="rq-inp" />
@@ -953,26 +1002,53 @@ function RequisitionsInner() {
   const raisedSub = (r: Requisition) => r.createdAt ? new Date(r.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '';
 
   // Req-fix (issue 1 + user follow-up): the highlighted "awaiting YOUR approval"
-  // bar at the top of the LIST view stays removed. Per the user's clarification,
-  // each LIST ROW now carries its own one-line Approve / Return / Reject button
-  // group (role-labelled, no second line) — see the "Approvals" table column.
-  const rowActionCell = (r: Requisition) => {
-    const sRow = r.approvalStatus || 'pending';
-    if (sRow === 'draft') return <span className="rq-sub">—</span>;
-    if (sRow === 'rejected') return <span className="rq-waitlbl">✕ Rejected</span>;
-    if (sRow === 'returned') return <span className="rq-waitlbl">↩ With requester</span>;
-    if (sRow === 'budget_approved') return <span className="rq-waitlbl" style={{ color: 'var(--rqok)' }}>✓ Approved</span>;
-    const rowRole = r.nextTier?.approverRole || r.nextTier?.label || 'Approver';
-    if (r.nextTier?.eligible) {
-      return (
-        <span className="rq-rowact">
-          <button className="rq-btn ok" onClick={() => handleApproval(r.id, 'approve')}>✓ Approve ({rowRole})</button>
-          <button className="rq-btn warnb" onClick={() => openReturnDialog(r)}>↩ Return</button>
-          <button className="rq-btn bad" onClick={() => rejectWithPrompt(r)}>✕ Reject</button>
-        </span>
-      );
+  // bar at the top of the LIST view stays removed. Per the user's follow-up,
+  // the inline Approvals COLUMN is also removed from the list — approvals now
+  // happen on the detail screen, reached via the status-based Action button.
+  // ─── 2026-12 status-based navigation: ONE contextual action at the end of
+  // every row, derived purely from its EXISTING workflow state (no new
+  // screens — every target is an existing screen loaded with this id):
+  //   draft                    → Resume          (saved draft, prefilled form)
+  //   returned (requester)     → Fix & Resubmit  (prefilled form)
+  //   awaiting a signature     → View / ✓ Review & Approve (detail = approval screen)
+  //   approved, no posting     → Post Job        (recruitment?fromRequisition=<id>)
+  //   applications in progress → Dashboard       (recruitment jobs board)
+  //   closed / filled          → Summary         (read-only detail)
+  const viewBtn = (r: Requisition, note?: string) => (
+    <button className="rq-btn" title={note || 'Open this requisition — current stage, history and pending actions'} onClick={() => openDetailById(r.id)}>View</button>
+  );
+  const rowNavAction = (r: Requisition) => {
+    const s = r.approvalStatus || 'pending';
+    const rStatus = r.status || '';
+    if (s === 'draft') {
+      return <span className="rq-rowact"><button className="rq-btn pri" title="Continue this saved draft — all details are prefilled" onClick={() => handleEdit(r)}>➔ Resume</button></span>;
     }
-    return <span className="rq-waitlbl">⏳ Waiting on {rowRole}</span>;
+    if (s === 'returned') {
+      if (!isRequesterOf(r)) return <span className="rq-rowact">{viewBtn(r, 'Returned to the requester — open to view the proposed changes')}</span>;
+      return <span className="rq-rowact"><button className="rq-btn warnb" title="Open the prefilled form, apply the proposed changes and resubmit" onClick={() => handleEdit(r)}>✎ Fix & Resubmit</button></span>;
+    }
+    if (s === 'rejected') {
+      return <span className="rq-rowact">{viewBtn(r, 'Open this requisition — rejection details are in the history')}</span>;
+    }
+    if (s === 'budget_approved') {
+      if (rStatus === 'filled' || rStatus === 'closed') {
+        return <span className="rq-rowact"><button className="rq-btn" title="Read-only requisition summary — outcomes and full approval history" onClick={() => openDetailById(r.id)}>Summary</button></span>;
+      }
+      if (rStatus === 'in_progress' || r.jobPostingId) {
+        return <span className="rq-rowact"><button className="rq-btn" title="Open the recruitment dashboard to track this job's applications" onClick={() => router.push('/recruitment?tab=jobs')}>▦ Dashboard</button></span>;
+      }
+      if (isHr || r.assignedRecruiterId === user?.id) {
+        return <span className="rq-rowact"><button className="rq-btn pri" title="Create the job posting — details auto-filled from this requisition" onClick={() => handleCreateJobPosting(r)}>➔ Post Job</button></span>;
+      }
+      return <span className="rq-rowact">{viewBtn(r)}</span>;
+    }
+    // Awaiting a signature (Manager → HR → Finance → …): the detail screen IS
+    // the approval screen — its top bar carries Approve / Return / Reject.
+    if (r.nextTier?.eligible) {
+      const role = r.nextTier.approverRole || r.nextTier.label || 'approver';
+      return <span className="rq-rowact"><button className="rq-btn ok" title={`Open the approval screen — you can approve/return/reject as ${role}`} onClick={() => openDetailById(r.id)}>✓ Review & Approve</button></span>;
+    }
+    return <span className="rq-rowact">{viewBtn(r)}</span>;
   };
 
   // ═══ DETAIL LOADING SKELETON (Req-fix issue 3) ═══
@@ -1298,13 +1374,8 @@ function RequisitionsInner() {
           <h1>Manpower Requisitions</h1>
           <div className="rq-mut" style={{ fontSize: 13, marginTop: 4 }}>Raise hiring requests, get them approved, assign a recruiter, and turn them into job postings.</div>
         </div>
-        {(managerDepartment || isHr) && (
-          <button className="rq-btn pri" style={{ marginLeft: 'auto' }} onClick={openRaiseForm}>+ Raise Requisition</button>
-        )}
+        <button className="rq-btn pri" style={{ marginLeft: 'auto' }} onClick={openRaiseForm}>+ Raise Requisition</button>
       </div>
-      {!(managerDepartment || isHr) && (
-        <div className="rq-fchip" style={{ marginTop: 10 }}>Only Department Heads or HR can raise requisitions — you can track requisitions you are assigned to approve.</div>
-      )}
 
       {/* ─── The hiring request journey (COLLAPSIBLE stepper) ─── */}
       <div className={`rq-stepper ${journeyOpen ? 'open' : ''}`} style={{ marginTop: 16 }}>
@@ -1338,16 +1409,76 @@ function RequisitionsInner() {
       </div>
 
       {/* ─── All requisitions table ─── */}
-      {/* Return-for-correction dialog — opened from a list row's ↩ Return button */}
-      {returnDialogId && (() => {
-        const rr = requisitions.find(x => x.id === returnDialogId);
-        return (rr && rr.nextTier?.eligible) ? renderReturnDialog(rr) : null;
-      })()}
+      {/* ─── Filters: search + department + priority + quick status chips ─── */}
+      <div className="rq-fltbar">
+        <input
+          className="rq-inp"
+          style={{ flex: '1 1 210px', maxWidth: 320, width: 'auto' }}
+          placeholder="🔍 Search REQ ID, position, department…"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          aria-label="Search requisitions"
+        />
+        <select
+          className="rq-inp"
+          style={{ flex: '0 0 190px', width: 'auto' }}
+          value={deptFilter}
+          onChange={(e) => setDeptFilter(e.target.value)}
+          aria-label="Filter by department"
+        >
+          <option value="">All departments</option>
+          {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+        </select>
+        <select
+          className="rq-inp"
+          style={{ flex: '0 0 150px', width: 'auto' }}
+          value={priorityFilter}
+          onChange={(e) => setPriorityFilter(e.target.value)}
+          aria-label="Filter by priority"
+        >
+          <option value="">All priorities</option>
+          <option value="critical">Critical</option>
+          <option value="high">High</option>
+          <option value="medium">Medium</option>
+          <option value="low">Low</option>
+        </select>
+        <span
+          className={`rq-fchip ${quickFilter === 'awaiting' ? 'on' : ''}`}
+          style={{ cursor: 'pointer' }}
+          onClick={() => setQuickFilter(quickFilter === 'awaiting' ? '' : 'awaiting')}
+          title="Requisitions waiting for YOUR approval right now"
+        >⏳ Awaiting my approval</span>
+        <span
+          className={`rq-fchip ${quickFilter === 'returned' ? 'on' : ''}`}
+          style={{ cursor: 'pointer' }}
+          onClick={() => setQuickFilter(quickFilter === 'returned' ? '' : 'returned')}
+          title="Requisitions returned for changes"
+        >↩ Returned</span>
+        <span
+          className={`rq-fchip ${quickFilter === 'mine' ? 'on' : ''}`}
+          style={{ cursor: 'pointer' }}
+          onClick={() => setQuickFilter(quickFilter === 'mine' ? '' : 'mine')}
+          title="Requisitions you raised"
+        >🙋 My requests</span>
+        <span
+          className={`rq-fchip ${quickFilter === 'approved' ? 'on' : ''}`}
+          style={{ cursor: 'pointer' }}
+          onClick={() => setQuickFilter(quickFilter === 'approved' ? '' : 'approved')}
+          title="Fully approved requisitions"
+        >✓ Approved</span>
+        {hasActiveFilters && (
+          <button
+            className="rq-btn"
+            style={{ padding: '5px 12px', fontSize: 11.5 }}
+            onClick={clearAllFilters}
+            title="Reset every filter back to showing all requisitions"
+          >✕ Clear filters</button>
+        )}
+        <span className="rq-chead ml">{filteredRequisitions.length} shown</span>
+      </div>
       <div className="rq-card">
         <div className="rq-chead">
           <h3>All requisitions</h3>
-          <span className="rq-fchip on">Department: All ▾</span>
-          <span className="rq-fchip">Priority ▾</span>
           <span className="rq-chead ml">{filteredRequisitions.length} requisitions · {stepFilter === null ? `showing all steps · ${rejectedCount} rejected` : `filtered to Step ${(stepFilter ?? 0) + 1}`}</span>
         </div>
         <div className="rq-twrap">
@@ -1355,13 +1486,13 @@ function RequisitionsInner() {
             <thead><tr>
               <th>REQ ID</th><th>Department · Designation</th><th>Openings</th><th>Type</th><th>Priority</th>
               <th style={{ textAlign: 'left' }}>Current step</th>
-              <th style={{ textAlign: 'left' }}>Approvals</th>
+              <th style={{ textAlign: 'left' }}>Action</th>
             </tr></thead>
             <tbody>
               {loading ? (
                 <tr><td colSpan={7} style={{ padding: 24, textAlign: 'center', color: 'var(--rqmut)' }}>Loading requisitions…</td></tr>
               ) : filteredRequisitions.length === 0 ? (
-                <tr><td colSpan={7} style={{ padding: 24, textAlign: 'center' }}><span className="rq-mut">No matching requisitions — try another search or clear the step filter.</span></td></tr>
+                <tr><td colSpan={7} style={{ padding: 24, textAlign: 'center' }}><span className="rq-mut">No matching requisitions — adjust the filters above or click ✕ Clear filters.</span></td></tr>
               ) : filteredRequisitions.map((r) => {
                 return (
                   <tr key={r.id} className={`rq-row ${viewingId === r.id ? 'sel' : ''}`} onClick={() => openDetailById(r.id)}>
@@ -1371,7 +1502,7 @@ function RequisitionsInner() {
                     <td style={{ textTransform: 'capitalize' }}>{r.employmentType}</td>
                     <td>{r.priority === 'critical' ? <span className="rq-chip rq-c-p">Critical</span> : r.priority === 'high' ? <span className="rq-chip rq-c-h">High</span> : r.priority === 'medium' ? <span className="rq-chip rq-c-m">Medium</span> : <span className="rq-chip rq-c-l">Low</span>}</td>
                     <td>{stageChip(r)}</td>
-                    <td onClick={(e) => e.stopPropagation()} style={{ whiteSpace: 'nowrap' }}>{rowActionCell(r)}</td>
+                    <td onClick={(e) => e.stopPropagation()} style={{ whiteSpace: 'nowrap' }}>{rowNavAction(r)}</td>
                   </tr>
                 );
               })}

@@ -331,6 +331,7 @@ export async function POST(request: Request) {
       grade, // company-module linked: designation level grade (e.g. "Grade 2")
       shiftTimings, // company-module linked: shift name + timings from Company → Shifts
       shiftId, // 2026-11 redesign: Shift master id from Company → Shifts
+      hiringManagerId, // 2026-12: raised ON BEHALF of this manager (Hiring-manager dropdown)
     } = body;
     // E2E fix: salaryBudget column is TEXT — clients sending a JS number caused
     // a Prisma "Invalid value" 500. Coerce numbers to string; empty → null.
@@ -528,6 +529,16 @@ export async function POST(request: Request) {
     const isDraft = action === 'draft';
     const approvalStatus = isDraft ? 'draft' : 'pending';
 
+    // 2026-12 (user requirement): the requisition may be raised ON BEHALF of a
+    // manager — the form's Hiring-manager dropdown lists every department
+    // head. Validate the id (must be an existing user); fall back to the
+    // requester when it is missing or invalid.
+    let resolvedHiringManagerId = decoded.userId as string;
+    if (hiringManagerId && String(hiringManagerId) !== decoded.userId) {
+      const hm = await db.user.findUnique({ where: { id: String(hiringManagerId) }, select: { id: true } }).catch(() => null);
+      if (hm) resolvedHiringManagerId = String(hiringManagerId);
+    }
+
     const requisition = await db.requisition.create({
       data: {
         requisitionId,
@@ -535,7 +546,7 @@ export async function POST(request: Request) {
         branchId,
         departmentId: resolvedDepartmentId,
         designationId: resolvedDesignationId,
-        hiringManagerId: decoded.userId as string,
+        hiringManagerId: resolvedHiringManagerId,
         positionType: positionType || 'new',
         replacementEmployeeId,
         numberOfOpenings: numberOfOpenings ?? 1,
@@ -573,7 +584,7 @@ export async function POST(request: Request) {
           "priority", "expectedJoiningDate", "approvalStatus", "status", "positionTitle", "grade", "shiftTimings", "reason", "shiftId", "interviewPlan", "createdAt", "updatedAt")
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, NOW(), NOW())`,
         id, requisitionId, resolvedCompanyId, branchId || null, resolvedDepartmentId, resolvedDesignationId || null,
-        decoded.userId, positionType || 'new', replacementEmployeeId || null, numberOfOpenings ?? 1, employmentType || 'full-time',
+        resolvedHiringManagerId, positionType || 'new', replacementEmployeeId || null, numberOfOpenings ?? 1, employmentType || 'full-time',
         skillsRequired || null, experienceRequired || null, qualification || null, salaryBudget || null,
         projectId || null, clientId || null, priority || 'medium',
         expectedJoiningDate ? new Date(expectedJoiningDate) : null,

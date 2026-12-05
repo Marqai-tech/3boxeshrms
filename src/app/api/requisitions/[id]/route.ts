@@ -454,7 +454,7 @@ export async function PATCH(
     const { action, comments, departmentId, designationId, positionType, numberOfOpenings,
             employmentType, skillsRequired, experienceRequired, qualification,
             salaryBudget, priority, expectedJoiningDate, reason, interviewPlan,
-            grade, shiftTimings, branchId, shiftId } = body;
+            grade, shiftTimings, branchId, shiftId, hiringManagerId } = body;
     // 2026-12: Finance return-for-correction payload — the tier approver may
     // attach the budget fields they want changed along with the return.
     const returnFieldsInput = (body.returnFields && typeof body.returnFields === 'object') ? body.returnFields : null;
@@ -560,6 +560,14 @@ export async function PATCH(
     // Phase 3 fix: Persist positionTitle and reason in PATCH (were destructured but never stored)
     if (body.positionTitle !== undefined) (updateData as any).positionTitle = body.positionTitle || null;
     if (reason !== undefined) (updateData as any).reason = reason || null;
+
+    // 2026-12 (user requirement): the Hiring-manager dropdown lets the requester
+    // raise/edit the requisition on behalf of ANY department head. Validate the
+    // id (must be an existing user) before storing.
+    if (hiringManagerId !== undefined && hiringManagerId && String(hiringManagerId) !== existing.hiringManagerId) {
+      const hm = await db.user.findUnique({ where: { id: String(hiringManagerId) }, select: { id: true } }).catch(() => null);
+      if (hm) updateData.hiringManagerId = String(hiringManagerId);
+    }
 
     // Phase 3 fix: Only allow field edits if requester or admin AND status is draft/returned
     if (Object.keys(updateData).length > 0 && !action) {
