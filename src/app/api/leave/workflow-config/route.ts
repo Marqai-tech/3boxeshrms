@@ -19,10 +19,10 @@ export async function OPTIONS() {
  * GET /api/leave/workflow-config
  *
  * Returns the active leave workflow config for the current tenant.
- * Optional ?leaveTypeId= to get a leave-type-specific config.
- *
- * Query params:
+ * Optional query params:
  *   ?leaveTypeId=<id>  — get config scoped to this leave type
+ *   ?list=all          — return ALL workflow configs (not just the active one)
+ *   ?id=<id>           — get a specific config by ID
  */
 export async function GET(request: Request) {
   const db = await getDb(request);
@@ -39,6 +39,8 @@ export async function GET(request: Request) {
 
     const { searchParams } = new URL(request.url);
     const leaveTypeId = searchParams.get('leaveTypeId');
+    const listAll = searchParams.get('list') === 'all';
+    const fetchById = searchParams.get('id');
 
     // ─── Inline schema-sync for LeaveWorkflowConfig table ───
     try {
@@ -63,6 +65,61 @@ export async function GET(request: Request) {
         `CREATE INDEX IF NOT EXISTS "LeaveWorkflowConfig_leaveTypeId_idx" ON "LeaveWorkflowConfig"("leaveTypeId")`,
       );
     } catch { /* non-fatal */ }
+
+    // ─── BUG_209/210 fix: list ALL workflow configs for the sidebar ───
+    if (listAll) {
+      try {
+        const allRows = await db.$queryRawUnsafe(
+          `SELECT "id", "name", "description", "isActive", "leaveTypeId",
+                  "createdAt", "updatedAt"
+           FROM "LeaveWorkflowConfig"
+           WHERE "tenantId" = $1
+           ORDER BY "isActive" DESC, "updatedAt" DESC`,
+          tenantId,
+        ) as any[];
+        const workflows = allRows.map(r => ({
+          id: r.id,
+          name: r.name,
+          description: r.description,
+          isActive: r.isactive ?? r.isActive ?? true,
+          leaveTypeId: r.leavetypeid || r.leaveTypeId || null,
+          createdAt: r.createdat || r.createdAt,
+          updatedAt: r.updatedat || r.updatedAt,
+        }));
+        return NextResponse.json({ workflows }, { headers: corsHeaders() });
+      } catch {
+        return NextResponse.json({ workflows: [] }, { headers: corsHeaders() });
+      }
+    }
+
+    // ─── Fetch a specific config by ID ───
+    if (fetchById) {
+      try {
+        const rows = await db.$queryRawUnsafe(
+          `SELECT * FROM "LeaveWorkflowConfig" WHERE "id" = $1 AND "tenantId" = $2 LIMIT 1`,
+          fetchById, tenantId,
+        ) as any[];
+        if (rows?.[0]) {
+          const r = rows[0];
+          let parsedConfig: WorkflowConfig;
+          try { parsedConfig = JSON.parse(r.config); } catch { parsedConfig = DEFAULT_WORKFLOW_CONFIG; }
+          return NextResponse.json({
+            config: parsedConfig,
+            configId: r.id,
+            name: r.name,
+            description: r.description,
+            leaveTypeId: r.leavetypeid || r.leaveTypeId,
+            isActive: r.isactive ?? r.isActive ?? true,
+            source: r.leavetypeid || r.leaveTypeId ? 'leave_type' : 'tenant',
+            policyDocumentId: r.policydocumentid || r.policyDocumentId || null,
+            employmentType: r.employmenttype || r.employmentType || 'all',
+            branchId: r.branchid || r.branchId || null,
+            departmentId: r.departmentid || r.departmentId || null,
+            employeeStatus: r.employeestatus || r.employeeStatus || 'all',
+          }, { headers: corsHeaders() });
+        }
+      } catch { /* table might not exist */ }
+    }
 
     // Try leave-type-specific config first
     let configRow: any = null;
@@ -140,6 +197,106 @@ export async function GET(request: Request) {
 }
 
 /**
+ * DELETE /api/leave/workflow-config?id=<id>
+ *
+ * Deletes a workflow config by ID. (BUG_209 fix)
+ */
+export async function DELETE(request: Request) {
+  const db = await getDb(request);
+  try {
+    const token = getTokenFromHeaders(request);
+    if (!token) return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers: corsHeaders() });
+    const decoded = await verifyToken(token);
+    if (!decoded) return NextResponse.json({ error: 'Invalid token' }, { status: 401, headers: corsHeaders() });
+
+    const role = decoded.role as string;
+    if (!['super_admin', 'tenant_admin', 'admin'].includes(role)) {
+      return NextResponse.json({ error: 'Only admins can delete workflow configs' }, { status: 403, headers: corsHeaders() });
+    }
+
+    const tenantId = (decoded as any).tenantId;
+    if (!tenantId) return NextResponse.json({ error: 'No tenant context' }, { status: 400, headers: corsHeaders() });
+
+    const { searchParams } = new URL(request.url);
+    const id = searchParams.get('id');
+    if (!id) return NextResponse.json({ error: 'Config ID is required' }, { status: 400, headers: corsHeaders() });
+
+    await db.$executeRawUnsafe(
+      `DELETE FROM "LeaveWorkflowConfig" WHERE "id" = $1 AND "tenantId" = $2`,
+      id, tenantId,
+    );
+    return NextResponse.json({ success: true, message: 'Workflow config deleted' }, { headers: corsHeaders() });
+  } catch (error) {
+    console.error('[WorkflowConfig DELETE] Error:', error);
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500, headers: corsHeaders() });
+  }
+}
+
+/**
+ * PATCH /api/leave/workflow-config
+ *
+ * Toggles the isActive flag on a workflow config. (BUG_210 fix)
+ * Body: { id: string, isActive: boolean }
+ */
+export async function PATCH(request: Request) {
+  const db = await getDb(request);
+  try {
+    const token = getTokenFromHeaders(request);
+    if (!token) return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers: corsHeaders() });
+    const decoded = await verifyToken(token);
+    if (!decoded) return NextResponse.json({ error: 'Invalid token' }, { status: 401, headers: corsHeaders() });
+
+    const role = decoded.role as string;
+    if (!['super_admin', 'tenant_admin', 'admin'].includes(role)) {
+      return NextResponse.json({ error: 'Only admins can toggle workflow configs' }, { status: 403, headers: corsHeaders() });
+    }
+
+    const tenantId = (decoded as any).tenantId;
+    if (!tenantId) return NextResponse.json({ error: 'No tenant context' }, { status: 400, headers: corsHeaders() });
+
+    const body = await request.json();
+    const { id, isActive } = body;
+    if (!id) return NextResponse.json({ error: 'Config ID is required' }, { status: 400, headers: corsHeaders() });
+
+    // If activating a workflow, deactivate all others in the same scope
+    // (tenant-wide or same leave type) so only one is active at a time.
+    if (isActive) {
+      // First, find the workflow being activated to get its leaveTypeId
+      try {
+        const rows = await db.$queryRawUnsafe(
+          `SELECT "leaveTypeId" FROM "LeaveWorkflowConfig" WHERE "id" = $1 AND "tenantId" = $2 LIMIT 1`,
+          id, tenantId,
+        ) as any[];
+        if (rows?.[0]) {
+          const ltId = rows[0].leavetypeid || rows[0].leaveTypeId;
+          // Deactivate all others in the same scope
+          if (ltId) {
+            await db.$executeRawUnsafe(
+              `UPDATE "LeaveWorkflowConfig" SET "isActive" = false WHERE "tenantId" = $1 AND "leaveTypeId" = $2 AND "id" != $3`,
+              tenantId, ltId, id,
+            );
+          } else {
+            await db.$executeRawUnsafe(
+              `UPDATE "LeaveWorkflowConfig" SET "isActive" = false WHERE "tenantId" = $1 AND "leaveTypeId" IS NULL AND "id" != $2`,
+              tenantId, id,
+            );
+          }
+        }
+      } catch { /* non-fatal */ }
+    }
+
+    await db.$executeRawUnsafe(
+      `UPDATE "LeaveWorkflowConfig" SET "isActive" = $1, "updatedAt" = NOW() WHERE "id" = $2 AND "tenantId" = $3`,
+      isActive, id, tenantId,
+    );
+    return NextResponse.json({ success: true, message: `Workflow ${isActive ? 'activated' : 'deactivated'}` }, { headers: corsHeaders() });
+  } catch (error) {
+    console.error('[WorkflowConfig PATCH] Error:', error);
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500, headers: corsHeaders() });
+  }
+}
+
+/**
  * POST /api/leave/workflow-config
  *
  * Creates or updates the leave workflow config for the current tenant.
@@ -182,32 +339,8 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json();
-    const { leaveTypeId, name, description, configId: bodyConfigId } = body;
-
-    // ─── Resolve the config object ───
-    // The config might be sent as:
-    //   (a) body.config = { tiers: [...], requireAllTiers: true, ... }  (nested)
-    //   (b) body.tiers = [...] + body.requireAllTiers = true             (flat)
-    // Handle both formats so different frontend components work.
-    let config: any = body.config;
-    if (!config) {
-      // Flat format — build the config from the body's top-level fields
-      config = {
-        tiers: body.tiers,
-        requireAllTiers: body.requireAllTiers,
-        autoApproveShortLeave: body.autoApproveShortLeave,
-        shortLeaveMaxDays: body.shortLeaveMaxDays,
-        sandwichRuleEnabled: body.sandwichRuleEnabled,
-        proRataEnabled: body.proRataEnabled,
-        probationRestriction: body.probationRestriction,
-        probationMonths: body.probationMonths,
-        encashmentAllowed: body.encashmentAllowed,
-        carryForwardGlobal: body.carryForwardGlobal,
-        maxCarryForwardDays: body.maxCarryForwardDays,
-      };
-    }
-
-    // Scope fields
+    const { leaveTypeId, name, description, config, configId: bodyConfigId } = body;
+    // Scope fields (new — unification pass)
     const policyDocumentId = (body.policyDocumentId as string) || null;
     const employmentType = ['all', 'full-time', 'part-time', 'contract', 'internship'].includes(String(body.employmentType))
       ? String(body.employmentType) : 'all';
@@ -218,7 +351,7 @@ export async function POST(request: Request) {
 
     if (!config || !config.tiers || !Array.isArray(config.tiers) || config.tiers.length === 0) {
       return NextResponse.json(
-        { error: 'Config must have at least one tier. Received config: ' + JSON.stringify(config?.tiers || 'undefined').slice(0, 200) },
+        { error: 'Config must have at least one tier' },
         { status: 400, headers: corsHeaders() },
       );
     }
@@ -277,29 +410,38 @@ export async function POST(request: Request) {
     const finalLeaveTypeId = leaveTypeId || null; // null = tenant-wide
     const finalName = name || 'Default Leave Approval Workflow';
 
-    // Upsert: if a config already exists for this tenant + leaveTypeId, update it
-    // Otherwise, create a new one
+    // Upsert: if configId is provided in the body, update THAT specific config.
+    // Otherwise, if a config already exists for this tenant + leaveTypeId, update it.
+    // Otherwise, create a new one.
+    // BUG_207/208 fix: respect the selected configId instead of always
+    // finding the first active config.
     let existingId: string | null = null;
-    try {
-      let rows: any[];
-      if (finalLeaveTypeId) {
-        rows = await db.$queryRawUnsafe(
-          `SELECT id FROM "LeaveWorkflowConfig"
-           WHERE "tenantId" = $1 AND "leaveTypeId" = $2 AND "isActive" = true
-           LIMIT 1`,
-          tenantId,
-          finalLeaveTypeId,
-        ) as any[];
-      } else {
-        rows = await db.$queryRawUnsafe(
-          `SELECT id FROM "LeaveWorkflowConfig"
-           WHERE "tenantId" = $1 AND "leaveTypeId" IS NULL AND "isActive" = true
-           LIMIT 1`,
-          tenantId,
-        ) as any[];
-      }
-      if (rows?.[0]?.id) existingId = rows[0].id;
-    } catch { /* table might not exist yet */ }
+    // First priority: use the configId from the request body (the selected workflow).
+    if (bodyConfigId) {
+      existingId = bodyConfigId;
+    } else {
+      // Fall back to finding an existing config by tenant + leaveTypeId
+      try {
+        let rows: any[];
+        if (finalLeaveTypeId) {
+          rows = await db.$queryRawUnsafe(
+            `SELECT id FROM "LeaveWorkflowConfig"
+             WHERE "tenantId" = $1 AND "leaveTypeId" = $2 AND "isActive" = true
+             LIMIT 1`,
+            tenantId,
+            finalLeaveTypeId,
+          ) as any[];
+        } else {
+          rows = await db.$queryRawUnsafe(
+            `SELECT id FROM "LeaveWorkflowConfig"
+             WHERE "tenantId" = $1 AND "leaveTypeId" IS NULL AND "isActive" = true
+             LIMIT 1`,
+            tenantId,
+          ) as any[];
+        }
+        if (rows?.[0]?.id) existingId = rows[0].id;
+      } catch { /* table might not exist yet */ }
+    }
 
     if (existingId) {
       // Update existing
