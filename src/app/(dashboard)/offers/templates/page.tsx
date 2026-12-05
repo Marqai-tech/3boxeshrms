@@ -3,31 +3,30 @@
 /**
  * Offer Letters — the Offer Management × HR Letters hub (2026-12 user brief).
  *
- * Brings the HR Letters engine into Offer Management with the exact visual
- * language of the Post Jobs screen (/recruitment?tab=jobs&single=jobs →
- * JobsToPostFlow): Inter type, slate neutrals, green/emerald primary,
- * rounded-xl cards, uppercase micro-labels, Chip/Btn components.
+ * Modern 2026 redesign + 3D illustration accents (2-3 small images per tab,
+ * generated in the same green/white HR style as the user's mock panels):
+ *   /images/offers/hero-offer.png · dash-charts · dash-envelope · cand-ready
+ *   cand-people · gen-doc · gen-ctc · sent-plane · tpl-files · lh-branding
  *
- * Flow (as requested):
- *   01 Candidates — everyone "ready for offer" from the Recruitment ATS lands
- *      here; HR picks a candidate and hits "Generate Offer →".
- *   02 Generate — the offer letter form (template select, auto-filled
- *      candidate fields, optional payroll CTC annexure) → generates on the
- *      company letterhead via /api/hr-letters/letters.
- *   03 Send — the preview modal's "Send by email" opens the shared
- *      LetterSendDialog (email + Direct Offline Hire portal credentials +
- *      accept link for the candidate).
+ * Flow (unchanged):
+ *   01 Offer Dashboard — KPIs, the 3-step process guide, setup health checks.
+ *   02 Candidates Ready for Offer — HR picks a candidate → "Generate offer".
+ *   03 Generate Offer Letter — every field auto-fetches from the candidate
+ *      (department auto-fills and stays a dropdown), optional payroll CTC
+ *      annexure, prints on the company letterhead via /api/hr-letters/letters.
+ *   04 Sent Offers — view / send / delete every generated offer letter.
+ *   05 Templates & Letterhead — the one setup tab both steps rely on.
  *
- * Also hosted here (kept identical to the HR Letters module, which stays
- * untouched): the one setup tab — Offer Templates (AI-draftable) + Company
- * Letterhead (AI builder). The legacy Country Templates CRUD lives on the
- * Create Offer page (/offers/create) and is untouched.
+ * 2026-12 polish: raw {{merge_tokens}} never leak into the UI — generator
+ * inputs show friendly hints and template/AI previews render friendly merge
+ * chips instead of code-like {{candidateLocation}} tokens.
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import {
-  FiAlertCircle, FiArrowLeft, FiArrowRight, FiCheckCircle, FiClock, FiEdit2,
-  FiEye, FiFileText, FiGrid, FiImage, FiPlus, FiSend, FiTrash2, FiUsers, FiX, FiZap,
+  FiAlertCircle, FiArrowLeft, FiArrowRight, FiBriefcase, FiCheckCircle, FiClock,
+  FiDollarSign, FiEdit2, FiEye, FiFileText, FiGrid, FiImage, FiMail, FiMapPin,
+  FiPlus, FiSend, FiTrash2, FiUsers, FiX, FiZap,
 } from 'react-icons/fi';
 import { getAuthHeaders } from '@/lib/token-storage';
 import {
@@ -61,7 +60,7 @@ const TABS = [
 
 type TabKey = typeof TABS[number]['key'];
 
-// ───────────────────── reference ui pieces (JobsToPostFlow CSS) ─────────────────────
+// ───────────────────── reference ui pieces (JobsToPostFlow CSS, modernised) ─────────────────────
 
 function Chip({ tone, children }: { tone: 'indigo' | 'ok' | 'warn' | 'bad' | 'neutral'; children: React.ReactNode }) {
   const cls = {
@@ -78,10 +77,10 @@ function Btn({ tone = 'primary', sm, children, ...rest }: React.ButtonHTMLAttrib
   const base = 'inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg font-semibold transition';
   const sizes = sm ? 'px-3 py-1.5 text-xs' : 'px-4 py-2 text-xs';
   const tones = {
-    primary: 'bg-green-600 text-white shadow-sm hover:bg-green-700 disabled:opacity-50',
-    line: 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50',
-    ghost: 'border border-slate-300 bg-transparent text-slate-600 hover:bg-slate-50',
-    bright: 'bg-white text-green-800 shadow-sm hover:bg-green-50',
+    primary: 'bg-gradient-to-r from-green-600 to-emerald-500 text-white shadow-md shadow-green-500/25 hover:from-green-700 hover:to-emerald-600 disabled:opacity-50',
+    line: 'border border-slate-300 bg-white text-slate-700 hover:border-emerald-300 hover:bg-emerald-50/50 disabled:opacity-50',
+    ghost: 'border border-slate-200 bg-transparent text-slate-600 hover:bg-slate-50',
+    bright: 'bg-white text-green-800 shadow-md hover:bg-emerald-50',
   }[tone];
   return <button {...rest} className={`${base} ${sizes} ${tones} ${rest.className || ''}`}>{children}</button>;
 }
@@ -99,7 +98,7 @@ function Field({ label, children, className = '' }: { label: string; children: R
   );
 }
 
-const inputCls = 'w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs font-medium text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-green-500/15 focus:border-green-500';
+const inputCls = 'w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 transition focus:border-emerald-500 focus:outline-none focus:ring-4 focus:ring-emerald-500/10';
 
 function statusTone(status: string): 'indigo' | 'ok' | 'warn' | 'neutral' {
   if (status === 'interview_completed') return 'ok';
@@ -107,6 +106,97 @@ function statusTone(status: string): 'indigo' | 'ok' | 'warn' | 'neutral' {
   if (status === 'shortlisted') return 'warn';
   return 'neutral';
 }
+
+// ───────────────────── 3D illustration accents (2026-12 brief) ─────────────────────
+
+function Illus({ src, className = '', alt = '' }: { src: string; className?: string; alt?: string }) {
+  return (
+    <img
+      src={src}
+      alt={alt}
+      draggable={false}
+      className={`pointer-events-none select-none object-contain ${className}`}
+    />
+  );
+}
+
+const AVATAR_GRADIENTS = [
+  'from-emerald-500 to-teal-600',
+  'from-green-500 to-emerald-600',
+  'from-teal-500 to-green-600',
+  'from-lime-500 to-emerald-600',
+  'from-emerald-600 to-cyan-600',
+];
+
+function Avatar({ name, className = '' }: { name: string | null | undefined; className?: string }) {
+  const clean = String(name || '').trim();
+  const initials = clean.split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || '').join('') || '?';
+  const grad = AVATAR_GRADIENTS[clean.length % AVATAR_GRADIENTS.length];
+  return (
+    <div className={`flex flex-none items-center justify-center rounded-full bg-gradient-to-br font-bold text-white shadow-md ${grad} ${className}`}>
+      {initials}
+    </div>
+  );
+}
+
+function IconTile({ icon, tone = 'green', className = '' }: { icon: React.ReactNode; tone?: 'green' | 'emerald' | 'amber' | 'slate' | 'teal'; className?: string }) {
+  const tones = {
+    green: 'from-green-500 to-emerald-600 shadow-green-500/30',
+    emerald: 'from-emerald-500 to-teal-600 shadow-emerald-500/30',
+    amber: 'from-amber-400 to-orange-500 shadow-amber-400/30',
+    slate: 'from-slate-400 to-slate-600 shadow-slate-400/30',
+    teal: 'from-teal-400 to-cyan-600 shadow-teal-400/30',
+  }[tone];
+  return <span className={`flex flex-none items-center justify-center rounded-xl bg-gradient-to-br text-white shadow-md ${tones} ${className}`}>{icon}</span>;
+}
+
+// ───────────────────── merge-token polish (no raw {{tokens}} in the UI) ─────────────────────
+
+/** "candidateLocation" → "Candidate Location" */
+const friendlyKey = (k: string) => k.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+
+/**
+ * Plain-text preview of a template body where {{merge_tokens}} render as
+ * friendly green chips ("Candidate Location") instead of code-like
+ * {{candidateLocation}} — 2026-12 user brief: raw tokens look odd.
+ */
+function MergeChippedText({ body, max = 180, className = '' }: { body: string; max?: number; className?: string }) {
+  const plain = String(body || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  const clipped = plain.length > max ? `${plain.slice(0, max)}…` : plain;
+  const parts = clipped.split(/(\{\{\s*[a-zA-Z0-9_]+\s*\}\})/g);
+  return (
+    <p className={className}>
+      {parts.map((p, i) => {
+        const m = /^\{\{\s*([a-zA-Z0-9_]+)\s*\}\}$/.exec(p);
+        if (m) {
+          return (
+            <span key={i} className="mx-0.5 inline-flex items-center whitespace-nowrap rounded-full border border-emerald-200 bg-emerald-50 px-2 py-px text-[10px] font-bold text-emerald-700">
+              {friendlyKey(m[1])}
+            </span>
+          );
+        }
+        return <React.Fragment key={i}>{p}</React.Fragment>;
+      })}
+    </p>
+  );
+}
+
+/** Friendly input hints — the generator never shows {{candidateLocation}}-style placeholders. */
+const FIELD_HINTS: Record<string, string> = {
+  candidateName: 'e.g. Sarah Chen',
+  jobTitle: 'e.g. Software Engineer',
+  department: 'e.g. Engineering',
+  postingLocation: 'e.g. Bengaluru, Karnataka',
+  candidateLocation: 'e.g. Bengaluru, Karnataka',
+  candidateEmail: 'e.g. sarah@email.com',
+  ctc: 'e.g. ₹6,00,000 per annum',
+  probationMonths: 'e.g. 6',
+  signatoryName: 'e.g. Priya Sharma',
+  signatoryTitle: 'e.g. Head of HR',
+  companyName: 'e.g. Marq AI Tech Pvt Ltd',
+  designation: 'e.g. Senior Software Engineer',
+};
+const fieldHint = (key: string) => FIELD_HINTS[key] || `Enter ${friendlyKey(key).toLowerCase()}`;
 
 // ───────────────────────────── main page ─────────────────────────────
 
@@ -214,32 +304,45 @@ export default function OfferLettersPage() {
     setTab('generate');
   };
 
+  const sentCount = letters.filter((l) => l.status === 'sent').length;
+  const tabBadge: Partial<Record<TabKey, number>> = {
+    candidates: readyCandidates.length,
+    offers: letters.length,
+    setup: offerTemplates.length,
+  };
+
   return (
     <div className="space-y-5">
       <BackButton fallbackHref="/offers" />
 
-      {/* Hero — same gradient language as the Post Jobs screen */}
-      <div className="flex flex-nowrap items-start gap-4 rounded-xl bg-gradient-to-r from-green-700 to-green-500 p-5 text-white shadow-md shadow-green-600/20">
-        <div className="flex h-11 w-11 flex-none items-center justify-center rounded-xl bg-white/15">
-          <FiFileText className="h-6 w-6" />
-        </div>
-        <div className="min-w-0 flex-1">
-          <h1 className="text-lg font-bold tracking-tight">Offer Management — Offer Letters</h1>
-          <p className="mt-0.5 text-xs font-medium text-green-50">
-            Candidates ready for offer → generate the offer letter on the company letterhead → send it to the candidate by email.
-          </p>
-          <div className="mt-3 flex flex-wrap gap-4 text-xs">
-            <div className="rounded-lg bg-white/10 px-3 py-1.5"><b className="text-sm font-bold">{readyCandidates.length}</b><span className="ml-1.5 font-medium text-green-50">candidates ready for offer</span></div>
-            <div className="rounded-lg bg-white/10 px-3 py-1.5"><b className="text-sm font-bold">{offerTemplates.length}</b><span className="ml-1.5 font-medium text-green-50">offer templates</span></div>
-            <div className="rounded-lg bg-white/10 px-3 py-1.5"><b className="text-sm font-bold">{letters.length}</b><span className="ml-1.5 font-medium text-green-50">offer letters generated</span></div>
+      {/* Hero — modern emerald gradient + 3D illustration accent */}
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-emerald-800 via-green-700 to-teal-600 px-6 py-5 text-white shadow-lg shadow-emerald-700/25">
+        <div className="pointer-events-none absolute -right-16 -top-24 h-72 w-72 rounded-full bg-white/10 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-16 -left-10 h-44 w-44 rounded-full bg-emerald-300/20 blur-2xl" />
+        <div className="relative flex items-center gap-5">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.18em] text-emerald-50"><FiZap className="h-3 w-3" />Offer Management</span>
+              <span className="hidden rounded-full bg-emerald-400/25 px-2.5 py-1 text-[10px] font-bold text-emerald-100 sm:inline">candidate → offer letter → sent</span>
+            </div>
+            <h1 className="mt-2 text-xl font-bold tracking-tight sm:text-2xl">Offer Letters — pick, fill, send.</h1>
+            <p className="mt-1 max-w-2xl text-xs font-medium leading-relaxed text-emerald-50/90">
+              Pick a candidate who is ready → their details auto-fill (role, department, location, CTC) → the letter prints on the company letterhead → send it by email in one click.
+            </p>
+            <div className="mt-4 flex flex-wrap gap-2 text-xs">
+              <span className="inline-flex items-center gap-2 rounded-xl bg-white/10 px-3 py-1.5 backdrop-blur-sm"><FiUsers className="h-3.5 w-3.5 text-emerald-200" /><b className="text-sm font-extrabold">{readyCandidates.length}</b><span className="font-medium text-emerald-50/90">ready for offer</span></span>
+              <span className="inline-flex items-center gap-2 rounded-xl bg-white/10 px-3 py-1.5 backdrop-blur-sm"><FiFileText className="h-3.5 w-3.5 text-emerald-200" /><b className="text-sm font-extrabold">{offerTemplates.length}</b><span className="font-medium text-emerald-50/90">offer templates</span></span>
+              <span className="inline-flex items-center gap-2 rounded-xl bg-white/10 px-3 py-1.5 backdrop-blur-sm"><FiSend className="h-3.5 w-3.5 text-emerald-200" /><b className="text-sm font-extrabold">{sentCount}</b><span className="font-medium text-emerald-50/90">offers sent</span></span>
+            </div>
+            <div className="mt-4">
+              <Btn tone="bright" onClick={() => setTab('candidates')}>Start — pick a candidate<FiArrowRight className="h-3.5 w-3.5" /></Btn>
+            </div>
           </div>
-        </div>
-        <div className="hidden flex-none sm:block">
-          <Btn tone="bright" onClick={() => setTab('candidates')}><FiArrowRight className="h-3.5 w-3.5" />Start — pick a candidate</Btn>
+          <Illus src="/images/offers/hero-offer.png" alt="HR manager with offer dashboard" className="hidden h-44 w-44 flex-none drop-shadow-2xl lg:block" />
         </div>
       </div>
 
-      {/* Tab bar — identical pill pattern to the reference screen */}
+      {/* Tab bar — modern segmented pills with live count badges */}
       <div className="thb-card p-1.5">
         <div className="flex flex-wrap gap-1">
           {TABS.map((t) => (
@@ -248,20 +351,24 @@ export default function OfferLettersPage() {
               onClick={() => setTab(t.key)}
               className={`flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 ${
                 tab === t.key
-                  ? 'bg-green-600 text-white shadow-sm shadow-green-500/25'
+                  ? 'bg-gradient-to-r from-green-600 to-emerald-500 text-white shadow-md shadow-green-500/25'
                   : 'text-thb-text-secondary hover:bg-slate-100 hover:text-thb-text-primary'
               }`}
             >
               {t.icon}
               {t.label}
+              {tabBadge[t.key] !== undefined && (
+                <span className={`rounded-full px-1.5 py-px text-[10px] font-bold ${tab === t.key ? 'bg-white/25 text-white' : 'bg-slate-200 text-slate-600'}`}>{tabBadge[t.key]}</span>
+              )}
             </button>
           ))}
         </div>
       </div>
 
       {loading ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-10 text-center shadow-sm">
-          <p className="text-sm font-semibold text-slate-700">Loading offer letters…</p>
+        <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center shadow-sm">
+          <Illus src="/images/offers/gen-doc.png" className="mx-auto h-24 w-24 animate-pulse" />
+          <p className="mt-2 text-sm font-semibold text-slate-700">Loading offer letters…</p>
           <p className="mt-1 text-xs text-slate-400">Templates, letters and the company letterhead.</p>
         </div>
       ) : (
@@ -333,18 +440,21 @@ export default function OfferLettersPage() {
 
 // ───────────────────── tab 01 · offer dashboard ─────────────────────
 
-function StatCard({ label, value, hint, tone = 'slate', onClick }: { label: string; value: number | string; hint?: string; tone?: 'slate' | 'green' | 'amber' | 'emerald'; onClick?: () => void }) {
+function StatCard({ label, value, hint, tone = 'slate', icon, onClick }: { label: string; value: number | string; hint?: string; tone?: 'slate' | 'green' | 'amber' | 'emerald'; icon?: React.ReactNode; onClick?: () => void }) {
   const tones = {
-    slate: 'border-slate-200 bg-white',
-    green: 'border-green-200 bg-green-50/60',
-    amber: 'border-amber-200 bg-amber-50/60',
-    emerald: 'border-emerald-200 bg-emerald-50/60',
+    slate: { card: 'border-slate-200 bg-white hover:border-slate-300', tile: 'from-slate-400 to-slate-600 shadow-slate-400/30' },
+    green: { card: 'border-green-200 bg-gradient-to-br from-green-50/80 to-white hover:border-green-300', tile: 'from-green-500 to-emerald-600 shadow-green-500/30' },
+    amber: { card: 'border-amber-200 bg-gradient-to-br from-amber-50/80 to-white hover:border-amber-300', tile: 'from-amber-400 to-orange-500 shadow-amber-400/30' },
+    emerald: { card: 'border-emerald-200 bg-gradient-to-br from-emerald-50/80 to-white hover:border-emerald-300', tile: 'from-emerald-500 to-teal-600 shadow-emerald-500/30' },
   }[tone];
   return (
-    <button type="button" onClick={onClick} className={`${tones} rounded-xl border p-4 text-left shadow-sm transition hover:shadow-md ${onClick ? 'cursor-pointer' : 'cursor-default'}`}>
-      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{label}</p>
-      <p className="mt-1 text-2xl font-bold tracking-tight text-slate-900">{value}</p>
-      {hint && <p className="mt-0.5 text-[11px] text-slate-500">{hint}</p>}
+    <button type="button" onClick={onClick} className={`group rounded-2xl border p-4 text-left shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md ${tones.card} ${onClick ? 'cursor-pointer' : 'cursor-default'}`}>
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{label}</p>
+        {icon && <IconTile icon={icon} className={`h-8 w-8 text-sm group-hover:scale-105 ${tones.tile}`} />}
+      </div>
+      <p className="mt-1.5 text-3xl font-extrabold tracking-tight text-slate-900">{value}</p>
+      {hint && <p className="mt-0.5 text-[11px] font-medium text-slate-500">{hint}</p>}
     </button>
   );
 }
@@ -365,31 +475,35 @@ function DashboardTab({ readyCount, pipelineCount, templatesCount, letters, lett
   const pending = letters.length - sent;
   const recent = letters.slice(0, 5);
   const steps = [
-    { n: 1, title: 'Pick a candidate ready for offer', desc: `${readyCount} candidate${readyCount === 1 ? '' : 's'} at a pre-offer stage right now${pipelineCount > readyCount ? ` · ${pipelineCount - readyCount} more in the pipeline` : ''}.`, cta: 'Candidates list', action: onGoCandidates },
-    { n: 2, title: 'Generate the offer letter', desc: 'Details auto-fill from the candidate (name, role, department, CTC…), print on the company letterhead, optional payroll CTC annexure.', cta: 'Generator', action: onGoGenerate },
-    { n: 3, title: 'Send the offer to the candidate', desc: 'Preview → send by email — the mail also carries the candidate-portal login and the one-click accept link.', cta: 'Sent offers', action: onGoOffers },
+    { n: 1, img: '/images/offers/cand-ready.png', title: 'Pick a candidate ready for offer', desc: `${readyCount} candidate${readyCount === 1 ? '' : 's'} at a pre-offer stage right now${pipelineCount > readyCount ? ` · ${pipelineCount - readyCount} more in the pipeline` : ''}.`, cta: 'Candidates list', action: onGoCandidates },
+    { n: 2, img: '/images/offers/gen-doc.png', title: 'Generate the offer letter', desc: 'Details auto-fill from the candidate (name, role, department, CTC…), print on the company letterhead, optional payroll CTC annexure.', cta: 'Generator', action: onGoGenerate },
+    { n: 3, img: '/images/offers/sent-plane.png', title: 'Send the offer to the candidate', desc: 'Preview → send by email — the mail also carries the candidate-portal login and the one-click accept link.', cta: 'Sent offers', action: onGoOffers },
   ];
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Ready for offer" value={readyCount} hint={pipelineCount > readyCount ? `${pipelineCount} total in pipeline` : 'from Recruitment'} tone="green" onClick={onGoCandidates} />
-        <StatCard label="Offer letters generated" value={letters.length} hint={`${pending} awaiting send`} onClick={onGoOffers} />
-        <StatCard label="Offers sent" value={sent} hint="emailed to candidates" tone="emerald" onClick={onGoOffers} />
-        <StatCard label="Offer templates" value={templatesCount} hint={templatesCount ? 'ready to use' : 'create the first one'} tone={templatesCount ? 'slate' : 'amber'} onClick={() => onGoSetup('templates')} />
+        <StatCard label="Ready for offer" value={readyCount} hint={pipelineCount > readyCount ? `${pipelineCount} total in pipeline` : 'from Recruitment'} tone="green" icon={<FiUsers className="h-4 w-4" />} onClick={onGoCandidates} />
+        <StatCard label="Offer letters generated" value={letters.length} hint={`${pending} awaiting send`} icon={<FiFileText className="h-4 w-4" />} onClick={onGoOffers} />
+        <StatCard label="Offers sent" value={sent} hint="emailed to candidates" tone="emerald" icon={<FiSend className="h-4 w-4" />} onClick={onGoOffers} />
+        <StatCard label="Offer templates" value={templatesCount} hint={templatesCount ? 'ready to use' : 'create the first one'} tone={templatesCount ? 'slate' : 'amber'} icon={<FiEdit2 className="h-4 w-4" />} onClick={() => onGoSetup('templates')} />
       </div>
 
-      {/* Process — exactly the 3 steps HR follows */}
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <h2 className="text-sm font-bold text-slate-900">The offer process <span className="font-semibold text-slate-400">· three steps, in order</span></h2>
+      {/* Process — exactly the 3 steps HR follows, each with a 3D accent */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-sm font-bold text-slate-900">The offer process <span className="font-semibold text-slate-400">· three steps, in order</span></h2>
+          <Illus src="/images/offers/dash-charts.png" alt="pipeline charts" className="hidden h-16 w-16 flex-none md:block" />
+        </div>
         <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
           {steps.map((s) => (
-            <div key={s.n} className="relative rounded-xl border border-slate-100 bg-slate-50/60 p-3">
-              <div className="flex items-center gap-2">
-                <span className="flex h-6 w-6 flex-none items-center justify-center rounded-full bg-green-600 text-xs font-bold text-white">{s.n}</span>
+            <div key={s.n} className="group relative overflow-hidden rounded-2xl border border-slate-100 bg-gradient-to-br from-slate-50/80 to-white p-3.5 transition-all duration-200 hover:border-emerald-200 hover:shadow-md">
+              <Illus src={s.img} alt="" className="absolute -right-2 -top-2 h-20 w-20 opacity-90 transition-transform duration-200 group-hover:scale-105" />
+              <div className="flex items-center gap-2 pr-16">
+                <span className="flex h-6 w-6 flex-none items-center justify-center rounded-full bg-gradient-to-br from-green-600 to-emerald-500 text-xs font-bold text-white shadow-md shadow-green-500/25">{s.n}</span>
                 <b className="text-xs font-bold text-slate-900">{s.title}</b>
               </div>
-              <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500">{s.desc}</p>
-              <button onClick={s.action} className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-green-700 hover:text-green-800">{s.cta}<FiArrowRight className="h-3 w-3" /></button>
+              <p className="mt-1.5 pr-14 text-[11px] leading-relaxed text-slate-500">{s.desc}</p>
+              <button onClick={s.action} className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-green-700 transition hover:gap-1.5 hover:text-green-800">{s.cta}<FiArrowRight className="h-3 w-3" /></button>
             </div>
           ))}
         </div>
@@ -397,22 +511,22 @@ function DashboardTab({ readyCount, pipelineCount, templatesCount, letters, lett
 
       {/* Setup health — template + letterhead the process depends on */}
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        <div className={`flex items-center justify-between rounded-xl border p-4 shadow-sm ${templatesCount ? 'border-emerald-200 bg-emerald-50/50' : 'border-amber-200 bg-amber-50/50'}`}>
-          <div className="flex min-w-0 items-center gap-2.5">
-            {templatesCount ? <FiCheckCircle className="h-5 w-5 flex-none text-emerald-600" /> : <FiAlertCircle className="h-5 w-5 flex-none text-amber-600" />}
+        <div className={`flex items-center justify-between rounded-2xl border p-4 shadow-sm transition hover:shadow-md ${templatesCount ? 'border-emerald-200 bg-gradient-to-br from-emerald-50/70 to-white' : 'border-amber-200 bg-gradient-to-br from-amber-50/70 to-white'}`}>
+          <div className="flex min-w-0 items-center gap-3">
+            <IconTile tone={templatesCount ? 'emerald' : 'amber'} icon={templatesCount ? <FiCheckCircle className="h-4 w-4" /> : <FiAlertCircle className="h-4 w-4" />} className="h-10 w-10" />
             <div className="min-w-0">
               <b className="block text-xs font-bold text-slate-900">Offer template</b>
-              <span className="block text-[11px] text-slate-500">{templatesCount ? `${templatesCount} template${templatesCount === 1 ? '' : 's'} available — the generator picks them up` : 'No offer template yet — the built-in standard offer is used until you create one'}</span>
+              <span className="block text-[11px] leading-snug text-slate-500">{templatesCount ? `${templatesCount} template${templatesCount === 1 ? '' : 's'} available — the generator picks them up` : 'No offer template yet — the built-in standard offer is used until you create one'}</span>
             </div>
           </div>
           <Btn tone="line" sm onClick={() => onGoSetup('templates')}><FiEdit2 className="h-3.5 w-3.5" />{templatesCount ? 'Manage' : 'Create'}</Btn>
         </div>
-        <div className={`flex items-center justify-between rounded-xl border p-4 shadow-sm ${letterhead ? 'border-emerald-200 bg-emerald-50/50' : 'border-amber-200 bg-amber-50/50'}`}>
-          <div className="flex min-w-0 items-center gap-2.5">
-            {letterhead ? <FiCheckCircle className="h-5 w-5 flex-none text-emerald-600" /> : <FiAlertCircle className="h-5 w-5 flex-none text-amber-600" />}
+        <div className={`flex items-center justify-between rounded-2xl border p-4 shadow-sm transition hover:shadow-md ${letterhead ? 'border-emerald-200 bg-gradient-to-br from-emerald-50/70 to-white' : 'border-amber-200 bg-gradient-to-br from-amber-50/70 to-white'}`}>
+          <div className="flex min-w-0 items-center gap-3">
+            <IconTile tone={letterhead ? 'emerald' : 'amber'} icon={letterhead ? <FiCheckCircle className="h-4 w-4" /> : <FiAlertCircle className="h-4 w-4" />} className="h-10 w-10" />
             <div className="min-w-0">
               <b className="block text-xs font-bold text-slate-900">Company letterhead</b>
-              <span className="block truncate text-[11px] text-slate-500">{letterhead ? `Configured for ${letterhead.companyName || 'your company'} — every letter prints on it` : 'Not configured yet — letters still generate, but without the letterhead'}</span>
+              <span className="block truncate text-[11px] leading-snug text-slate-500">{letterhead ? `Configured for ${letterhead.companyName || 'your company'} — every letter prints on it` : 'Not configured yet — letters still generate, but without the letterhead'}</span>
             </div>
           </div>
           <Btn tone="line" sm onClick={() => onGoSetup('letterhead')}><FiImage className="h-3.5 w-3.5" />{letterhead ? 'Edit' : 'Set up'}</Btn>
@@ -420,18 +534,22 @@ function DashboardTab({ readyCount, pipelineCount, templatesCount, letters, lett
       </div>
 
       {/* Recent offers */}
-      <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+      <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
         <div className="flex items-center justify-between">
-          <h3 className="text-xs font-bold text-slate-900">Recent offer letters</h3>
+          <h3 className="flex items-center gap-2 text-xs font-bold text-slate-900"><IconTile tone="teal" icon={<FiClock className="h-3.5 w-3.5" />} className="h-6 w-6 text-[10px]" />Recent offer letters</h3>
           {letters.length > 0 && <button onClick={onGoOffers} className="text-[11px] font-bold text-green-700 hover:text-green-800">View all ({letters.length})</button>}
         </div>
         {recent.length === 0 ? (
-          <p className="py-6 text-center text-xs text-slate-400">Nothing generated yet — start with step 1 above and the candidate&apos;s offer letter lands here.</p>
+          <div className="py-4 text-center">
+            <Illus src="/images/offers/dash-envelope.png" alt="no offers yet" className="mx-auto h-20 w-20 opacity-80" />
+            <p className="mt-1 text-xs text-slate-400">Nothing generated yet — start with step 1 above and the candidate&apos;s offer letter lands here.</p>
+          </div>
         ) : (
           <ul className="divide-y divide-slate-100">
             {recent.map((l) => (
-              <li key={l.id} className="flex items-center justify-between gap-3 py-2.5">
-                <div className="min-w-0">
+              <li key={l.id} className="flex items-center gap-3 py-2.5">
+                <Avatar name={l.recipientName} className="h-8 w-8 text-[11px]" />
+                <div className="min-w-0 flex-1">
                   <b className="block truncate text-xs font-semibold text-slate-900">{l.title}</b>
                   <span className="text-[11px] text-slate-400">{l.recipientName || '—'}{l.recipientEmail ? ` · ${l.recipientEmail}` : ''} · {new Date(l.createdAt).toLocaleDateString()}</span>
                 </div>
@@ -465,31 +583,31 @@ function CandidatesTab({ candidates, letterBySource, onContinue, onViewLetter }:
     const existing = letterBySource.get(c.applicationId);
     const isReady = READY_FOR_OFFER.includes(c.status);
     return (
-      <article key={c.applicationId} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="flex items-start justify-between gap-4">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 text-sm font-bold tracking-tight text-slate-900">
+      <article key={c.applicationId} className="group rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition-all duration-200 hover:border-emerald-200 hover:shadow-md">
+        <div className="flex items-start gap-3">
+          <Avatar name={c.candidateName} className="h-11 w-11 text-sm" />
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2 text-sm font-bold tracking-tight text-slate-900">
               {c.candidateName}
               <Chip tone={statusTone(c.status)}>{c.status.replace(/_/g, ' ')}</Chip>
               {existing && <Chip tone="ok">offer letter {existing.status === 'sent' ? 'sent' : 'ready'}</Chip>}
             </div>
-            <div className="mt-1 text-xs text-slate-500">
-              {c.jobTitle || 'Role TBD'}<span className="mx-1.5 inline-block h-0.5 w-0.5 rounded-full bg-slate-300 align-middle" />
-              {c.department || '—'}<span className="mx-1.5 inline-block h-0.5 w-0.5 rounded-full bg-slate-300 align-middle" />
-              {c.location || 'Location on file'}<span className="mx-1.5 inline-block h-0.5 w-0.5 rounded-full bg-slate-300 align-middle" />
-              {c.candidateEmail || 'no email on file'}
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+              <span className="inline-flex items-center gap-1"><FiBriefcase className="h-3 w-3 text-slate-400" />{c.jobTitle || 'Role TBD'}</span>
+              <span className="inline-flex items-center gap-1"><FiMapPin className="h-3 w-3 text-slate-400" />{c.location || 'Location on file'}</span>
+              <span className="inline-flex items-center gap-1"><FiMail className="h-3 w-3 text-slate-400" />{c.candidateEmail || 'no email on file'}</span>
             </div>
           </div>
           <Chip tone={c.expectedSalary ? 'indigo' : 'neutral'}>{c.expectedSalary ? `Expected ₹${c.expectedSalary}` : 'CTC on file'}</Chip>
         </div>
-        <div className="my-3 flex flex-wrap gap-y-2 border-y border-slate-100 py-2.5">
+        <div className="my-3 grid grid-cols-2 gap-x-3 gap-y-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2.5 sm:grid-cols-4">
           {([
             ['Applied role', c.jobTitle || '—'],
             ['Department', c.department || '—'],
             ['Candidate email', c.candidateEmail || '—'],
             ['Job posted CTC', c.jobSalary ? `₹${c.jobSalary}` : 'On file'],
           ] as const).map(([label, value]) => (
-            <div key={label} className="min-w-0 flex-1 px-1">
+            <div key={label} className="min-w-0">
               <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">{label}</span>
               <b className="mt-0.5 block truncate text-xs font-semibold text-slate-800" title={value}>{value}</b>
             </div>
@@ -513,19 +631,26 @@ function CandidatesTab({ candidates, letterBySource, onContinue, onViewLetter }:
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <h2 className="text-sm font-bold text-slate-900">Candidates ready for offer <span className="font-semibold text-slate-400">· {ready.length} ready · {candidates.length} total applications</span></h2>
-        <div className="flex items-center gap-1.5">
-          {([['all', 'Everyone'], ['ready', 'Ready for offer'], ['pipeline', 'Rest of pipeline']] as const).map(([k, label]) => (
-            <button key={k} onClick={() => setFilter(k)} className={`rounded-full px-3 py-1 text-xs font-semibold transition ${filter === k ? 'border border-slate-200 bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}>{label}</button>
-          ))}
+      {/* Banner header with 3D accent + filters */}
+      <div className="relative overflow-hidden rounded-2xl border border-emerald-100 bg-gradient-to-r from-emerald-50/80 via-white to-teal-50/80 px-5 py-4 shadow-sm">
+        <div className="pointer-events-none absolute -right-8 -top-8 h-28 w-28 rounded-full bg-emerald-200/30 blur-2xl" />
+        <div className="relative flex items-center gap-4">
+          <div className="min-w-0 flex-1">
+            <h2 className="text-sm font-bold text-slate-900">Candidates ready for offer</h2>
+            <p className="mt-0.5 text-xs text-slate-500"><b className="text-emerald-700">{ready.length} ready</b> now · {candidates.length} total applications — select a candidate and the generator opens with every detail filled in.</p>
+            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+              {([['all', 'Everyone'], ['ready', 'Ready for offer'], ['pipeline', 'Rest of pipeline']] as const).map(([k, label]) => (
+                <button key={k} onClick={() => setFilter(k)} className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition-all duration-200 ${filter === k ? 'bg-gradient-to-r from-green-600 to-emerald-500 text-white shadow-md shadow-green-500/25' : 'border border-slate-200 bg-white text-slate-600 hover:border-emerald-300 hover:text-emerald-700'}`}>{label}</button>
+              ))}
+            </div>
+          </div>
+          <Illus src="/images/offers/cand-people.png" alt="candidates" className="hidden h-24 w-24 flex-none sm:block" />
         </div>
       </div>
-      <p className="text-xs text-slate-400">Candidates at a pre-offer stage in Recruitment land here automatically. Select a candidate and continue — the offer letter generator opens with all their details filled in.</p>
 
       {candidates.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-10 text-center shadow-sm">
-          <FiUsers className="mx-auto h-6 w-6 text-slate-300" />
+        <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-10 text-center shadow-sm">
+          <Illus src="/images/offers/cand-ready.png" alt="no candidates yet" className="mx-auto h-24 w-24 opacity-80" />
           <p className="mt-2 text-sm font-semibold text-slate-700">No applications from Recruitment yet</p>
           <p className="mt-1 text-xs text-slate-400">Once candidates apply to your job postings they appear here. You can still issue an offer manually from the Generate Offer Letter tab.</p>
         </div>
@@ -534,8 +659,9 @@ function CandidatesTab({ candidates, letterBySource, onContinue, onViewLetter }:
           {showReady && (
             <>
               {ready.length === 0 && filter === 'ready' ? (
-                <div className="rounded-xl border border-dashed border-slate-200 bg-white p-8 text-center shadow-sm">
-                  <p className="text-sm font-semibold text-slate-700">No candidates at a ready-for-offer stage</p>
+                <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-8 text-center shadow-sm">
+                  <Illus src="/images/offers/cand-ready.png" alt="none ready" className="mx-auto h-20 w-20 opacity-80" />
+                  <p className="mt-2 text-sm font-semibold text-slate-700">No candidates at a ready-for-offer stage</p>
                   <p className="mt-1 text-xs text-slate-400">Move candidates to Shortlisted / Interview in Recruitment, or open the &quot;Rest of pipeline&quot; filter to issue an offer anyway.</p>
                 </div>
               ) : ready.map(card)}
@@ -716,19 +842,29 @@ function GenerateTab({ candidates, departments, prefillAppId, templates, company
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <h2 className="text-sm font-bold text-slate-900">Generate offer letter <span className="font-semibold text-slate-400">· printed on the company letterhead</span></h2>
-        <Btn tone="line" sm onClick={onBack}><FiArrowLeft className="h-3.5 w-3.5" />Back to candidates</Btn>
+      {/* Header banner with 3D accent */}
+      <div className="relative overflow-hidden rounded-2xl border border-emerald-100 bg-gradient-to-r from-emerald-50/80 via-white to-teal-50/80 px-5 py-4 shadow-sm">
+        <div className="pointer-events-none absolute -right-6 -top-10 h-32 w-32 rounded-full bg-teal-200/30 blur-2xl" />
+        <div className="relative flex items-center gap-4">
+          <div className="min-w-0 flex-1">
+            <h2 className="text-sm font-bold text-slate-900">Generate offer letter <span className="font-semibold text-slate-400">· printed on the company letterhead</span></h2>
+            <p className="mt-0.5 text-xs text-slate-500">Every field auto-fetches from the selected candidate — role, department (dropdown, pre-selected), location, CTC and dates. Override anything before generating.</p>
+          </div>
+          <Illus src="/images/offers/gen-doc.png" alt="offer document" className="hidden h-24 w-24 flex-none sm:block" />
+        </div>
+        <div className="relative mt-3">
+          <Btn tone="line" sm onClick={onBack}><FiArrowLeft className="h-3.5 w-3.5" />Back to candidates</Btn>
+        </div>
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         {/* Source selector */}
-        <div className="rounded-xl bg-slate-50 border border-slate-100 p-3 space-y-2">
-          <p className="text-xs font-semibold text-slate-600">Generate for — pick a candidate from the ATS or enter the details manually:</p>
+        <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-3 space-y-2">
+          <p className="flex items-center gap-1.5 text-xs font-semibold text-slate-600"><FiUsers className="h-3.5 w-3.5 text-emerald-600" />Generate for — pick a candidate from the ATS or enter the details manually:</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {([['candidate', 'Candidate (Recruitment ATS)', 'auto-fills role, department, location & CTC'], ['manual', 'Manual entry', 'type the details yourself']] as const).map(([key, label, sub]) => (
               <button key={key} onClick={() => switchSource(key)}
-                className={`text-left px-3 py-2 rounded-xl border text-xs font-semibold transition ${genSource === key ? 'border-green-600 bg-green-50 text-green-800 shadow-sm' : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-50'}`}>
+                className={`text-left px-3 py-2 rounded-xl border text-xs font-semibold transition-all duration-200 ${genSource === key ? 'border-emerald-500 bg-gradient-to-br from-emerald-50 to-white text-emerald-800 shadow-md shadow-emerald-500/10' : 'border-slate-200 bg-white text-slate-500 hover:border-emerald-300 hover:bg-emerald-50/40'}`}>
                 <div>{label}</div>
                 <div className="text-[10px] font-normal opacity-80 mt-0.5">{sub}</div>
               </button>
@@ -760,17 +896,17 @@ function GenerateTab({ candidates, departments, prefillAppId, templates, company
             <p className="mt-1 text-[10px] text-slate-400">{templates.length === 0 ? 'No offer templates yet — the built-in standard offer is used. Use the + button to create one.' : 'Pick one of the company offer templates.'}</p>
           </Field>
           <Field label="Recipient name (auto-filled from the candidate)">
-            <input value={genRecipient} onChange={(e) => setGenRecipient(e.target.value)} placeholder="Full name" className={inputCls} />
+            <input value={genRecipient} onChange={(e) => setGenRecipient(e.target.value)} placeholder={FIELD_HINTS.candidateName} className={inputCls} />
           </Field>
           <Field label="Email ID (auto-filled — used by Send)">
-            <input type="email" value={genEmail} onChange={(e) => setGenEmail(e.target.value)} placeholder="candidate@email.com" className={inputCls} />
+            <input type="email" value={genEmail} onChange={(e) => setGenEmail(e.target.value)} placeholder={FIELD_HINTS.candidateEmail} className={inputCls} />
           </Field>
         </div>
 
         {/* Offer fields — everything auto-fills from the selected candidate */}
         {meta && meta.fields.length > 0 && (
           <div className="mt-4">
-            <p className="mb-1.5 text-xs font-semibold text-slate-500">Offer fields <span className="font-normal text-slate-400">— all auto-filled from the candidate, edit anything before generating</span></p>
+            <p className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-500"><FiFileText className="h-3.5 w-3.5 text-emerald-600" />Offer fields <span className="font-normal text-slate-400">— all auto-filled from the candidate, edit anything before generating</span></p>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {meta.fields.map((f) => (
                 <Field key={f.key} label={f.label}>
@@ -782,7 +918,7 @@ function GenerateTab({ candidates, departments, prefillAppId, templates, company
                   ) : /^(offerDate|joiningDate|validUntil)$/.test(f.key) ? (
                     <input type="date" value={genValues[f.key] || ''} onChange={(e) => setGenValues((v) => ({ ...v, [f.key]: e.target.value }))} className={inputCls} />
                   ) : (
-                    <input value={genValues[f.key] || ''} onChange={(e) => setGenValues((v) => ({ ...v, [f.key]: e.target.value }))} placeholder={'{{' + f.key + '}}'} className={inputCls} />
+                    <input value={genValues[f.key] || ''} onChange={(e) => setGenValues((v) => ({ ...v, [f.key]: e.target.value }))} placeholder={fieldHint(f.key)} className={inputCls} />
                   )}
                 </Field>
               ))}
@@ -790,14 +926,15 @@ function GenerateTab({ candidates, departments, prefillAppId, templates, company
           </div>
         )}
 
-        {/* CTC annexure — payroll calculator */}
-        <div className="mt-4 rounded-xl border border-green-200 bg-green-50/60 p-3 space-y-2">
-          <div className="flex items-center justify-between">
-            <label className="flex items-center gap-2 text-xs font-semibold text-green-800">
-              <input type="checkbox" checked={useCtc} onChange={(e) => setUseCtc(e.target.checked)} className="accent-green-600" />
+        {/* CTC annexure — payroll calculator, with 3D accent */}
+        <div className="relative mt-4 overflow-hidden rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50/80 to-white p-3 shadow-sm space-y-2">
+          <Illus src="/images/offers/gen-ctc.png" alt="CTC calculator" className="pointer-events-none absolute -right-2 -top-4 hidden h-24 w-24 opacity-90 md:block" />
+          <div className="flex items-center justify-between pr-24">
+            <label className="flex items-center gap-2 text-xs font-semibold text-emerald-900">
+              <input type="checkbox" checked={useCtc} onChange={(e) => setUseCtc(e.target.checked)} className="accent-emerald-600" />
               Attach CTC structure — computed by the payroll CTC calculator and printed as &quot;Annexure — Compensation Structure&quot; inside the offer letter
             </label>
-            {calcBusy && <span className="text-[11px] text-green-500">calculating…</span>}
+            {calcBusy && <span className="text-[11px] font-semibold text-emerald-500">calculating…</span>}
           </div>
           {useCtc && (
             <>
@@ -815,24 +952,24 @@ function GenerateTab({ candidates, departments, prefillAppId, templates, company
               </div>
               {ctcCountry === 'IND' && (
                 <div className="flex flex-wrap gap-4 text-xs text-slate-600">
-                  <label className="flex items-center gap-1.5"><input type="checkbox" checked={ctcPf} onChange={(e) => setCtcPf(e.target.checked)} className="accent-green-600" />Include PF</label>
-                  <label className="flex items-center gap-1.5"><input type="checkbox" checked={ctcEsi} onChange={(e) => setCtcEsi(e.target.checked)} className="accent-green-600" />Include ESI</label>
+                  <label className="flex items-center gap-1.5"><input type="checkbox" checked={ctcPf} onChange={(e) => setCtcPf(e.target.checked)} className="accent-emerald-600" />Include PF</label>
+                  <label className="flex items-center gap-1.5"><input type="checkbox" checked={ctcEsi} onChange={(e) => setCtcEsi(e.target.checked)} className="accent-emerald-600" />Include ESI</label>
                 </div>
               )}
               {ctcPreview && (
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
-                  <div className="rounded-lg bg-white border border-green-100 px-3 py-2"><div className="text-slate-400">Annual CTC</div><div className="font-bold text-green-800">₹{formatIndianNumber(Number(ctcPreview.ctcAnnual || 0))}</div></div>
-                  <div className="rounded-lg bg-white border border-green-100 px-3 py-2"><div className="text-slate-400">Gross salary / yr</div><div className="font-bold text-green-800">₹{formatIndianNumber(Number(ctcPreview.grossSalary?.annual || 0))}</div></div>
-                  <div className="rounded-lg bg-white border border-green-100 px-3 py-2"><div className="text-slate-400">Employer contrib. / yr</div><div className="font-bold text-green-800">₹{formatIndianNumber(sumCtcBucket(ctcPreview.employerContributions))}</div></div>
-                  <div className="rounded-lg bg-white border border-green-100 px-3 py-2"><div className="text-slate-400">Net take-home / yr</div><div className="font-bold text-green-800">₹{formatIndianNumber(Number(ctcPreview.netTakeHome?.annual || 0))}</div></div>
+                  <div className="rounded-xl border border-emerald-100 bg-white px-3 py-2 shadow-sm"><div className="flex items-center gap-1 text-slate-400"><FiDollarSign className="h-3 w-3" />Annual CTC</div><div className="font-bold text-emerald-800">₹{formatIndianNumber(Number(ctcPreview.ctcAnnual || 0))}</div></div>
+                  <div className="rounded-xl border border-emerald-100 bg-white px-3 py-2 shadow-sm"><div className="text-slate-400">Gross salary / yr</div><div className="font-bold text-emerald-800">₹{formatIndianNumber(Number(ctcPreview.grossSalary?.annual || 0))}</div></div>
+                  <div className="rounded-xl border border-emerald-100 bg-white px-3 py-2 shadow-sm"><div className="text-slate-400">Employer contrib. / yr</div><div className="font-bold text-emerald-800">₹{formatIndianNumber(sumCtcBucket(ctcPreview.employerContributions))}</div></div>
+                  <div className="rounded-xl border border-emerald-100 bg-white px-3 py-2 shadow-sm"><div className="text-slate-400">Net take-home / yr</div><div className="font-bold text-emerald-800">₹{formatIndianNumber(Number(ctcPreview.netTakeHome?.annual || 0))}</div></div>
                 </div>
               )}
-              <p className="text-[10px] text-green-700/70">The Annual CTC merge field fills in automatically — you can still override it in the fields above.</p>
+              <p className="text-[10px] font-medium text-emerald-700/70">The Annual CTC merge field fills in automatically — you can still override it in the fields above.</p>
             </>
           )}
         </div>
 
-        <div className="mt-4 flex items-center justify-between">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <p className="text-[11px] text-slate-400">The generated letter opens for review — send it to the candidate by email from the preview (offer emails also carry the candidate portal login &amp; accept link).</p>
           <Btn onClick={generate} disabled={busy || !genRecipient.trim()} title={!genRecipient.trim() ? 'Pick a candidate or type the recipient name first' : 'Generate the offer letter'}>{busy ? 'Generating…' : 'Generate offer letter'}<FiFileText className="h-3.5 w-3.5" /></Btn>
         </div>
@@ -862,7 +999,7 @@ function SetupTab({ sub, setSub, children }: {
               onClick={() => setSub(it.key)}
               title={it.hint}
               className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-all duration-200 ${
-                sub === it.key ? 'bg-green-600 text-white shadow-sm shadow-green-500/25' : 'text-thb-text-secondary hover:bg-slate-100 hover:text-thb-text-primary'
+                sub === it.key ? 'bg-gradient-to-r from-green-600 to-emerald-500 text-white shadow-md shadow-green-500/25' : 'text-thb-text-secondary hover:bg-slate-100 hover:text-thb-text-primary'
               }`}
             >
               {it.icon}{it.label}
@@ -888,23 +1025,35 @@ function OfferTemplatesTab({ templates, allTemplates, reload, companyQuery }: {
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <h2 className="text-sm font-bold text-slate-900">Offer templates <span className="font-semibold text-slate-400">· {templates.length} offer · {allTemplates} total in HR Letters</span></h2>
-        <Btn onClick={() => setCreating(true)}><FiPlus className="h-3.5 w-3.5" />New offer template</Btn>
+      {/* Banner header with 3D accent */}
+      <div className="relative overflow-hidden rounded-2xl border border-emerald-100 bg-gradient-to-r from-emerald-50/80 via-white to-teal-50/80 px-5 py-4 shadow-sm">
+        <div className="pointer-events-none absolute -right-8 -bottom-10 h-32 w-32 rounded-full bg-emerald-200/30 blur-2xl" />
+        <div className="relative flex items-center gap-4">
+          <div className="min-w-0 flex-1">
+            <h2 className="text-sm font-bold text-slate-900">Offer templates <span className="font-semibold text-slate-400">· {templates.length} offer · {allTemplates} total in HR Letters</span></h2>
+            <p className="mt-0.5 text-xs text-slate-500">Templates live in the HR Letters engine — the Generate Offer tab picks them up automatically. AI can draft one for you; every letter prints on the company letterhead.</p>
+            <div className="mt-2.5"><Btn onClick={() => setCreating(true)}><FiPlus className="h-3.5 w-3.5" />New offer template</Btn></div>
+          </div>
+          <Illus src="/images/offers/tpl-files.png" alt="template stack" className="hidden h-24 w-24 flex-none sm:block" />
+        </div>
       </div>
-      <p className="text-xs text-slate-400">Templates live in the HR Letters engine — the Generate Offer tab picks them up automatically. AI can draft one for you; every letter prints on the company letterhead (Letterhead tab).</p>
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
         {templates.map((t) => (
-          <div key={t.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm flex flex-col gap-2">
+          <div key={t.id} className="group flex flex-col gap-2 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-200 hover:shadow-md">
             <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <h3 className="text-sm font-bold tracking-tight text-slate-900 truncate">{t.name}</h3>
-                <span className="text-[11px] text-slate-400">{t.subject || 'no subject line'}</span>
+              <div className="flex min-w-0 items-start gap-2.5">
+                <IconTile tone="green" icon={<FiFileText className="h-4 w-4" />} className="h-9 w-9" />
+                <div className="min-w-0">
+                  <h3 className="truncate text-sm font-bold tracking-tight text-slate-900">{t.name}</h3>
+                  <span className="block truncate text-[11px] text-slate-400">{t.subject ? <MergeChippedText body={t.subject} max={60} className="text-[11px] text-slate-400" /> : 'no subject line'}</span>
+                </div>
               </div>
               {t.aiGenerated && <Chip tone="indigo">AI</Chip>}
             </div>
-            <p className="text-xs text-slate-500 line-clamp-3" style={{ display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }} dangerouslySetInnerHTML={{ __html: (t.body || '').slice(0, 220) }} />
+            <div className="min-h-[42px] rounded-xl border border-slate-100 bg-slate-50/70 px-2.5 py-2">
+              <MergeChippedText body={t.body} max={170} className="text-xs leading-relaxed text-slate-500" />
+            </div>
             <p className="text-[11px] text-slate-400">{extractMergeFields(t.body).length} merge fields · letterhead {t.useLetterhead ? 'on' : 'off'} · {t.status}</p>
             <div className="mt-auto flex gap-2 pt-1">
               <Btn tone="line" sm onClick={() => setEditing(t)}><FiEdit2 className="h-3.5 w-3.5" />Edit</Btn>
@@ -917,8 +1066,8 @@ function OfferTemplatesTab({ templates, allTemplates, reload, companyQuery }: {
           </div>
         ))}
         {templates.length === 0 && (
-          <div className="col-span-full rounded-xl border border-dashed border-slate-200 bg-white p-10 text-center shadow-sm">
-            <FiFileText className="mx-auto h-6 w-6 text-slate-300" />
+          <div className="col-span-full rounded-2xl border border-dashed border-slate-200 bg-white p-10 text-center shadow-sm">
+            <Illus src="/images/offers/tpl-files.png" alt="no templates yet" className="mx-auto h-24 w-24 opacity-80" />
             <p className="mt-2 text-sm font-semibold text-slate-700">No offer templates yet</p>
             <p className="mt-1 text-xs text-slate-400">Create one manually or let AI draft it — the built-in standard offer is used until then.</p>
           </div>
@@ -995,42 +1144,42 @@ function OfferTemplateEditor({ template, onClose, onSaved, companyQuery }: {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="absolute inset-0 bg-black/40" />
-      <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between px-5 py-3 border-b border-slate-200">
-          <h3 className="text-sm font-bold text-slate-900">{template ? 'Edit offer template' : 'New offer template'}</h3>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-slate-100"><FiX className="w-4 h-4 text-slate-500" /></button>
+      <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" />
+      <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between bg-gradient-to-r from-emerald-700 via-green-600 to-teal-600 px-5 py-3 text-white">
+          <h3 className="flex items-center gap-2 text-sm font-bold">{template ? <><FiEdit2 className="h-4 w-4" />Edit offer template</> : <><FiPlus className="h-4 w-4" />New offer template</>}</h3>
+          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-white/15"><FiX className="w-4 h-4" /></button>
         </div>
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Field label="Template name">
               <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Graduate Engineer Offer 2026" className={inputCls} />
             </Field>
-            <Field label="Subject line">
+            <Field label="Subject line (supports merge fields)">
               <input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Offer of Employment — {{candidateName}}" className={inputCls} />
             </Field>
           </div>
-          <div className="rounded-xl border border-green-200 bg-green-50/60 p-3 space-y-2">
-            <div className="flex items-center gap-2 text-xs font-semibold text-green-800"><FiZap className="w-4 h-4" /> AI draft — offer letter</div>
-            <input value={aiPrompt} onChange={(e) => setAiPrompt(e.target.value)} placeholder="Optional instructions, e.g. mention 6-month performance bonus and Bengaluru location" className="w-full rounded-lg border border-green-200 px-2.5 py-2 text-xs bg-white" />
+          <div className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50/80 to-white p-3 space-y-2">
+            <div className="flex items-center gap-2 text-xs font-bold text-emerald-900"><IconTile tone="emerald" icon={<FiZap className="h-3.5 w-3.5" />} className="h-7 w-7" />AI draft — offer letter</div>
+            <input value={aiPrompt} onChange={(e) => setAiPrompt(e.target.value)} placeholder="Optional instructions, e.g. mention 6-month performance bonus and Bengaluru location" className={inputCls} />
             <div className="flex flex-wrap gap-2">
-              <Btn tone="primary" sm onClick={() => runAi(false)} disabled={aiBusy}>{aiBusy ? 'Drafting…' : template ? 'Regenerate with AI' : 'Draft with AI'}</Btn>
+              <Btn sm onClick={() => runAi(false)} disabled={aiBusy}>{aiBusy ? 'Drafting…' : template ? 'Regenerate with AI' : 'Draft with AI'}</Btn>
               <Btn tone="line" sm onClick={() => { if (!name) setName('Offer Letter (AI)'); runAi(true); }} disabled={aiBusy}>Draft &amp; save as new</Btn>
             </div>
           </div>
           <Field label="Body (HTML — use {{placeholder}} merge fields)">
-            <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={12} className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs font-mono text-slate-700 focus:outline-none focus:ring-2 focus:ring-green-500/15 focus:border-green-500" />
+            <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={12} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono text-slate-700 focus:border-emerald-500 focus:outline-none focus:ring-4 focus:ring-emerald-500/10" />
           </Field>
           <div className="flex flex-wrap gap-1.5">
             {[...(meta?.fields || []), { key: 'companyName', label: 'Company' }, { key: 'date', label: 'Date' }, { key: 'signatoryName', label: 'Signatory Name' }, { key: 'signatoryTitle', label: 'Signatory Title' }].map((f) => (
-              <button key={f.key} onClick={() => setBody((b) => `${b} {{${f.key}}}`)} title={f.label} className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 hover:bg-green-50 hover:text-green-700 border border-slate-200">{'{{'}{f.key}{'}}'}</button>
+              <button key={f.key} onClick={() => setBody((b) => `${b} {{${f.key}}}`)} title={f.label} className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-200 border border-slate-200 transition">{'{{'}{f.key}{'}}'}</button>
             ))}
           </div>
           <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600">
-            <input type="checkbox" checked={useLetterhead} onChange={(e) => setUseLetterhead(e.target.checked)} className="accent-green-600" />Print on company letterhead (auto-built from the Letterhead tab)
+            <input type="checkbox" checked={useLetterhead} onChange={(e) => setUseLetterhead(e.target.checked)} className="accent-emerald-600" />Print on company letterhead (auto-built from the Letterhead tab)
           </label>
         </div>
-        <div className="flex justify-end gap-2 px-5 py-3 border-t border-slate-200">
+        <div className="flex justify-end gap-2 px-5 py-3 border-t border-slate-200 bg-slate-50/60">
           <Btn tone="line" onClick={onClose}>Cancel</Btn>
           <Btn onClick={save}>{template ? 'Save changes' : 'Create template'}</Btn>
         </div>
@@ -1050,46 +1199,62 @@ function LettersTab({ letters, onGenerateNew, onView, onSend, reload }: {
 }) {
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <h2 className="text-sm font-bold text-slate-900">Sent offers <span className="font-semibold text-slate-400">· {letters.length} total · {letters.filter((l) => l.status === 'sent').length} emailed</span></h2>
-        <Btn onClick={onGenerateNew}><FiPlus className="h-3.5 w-3.5" />New offer letter</Btn>
+      {/* Banner header with 3D accent */}
+      <div className="relative overflow-hidden rounded-2xl border border-emerald-100 bg-gradient-to-r from-emerald-50/80 via-white to-teal-50/80 px-5 py-4 shadow-sm">
+        <div className="pointer-events-none absolute -right-6 -top-10 h-32 w-32 rounded-full bg-teal-200/30 blur-2xl" />
+        <div className="relative flex items-center gap-4">
+          <div className="min-w-0 flex-1">
+            <h2 className="text-sm font-bold text-slate-900">Sent offers <span className="font-semibold text-slate-400">· {letters.length} total · {letters.filter((l) => l.status === 'sent').length} emailed</span></h2>
+            <p className="mt-0.5 text-xs text-slate-500">Every generated offer letter — view it, send it by email (with the candidate-portal login &amp; accept link), or clean it up.</p>
+            <div className="mt-2.5"><Btn onClick={onGenerateNew}><FiPlus className="h-3.5 w-3.5" />New offer letter</Btn></div>
+          </div>
+          <Illus src="/images/offers/sent-plane.png" alt="offer sent" className="hidden h-24 w-24 flex-none sm:block" />
+        </div>
       </div>
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white px-4 py-2 shadow-sm">
-        <table className="w-full">
-          <thead>
-            <tr>
-              {['Letter', 'Recipient', 'Source', 'Date', 'Status', ''].map((h) => (
-                <th key={h} className="px-2.5 pb-2 pt-1 text-left text-[10px] font-bold uppercase tracking-wider text-slate-400">{h}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {letters.map((l) => (
-              <tr key={l.id} className="border-t border-slate-100">
-                <td className="px-2.5 py-2.5 text-xs">
-                  <b className="font-bold text-slate-900">{l.title}</b>
-                  <div className="mt-0.5 text-[11px] text-slate-400">{letterTypeMeta(l.type)?.label || l.type}</div>
-                </td>
-                <td className="px-2.5 py-2.5 text-xs text-slate-600">{l.recipientName || '—'}{l.recipientEmail ? <div className="text-[11px] text-slate-400">{l.recipientEmail}</div> : null}</td>
-                <td className="px-2.5 py-2.5"><Chip tone="neutral">{l.sourceModule || 'manual'}</Chip></td>
-                <td className="px-2.5 py-2.5 text-xs text-slate-600"><span className="inline-flex items-center gap-1"><FiClock className="h-3 w-3 text-slate-400" />{new Date(l.createdAt).toLocaleDateString()}</span></td>
-                <td className="px-2.5 py-2.5">{l.status === 'sent' ? <Chip tone="ok">sent</Chip> : <Chip tone="warn">generated</Chip>}</td>
-                <td className="px-2.5 py-2.5 text-right whitespace-nowrap">
-                  <button onClick={() => onView(l.id)} className="px-2 py-1 rounded-lg text-slate-500 hover:bg-slate-100" title="View letter"><FiEye className="w-4 h-4 inline" /></button>
-                  <button onClick={() => onSend({ id: l.id, title: l.title, recipientName: l.recipientName, recipientEmail: l.recipientEmail || null, type: l.type })} className="px-2 py-1 rounded-lg text-emerald-600 hover:bg-emerald-50" title="Send (email + Direct Offline Hire)"><FiSend className="w-4 h-4 inline" /></button>
-                  <button onClick={async () => { if (!confirm('Delete this offer letter?')) return; await fetch(`/api/hr-letters/letters/${l.id}`, { method: 'DELETE', headers: getAuthHeaders() }); reload(); }} className="px-2 py-1 rounded-lg text-red-500 hover:bg-red-50" title="Delete"><FiTrash2 className="w-4 h-4 inline" /></button>
-                </td>
+
+      {letters.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-10 text-center shadow-sm">
+          <Illus src="/images/offers/dash-envelope.png" alt="no offers yet" className="mx-auto h-24 w-24 opacity-80" />
+          <p className="mt-2 text-sm font-semibold text-slate-700">No offer letters generated yet</p>
+          <p className="mt-1 text-xs text-slate-400">Pick a candidate on the Candidates tab and continue — the generated letter lands here.</p>
+        </div>
+      ) : (
+        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white px-4 py-2 shadow-sm">
+          <table className="w-full">
+            <thead>
+              <tr>
+                {['Letter', 'Recipient', 'Source', 'Date', 'Status', ''].map((h) => (
+                  <th key={h} className="px-2.5 pb-2 pt-1 text-left text-[10px] font-bold uppercase tracking-wider text-slate-400">{h}</th>
+                ))}
               </tr>
-            ))}
-            {letters.length === 0 && (
-              <tr><td colSpan={6} className="px-4 py-12 text-center">
-                <FiSend className="mx-auto h-6 w-6 text-slate-300" />
-                <p className="mt-2 text-xs text-slate-400">No offer letters generated yet — pick a candidate on the Candidates tab and continue.</p>
-              </td></tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {letters.map((l) => (
+                <tr key={l.id} className="border-t border-slate-100 transition hover:bg-emerald-50/40">
+                  <td className="px-2.5 py-2.5 text-xs">
+                    <div className="flex items-center gap-2.5">
+                      <Avatar name={l.recipientName} className="h-8 w-8 text-[10px]" />
+                      <div className="min-w-0">
+                        <b className="block truncate font-bold text-slate-900">{l.title}</b>
+                        <div className="mt-0.5 text-[11px] text-slate-400">{letterTypeMeta(l.type)?.label || l.type}</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="px-2.5 py-2.5 text-xs text-slate-600">{l.recipientName || '—'}{l.recipientEmail ? <div className="text-[11px] text-slate-400">{l.recipientEmail}</div> : null}</td>
+                  <td className="px-2.5 py-2.5"><Chip tone="neutral">{l.sourceModule || 'manual'}</Chip></td>
+                  <td className="px-2.5 py-2.5 text-xs text-slate-600"><span className="inline-flex items-center gap-1"><FiClock className="h-3 w-3 text-slate-400" />{new Date(l.createdAt).toLocaleDateString()}</span></td>
+                  <td className="px-2.5 py-2.5">{l.status === 'sent' ? <Chip tone="ok">sent</Chip> : <Chip tone="warn">generated</Chip>}</td>
+                  <td className="px-2.5 py-2.5 text-right whitespace-nowrap">
+                    <button onClick={() => onView(l.id)} className="rounded-lg px-2 py-1 text-slate-500 transition hover:bg-slate-100 hover:text-slate-700" title="View letter"><FiEye className="w-4 h-4 inline" /></button>
+                    <button onClick={() => onSend({ id: l.id, title: l.title, recipientName: l.recipientName, recipientEmail: l.recipientEmail || null, type: l.type })} className="rounded-lg px-2 py-1 text-emerald-600 transition hover:bg-emerald-50" title="Send (email + Direct Offline Hire)"><FiSend className="w-4 h-4 inline" /></button>
+                    <button onClick={async () => { if (!confirm('Delete this offer letter?')) return; await fetch(`/api/hr-letters/letters/${l.id}`, { method: 'DELETE', headers: getAuthHeaders() }); reload(); }} className="rounded-lg px-2 py-1 text-red-500 transition hover:bg-red-50" title="Delete"><FiTrash2 className="w-4 h-4 inline" /></button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }
@@ -1268,12 +1433,23 @@ function LetterheadTab({ letterhead, companyName, reload, companyQuery }: {
 
   return (
     <div className="space-y-3">
-      <h2 className="text-sm font-bold text-slate-900">Company letterhead <span className="font-semibold text-slate-400">· upload once, every offer letter prints on it</span></h2>
+      {/* Banner header with 3D accent */}
+      <div className="relative overflow-hidden rounded-2xl border border-emerald-100 bg-gradient-to-r from-emerald-50/80 via-white to-teal-50/80 px-5 py-4 shadow-sm">
+        <div className="pointer-events-none absolute -right-8 -bottom-10 h-32 w-32 rounded-full bg-emerald-200/30 blur-2xl" />
+        <div className="relative flex items-center gap-4">
+          <div className="min-w-0 flex-1">
+            <h2 className="text-sm font-bold text-slate-900">Company letterhead <span className="font-semibold text-slate-400">· upload once, every offer letter prints on it</span></h2>
+            <p className="mt-0.5 text-xs text-slate-500">Logo, contact line, address, signatory and brand colour — the generator wraps every offer letter in this letterhead automatically.</p>
+          </div>
+          <Illus src="/images/offers/lh-branding.png" alt="letterhead branding" className="hidden h-24 w-24 flex-none sm:block" />
+        </div>
+      </div>
 
       {/* AI letterhead builder */}
-      <div className="rounded-xl border border-green-200 bg-gradient-to-br from-green-50 to-white p-4 shadow-sm space-y-3">
-        <div className="flex items-center gap-2">
-          <FiZap className="w-5 h-5 text-green-700" />
+      <div className="relative overflow-hidden rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50/80 to-white p-4 shadow-sm space-y-3">
+        <Illus src="/images/offers/lh-branding.png" alt="AI letterhead" className="pointer-events-none absolute -right-2 -top-2 hidden h-24 w-24 opacity-90 md:block" />
+        <div className="flex items-center gap-2 pr-24">
+          <IconTile tone="emerald" icon={<FiZap className="h-4 w-4" />} className="h-9 w-9" />
           <div>
             <p className="text-sm font-bold text-slate-900">AI Letterhead Builder — upload a sample letter, the AI designs it for you</p>
             <p className="text-xs text-slate-500 mt-0.5">Upload it (PDF), drop an image, or paste its text — the AI fills the company name, address, contact line and signatory, detects the brand colour and can draft a matching letter template.</p>
@@ -1281,14 +1457,14 @@ function LetterheadTab({ letterhead, companyName, reload, companyQuery }: {
         </div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <Field label="Sample letter (PDF ≤ 3.5 MB — full AI extraction)">
-            <input type="file" accept="application/pdf,image/*" onChange={(e) => pickAiFile(e.target.files?.[0] || null)} className="mt-1 w-full text-xs file:mr-2 file:px-3 file:py-1.5 file:rounded-lg file:border-0 file:bg-green-600 file:text-white file:text-xs file:font-semibold file:cursor-pointer" />
+            <input type="file" accept="application/pdf,image/*" onChange={(e) => pickAiFile(e.target.files?.[0] || null)} className="mt-1 w-full text-xs file:mr-2 file:px-3 file:py-1.5 file:rounded-lg file:border-0 file:bg-emerald-600 file:text-white file:text-xs file:font-semibold file:cursor-pointer" />
             {aiFile && <span className="block mt-1 text-[11px] text-slate-500 truncate">{aiFile.kind === 'pdf' ? 'PDF' : 'Image'}: {aiFile.name}</span>}
           </Field>
           <Field label="Or paste the sample letter text">
-            <textarea value={aiSampleText} onChange={(e) => setAiSampleText(e.target.value)} rows={2} placeholder={'Marq AI Tech Pvt Ltd\nwww.marqaitech.com · info@marqaitech.com\n338/14, Sri Nilayam ...'} className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs" />
+            <textarea value={aiSampleText} onChange={(e) => setAiSampleText(e.target.value)} rows={2} placeholder={'Marq AI Tech Pvt Ltd\nwww.marqaitech.com · info@marqaitech.com\n338/14, Sri Nilayam ...'} className={inputCls} />
           </Field>
           <Field label="Anything the AI should know (optional)">
-            <input value={aiHint} onChange={(e) => setAiHint(e.target.value)} placeholder="e.g. use the green from the logo; signatory is the FOUNDER & CEO" className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs" />
+            <input value={aiHint} onChange={(e) => setAiHint(e.target.value)} placeholder="e.g. use the green from the logo; signatory is the FOUNDER & CEO" className={inputCls} />
           </Field>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -1296,11 +1472,13 @@ function LetterheadTab({ letterhead, companyName, reload, companyQuery }: {
           <span className="text-[11px] text-slate-400">Images also auto-detect the brand accent colour from the pixels.</span>
         </div>
         {aiDraft?.body && (
-          <div className="rounded-xl border border-green-200 bg-white p-3 space-y-2">
-            <p className="text-xs font-semibold text-green-800">AI also drafted a reusable letter template from this sample — “{aiDraft.name || 'Untitled'}”{aiSource ? ` · analysed by ${aiSource === 'ai' ? 'AI' : 'rules engine'}` : ''}</p>
+          <div className="rounded-2xl border border-emerald-200 bg-white p-3 space-y-2 shadow-sm">
+            <p className="text-xs font-semibold text-emerald-800">AI also drafted a reusable letter template from this sample — “{aiDraft.name || 'Untitled'}”{aiSource ? ` · analysed by ${aiSource === 'ai' ? 'AI' : 'rules engine'}` : ''}</p>
             <details>
-              <summary className="text-[11px] text-slate-500 cursor-pointer">Preview the drafted template</summary>
-              <div className="mt-2 max-h-40 overflow-y-auto rounded-lg bg-slate-50 border border-slate-100 p-2 text-[11px] leading-relaxed text-slate-600" dangerouslySetInnerHTML={{ __html: aiDraft.body }} />
+              <summary className="cursor-pointer text-[11px] font-semibold text-slate-500">Preview the drafted template</summary>
+              <div className="mt-2 max-h-40 overflow-y-auto rounded-xl border border-slate-100 bg-slate-50 p-2.5">
+                <MergeChippedText body={aiDraft.body} max={600} className="text-[11px] leading-relaxed text-slate-600" />
+              </div>
             </details>
             <Btn tone="line" sm onClick={saveAiDraftTemplate} disabled={aiSaveBusy}><FiPlus className="h-3.5 w-3.5" />{aiSaveBusy ? 'Saving…' : 'Save as company template'}</Btn>
           </div>
@@ -1308,7 +1486,7 @@ function LetterheadTab({ letterhead, companyName, reload, companyQuery }: {
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Field label="Company name (as printed)"><input value={form.companyName || ''} onChange={(e) => set('companyName', e.target.value)} className={inputCls} /></Field>
             <Field label="Logo (PNG/JPG ≤ 2.5 MB)"><input type="file" accept="image/*" onChange={(e) => readFile('logoUrl', e.target.files?.[0] || null)} className="mt-1 w-full text-xs" /></Field>
@@ -1316,7 +1494,7 @@ function LetterheadTab({ letterhead, companyName, reload, companyQuery }: {
             <Field label="Full letterhead image (optional — replaces the logo + address header)" className="sm:col-span-2"><input type="file" accept="image/*" onChange={(e) => readFile('headerImageUrl', e.target.files?.[0] || null)} className="mt-1 w-full text-xs" /></Field>
           </div>
           <Field label="Registered address (one per line)">
-            <textarea value={form.addressLines || ''} onChange={(e) => set('addressLines', e.target.value)} rows={3} className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs" />
+            <textarea value={form.addressLines || ''} onChange={(e) => set('addressLines', e.target.value)} rows={3} className={inputCls} />
           </Field>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Field label="Signatory name"><input value={form.signatureName || ''} onChange={(e) => set('signatureName', e.target.value)} className={inputCls} /></Field>
@@ -1324,19 +1502,19 @@ function LetterheadTab({ letterhead, companyName, reload, companyQuery }: {
             <Field label="Signature &amp; seal image (printed between &quot;For COMPANY&quot; and the signatory name)" className="sm:col-span-2"><input type="file" accept="image/*" onChange={(e) => readFile('signatureImageUrl', e.target.files?.[0] || null)} className="mt-1 w-full text-xs" /></Field>
             <Field label="Brand accent colour (header rule &amp; corner ribbons)">
               <div className="mt-1 flex items-center gap-2">
-                <input type="color" value={form.accentColor || '#16254E'} onChange={(e) => set('accentColor', e.target.value)} className="w-10 h-9 rounded border border-slate-300" />
-                <input value={form.accentColor || ''} onChange={(e) => set('accentColor', e.target.value)} placeholder="#16254E" className="flex-1 rounded-lg border border-slate-300 px-2.5 py-2 text-xs" />
+                <input type="color" value={form.accentColor || '#16254E'} onChange={(e) => set('accentColor', e.target.value)} className="w-10 h-9 rounded-lg border border-slate-300" />
+                <input value={form.accentColor || ''} onChange={(e) => set('accentColor', e.target.value)} placeholder="#16254E" className={inputCls} />
               </div>
             </Field>
           </div>
           <Field label="Footer (plain text or HTML)">
-            <textarea value={form.footerHtml || ''} onChange={(e) => set('footerHtml', e.target.value)} rows={2} className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs font-mono" />
+            <textarea value={form.footerHtml || ''} onChange={(e) => set('footerHtml', e.target.value)} rows={2} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono focus:border-emerald-500 focus:outline-none focus:ring-4 focus:ring-emerald-500/10" />
           </Field>
           <Btn onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save letterhead'}</Btn>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm flex flex-col">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm flex flex-col">
           <p className="mb-2 text-sm font-bold text-slate-900">Live preview <span className="ml-1 text-[10px] font-semibold text-slate-400">exactly how offer letters will print</span></p>
-          <iframe title="offer letterhead preview" srcDoc={preview} className="min-h-[480px] w-full flex-1 bg-slate-50 rounded-xl border border-slate-100" />
+          <iframe title="offer letterhead preview" srcDoc={preview} className="min-h-[480px] w-full flex-1 rounded-xl border border-slate-100 bg-slate-50" />
         </div>
       </div>
     </div>
