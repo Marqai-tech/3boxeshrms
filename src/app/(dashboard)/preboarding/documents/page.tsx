@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * PREBOARDING STEP 2 — REVIEW DOCUMENTS (Tab 3) — indigo theme.
+ * PREBOARDING STEP 2 — REVIEW DOCUMENTS (Tab 3).
  *
  * ALL candidates are listed (like the interview-management list) with their
  * document progress. HR opens a candidate's workspace to review every
@@ -12,9 +12,10 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
-import { FiSearch, FiX, FiEye, FiCheck, FiThumbsDown, FiFileText, FiUser, FiRefreshCw, FiDownload } from 'react-icons/fi';
+import { FiX, FiEye, FiCheck, FiThumbsDown, FiFileText, FiUser, FiRefreshCw, FiDownload } from 'react-icons/fi';
 import {
   PbRow, UnifiedResponse, PbShell, Avatar, getAuthHeaders, fmtDate, DocOverallPill,
+  Chip, Card, CardHead, Btn, SearchBox, PbTable, PbTh, PbTd, Pill,
 } from '@/components/preboarding/pb-ui';
 
 type Filter = 'all' | 'awaiting_upload' | 'in_review' | 'rejected' | 'approved';
@@ -127,15 +128,6 @@ export default function ReviewDocumentsPage() {
     }
   };
 
-  const chip = (key: Filter, label: string, count: number) => (
-    <button key={key} onClick={() => setFilter(key)}
-      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition
-        ${filter === key ? 'bg-green-600 text-white shadow-sm' : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50'}`}>
-      {label}
-      <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${filter === key ? 'bg-white/25' : 'bg-slate-100'}`}>{count}</span>
-    </button>
-  );
-
   const counts = {
     all: rows.length,
     awaiting: rows.filter(r => r.docOverall === 'awaiting_upload' || r.docOverall === 'none').length,
@@ -148,12 +140,12 @@ export default function ReviewDocumentsPage() {
     const entries = Object.entries(obj || {}).filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== '');
     if (!entries.length) return null;
     return (
-      <div key={title} className="rounded-lg border border-slate-200 p-3">
-        <div className="mb-2 text-xs font-bold uppercase tracking-wide text-green-600">{title}</div>
-        <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5">
+      <div key={title} className="rounded-lg border border-slate-200 p-3.5">
+        <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-indigo-600">{title}</div>
+        <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
           {entries.map(([k, v]) => (
             <div key={k} className="min-w-0">
-              <dt className="truncate text-[10px] uppercase text-slate-400">{k.replace(/([A-Z])/g, ' $1').replace(/^./, c => c.toUpperCase())}</dt>
+              <dt className="truncate text-[10px] uppercase tracking-wide text-slate-400">{k.replace(/([A-Z])/g, ' $1').replace(/^./, c => c.toUpperCase())}</dt>
               <dd className="truncate text-xs font-medium text-slate-700" title={String(v)}>{String(v)}</dd>
             </div>
           ))}
@@ -168,6 +160,7 @@ export default function ReviewDocumentsPage() {
         title="Review Documents"
         subtitle="Step 2 — verify documents & My Profile; rejecting asks the candidate to re-upload (all candidates shown)"
         current="documents"
+        image="/preboarding/documents.png"
         done={['invitation']}
         onRefresh={load}
         refreshing={loading}
@@ -175,120 +168,115 @@ export default function ReviewDocumentsPage() {
 
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-2">
-        {chip('all', 'All', counts.all)}
-        {chip('awaiting_upload', 'Awaiting Upload', counts.awaiting)}
-        {chip('in_review', 'In Review', counts.in_review)}
-        {chip('rejected', 'Re-upload / Rejected', counts.rejected)}
-        {chip('approved', 'All Approved', counts.approved)}
-        <div className="relative ml-auto">
-          <FiSearch className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search name, email, PRE-ID…"
-            className="w-56 rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm focus:border-green-400 focus:outline-none focus:ring-2 focus:ring-green-100" />
-        </div>
+        <Chip active={filter === 'all'} onClick={() => setFilter('all')} count={counts.all}>All</Chip>
+        <Chip active={filter === 'awaiting_upload'} onClick={() => setFilter('awaiting_upload')} count={counts.awaiting}>Awaiting Upload</Chip>
+        <Chip active={filter === 'in_review'} onClick={() => setFilter('in_review')} count={counts.in_review}>In Review</Chip>
+        <Chip active={filter === 'rejected'} onClick={() => setFilter('rejected')} count={counts.rejected}>Re-upload / Rejected</Chip>
+        <Chip active={filter === 'approved'} onClick={() => setFilter('approved')} count={counts.approved}>All Approved</Chip>
+        <SearchBox className="ml-auto w-56" value={search} onChange={setSearch} placeholder="Search name, email, PRE-ID…" />
       </div>
 
       {/* Table */}
-      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
-        <table className="min-w-full divide-y divide-slate-100 text-sm">
-          <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+      <Card className="overflow-hidden">
+        <CardHead title="Candidates" sub={`${filtered.length} shown · every preboarding candidate`} />
+        <PbTable minWidth={900}>
+          <thead>
             <tr>
-              <th className="px-4 py-3">Candidate</th>
-              <th className="px-4 py-3">Job Title</th>
-              <th className="px-4 py-3">Documents</th>
-              <th className="px-4 py-3">My Profile</th>
-              <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3 text-right">Action</th>
+              <PbTh>Candidate</PbTh>
+              <PbTh>Job Title</PbTh>
+              <PbTh>Documents</PbTh>
+              <PbTh>My Profile</PbTh>
+              <PbTh>Status</PbTh>
+              <PbTh right>Action</PbTh>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody>
             {loading ? (
-              <tr><td colSpan={6} className="px-4 py-10 text-center text-slate-400">Loading…</td></tr>
+              <tr><td colSpan={6} className="px-4 py-10 text-center text-sm text-slate-400">Loading…</td></tr>
             ) : !filtered.length ? (
-              <tr><td colSpan={6} className="px-4 py-10 text-center text-slate-400">No candidates here{filter !== 'all' ? ' for this filter' : ''}.</td></tr>
+              <tr><td colSpan={6} className="px-4 py-10 text-center text-sm text-slate-400">No candidates here{filter !== 'all' ? ' for this filter' : ''}.</td></tr>
             ) : filtered.map(r => (
-              <tr key={r.key} className="hover:bg-green-50/40">
-                <td className="px-4 py-3">
+              <tr key={r.key} className="transition hover:bg-slate-50/70">
+                <PbTd>
                   <div className="flex items-center gap-2.5">
                     <Avatar name={r.candidateName} />
                     <div className="min-w-0">
-                      <div className="truncate font-semibold text-slate-800">
+                      <div className="truncate text-sm font-semibold text-slate-800">
                         {r.candidateName}
                         {r.preboardingId && <span className="ml-1.5 text-[10px] font-normal text-slate-400">{r.preboardingId}</span>}
                       </div>
                       <div className="truncate text-xs text-slate-400">{r.candidateEmail}</div>
                     </div>
                   </div>
-                </td>
-                <td className="px-4 py-3">
+                </PbTd>
+                <PbTd>
                   <div className="text-slate-700">{r.jobTitle || '—'}</div>
                   <div className="text-xs text-slate-400">{r.department || ''}</div>
-                </td>
-                <td className="px-4 py-3">
+                </PbTd>
+                <PbTd>
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-semibold text-slate-600">{r.docsApproved}/{r.docsTotal} approved</span>
                     <DocOverallPill r={r} />
                   </div>
                   {r.docsRejected > 0 && <div className="mt-0.5 text-[11px] text-rose-500">{r.docsRejected} rejected · waiting re-upload</div>}
-                </td>
-                <td className="px-4 py-3">
+                </PbTd>
+                <PbTd>
                   {r.profileSubmitted
                     ? <span className="text-xs font-medium text-emerald-600">Submitted {fmtDate(r.portalSubmittedAt)}</span>
                     : <span className="text-xs text-slate-400">Pending</span>}
-                </td>
-                <td className="px-4 py-3"><DocOverallPill r={r} /></td>
-                <td className="px-4 py-3 text-right">
-                  <button onClick={() => openWorkspace(r)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-green-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-green-700">
-                    <FiEye className="h-3 w-3" /> Review
-                  </button>
-                </td>
+                </PbTd>
+                <PbTd><DocOverallPill r={r} /></PbTd>
+                <PbTd right>
+                  <Btn size="sm" onClick={() => openWorkspace(r)}><FiEye className="h-3 w-3" /> Review</Btn>
+                </PbTd>
               </tr>
             ))}
           </tbody>
-        </table>
-      </div>
+        </PbTable>
+      </Card>
 
       {/* Review workspace modal */}
       {active && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={() => setActive(null)}>
-          <div className="flex max-h-[92vh] w-full max-w-5xl flex-col rounded-2xl bg-white shadow-xl" onClick={e => e.stopPropagation()}>
+          <div className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl" onClick={e => e.stopPropagation()}>
             {/* header */}
-            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
-              <div className="flex items-center gap-3">
+            <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
+              <div className="flex min-w-0 items-center gap-3">
                 <Avatar name={active.candidateName} />
-                <div>
-                  <div className="text-base font-bold text-slate-800">
+                <div className="min-w-0">
+                  <div className="truncate text-[17px] font-semibold tracking-tight text-slate-900">
                     {active.candidateName}
                     {active.preboardingId && <span className="ml-2 text-xs font-normal text-slate-400">{active.preboardingId}</span>}
                   </div>
-                  <div className="text-xs text-slate-500">{active.jobTitle || '—'} · {active.candidateEmail}</div>
+                  <div className="truncate text-xs text-slate-500">{active.jobTitle || '—'} · {active.candidateEmail}</div>
                 </div>
                 <DocOverallPill r={active} />
               </div>
-              <div className="flex items-center gap-2">
-                <button onClick={() => openWorkspace(active)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100" title="Reload"><FiRefreshCw className="h-4 w-4" /></button>
-                <button onClick={() => setActive(null)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"><FiX className="h-4 w-4" /></button>
+              <div className="flex shrink-0 items-center gap-1">
+                <button onClick={() => openWorkspace(active)} className="rounded-lg p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600" title="Reload"><FiRefreshCw className="h-4 w-4" /></button>
+                <button onClick={() => setActive(null)} className="rounded-lg p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"><FiX className="h-4 w-4" /></button>
               </div>
             </div>
 
             {/* body */}
-            <div className="grid flex-1 gap-4 overflow-y-auto p-5 lg:grid-cols-[3fr_2fr]">
+            <div className="grid flex-1 gap-5 overflow-y-auto p-5 lg:grid-cols-[3fr_2fr]">
               {/* documents */}
               <div>
-                <h4 className="mb-2 text-sm font-bold text-slate-700">Documents</h4>
+                <h4 className="mb-2.5 text-xs font-semibold uppercase tracking-wide text-slate-400">Documents</h4>
                 {docsLoading ? (
-                  <div className="rounded-lg border border-slate-200 p-8 text-center text-sm text-slate-400">Loading documents…</div>
+                  <div className="rounded-lg border border-slate-200 px-8 py-10 text-center text-sm text-slate-400">Loading documents…</div>
                 ) : !docs.length ? (
-                  <div className="rounded-lg border border-slate-200 p-8 text-center">
-                    <FiFileText className="mx-auto mb-2 h-6 w-6 text-slate-300" />
+                  <div className="flex flex-col items-center gap-3 rounded-lg border border-slate-200 px-8 py-10 text-center">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src="/preboarding/empty.png" alt="" draggable={false} className="h-24 w-24 select-none object-contain" />
                     <p className="text-sm text-slate-500">No documents yet — candidate has not uploaded anything.</p>
                   </div>
                 ) : (
                   <ul className="space-y-2.5">
                     {docs.map(d => (
-                      <li key={d.id} className="rounded-lg border border-slate-200 p-3">
+                      <li key={d.id} className={`rounded-lg border p-3.5 transition ${d.status === 'approved' ? 'border-emerald-200 bg-emerald-50/50' : d.status === 'rejected' ? 'border-rose-200 bg-rose-50/50' : 'border-slate-200'}`}>
                         <div className="flex flex-wrap items-center gap-2">
-                          <FiFileText className="h-4 w-4 shrink-0 text-green-400" />
+                          <FiFileText className="h-4 w-4 shrink-0 text-indigo-400" />
                           <div className="min-w-0 flex-1">
                             <div className="truncate text-sm font-semibold text-slate-800">
                               {d.documentLabel || d.documentType}
@@ -299,10 +287,10 @@ export default function ReviewDocumentsPage() {
                               {d.versions && d.versions.length > 1 ? ` · v${d.versions[0].version} latest` : ''}
                             </div>
                           </div>
-                          <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase
+                          <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide
                             ${d.status === 'approved' ? 'bg-emerald-100 text-emerald-700'
                               : d.status === 'rejected' ? 'bg-rose-100 text-rose-700'
-                                : d.status === 'submitted' ? 'bg-green-100 text-green-700'
+                                : d.status === 'submitted' ? 'bg-violet-100 text-violet-700'
                                   : d.status === 'resubmission_requested' ? 'bg-orange-100 text-orange-700'
                                     : 'bg-slate-100 text-slate-500'}`}>
                             {d.status.replace(/_/g, ' ')}
@@ -310,30 +298,30 @@ export default function ReviewDocumentsPage() {
                         </div>
 
                         {d.reviewNotes && (
-                          <div className="mt-1.5 rounded bg-amber-50 px-2 py-1 text-xs text-amber-700">HR remarks: {d.reviewNotes}</div>
+                          <div className="mt-2 rounded-md bg-amber-50 px-2.5 py-1.5 text-xs text-amber-700">HR remarks: {d.reviewNotes}</div>
                         )}
 
-                        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                           {d.viewUrl && (
                             <a href={d.viewUrl} target="_blank" rel="noreferrer"
-                              className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-200">
+                              className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-200">
                               <FiEye className="h-3 w-3" /> View
                             </a>
                           )}
                           {d.downloadUrl && (
                             <a href={d.downloadUrl} target="_blank" rel="noreferrer"
-                              className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-200">
+                              className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-200">
                               <FiDownload className="h-3 w-3" /> Download
                             </a>
                           )}
                           {d.status !== 'approved' && d.hasFile && (
                             <>
                               <button onClick={() => act(d, 'approve')} disabled={acting}
-                                className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60">
+                                className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-60">
                                 <FiCheck className="h-3 w-3" /> Approve
                               </button>
                               <button onClick={() => { setRejectFor(d); setRemarks(''); }} disabled={acting}
-                                className="inline-flex items-center gap-1 rounded-md bg-white px-2.5 py-1 text-xs font-semibold text-rose-600 ring-1 ring-rose-200 hover:bg-rose-50 disabled:opacity-60">
+                                className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-white px-2.5 py-1 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 disabled:opacity-60">
                                 <FiThumbsDown className="h-3 w-3" /> Reject
                               </button>
                             </>
@@ -345,17 +333,17 @@ export default function ReviewDocumentsPage() {
                   </ul>
                 )}
                 {docs.length > 0 && docs.every(d => d.status === 'approved') && (
-                  <div className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700">
-                    All documents approved — this candidate automatically moved to Initiate BGV.
+                  <div className="mt-3 flex items-center gap-2 rounded-lg bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-700">
+                    <FiCheck className="h-3.5 w-3.5" /> All documents approved — this candidate automatically moved to Initiate BGV.
                   </div>
                 )}
               </div>
 
               {/* profile */}
               <div>
-                <h4 className="mb-2 flex items-center gap-1.5 text-sm font-bold text-slate-700"><FiUser className="h-3.5 w-3.5 text-green-500" /> My Profile (submitted by candidate)</h4>
+                <h4 className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400"><FiUser className="h-3.5 w-3.5" /> My Profile (submitted by candidate)</h4>
                 {!profile ? (
-                  <div className="rounded-lg border border-slate-200 p-6 text-center text-xs text-slate-400">
+                  <div className="rounded-lg border border-slate-200 px-6 py-8 text-center text-xs text-slate-400">
                     {active.profileSubmitted ? 'Profile data unavailable.' : 'Candidate has not submitted My Profile yet.'}
                   </div>
                 ) : (
@@ -367,10 +355,10 @@ export default function ReviewDocumentsPage() {
                         const recs = (val as { records?: unknown[] }).records || [];
                         if (!Array.isArray(recs) || !recs.length) return null;
                         return (
-                          <div key={sec} className="rounded-lg border border-slate-200 p-3">
-                            <div className="mb-1.5 text-xs font-bold uppercase tracking-wide text-green-600">Education</div>
+                          <div key={sec} className="rounded-lg border border-slate-200 p-3.5">
+                            <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-indigo-600">Education</div>
                             {recs.slice(0, 6).map((rec, i) => (
-                              <div key={i} className="border-b border-slate-100 py-1 text-xs text-slate-600 last:border-0">
+                              <div key={i} className="border-b border-slate-50 py-1.5 text-xs text-slate-600 last:border-0">
                                 {String((rec as Record<string, unknown>).qualification || '')} — {String((rec as Record<string, unknown>).institutionName || (rec as Record<string, unknown>).universityBoard || '')} ({String((rec as Record<string, unknown>).endYear || '')})
                               </div>
                             ))}
@@ -393,18 +381,19 @@ export default function ReviewDocumentsPage() {
       {/* Reject remarks popup */}
       {rejectFor && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 p-4" onClick={() => setRejectFor(null)}>
-          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl" onClick={e => e.stopPropagation()}>
-            <h3 className="text-base font-bold text-slate-800">Reject “{rejectFor.documentLabel || rejectFor.documentType}”</h3>
-            <p className="mt-1 text-xs text-slate-500">Remarks are mandatory — the candidate sees them and re-uploads.</p>
-            <textarea value={remarks} onChange={e => setRemarks(e.target.value)} rows={3} autoFocus
-              placeholder="What is wrong with this document?"
-              className="mt-3 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-green-400 focus:outline-none" />
-            <div className="mt-3 flex justify-end gap-2">
-              <button onClick={() => setRejectFor(null)} className="rounded-lg px-3 py-2 text-sm font-medium text-slate-500 hover:bg-slate-100">Cancel</button>
-              <button onClick={() => act(rejectFor, 'reject', remarks.trim())} disabled={acting || !remarks.trim()}
-                className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-50">
+          <div className="w-full max-w-md rounded-2xl bg-white shadow-xl" onClick={e => e.stopPropagation()}>
+            <div className="px-5 pt-5">
+              <h3 className="text-[17px] font-semibold tracking-tight text-slate-900">Reject “{rejectFor.documentLabel || rejectFor.documentType}”</h3>
+              <p className="mt-1 text-xs text-slate-500">Remarks are mandatory — the candidate sees them and re-uploads.</p>
+              <textarea value={remarks} onChange={e => setRemarks(e.target.value)} rows={3} autoFocus
+                placeholder="What is wrong with this document?"
+                className="mt-3 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/15" />
+            </div>
+            <div className="mt-4 flex items-center justify-end gap-2 rounded-b-2xl border-t border-slate-100 bg-slate-50/60 px-5 py-3.5">
+              <Btn variant="ghost" onClick={() => setRejectFor(null)}>Cancel</Btn>
+              <Btn variant="danger-solid" onClick={() => act(rejectFor, 'reject', remarks.trim())} disabled={acting || !remarks.trim()}>
                 {acting ? 'Saving…' : 'Reject & Notify'}
-              </button>
+              </Btn>
             </div>
           </div>
         </div>

@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * PREBOARDING SETTINGS (Tab 7) — indigo theme.
+ * PREBOARDING SETTINGS (Tab 7).
  *
  * Makes the module's code conditions CONFIGURABLE where the code honours it:
  *   • Document checklist     — the documents requested in every invitation
@@ -20,9 +20,23 @@
 import { useCallback, useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { FiPlus, FiTrash2, FiSave, FiInfo, FiShield, FiHash, FiMail, FiAlertTriangle } from 'react-icons/fi';
-import { PbShell, getAuthHeaders } from '@/components/preboarding/pb-ui';
+import { PbShell, getAuthHeaders, Card, CardHead, Btn } from '@/components/preboarding/pb-ui';
 
 interface ChecklistItem { label: string; requirement: string }
+
+function Toggle({ on, onToggle, label }: { on: boolean; onToggle: () => void; label: string }) {
+  return (
+    <button
+      onClick={onToggle}
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      className={`relative h-6 w-11 shrink-0 rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/30 ${on ? 'bg-indigo-600' : 'bg-slate-200'}`}
+    >
+      <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${on ? 'translate-x-[22px]' : 'translate-x-0.5'}`} />
+    </button>
+  );
+}
 
 export default function PreboardingSettingsPage() {
   const [loading, setLoading] = useState(true);
@@ -87,7 +101,7 @@ export default function PreboardingSettingsPage() {
   };
 
   if (loading) {
-    return <div className="p-10 text-center text-sm text-slate-400">Loading settings…</div>;
+    return <div className="py-16 text-center text-sm text-slate-400">Loading settings…</div>;
   }
 
   return (
@@ -97,17 +111,18 @@ export default function PreboardingSettingsPage() {
         subtitle="Configure the module's rules — checklist and BGV timing; other guarantees are fixed"
         onRefresh={load}
         refreshing={loading}
+        image="/preboarding/settings.png"
       />
 
       <div className="grid gap-4 lg:grid-cols-2">
         {/* Document checklist */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h3 className="text-sm font-bold text-slate-800">Required Documents (invitation checklist)</h3>
+        <Card className="p-5">
+          <h3 className="text-[17px] font-semibold tracking-tight text-slate-900">Required Documents</h3>
           <p className="mt-0.5 text-xs text-slate-500">Requested in every Send Invitation mail — HR can untick per candidate before sending.</p>
 
-          <ul className="mt-3 space-y-1.5">
+          <ul className="mt-4 space-y-2">
             {checklist.map((c, i) => (
-              <li key={`${c.label}-${i}`} className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2">
+              <li key={`${c.label}-${i}`} className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2.5">
                 <input
                   value={c.label}
                   onChange={e => setChecklist(list => list.map((x, xi) => xi === i ? { ...x, label: e.target.value } : x))}
@@ -116,18 +131,18 @@ export default function PreboardingSettingsPage() {
                 <select
                   value={c.requirement}
                   onChange={e => setChecklist(list => list.map((x, xi) => xi === i ? { ...x, requirement: e.target.value } : x))}
-                  className={`rounded-md px-2 py-1 text-xs font-semibold ${c.requirement === 'Required' ? 'bg-rose-50 text-rose-600' : 'bg-slate-100 text-slate-500'}`}
+                  className={`rounded-md px-2 py-1 text-xs font-semibold focus:outline-none ${c.requirement === 'Required' ? 'bg-rose-50 text-rose-600' : 'bg-slate-100 text-slate-500'}`}
                 >
                   <option value="Required">Required</option>
                   <option value="Optional">Optional</option>
                 </select>
                 <button onClick={() => setChecklist(list => list.filter((_, xi) => xi !== i))}
-                  className="rounded-md p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600" title="Remove">
+                  className="rounded-md p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600" title="Remove">
                   <FiTrash2 className="h-3.5 w-3.5" />
                 </button>
               </li>
             ))}
-            {!checklist.length && <li className="rounded-lg border border-dashed border-slate-200 p-3 text-center text-xs text-slate-400">No documents — add at least one.</li>}
+            {!checklist.length && <li className="rounded-lg border border-dashed border-slate-200 p-4 text-center text-xs text-slate-400">No documents — add at least one.</li>}
           </ul>
 
           <div className="mt-3 flex gap-2">
@@ -136,116 +151,96 @@ export default function PreboardingSettingsPage() {
               onChange={e => setNewLabel(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter') addItem(); }}
               placeholder="Add a document (e.g. Degree Certificate)"
-              className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-green-400 focus:outline-none"
+              className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/15"
             />
-            <button onClick={addItem} className="inline-flex items-center gap-1 rounded-lg bg-green-600 px-3 py-2 text-xs font-semibold text-white hover:bg-green-700">
-              <FiPlus className="h-3.5 w-3.5" /> Add
-            </button>
+            <Btn size="sm" onClick={addItem} className="!px-3 !py-2"><FiPlus className="h-3.5 w-3.5" /> Add</Btn>
           </div>
-        </div>
+        </Card>
 
         {/* BGV timing */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-800"><FiShield className="h-4 w-4 text-green-500" /> BGV Timing</h3>
+        <Card className="p-5">
+          <h3 className="flex items-center gap-2 text-[17px] font-semibold tracking-tight text-slate-900"><FiShield className="h-4 w-4 text-indigo-500" /> BGV Timing</h3>
           <p className="mt-0.5 text-xs text-slate-500">Can HR create the employee while the background check is still running?</p>
 
-          <div className="mt-3 space-y-2">
+          <div className="mt-4 space-y-2.5">
             <button
               onClick={() => setBgvTiming('parallel')}
-              className={`w-full rounded-lg border p-3 text-left transition ${bgvTiming === 'parallel' ? 'border-green-400 bg-green-50 ring-1 ring-green-300' : 'border-slate-200 hover:bg-slate-50'}`}
+              className={`w-full rounded-lg border p-4 text-left transition-all ${bgvTiming === 'parallel' ? 'border-indigo-300 bg-indigo-50/60 ring-1 ring-indigo-200' : 'border-slate-200 bg-white hover:border-indigo-200'}`}
             >
               <div className="flex items-center justify-between">
                 <span className="text-sm font-bold text-slate-800">Parallel (recommended)</span>
-                {bgvTiming === 'parallel' && <span className="rounded-full bg-green-600 px-2 py-0.5 text-[10px] font-bold text-white">ACTIVE</span>}
+                {bgvTiming === 'parallel' && <span className="rounded-full bg-indigo-600 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-white">Active</span>}
               </div>
-              <p className="mt-0.5 text-xs text-slate-500">Create employee once all documents are approved — even if BGV is in process. The hire gets view-only Leave &amp; Attendance until BGV passes.</p>
+              <p className="mt-1 text-xs leading-relaxed text-slate-500">Create employee once all documents are approved — even if BGV is in process. The hire gets view-only Leave &amp; Attendance until BGV passes.</p>
             </button>
             <button
               onClick={() => setBgvTiming('strict')}
-              className={`w-full rounded-lg border p-3 text-left transition ${bgvTiming === 'strict' ? 'border-green-400 bg-green-50 ring-1 ring-green-300' : 'border-slate-200 hover:bg-slate-50'}`}
+              className={`w-full rounded-lg border p-4 text-left transition-all ${bgvTiming === 'strict' ? 'border-indigo-300 bg-indigo-50/60 ring-1 ring-indigo-200' : 'border-slate-200 bg-white hover:border-indigo-200'}`}
             >
               <div className="flex items-center justify-between">
                 <span className="text-sm font-bold text-slate-800">Strict</span>
-                {bgvTiming === 'strict' && <span className="rounded-full bg-green-600 px-2 py-0.5 text-[10px] font-bold text-white">ACTIVE</span>}
+                {bgvTiming === 'strict' && <span className="rounded-full bg-indigo-600 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-white">Active</span>}
               </div>
-              <p className="mt-0.5 text-xs text-slate-500">Employee creation is blocked until BGV is passed. Enforced on the server, not just the screen.</p>
+              <p className="mt-1 text-xs leading-relaxed text-slate-500">Employee creation is blocked until BGV is passed. Enforced on the server, not just the screen.</p>
             </button>
           </div>
-        </div>
+        </Card>
 
         {/* Process gates */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-800"><FiAlertTriangle className="h-4 w-4 text-green-500" /> Process Gates</h3>
-          <p className="mt-0.5 text-xs text-slate-500">Switch the module's built-in requirements on or off. All are ON by default (the code's original rules).</p>
-          <ul className="mt-3 space-y-2">
-            <li className={`flex items-center justify-between rounded-lg border p-3 ${joiningDateRequired ? 'border-green-200 bg-green-50/60' : 'border-slate-200'}`}>
-              <div className="min-w-0 pr-3">
+        <Card className="p-5">
+          <h3 className="flex items-center gap-2 text-[17px] font-semibold tracking-tight text-slate-900"><FiAlertTriangle className="h-4 w-4 text-indigo-500" /> Process Gates</h3>
+          <p className="mt-0.5 text-xs text-slate-500">Switch the module&apos;s built-in requirements on or off. All are ON by default (the code&apos;s original rules).</p>
+          <ul className="mt-4 space-y-2.5">
+            <li className={`flex items-center justify-between gap-4 rounded-lg border p-4 ${joiningDateRequired ? 'border-indigo-200 bg-indigo-50/40' : 'border-slate-200'}`}>
+              <div className="min-w-0">
                 <div className="text-sm font-semibold text-slate-800">Joining date required to invite</div>
-                <p className="text-xs text-slate-500">HR must set an expected joining date before Send Invitation.</p>
+                <p className="mt-0.5 text-xs text-slate-500">HR must set an expected joining date before Send Invitation.</p>
               </div>
-              <button
-                onClick={() => setJoiningDateRequired(v => !v)}
-                className={`relative h-6 w-11 shrink-0 rounded-full transition ${joiningDateRequired ? 'bg-green-600' : 'bg-slate-300'}`}
-                aria-pressed={joiningDateRequired}
-              >
-                <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition ${joiningDateRequired ? 'left-[22px]' : 'left-0.5'}`} />
-              </button>
+              <Toggle on={joiningDateRequired} onToggle={() => setJoiningDateRequired(v => !v)} label="Joining date required" />
             </li>
-            <li className={`flex items-center justify-between rounded-lg border p-3 ${ctcRequired ? 'border-green-200 bg-green-50/60' : 'border-slate-200'}`}>
-              <div className="min-w-0 pr-3">
+            <li className={`flex items-center justify-between gap-4 rounded-lg border p-4 ${ctcRequired ? 'border-indigo-200 bg-indigo-50/40' : 'border-slate-200'}`}>
+              <div className="min-w-0">
                 <div className="text-sm font-semibold text-slate-800">CTC required to invite</div>
-                <p className="text-xs text-slate-500">HR must enter the CTC before Send Invitation.</p>
+                <p className="mt-0.5 text-xs text-slate-500">HR must enter the CTC before Send Invitation.</p>
               </div>
-              <button
-                onClick={() => setCtcRequired(v => !v)}
-                className={`relative h-6 w-11 shrink-0 rounded-full transition ${ctcRequired ? 'bg-green-600' : 'bg-slate-300'}`}
-                aria-pressed={ctcRequired}
-              >
-                <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition ${ctcRequired ? 'left-[22px]' : 'left-0.5'}`} />
-              </button>
+              <Toggle on={ctcRequired} onToggle={() => setCtcRequired(v => !v)} label="CTC required" />
             </li>
-            <li className={`flex items-center justify-between rounded-lg border p-3 ${fullAccessRequiresBgv ? 'border-green-200 bg-green-50/60' : 'border-slate-200'}`}>
-              <div className="min-w-0 pr-3">
+            <li className={`flex items-center justify-between gap-4 rounded-lg border p-4 ${fullAccessRequiresBgv ? 'border-indigo-200 bg-indigo-50/40' : 'border-slate-200'}`}>
+              <div className="min-w-0">
                 <div className="text-sm font-semibold text-slate-800">Full access requires BGV passed</div>
-                <p className="text-xs text-slate-500">ON: hires without cleared BGV see Leave &amp; Attendance view-only. OFF: every hire gets full access immediately.</p>
+                <p className="mt-0.5 text-xs text-slate-500">ON: hires without cleared BGV see Leave &amp; Attendance view-only. OFF: every hire gets full access immediately.</p>
               </div>
-              <button
-                onClick={() => setFullAccessRequiresBgv(v => !v)}
-                className={`relative h-6 w-11 shrink-0 rounded-full transition ${fullAccessRequiresBgv ? 'bg-green-600' : 'bg-slate-300'}`}
-                aria-pressed={fullAccessRequiresBgv}
-              >
-                <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition ${fullAccessRequiresBgv ? 'left-[22px]' : 'left-0.5'}`} />
-              </button>
+              <Toggle on={fullAccessRequiresBgv} onToggle={() => setFullAccessRequiresBgv(v => !v)} label="Full access requires BGV" />
             </li>
           </ul>
-        </div>
+        </Card>
 
         {/* Fixed rules */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-800"><FiInfo className="h-4 w-4 text-green-500" /> Fixed module rules (guaranteed by the code)</h3>
-          <div className="mt-3 grid gap-2.5">
-            <div className="rounded-lg bg-green-50 p-3">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-green-700"><FiHash className="h-3.5 w-3.5" /> Employee ID</div>
-              <p className="mt-1 text-xs text-green-600">Auto-generated and continues from the last employee number (Marq018 → Marq019). Not editable.</p>
+        <Card className="p-5">
+          <h3 className="flex items-center gap-2 text-[17px] font-semibold tracking-tight text-slate-900"><FiInfo className="h-4 w-4 text-indigo-500" /> Fixed module rules</h3>
+          <p className="mt-0.5 text-xs text-slate-500">Guaranteed by the code — not configurable.</p>
+          <div className="mt-4 grid gap-2.5">
+            <div className="rounded-lg bg-slate-50 p-3.5 ring-1 ring-slate-100">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700"><FiHash className="h-3.5 w-3.5 text-indigo-500" /> Employee ID</div>
+              <p className="mt-1 text-xs leading-relaxed text-slate-500">Auto-generated and continues from the last employee number (Marq018 → Marq019). Not editable.</p>
             </div>
-            <div className="rounded-lg bg-green-50 p-3">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-green-700"><FiMail className="h-3.5 w-3.5" /> Invitation</div>
-              <p className="mt-1 text-xs text-green-600">One standard mail with the portal link. Department is always required before sending.</p>
+            <div className="rounded-lg bg-slate-50 p-3.5 ring-1 ring-slate-100">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700"><FiMail className="h-3.5 w-3.5 text-indigo-500" /> Invitation</div>
+              <p className="mt-1 text-xs leading-relaxed text-slate-500">One standard mail with the portal link. Department is always required before sending.</p>
             </div>
-            <div className="rounded-lg bg-green-50 p-3">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-green-700"><FiAlertTriangle className="h-3.5 w-3.5" /> Rejections</div>
-              <p className="mt-1 text-xs text-green-600">Rejecting a document always needs remarks — the candidate is notified and re-uploads.</p>
+            <div className="rounded-lg bg-slate-50 p-3.5 ring-1 ring-slate-100">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700"><FiAlertTriangle className="h-3.5 w-3.5 text-indigo-500" /> Rejections</div>
+              <p className="mt-1 text-xs leading-relaxed text-slate-500">Rejecting a document always needs remarks — the candidate is notified and re-uploads.</p>
             </div>
           </div>
-        </div>
+        </Card>
       </div>
 
       {/* Save */}
       <div className="sticky bottom-4 flex justify-end">
-        <button onClick={save} disabled={saving}
-          className="inline-flex items-center gap-2 rounded-lg bg-green-600 px-5 py-2.5 text-sm font-semibold text-white shadow-lg hover:bg-green-700 disabled:opacity-60">
+        <Btn onClick={save} disabled={saving} className="!px-5 !py-2.5 shadow-lg">
           <FiSave className="h-4 w-4" /> {saving ? 'Saving…' : 'Save Settings'}
-        </button>
+        </Btn>
       </div>
     </div>
   );

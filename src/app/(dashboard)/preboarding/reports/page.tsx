@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * PREBOARDING REPORTS (Tab 6) — indigo theme.
+ * PREBOARDING REPORTS (Tab 6).
  *
  * Four reports, every candidate/employee included, one CSV export each:
  *   1. BGV Report    — every candidate: BGV status, vendor, case, dates.
@@ -14,6 +14,7 @@ import toast from 'react-hot-toast';
 import { FiDownload, FiFileText, FiShield, FiUnlock, FiUserCheck } from 'react-icons/fi';
 import {
   PbRow, UnifiedResponse, PbShell, Avatar, getAuthHeaders, fmtDate, BgvPill, AccessPill, StepPill, stepOfRow,
+  Chip, Card, CardHead, Btn, SearchBox, PbTable, PbTh, PbTd,
 } from '@/components/preboarding/pb-ui';
 
 type ReportKey = 'bgv' | 'access' | 'hires' | 'pipeline';
@@ -37,11 +38,11 @@ function downloadCsv(filename: string, headers: string[], rows: Array<Array<stri
   toast.success(`${filename} downloaded`);
 }
 
-const REPORTS: Array<{ key: ReportKey; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-  { key: 'bgv', label: 'BGV Report', icon: FiShield },
-  { key: 'access', label: 'Access Report', icon: FiUnlock },
-  { key: 'hires', label: 'Hires Report', icon: FiUserCheck },
-  { key: 'pipeline', label: 'Pipeline Report', icon: FiFileText },
+const REPORTS: Array<{ key: ReportKey; label: string; icon: React.ComponentType<{ className?: string }>; sub: string }> = [
+  { key: 'bgv', label: 'BGV Report', icon: FiShield, sub: 'every candidate · BGV status, vendor, case, dates' },
+  { key: 'access', label: 'Access Report', icon: FiUnlock, sub: 'hired employees · Full vs Not Full Access + reason' },
+  { key: 'hires', label: 'Hires Report', icon: FiUserCheck, sub: 'employees created · EmpID, hired date, DOJ, login' },
+  { key: 'pipeline', label: 'Pipeline Report', icon: FiFileText, sub: 'where every candidate currently sits (steps 1-4)' },
 ];
 
 export default function PreboardingReportsPage() {
@@ -108,6 +109,8 @@ export default function PreboardingReportsPage() {
     return out;
   }, [all, tab, search]);
 
+  const activeReport = REPORTS.find(r => r.key === tab)!;
+
   return (
     <div className="space-y-4">
       <PbShell
@@ -115,89 +118,89 @@ export default function PreboardingReportsPage() {
         subtitle="BGV, access, hires and pipeline — every candidate and employee, exportable as CSV"
         onRefresh={load}
         refreshing={loading}
+        image="/preboarding/reports.png"
       />
 
       {/* Report tabs */}
       <div className="flex flex-wrap items-center gap-2">
         {REPORTS.map(rt => (
-          <button key={rt.key} onClick={() => setTab(rt.key)}
-            className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition
-              ${tab === rt.key ? 'bg-green-600 text-white shadow-sm' : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50'}`}>
+          <Chip key={rt.key} active={tab === rt.key} onClick={() => setTab(rt.key)}>
             <rt.icon className="h-3.5 w-3.5" /> {rt.label}
-          </button>
+          </Chip>
         ))}
-        <div className="relative ml-auto flex items-center gap-2">
-          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search…"
-            className="w-48 rounded-lg border border-slate-200 py-2 pl-3 pr-3 text-sm focus:border-green-400 focus:outline-none focus:ring-2 focus:ring-green-100" />
-          <button onClick={() => exportFor(tab)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-green-600 px-3 py-2 text-xs font-semibold text-white hover:bg-green-700">
-            <FiDownload className="h-3.5 w-3.5" /> Export CSV
-          </button>
+        <div className="ml-auto flex items-center gap-2">
+          <SearchBox className="w-48" value={search} onChange={setSearch} placeholder="Search…" />
+          <Btn size="sm" onClick={() => exportFor(tab)}><FiDownload className="h-3 w-3" /> Export CSV</Btn>
         </div>
       </div>
 
       {/* Table */}
-      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
-        <table className="min-w-full divide-y divide-slate-100 text-sm">
-          <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+      <Card className="overflow-hidden">
+        <CardHead
+          title={activeReport.label}
+          sub={`${activeReport.sub} · ${rows.length} row${rows.length === 1 ? '' : 's'}`}
+          right={<span className="text-[11px] font-medium text-slate-400">Updated {fmtDate(new Date().toISOString())}</span>}
+        />
+        <PbTable minWidth={900}>
+          <thead>
             <tr>
-              <th className="px-4 py-3">Candidate</th>
-              <th className="px-4 py-3">Job Title</th>
-              {tab === 'bgv' && (<><th className="px-4 py-3">BGV Status</th><th className="px-4 py-3">Vendor / Case</th><th className="px-4 py-3">Initiated</th><th className="px-4 py-3">Checks</th></>)}
-              {tab === 'access' && (<><th className="px-4 py-3">Employee ID</th><th className="px-4 py-3">BGV</th><th className="px-4 py-3">Access</th><th className="px-4 py-3">Hired On</th></>)}
-              {tab === 'hires' && (<><th className="px-4 py-3">Employee ID</th><th className="px-4 py-3">Joining Date</th><th className="px-4 py-3">Hired On</th><th className="px-4 py-3">Login Email</th></>)}
-              {tab === 'pipeline' && (<><th className="px-4 py-3">Current Step</th><th className="px-4 py-3">Documents</th><th className="px-4 py-3">BGV</th><th className="px-4 py-3">Access</th></>)}
+              <PbTh>Candidate</PbTh>
+              <PbTh>Job Title</PbTh>
+              {tab === 'bgv' && (<><PbTh>BGV Status</PbTh><PbTh>Vendor / Case</PbTh><PbTh>Initiated</PbTh><PbTh>Checks</PbTh></>)}
+              {tab === 'access' && (<><PbTh>Employee ID</PbTh><PbTh>BGV</PbTh><PbTh>Access</PbTh><PbTh>Hired On</PbTh></>)}
+              {tab === 'hires' && (<><PbTh>Employee ID</PbTh><PbTh>Joining Date</PbTh><PbTh>Hired On</PbTh><PbTh>Login Email</PbTh></>)}
+              {tab === 'pipeline' && (<><PbTh>Current Step</PbTh><PbTh>Documents</PbTh><PbTh>BGV</PbTh><PbTh>Access</PbTh></>)}
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody>
             {loading ? (
-              <tr><td colSpan={8} className="px-4 py-10 text-center text-slate-400">Loading…</td></tr>
+              <tr><td colSpan={8} className="px-4 py-10 text-center text-sm text-slate-400">Loading…</td></tr>
             ) : !rows.length ? (
-              <tr><td colSpan={8} className="px-4 py-10 text-center text-slate-400">No rows for this report yet.</td></tr>
+              <tr><td colSpan={8} className="px-4 py-10 text-center text-sm text-slate-400">No rows for this report yet.</td></tr>
             ) : rows.map(r => (
-              <tr key={r.key} className="hover:bg-green-50/40">
-                <td className="px-4 py-3">
+              <tr key={r.key} className="transition hover:bg-slate-50/70">
+                <PbTd>
                   <div className="flex items-center gap-2.5">
                     <Avatar name={r.candidateName} />
                     <div className="min-w-0">
-                      <div className="truncate font-semibold text-slate-800">
+                      <div className="truncate text-sm font-semibold text-slate-800">
                         {r.candidateName}
                         {r.preboardingId && <span className="ml-1.5 text-[10px] font-normal text-slate-400">{r.preboardingId}</span>}
                       </div>
                       <div className="truncate text-xs text-slate-400">{r.candidateEmail}</div>
                     </div>
                   </div>
-                </td>
-                <td className="px-4 py-3 text-slate-600">{r.jobTitle || '—'}</td>
+                </PbTd>
+                <PbTd>{r.jobTitle || '—'}</PbTd>
                 {tab === 'bgv' && (<>
-                  <td className="px-4 py-3"><BgvPill r={r} /></td>
-                  <td className="px-4 py-3 text-xs text-slate-600">{r.bgvVendorName || '—'}{r.bgvCaseNumber && <span className="text-slate-400"> · {r.bgvCaseNumber}</span>}</td>
-                  <td className="px-4 py-3 text-xs text-slate-500">{fmtDate(r.bgvInitiatedAt)}</td>
-                  <td className="px-4 py-3 text-xs text-slate-500">{r.bgvChecksTotal ? `${r.bgvChecksDone}/${r.bgvChecksTotal}` : '—'}</td>
+                  <PbTd><BgvPill r={r} /></PbTd>
+                  <PbTd><span className="text-xs text-slate-600">{r.bgvVendorName || '—'}{r.bgvCaseNumber && <span className="text-slate-400"> · {r.bgvCaseNumber}</span>}</span></PbTd>
+                  <PbTd><span className="text-xs text-slate-500">{fmtDate(r.bgvInitiatedAt)}</span></PbTd>
+                  <PbTd><span className="text-xs text-slate-500">{r.bgvChecksTotal ? `${r.bgvChecksDone}/${r.bgvChecksTotal}` : '—'}</span></PbTd>
                 </>)}
                 {tab === 'access' && (<>
-                  <td className="px-4 py-3 text-xs font-bold text-green-700">{r.employeeCode || '—'}</td>
-                  <td className="px-4 py-3"><BgvPill r={r} /></td>
-                  <td className="px-4 py-3"><AccessPill r={r} /></td>
-                  <td className="px-4 py-3 text-xs text-slate-500">{fmtDate(r.hiredAt)}</td>
+                  <PbTd><span className="text-xs font-bold text-indigo-700">{r.employeeCode || '—'}</span></PbTd>
+                  <PbTd><BgvPill r={r} /></PbTd>
+                  <PbTd><AccessPill r={r} /></PbTd>
+                  <PbTd><span className="text-xs text-slate-500">{fmtDate(r.hiredAt)}</span></PbTd>
                 </>)}
                 {tab === 'hires' && (<>
-                  <td className="px-4 py-3 text-xs font-bold text-green-700">{r.employeeCode || '—'}</td>
-                  <td className="px-4 py-3 text-xs text-slate-500">{fmtDate(r.joiningDate)}</td>
-                  <td className="px-4 py-3 text-xs text-slate-500">{fmtDate(r.hiredAt)}</td>
-                  <td className="px-4 py-3 text-xs text-slate-500">{r.loginEmail || r.candidateEmail}</td>
+                  <PbTd><span className="text-xs font-bold text-indigo-700">{r.employeeCode || '—'}</span></PbTd>
+                  <PbTd><span className="text-xs text-slate-500">{fmtDate(r.joiningDate)}</span></PbTd>
+                  <PbTd><span className="text-xs text-slate-500">{fmtDate(r.hiredAt)}</span></PbTd>
+                  <PbTd><span className="text-xs text-slate-500">{r.loginEmail || r.candidateEmail}</span></PbTd>
                 </>)}
                 {tab === 'pipeline' && (<>
-                  <td className="px-4 py-3"><StepPill r={r} /></td>
-                  <td className="px-4 py-3 text-xs text-slate-500">{r.docsApproved}/{r.docsTotal} approved</td>
-                  <td className="px-4 py-3"><BgvPill r={r} /></td>
-                  <td className="px-4 py-3"><AccessPill r={r} /></td>
+                  <PbTd><StepPill r={r} /></PbTd>
+                  <PbTd><span className="text-xs text-slate-500">{r.docsApproved}/{r.docsTotal} approved</span></PbTd>
+                  <PbTd><BgvPill r={r} /></PbTd>
+                  <PbTd><AccessPill r={r} /></PbTd>
                 </>)}
               </tr>
             ))}
           </tbody>
-        </table>
-      </div>
+        </PbTable>
+      </Card>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * PREBOARDING STEP 1 — SEND INVITATION (Tab 2) — indigo theme.
+ * PREBOARDING STEP 1 — SEND INVITATION (Tab 2).
  *
  * Shows ALL candidates (offer-accepted not yet invited + everyone already in
  * preboarding) with their invitation status. HR sends ONE simple mail with a
@@ -11,9 +11,10 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
-import { FiSearch, FiSend, FiX, FiMail, FiCheckCircle, FiClock } from 'react-icons/fi';
+import { FiSend, FiX, FiMail, FiCheckCircle, FiClock } from 'react-icons/fi';
 import {
   PbRow, UnifiedResponse, PbShell, Pill, Avatar, getAuthHeaders, fmtDate, DocOverallPill,
+  Chip, Card, CardHead, Btn, SearchBox, PbTable, PbTh, PbTd,
 } from '@/components/preboarding/pb-ui';
 
 function slugType(label: string): string {
@@ -113,172 +114,150 @@ export default function SendInvitationPage() {
     }
   };
 
-  const chip = (key: Filter, label: string, count: number) => (
-    <button
-      key={key}
-      onClick={() => setFilter(key)}
-      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition
-        ${filter === key ? 'bg-green-600 text-white shadow-sm' : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50'}`}
-    >
-      {label}
-      <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${filter === key ? 'bg-white/25' : 'bg-slate-100'}`}>{count}</span>
-    </button>
-  );
-
   return (
     <div className="space-y-4">
       <PbShell
         title="Send Invitation"
         subtitle="Step 1 — invite the candidate to upload documents & fill My Profile (all candidates shown)"
         current="invitation"
+        image="/preboarding/invite.png"
         onRefresh={load}
         refreshing={loading}
       />
 
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-2">
-        {chip('all', 'All', rows.length)}
-        {chip('not_sent', 'Not Sent', notSentCount)}
-        {chip('sent', 'Sent', sentCount)}
-        <div className="relative ml-auto">
-          <FiSearch className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-          <input
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            placeholder="Search name, email, job…"
-            className="w-56 rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm focus:border-green-400 focus:outline-none focus:ring-2 focus:ring-green-100"
-          />
-        </div>
+        <Chip active={filter === 'all'} onClick={() => setFilter('all')} count={rows.length}>All</Chip>
+        <Chip active={filter === 'not_sent'} onClick={() => setFilter('not_sent')} count={notSentCount}>Not Sent</Chip>
+        <Chip active={filter === 'sent'} onClick={() => setFilter('sent')} count={sentCount}>Sent</Chip>
+        <SearchBox className="ml-auto w-56" value={search} onChange={setSearch} placeholder="Search name, email, job…" />
       </div>
 
       {/* Table */}
-      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
-        <table className="min-w-full divide-y divide-slate-100 text-sm">
-          <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+      <Card className="overflow-hidden">
+        <CardHead title="Candidates" sub={`${filtered.length} shown · every offer-accepted and preboarding candidate`} />
+        <PbTable minWidth={860}>
+          <thead>
             <tr>
-              <th className="px-4 py-3">Candidate</th>
-              <th className="px-4 py-3">Job Title</th>
-              <th className="px-4 py-3">Joining Date</th>
-              <th className="px-4 py-3">Invitation</th>
-              <th className="px-4 py-3">Documents</th>
-              <th className="px-4 py-3 text-right">Action</th>
+              <PbTh>Candidate</PbTh>
+              <PbTh>Job Title</PbTh>
+              <PbTh>Joining Date</PbTh>
+              <PbTh>Invitation</PbTh>
+              <PbTh>Documents</PbTh>
+              <PbTh right>Action</PbTh>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody>
             {loading ? (
-              <tr><td colSpan={6} className="px-4 py-10 text-center text-slate-400">Loading…</td></tr>
+              <tr><PbTd>…</PbTd><td colSpan={5} className="px-4 py-10 text-center text-sm text-slate-400">Loading…</td></tr>
             ) : !filtered.length ? (
-              <tr><td colSpan={6} className="px-4 py-10 text-center text-slate-400">No candidates{filter !== 'all' ? ` in "${filter.replace('_', ' ')}"` : ''}.</td></tr>
+              <tr><td colSpan={6} className="px-4 py-10 text-center text-sm text-slate-400">No candidates{filter !== 'all' ? ` in "${filter.replace('_', ' ')}"` : ''}.</td></tr>
             ) : filtered.map(r => (
-              <tr key={r.key} className="hover:bg-green-50/40">
-                <td className="px-4 py-3">
+              <tr key={r.key} className="transition hover:bg-slate-50/70">
+                <PbTd>
                   <div className="flex items-center gap-2.5">
                     <Avatar name={r.candidateName} />
                     <div className="min-w-0">
-                      <div className="truncate font-semibold text-slate-800">{r.candidateName}</div>
+                      <div className="truncate text-sm font-semibold text-slate-800">{r.candidateName}</div>
                       <div className="truncate text-xs text-slate-400">{r.candidateEmail}</div>
                     </div>
                   </div>
-                </td>
-                <td className="px-4 py-3">
+                </PbTd>
+                <PbTd>
                   <div className="text-slate-700">{r.jobTitle || '—'}</div>
                   <div className="text-xs text-slate-400">{r.department || ''}</div>
-                </td>
-                <td className="px-4 py-3 text-slate-600">{fmtDate(r.joiningDate)}</td>
-                <td className="px-4 py-3">
+                </PbTd>
+                <PbTd>{fmtDate(r.joiningDate)}</PbTd>
+                <PbTd>
                   {r.invitationSent
                     ? <Pill tone="sent"><FiCheckCircle className="h-3 w-3" /> Sent {fmtDate(r.invitedAt)}</Pill>
                     : <Pill tone="not_sent"><FiClock className="h-3 w-3" /> Not Sent</Pill>}
-                </td>
-                <td className="px-4 py-3">
+                </PbTd>
+                <PbTd>
                   {r.source === 'preboarding'
                     ? <div className="flex items-center gap-2"><span className="text-xs text-slate-500">{r.docsApproved}/{r.docsTotal} approved</span><DocOverallPill r={r} /></div>
                     : <span className="text-xs text-slate-300">—</span>}
-                </td>
-                <td className="px-4 py-3 text-right">
+                </PbTd>
+                <PbTd right>
                   {r.invitationSent ? (
                     <span className="text-xs font-medium text-slate-400">Waiting for candidate</span>
                   ) : (
-                    <button
-                      onClick={() => openInvite(r)}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-green-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-green-700"
-                    >
-                      <FiSend className="h-3 w-3" /> Send Invitation
-                    </button>
+                    <Btn size="sm" onClick={() => openInvite(r)}><FiSend className="h-3 w-3" /> Send Invitation</Btn>
                   )}
-                </td>
+                </PbTd>
               </tr>
             ))}
           </tbody>
-        </table>
-      </div>
+        </PbTable>
+      </Card>
 
       {/* Invite popup */}
       {inviteFor && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={() => !sending && setInviteFor(null)}>
-          <div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-xl" onClick={e => e.stopPropagation()}>
-            <div className="mb-3 flex items-start justify-between">
+          <div className="w-full max-w-lg rounded-2xl bg-white shadow-xl" onClick={e => e.stopPropagation()}>
+            <div className="flex items-start justify-between border-b border-slate-100 px-5 py-4">
               <div>
-                <h3 className="text-base font-bold text-slate-800">Send Invitation</h3>
-                <p className="text-xs text-slate-500">{inviteFor.candidateName} · {inviteFor.candidateEmail}</p>
+                <h3 className="text-[17px] font-semibold tracking-tight text-slate-900">Send Invitation</h3>
+                <p className="mt-0.5 text-xs text-slate-500">{inviteFor.candidateName} · {inviteFor.candidateEmail}</p>
               </div>
-              <button onClick={() => setInviteFor(null)} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"><FiX className="h-4 w-4" /></button>
+              <button onClick={() => setInviteFor(null)} className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"><FiX className="h-4 w-4" /></button>
             </div>
 
-            <div className="mb-3 rounded-lg bg-green-50 px-3 py-2 text-xs text-green-700">
-              <FiMail className="mr-1.5 inline h-3.5 w-3.5" />
-              One standard mail goes to the candidate with the portal link — they upload documents and fill My Profile there.
-            </div>
-
-            <div className="grid grid-cols-3 gap-3">
-              <label className="text-xs font-semibold text-slate-600">
-                Joining date {data?.meta.joiningDateRequired !== false && <span className="text-rose-500">*</span>}
-                <input type="date" value={joinDate} onChange={e => setJoinDate(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm focus:border-green-400 focus:outline-none" />
-              </label>
-              <label className="text-xs font-semibold text-slate-600">
-                Department <span className="text-rose-500">*</span>
-                <select value={deptId} onChange={e => setDeptId(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm focus:border-green-400 focus:outline-none">
-                  <option value="">Select…</option>
-                  {(data?.meta.departments || []).map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-                </select>
-              </label>
-              <label className="text-xs font-semibold text-slate-600">
-                CTC {data?.meta.ctcRequired !== false && <span className="text-rose-500">*</span>}
-                <input type="number" min="0" value={ctc} onChange={e => setCtc(e.target.value)} placeholder="LPA"
-                  className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm focus:border-green-400 focus:outline-none" />
-              </label>
-            </div>
-
-            <div className="mt-3">
-              <div className="mb-1.5 text-xs font-semibold text-slate-600">Documents to request</div>
-              <div className="grid max-h-36 grid-cols-2 gap-1.5 overflow-y-auto rounded-lg border border-slate-200 p-2.5">
-                {(data?.meta.documentChecklist || []).map(d => (
-                  <label key={d.label} className="flex items-center gap-2 text-xs text-slate-600">
-                    <input type="checkbox" checked={!!docSel[d.label]} onChange={e => setDocSel(s => ({ ...s, [d.label]: e.target.checked }))}
-                      className="h-3.5 w-3.5 rounded border-slate-300 text-green-600 focus:ring-green-200" />
-                    <span className="truncate">{d.label}</span>
-                    <span className={`shrink-0 text-[10px] ${d.requirement === 'Required' ? 'text-rose-400' : 'text-slate-400'}`}>{d.requirement}</span>
-                  </label>
-                ))}
+            <div className="space-y-4 p-5">
+              <div className="flex items-start gap-2.5 rounded-lg bg-indigo-50/70 px-3.5 py-3 text-xs leading-relaxed text-indigo-700">
+                <FiMail className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                One standard mail goes to the candidate with the portal link — they upload documents and fill My Profile there.
               </div>
-              <p className="mt-1 text-[11px] text-slate-400">Checklist is managed in Settings — untick anything not needed for this candidate.</p>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <label className="block text-xs font-semibold text-slate-600">
+                  Joining date {data?.meta.joiningDateRequired !== false && <span className="text-rose-500">*</span>}
+                  <input type="date" value={joinDate} onChange={e => setJoinDate(e.target.value)}
+                    className="mt-1.5 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm text-slate-700 focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/15" />
+                </label>
+                <label className="block text-xs font-semibold text-slate-600">
+                  Department <span className="text-rose-500">*</span>
+                  <select value={deptId} onChange={e => setDeptId(e.target.value)}
+                    className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm text-slate-700 focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/15">
+                    <option value="">Select…</option>
+                    {(data?.meta.departments || []).map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+                  </select>
+                </label>
+                <label className="block text-xs font-semibold text-slate-600">
+                  CTC {data?.meta.ctcRequired !== false && <span className="text-rose-500">*</span>}
+                  <input type="number" min="0" value={ctc} onChange={e => setCtc(e.target.value)} placeholder="LPA"
+                    className="mt-1.5 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm text-slate-700 focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/15" />
+                </label>
+              </div>
+
+              <div>
+                <div className="mb-1.5 text-xs font-semibold text-slate-600">Documents to request</div>
+                <div className="grid max-h-36 grid-cols-2 gap-2 overflow-y-auto rounded-lg border border-slate-200 p-3">
+                  {(data?.meta.documentChecklist || []).map(d => (
+                    <label key={d.label} className="flex items-center gap-2 text-xs text-slate-600">
+                      <input type="checkbox" checked={!!docSel[d.label]} onChange={e => setDocSel(s => ({ ...s, [d.label]: e.target.checked }))}
+                        className="h-3.5 w-3.5 rounded border-slate-300 accent-indigo-600" />
+                      <span className="truncate">{d.label}</span>
+                      <span className={`shrink-0 text-[10px] ${d.requirement === 'Required' ? 'text-rose-400' : 'text-slate-400'}`}>{d.requirement}</span>
+                    </label>
+                  ))}
+                </div>
+                <p className="mt-1.5 text-[11px] text-slate-400">Checklist is managed in Settings — untick anything not needed for this candidate.</p>
+              </div>
+
+              <label className="block text-xs font-semibold text-slate-600">
+                Note to candidate (optional)
+                <textarea value={note} onChange={e => setNote(e.target.value)} rows={2}
+                  placeholder="Anything extra to tell the candidate…"
+                  className="mt-1.5 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm text-slate-700 focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/15" />
+              </label>
             </div>
 
-            <label className="mt-3 block text-xs font-semibold text-slate-600">
-              Note to candidate (optional)
-              <textarea value={note} onChange={e => setNote(e.target.value)} rows={2}
-                placeholder="Anything extra to tell the candidate…"
-                className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm focus:border-green-400 focus:outline-none" />
-            </label>
-
-            <div className="mt-4 flex justify-end gap-2">
-              <button onClick={() => setInviteFor(null)} className="rounded-lg px-3 py-2 text-sm font-medium text-slate-500 hover:bg-slate-100">Cancel</button>
-              <button onClick={sendInvitation} disabled={sending}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-green-600 px-4 py-2 text-sm font-semibold text-white hover:bg-green-700 disabled:opacity-60">
+            <div className="flex items-center justify-end gap-2 rounded-b-2xl border-t border-slate-100 bg-slate-50/60 px-5 py-3.5">
+              <Btn variant="ghost" onClick={() => setInviteFor(null)}>Cancel</Btn>
+              <Btn onClick={sendInvitation} disabled={sending}>
                 <FiSend className="h-3.5 w-3.5" /> {sending ? 'Sending…' : 'Send Invitation'}
-              </button>
+              </Btn>
             </div>
           </div>
         </div>
