@@ -51,7 +51,7 @@ const APPROVER_TYPE_OPTIONS = [
   { value: 'specific_employee', label: 'Specific Employee', description: 'A specific employee by ID (resolved to their linked userId)' },
 ];
 
-// Image paths — files are in /public/images/leave/ (Next.js serves /public at root)
+// Image paths (Next.js serves /public at root, so use /images/leave/)
 const WORKFLOW_FLOW_IMAGE = '/images/leave/approval-workflow-example.png';
 const WORKFLOW_EXAMPLE_CONFIG_IMAGE = '/images/leave/approval-example-configuration.png';
 
