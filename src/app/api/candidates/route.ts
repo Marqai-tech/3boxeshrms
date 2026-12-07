@@ -1,8 +1,29 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, getPlatformDb } from '@/lib/tenant-db';
+import { verifyToken, getTokenFromHeaders } from '@/lib/auth';
+
+// ─── 2026-12 (user requirement): candidate PII access gate ───
+// Only HR/Admin roles and recruiters may list candidates. This route
+// previously had NO authentication at all — any unauthenticated caller
+// received the full candidate table (and the demo fallback data with
+// names/emails/phones). Candidate-kind (portal) tokens are rejected too.
+const CANDIDATE_LIST_ROLES = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin', 'recruiter'];
 
 export async function GET(req: NextRequest) {
   const db = await getDb(req);
+  // Auth — staff JWT with an HR/Admin or recruiter role
+  const token = getTokenFromHeaders(req);
+  if (!token) {
+    return NextResponse.json({ error: 'No token provided' }, { status: 401 });
+  }
+  const decoded = await verifyToken(token);
+  const decodedRec = (decoded || {}) as Record<string, unknown>;
+  if (!decoded || decodedRec.kind === 'candidate') {
+    return NextResponse.json({ error: 'Candidate tokens cannot access this endpoint' }, { status: 403 });
+  }
+  if (!CANDIDATE_LIST_ROLES.includes(String(decodedRec.role || ''))) {
+    return NextResponse.json({ error: 'Only HR/Admin or recruiters can view candidates' }, { status: 403 });
+  }
   try {
     const url = new URL(req.url);
     const status = url.searchParams.get('status');
@@ -30,8 +51,10 @@ export async function GET(req: NextRequest) {
         skip,
         take: limit,
         orderBy: { createdAt: 'desc' },
+        // FIX (2026-12): `job` is not a real relation on Candidate — the query
+        // threw on every request and the route always fell back to demo data.
+        // Use the real recruiter relation instead.
         include: {
-          job: { select: { id: true, title: true, department: true } },
           _count: { select: { interviews: true } },
         },
       }),

@@ -166,6 +166,18 @@ export async function GET(
       );
     }
 
+    // ─── 2026-12 (user requirement): candidate-detail access gate ───
+    // Only HR/Admin roles and recruiters may see application details
+    // (name/email/phone). Recruiters are additionally scoped to their OWN
+    // applications by the where-clause above; every other staff role
+    // (employee, manager, finance, ...) gets an empty applications array.
+    const CANDIDATE_DETAIL_HR_ROLES = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin'];
+    const canSeeCandidates = CANDIDATE_DETAIL_HR_ROLES.includes(String(decodedRec.role || ''))
+      || (decodedRec.role === 'recruiter' && !!decodedRec.userId);
+    if (!canSeeCandidates && jobPosting.applications) {
+      (jobPosting as { applications?: unknown }).applications = [];
+    }
+
     // RESUME FIX — swap the raw resume blob for a lightweight availability
     // boolean per application (the resume streams from its own endpoint).
     if (jobPosting.applications) {
@@ -353,6 +365,48 @@ export async function PUT(
         details: `Updated job posting: ${jobPosting.title}`,
       },
     }).catch(() => null);
+
+    // ─── BUG-JOB-PUBLISH-NOTIF (QA 2026-12, user requirement "all notification") ───
+    // The publish screen promises "Who gets notified: hiring manager · you
+    // (assigned)" — deliver on it. When a posting goes live (status → 'open'),
+    // notify the requisition's assigned recruiter and hiring manager.
+    if (updateData.status === 'open') {
+      try {
+        const reqRows = jobPosting.requisitionId
+          ? await db.$queryRawUnsafe(
+              `SELECT "assignedRecruiterId", "hiringManagerId" FROM "Requisition" WHERE "id" = $1 LIMIT 1`,
+              String(jobPosting.requisitionId),
+            ) as Array<{ assignedRecruiterId: string | null; hiringManagerId: string | null }>
+          : [];
+        const req = reqRows?.[0];
+        const recipientIds = Array.from(new Set([req?.assignedRecruiterId, req?.hiringManagerId]
+          .filter((v): v is string => !!v)));
+        if (recipientIds.length > 0) {
+          // Keep only ids that resolve to real users (hiringManagerId may point
+          // at an employee row on some tenants — skip those silently).
+          const users = await db.user.findMany({
+            where: { id: { in: recipientIds }, status: 'active' },
+            select: { id: true },
+          });
+          if (users.length > 0) {
+            const { dispatchNotification } = await import('@/lib/notification-center');
+            await dispatchNotification({
+              tenantId: decoded.tenantId as string,
+              module: 'recruitment',
+              eventKey: 'recruitment.job.posted',
+              recipients: users.map((u) => ({ userId: u.id })),
+              vars: {
+                Job_Title: jobPosting.title,
+                Department: jobPosting.department?.name || '—',
+                Published_By: String(decoded.name || decoded.email || 'HR'),
+              },
+              entity: { type: 'job_posting', id, link: `/recruitment/${id}` },
+              origin: request.headers.get('origin') || undefined,
+            }).catch(() => null);
+          }
+        }
+      } catch { /* publish notification is best-effort — never block the publish */ }
+    }
 
     return NextResponse.json(
       { jobPosting, resubmitted: false },

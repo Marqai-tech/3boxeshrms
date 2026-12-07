@@ -312,7 +312,13 @@ export async function sendEmail(
   // here so callers surface a real error instead of lying.
   const toArr = Array.isArray(to) ? to : [to];
   const allInternal = toArr.length > 0 && toArr.every((addr) => isInternalEmail(String(addr)));
-  const smtp = allInternal ? getSmtpTransport() : null;
+  // QA-SINK (2026-12): SMTP_DEV_SINK=1 — local QA stack only. The sandbox SMTP
+  // endpoint is a capture sink, so external-looking recipients are deliverable
+  // there; without this, candidate OTP/ack emails hit the no-provider dev path
+  // and returned fake success:true while nothing was sent. Production never
+  // sets the flag, keeping the webhostbox external black-hole protection.
+  const devSink = process.env.SMTP_DEV_SINK === '1';
+  const smtp = (allInternal || devSink) ? getSmtpTransport() : null;
   if (smtp) {
     const smtpFrom = process.env.SMTP_FROM_EMAIL || process.env.SMTP_USERNAME || sender;
     try {

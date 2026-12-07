@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback, useMemo } from 'react';
+import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams, useParams } from 'next/navigation';
 import {
@@ -9,7 +9,7 @@ import {
   FiMail, FiPhone, FiUser, FiDollarSign, FiFileText,
   FiHeart, FiShare2, FiChevronRight, FiExternalLink,
   FiGrid, FiZap, FiAward, FiTarget, FiLayers,
-  FiShield, FiCpu, FiUnlock, FiAlertCircle, FiLogOut, FiChevronDown,
+  FiShield, FiCpu, FiUnlock, FiAlertCircle, FiLogOut, FiChevronDown, FiEye,
 } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 
@@ -722,6 +722,16 @@ export default function CareersPage() {
             <a href="#why" className="hover:text-emerald-600 transition-colors">Why Join Us</a>
           </nav>
           <div className="flex items-center gap-2">
+            {/* FIX-HRMS-BACKLINK (2026-12, user requirement): candidates must be able
+                to go back to the HRMS portal from the careers/apply pages — not just
+                the candidate login. Mirrors the register/login pages' "HRMS Portal" link. */}
+            <Link
+              href="/login"
+              className="hidden sm:inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold text-slate-700 hover:text-emerald-600 transition-colors"
+              title="Go to the HRMS portal (employee / HR login)"
+            >
+              HRMS Portal
+            </Link>
             {loggedInCandidateEmail ? (
               <>
                 <div className="hidden sm:flex items-center gap-2 px-4 py-2">
@@ -784,8 +794,8 @@ export default function CareersPage() {
             </h1>
             <p className="text-base sm:text-lg text-slate-600 max-w-2xl mx-auto mb-8">
               {scopeInfo.effectiveTenantSlug
-                ? `Browse open roles at ${scopeInfo.userTenantName || 'this company'}, upload your resume, and apply in seconds. No account required — your application goes straight to the hiring team.`
-                : `Browse open roles across all our group companies, upload your resume once, and apply in seconds. No account required — your application goes straight to the hiring team.`}
+                ? `Browse open roles at ${scopeInfo.userTenantName || 'this company'}, create your free candidate account, upload your resume once, and apply in minutes — your application goes straight to the hiring team.`
+                : `Browse open roles across all our group companies, create your free candidate account, upload your resume once, and apply in minutes — your application goes straight to the hiring team.`}
             </p>
 
             {/* Scope badge — shows whether the viewer is seeing all jobs or just one tenant's jobs */}
@@ -1204,13 +1214,55 @@ export default function CareersPage() {
 /* ──────────────────────────────────────────────────────────────────── */
 /* Job Card                                                             */
 /* ──────────────────────────────────────────────────────────────────── */
+
+// FIX-JOB-VIEW (2026-12, user requirement): job cards expose a "View Job"
+// button that opens the COMPLETE job advert — the same sectioned layout the
+// Post Jobs wizard preview shows (About the company / Role Review / What you
+// will do / Basic qualifications / Preferred Qualifications / Our commitment
+// to you) — with the Apply button INSIDE the opened detail. The collapsed
+// card no longer applies directly.
+const ADVERT_SECTION_LABELS = [
+  'About the company', 'Role Review', 'What you will do',
+  'Basic qualifications', 'Preferred Qualifications', 'Our commitment to you',
+];
+
+interface AdvertSection { label: string; body: string; bullets: boolean; }
+
+function parseAdvertSections(description: string): AdvertSection[] {
+  const blocks = description.replace(/<[^>]+>/g, '').split(/\n{2,}/).map((b) => b.trim()).filter(Boolean);
+  const sections: AdvertSection[] = [];
+  for (const block of blocks) {
+    const lines = block.split('\n');
+    const first = (lines[0] || '').trim();
+    const rest = lines.slice(1).join('\n').trim();
+    const isBullets = /(^|\n)-\s/.test(rest);
+    if (rest && ADVERT_SECTION_LABELS.some((l) => l.toLowerCase() === first.toLowerCase())) {
+      sections.push({ label: first, body: rest, bullets: isBullets });
+    } else if (sections.length > 0) {
+      // continuation block without a heading — append to the previous section
+      sections[sections.length - 1].body += `\n\n${block}`;
+      sections[sections.length - 1].bullets = sections[sections.length - 1].bullets || /(^|\n)-\s/.test(block);
+    } else {
+      sections.push({ label: '', body: block, bullets: /(^|\n)-\s/.test(block) });
+    }
+  }
+  return sections;
+}
+
 function JobCard({ job, onApply, isReferred }: { job: PublicJob; onApply: () => void; isReferred?: boolean }) {
   // Fix-3 (2026-12, user requirement): clicking a job card on the careers
   // page opens the FULL job requirement — description, skills/requirements,
   // pay, openings — with the Apply button inside the expanded detail. The
   // collapsed card keeps its summary + quick Apply.
   const [open, setOpen] = useState(false);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const advertSections = useMemo(() => parseAdvertSections(job.description), [job.description]);
+  const hasLabeledSections = advertSections.some((s) => s.label);
   const plainDescription = job.description.replace(/<[^>]+>/g, '');
+  const openDetails = () => {
+    setOpen(true);
+    requestAnimationFrame(() => panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
+  };
   const skills = (job.requirements || '')
     .replace(/Key Skills:\s*/i, '')
     .split(/[,;\n]/)
@@ -1241,8 +1293,8 @@ function JobCard({ job, onApply, isReferred }: { job: PublicJob; onApply: () => 
           </p>
           <button
             type="button"
-            onClick={() => setOpen((v) => !v)}
-            title="Open the full job requirement"
+            onClick={openDetails}
+            title="View the full job requirement"
             className="font-bold text-slate-900 truncate group-hover:text-emerald-600 transition-colors text-left hover:underline decoration-emerald-400 decoration-2 underline-offset-2"
           >
             {job.title}
@@ -1287,15 +1339,32 @@ function JobCard({ job, onApply, isReferred }: { job: PublicJob; onApply: () => 
         {job.description.length > 180 && '…'}
       </p>
 
-      {/* ── FULL JOB REQUIREMENT (Fix-3): opens when the card is clicked ── */}
+      {/* ── FULL JOB REQUIREMENT (Fix-3 + FIX-JOB-VIEW): opens from "View Job" / title click; renders the complete advert like the Post Jobs wizard preview, with Apply inside ── */}
       {open && (
-        <div className="mb-4 rounded-xl border border-emerald-100 bg-emerald-50/40 p-4 space-y-4">
-          <div>
-            <h4 className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 mb-1.5">About this role</h4>
-            <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-line">
-              {plainDescription || 'Full description available at apply.'}
-            </p>
-          </div>
+        <div ref={panelRef} className="mb-4 rounded-xl border border-emerald-100 bg-emerald-50/40 p-4 space-y-4">
+          {hasLabeledSections ? (
+            advertSections.filter((s) => s.label || s.body).map((sec, i) => (
+              <div key={i}>
+                {sec.label && (
+                  <h4 className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 mb-1.5">{sec.label}</h4>
+                )}
+                {sec.bullets ? (
+                  <ul className="ml-4 list-disc space-y-0.5 text-xs text-slate-700 leading-relaxed">
+                    {sec.body.split('\n').map((l, j) => (l.trim() ? <li key={j}>{l.replace(/^-\s*/, '')}</li> : null))}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-line">{sec.body}</p>
+                )}
+              </div>
+            ))
+          ) : (
+            <div>
+              <h4 className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 mb-1.5">About this role</h4>
+              <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-line">
+                {plainDescription || 'Full description available at apply.'}
+              </p>
+            </div>
+          )}
           {skills.length > 0 && (
             <div>
               <h4 className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 mb-1.5">Skills required</h4>
@@ -1348,15 +1417,16 @@ function JobCard({ job, onApply, isReferred }: { job: PublicJob; onApply: () => 
             <span className="flex items-center gap-1"><FiUsers className="w-3 h-3" /> {job.applicants} applied</span>
           )}
         </div>
+        {/* FIX-JOB-VIEW: collapsed card opens the complete job detail — Apply lives inside the opened detail */}
         <button
-          onClick={onApply}
-          className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold text-white transition-all ${
+          onClick={openDetails}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-white transition-all ${
             isReferred
               ? 'bg-gradient-to-r from-teal-500 to-teal-600 hover:shadow-md hover:shadow-teal-500/30'
               : 'bg-gradient-to-r from-emerald-500 to-teal-500 hover:shadow-md hover:shadow-emerald-500/30'
           }`}
         >
-          Apply <FiArrowRight className="w-3 h-3" />
+          View Job <FiEye className="w-3 h-3" />
         </button>
       </div>
     </div>

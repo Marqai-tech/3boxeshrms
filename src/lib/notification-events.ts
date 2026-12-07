@@ -101,6 +101,21 @@ export const NOTIFICATION_MODULES: NotificationModuleDef[] = [
         sms: '3Boxes HRMS: You are now the recruiter for "{{Requisition_Title}}".',
       },
       {
+        // BUG-JOB-PUBLISH-NOTIF (QA 2026-12): the Post Jobs publish screen
+        // promises "Who gets notified: hiring manager · you (assigned)" but no
+        // publish notification existed — only the create-time admin ping.
+        eventKey: 'recruitment.job.posted',
+        name: 'Recruitment — Job Posted / Published',
+        description: 'A job posting goes live on the careers portal → the assigned recruiter and hiring manager are notified.',
+        defaultChannels: ['in_app', 'email'],
+        recipients: 'Assigned recruiter + hiring manager',
+        placeholders: [...STD, 'Job_Title', 'Department', 'Published_By'],
+        subject: 'Job posted: {{Job_Title}}',
+        body: 'Hi {{Recipient_Name}},\n\nThe job "{{Job_Title}}" ({{Department}}) is now live on the company careers page — published by {{Published_By}}. Applications will start landing in Find Candidates.',
+        slack: '🚀 *Job live:* {{Job_Title}} ({{Department}}) — published by {{Published_By}}.',
+        sms: '3Boxes HRMS: "{{Job_Title}}" is now live on the careers portal.',
+      },
+      {
         eventKey: 'recruitment.requisition.submitted',
         name: 'Job Requisition — Submitted for HR Approval',
         description: 'Manager submits a requisition → HR is notified to review.',

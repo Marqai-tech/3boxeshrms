@@ -98,6 +98,15 @@ export async function GET(request: NextRequest) {
   if (!decoded || (decoded as any).kind === 'candidate') {
     return NextResponse.json({ error: 'Candidate tokens cannot access this endpoint' }, { status: 403, headers: CORS });
   }
+  // ─── 2026-12 (user requirement): candidate search is restricted ───
+  // Only HR/Admin roles and recruiters may search candidates. Other staff
+  // roles (employee, manager, finance, ...) are rejected — candidate
+  // details are visible only to the assigned recruiter + HR/admin.
+  const SEARCH_HR_ROLES = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin'];
+  const searchRole = String((decoded as Record<string, unknown>).role || '');
+  if (!SEARCH_HR_ROLES.includes(searchRole) && searchRole !== 'recruiter') {
+    return NextResponse.json({ error: 'Only HR/Admin or recruiters can search candidates' }, { status: 403, headers: CORS });
+  }
 
   try {
     const url = new URL(request.url);

@@ -111,7 +111,13 @@ export async function GET(
     // ─── 2026-12 (user requirement): recruiter ownership scoping ───
     // Recruiters may only open resumes of applications stamped with their own
     // userId (candidates of requisitions assigned to them). HR/Admin see all.
+    // Other staff roles (employee, manager, finance, ...) are rejected —
+    // resumes are candidate PII.
     const jwtRole = String((decoded as Record<string, unknown>).role || '');
+    const RESUME_HR_ROLES = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin'];
+    if (!RESUME_HR_ROLES.includes(jwtRole) && jwtRole !== 'recruiter') {
+      return NextResponse.json({ error: 'Only HR/Admin or recruiters can open candidate resumes' }, { status: 403, headers: CORS });
+    }
     const jwtUserId = String((decoded as Record<string, unknown>).userId || '');
     if (jwtRole === 'recruiter' && app.recruiterId !== jwtUserId) {
       return NextResponse.json({ error: 'This candidate belongs to another recruiter\'s requisition' }, { status: 403, headers: CORS });
