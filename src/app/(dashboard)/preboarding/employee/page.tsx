@@ -135,7 +135,6 @@ export default function CreateEmployeePage() {
         title="Create Employee"
         subtitle="Step 4 — issue the auto Employee ID, set the login password and email the invitation (all candidates shown)"
         current="employee"
-        image="/preboarding/employee.png"
         done={['invitation', 'documents', 'bgv']}
         onRefresh={load}
         refreshing={loading}

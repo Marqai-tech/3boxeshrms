@@ -120,7 +120,6 @@ export default function SendInvitationPage() {
         title="Send Invitation"
         subtitle="Step 1 — invite the candidate to upload documents & fill My Profile (all candidates shown)"
         current="invitation"
-        image="/preboarding/invite.png"
         onRefresh={load}
         refreshing={loading}
       />

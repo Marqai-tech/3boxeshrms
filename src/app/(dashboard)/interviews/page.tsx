@@ -18,7 +18,6 @@
 
 import { useEffect, useState, useCallback, Fragment } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import Image from 'next/image';
 import { ProcessSteps } from '@/components/hrms/process-steps';
 import {
   FiCalendar, FiClock, FiVideo, FiMapPin, FiUser, FiStar, FiCheck, FiX,
@@ -923,7 +922,6 @@ export default function InterviewsPage() {
           </nav>
           <p className="mt-1 text-sm text-slate-500">Schedule, track and act on every candidate interview — in one clean view.</p>
         </div>
-        <Image src="/images/interviews/iv-hero.png" alt="Interviewer shaking hands with a candidate" width={76} height={76} className="hidden h-[76px] w-[76px] flex-none rounded-2xl object-cover shadow-md shadow-emerald-900/10 md:block" />
         {/* sub-tab switch: the scheduled-interviews list IS this main screen
             (no tab of its own) — only My Interviews and Schedule Interview
             are inner tabs */}
@@ -947,11 +945,11 @@ export default function InterviewsPage() {
       <ProcessSteps
         label="Interview flow — 5 steps"
         steps={[
-          { title: 'Shortlist', desc: 'Screened candidates appear in the pipeline below', img: '/images/interviews/iv-step1-shortlist.png' },
-          { title: 'Schedule', desc: 'Pick a candidate and open Schedule Interview', img: '/images/interviews/iv-step2-schedule.png' },
-          { title: 'Panel accepts', desc: 'Every panel member confirms the invite', img: '/images/interviews/iv-step3-panel.png' },
-          { title: 'Conduct', desc: 'The interview runs — panel meets the candidate', img: '/images/interviews/iv-step4-conduct.png' },
-          { title: 'Feedback & decision', desc: 'Panel submits feedback, HR records the decision', img: '/images/interviews/iv-step5-decision.png' },
+          { title: 'Shortlist', desc: 'Screened candidates appear in the pipeline below' },
+          { title: 'Schedule', desc: 'Pick a candidate and open Schedule Interview' },
+          { title: 'Panel accepts', desc: 'Every panel member confirms the invite' },
+          { title: 'Conduct', desc: 'The interview runs — panel meets the candidate' },
+          { title: 'Feedback & decision', desc: 'Panel submits feedback, HR records the decision' },
         ]}
       />
 

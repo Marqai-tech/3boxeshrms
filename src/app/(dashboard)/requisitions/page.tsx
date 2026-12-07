@@ -11,7 +11,6 @@
 // ============================================================================
 
 import { useEffect, useState, useCallback, useMemo, Fragment, Suspense } from 'react';
-import Image from 'next/image';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { FiArrowLeft } from 'react-icons/fi';
 import toast from 'react-hot-toast';
@@ -894,13 +893,12 @@ function RequisitionsInner() {
             <h1>{editingId ? 'Edit Requisition' : 'Raise New Requisition'}</h1>
             <p className="rq-mut" style={{ fontSize: 13, marginTop: 4 }}>Three short sections · approvers are picked by your approval chain · progress is saved as a draft automatically.</p>
           </div>
-          <Image src="/images/requisitions/rq-form-hero.png" alt="Illustration of a manager filling a new requisition form" width={300} height={176} priority className="rq-art rq-heroart" />
         </div>
 
         {/* Section 1 — Who is needed */}
         <div className="rq-card" style={{ padding: 18, marginTop: 16 }}>
           <div className="rq-fsec">
-            <div className="fs-t"><span className="n">1</span>Who is needed<Image src="/images/requisitions/rq-section-who.png" alt="Define who is needed" width={62} height={62} className="rq-art rq-secart" /></div>
+            <div className="fs-t"><span className="n">1</span>Who is needed</div>
             <div className="rq-r3">
               <div className="rq-f"><label>Department <span className="req">*</span></label>
                 {managerDepartment ? (
@@ -984,7 +982,7 @@ function RequisitionsInner() {
         {/* Section 2 — What it takes */}
         <div className="rq-card" style={{ padding: 18 }}>
           <div className="rq-fsec">
-            <div className="fs-t"><span className="n">2</span>What it takes<Image src="/images/requisitions/rq-section-skills.png" alt="Skills and qualification mapping" width={62} height={62} className="rq-art rq-secart" /></div>
+            <div className="fs-t"><span className="n">2</span>What it takes</div>
             <div className="rq-r2">
               <div className="rq-f"><label>Skills required <span className="req">*</span></label>
                 <div className="rq-skillbox">
@@ -1010,7 +1008,7 @@ function RequisitionsInner() {
         {/* Section 3 — Money & timing */}
         <div className="rq-card" style={{ padding: 18 }}>
           <div className="rq-fsec" style={{ marginBottom: 0 }}>
-            <div className="fs-t"><span className="n">3</span>Money &amp; timing<Image src="/images/requisitions/rq-section-budget.png" alt="Budget validation illustration" width={62} height={62} className="rq-art rq-secart" /></div>
+            <div className="fs-t"><span className="n">3</span>Money &amp; timing</div>
             <div className="rq-r3">
               <div className="rq-f"><label>Salary budget <span className="req">*</span></label>
                 <input value={form.salaryBudget} onChange={(e) => setForm({ ...form, salaryBudget: e.target.value })} placeholder="₹ per year (e.g. 8-12 LPA)" className="rq-inp" />
@@ -1054,7 +1052,7 @@ function RequisitionsInner() {
         {/* Section 4 — Interview rounds */}
         <div className="rq-card" style={{ padding: 18 }}>
           <div className="rq-fsec" style={{ marginBottom: 0 }}>
-            <div className="fs-t"><span className="n">4</span>Interview rounds <span className="req">*</span><Image src="/images/requisitions/rq-section-interview.png" alt="Interview scheduling illustration" width={62} height={62} className="rq-art rq-secart" /></div>
+            <div className="fs-t"><span className="n">4</span>Interview rounds <span className="req">*</span></div>
             <div className="rq-roundgrid" style={{ background: '#f8fafc', borderRadius: 9, padding: '6px 10px', fontSize: 11, fontWeight: 700, color: 'var(--rqink2)' }}>
               <span>#</span><span>Round Name</span><span>Round Type</span><span style={{ textAlign: 'center' }}>Actions</span>
             </div>
@@ -1081,9 +1079,8 @@ function RequisitionsInner() {
           </div>
         </div>
 
-        {/* What happens after submit — journey preview strip (3D art) */}
+        {/* What happens after submit — journey preview strip */}
         <div className="rq-nextstrip">
-          <Image src="/images/requisitions/rq-detail-approval.png" alt="Approval journey illustration" width={92} height={70} className="rq-art ns-art" />
           <div style={{ flex: '1 1 240px', minWidth: 220 }}>
             <b style={{ fontSize: 12.5 }}>What happens after you submit</b>
             <div className="rq-mut" style={{ fontSize: 11.5, marginTop: 2 }}>Approvers sign off in order → Finance validates the budget → a recruiter is assigned and creates the job posting. Track every step from the requisition list.</div>
@@ -1323,7 +1320,6 @@ function RequisitionsInner() {
             <span className={`rq-chip ${r.priority === 'critical' || r.priority === 'high' ? 'rq-c-p' : r.priority === 'medium' ? 'rq-c-m' : 'rq-c-l'}`} style={{ fontSize: 11 }}>
               {r.priority.toUpperCase()} PRIORITY
             </span>
-            <Image src="/images/requisitions/rq-detail-approval.png" alt="Approval workflow chain illustration" width={200} height={140} priority className="rq-art rq-dtlart" />
           </div>
 
           {/* Waiting-on / returned / rejected banner */}
@@ -1401,7 +1397,6 @@ function RequisitionsInner() {
           {/* ─── Recruiter ownership panel ─── */}
           {isApprovedStage && (
             <div className={`rq-approver ${r.assignedRecruiter ? 'ok' : 'brand'}`} style={{ marginTop: 14 }}>
-              <Image src="/images/requisitions/rq-recruiter.png" alt="Recruiter ownership illustration" width={56} height={56} className="rq-art rq-ownart" />
               <div className="pulse" />
               <div style={{ flex: 1 }}>
                 {r.assignedRecruiter ? (
@@ -1442,7 +1437,6 @@ function RequisitionsInner() {
 
           {/* History timeline — every action, dated, with who did it */}
           <div style={{ marginTop: 16, fontSize: 12.5, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <Image src="/images/requisitions/rq-status-update.png" alt="Status updates illustration" width={44} height={44} className="rq-art rq-hstart" />
             <span>History of this request</span>
             <span style={{ fontWeight: 400, fontSize: 11, color: 'var(--rqmut)' }}>— every action, dated, with who did it</span>
           </div>
@@ -1504,7 +1498,6 @@ function RequisitionsInner() {
               {requisitions[0] && <span className="m3" onClick={() => openDetailById(requisitions[0].id)}>🔎 See a live example</span>}
             </div>
           </div>
-          <Image src="/images/requisitions/rq-list-banner.png" alt="Requisitions overview illustration" width={220} height={118} className="rq-art rq-onbart" style={{ marginLeft: 'auto' }} />
           <button className="x" onClick={() => setOnbVisible(false)}>✕</button>
         </div>
       )}
@@ -1637,7 +1630,6 @@ function RequisitionsInner() {
                 <tr><td colSpan={7} style={{ padding: 24, textAlign: 'center', color: 'var(--rqmut)' }}>Loading requisitions…</td></tr>
               ) : filteredRequisitions.length === 0 ? (
                 <tr><td colSpan={7} style={{ padding: 18, textAlign: 'center' }}>
-                  <Image src="/images/requisitions/rq-empty.png" alt="No requisitions found illustration" width={150} height={150} className="rq-emptyart" />
                   <div className="rq-mut">No matching requisitions — adjust the filters above or click ✕ Clear filters.</div>
                 </td></tr>
               ) : filteredRequisitions.map((r) => {
@@ -1663,7 +1655,6 @@ function RequisitionsInner() {
         <div className="h-head" onClick={() => setHowOpen(v => !v)}>
           <span style={{ fontSize: 16 }}>💡</span><b>How to process requisitions — 5 tips from the process team</b>
           <span>· written for new users, no jargon</span>
-          <Image src="/images/requisitions/rq-tips.png" alt="Five tips from the process team" width={74} height={74} className="rq-art rq-tipart" style={{ marginLeft: 'auto' }} />
           <span className="tg" style={{ marginLeft: 0 }}>▾</span>
         </div>
         <div className="h-body">

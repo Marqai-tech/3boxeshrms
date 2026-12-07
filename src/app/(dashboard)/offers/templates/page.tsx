@@ -3,10 +3,7 @@
 /**
  * Offer Letters — the Offer Management × HR Letters hub (2026-12 user brief).
  *
- * Modern 2026 redesign + 3D illustration accents (2-3 small images per tab,
- * generated in the same green/white HR style as the user's mock panels):
- *   /images/offers/hero-offer.png · dash-charts · dash-envelope · cand-ready
- *   cand-people · gen-doc · gen-ctc · sent-plane · tpl-files · lh-branding
+ * Modern 2026 redesign (green/white HR style).
  *
  * Flow (unchanged):
  *   01 Offer Dashboard — KPIs, the 3-step process guide, setup health checks.
@@ -106,19 +103,6 @@ function statusTone(status: string): 'indigo' | 'ok' | 'warn' | 'neutral' {
   if (status === 'interview') return 'indigo';
   if (status === 'shortlisted') return 'warn';
   return 'neutral';
-}
-
-// ───────────────────── 3D illustration accents (2026-12 brief) ─────────────────────
-
-function Illus({ src, className = '', alt = '' }: { src: string; className?: string; alt?: string }) {
-  return (
-    <img
-      src={src}
-      alt={alt}
-      draggable={false}
-      className={`pointer-events-none select-none object-contain ${className}`}
-    />
-  );
 }
 
 const AVATAR_GRADIENTS = [
@@ -339,19 +323,18 @@ export default function OfferLettersPage() {
               <Btn tone="bright" onClick={() => setTab('candidates')}>Start — pick a candidate<FiArrowRight className="h-3.5 w-3.5" /></Btn>
             </div>
           </div>
-          <Illus src="/images/offers/of-hero-human.png" alt="HR manager handing an offer letter to a happy candidate" className="hidden h-44 w-44 flex-none rounded-2xl object-cover drop-shadow-2xl lg:block" />
         </div>
       </div>
 
-      {/* Offer lifecycle — Step 1..5 with 3D human art (2026-12 brief) */}
+      {/* Offer lifecycle — Step 1..5 (2026-12 brief) */}
       <ProcessSteps
         label="Offer flow — 5 steps"
         steps={[
-          { title: 'Pick candidate', desc: 'Choose someone ready for offer from the pipeline', img: '/images/offers/of-step1-pick.png' },
-          { title: 'Pick template', desc: 'The letter prints on the company letterhead', img: '/images/offers/of-step2-template.png' },
-          { title: 'CTC & terms', desc: 'Salary, joining date and terms auto-fill', img: '/images/offers/of-step3-ctc.png' },
-          { title: 'Approval', desc: 'The offer routes for approval before sending', img: '/images/offers/of-step4-approve.png' },
-          { title: 'Send & track', desc: 'Email to the candidate — track accept / reject', img: '/images/offers/of-step5-send.png' },
+          { title: 'Pick candidate', desc: 'Choose someone ready for offer from the pipeline' },
+          { title: 'Pick template', desc: 'The letter prints on the company letterhead' },
+          { title: 'CTC & terms', desc: 'Salary, joining date and terms auto-fill' },
+          { title: 'Approval', desc: 'The offer routes for approval before sending' },
+          { title: 'Send & track', desc: 'Email to the candidate — track accept / reject' },
         ]}
       />
 
@@ -380,8 +363,7 @@ export default function OfferLettersPage() {
 
       {loading ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center shadow-sm">
-          <Illus src="/images/offers/gen-doc.png" className="mx-auto h-24 w-24 animate-pulse" />
-          <p className="mt-2 text-sm font-semibold text-slate-700">Loading offer letters…</p>
+          <p className="text-sm font-semibold text-slate-700">Loading offer letters…</p>
           <p className="mt-1 text-xs text-slate-400">Templates, letters and the company letterhead.</p>
         </div>
       ) : (
@@ -488,9 +470,9 @@ function DashboardTab({ readyCount, pipelineCount, templatesCount, letters, lett
   const pending = letters.length - sent;
   const recent = letters.slice(0, 5);
   const steps = [
-    { n: 1, img: '/images/offers/of-step1-pick.png', title: 'Pick a candidate ready for offer', desc: `${readyCount} candidate${readyCount === 1 ? '' : 's'} at a pre-offer stage right now${pipelineCount > readyCount ? ` · ${pipelineCount - readyCount} more in the pipeline` : ''}.`, cta: 'Candidates list', action: onGoCandidates },
-    { n: 2, img: '/images/offers/of-step2-template.png', title: 'Generate the offer letter', desc: 'Details auto-fill from the candidate (name, role, department, CTC…), print on the company letterhead, optional payroll CTC annexure.', cta: 'Generator', action: onGoGenerate },
-    { n: 3, img: '/images/offers/of-step5-send.png', title: 'Send the offer to the candidate', desc: 'Preview → send by email — the mail also carries the candidate-portal login and the one-click accept link.', cta: 'Sent offers', action: onGoOffers },
+    { n: 1, title: 'Pick a candidate ready for offer', desc: `${readyCount} candidate${readyCount === 1 ? '' : 's'} at a pre-offer stage right now${pipelineCount > readyCount ? ` · ${pipelineCount - readyCount} more in the pipeline` : ''}.`, cta: 'Candidates list', action: onGoCandidates },
+    { n: 2, title: 'Generate the offer letter', desc: 'Details auto-fill from the candidate (name, role, department, CTC…), print on the company letterhead, optional payroll CTC annexure.', cta: 'Generator', action: onGoGenerate },
+    { n: 3, title: 'Send the offer to the candidate', desc: 'Preview → send by email — the mail also carries the candidate-portal login and the one-click accept link.', cta: 'Sent offers', action: onGoOffers },
   ];
   return (
     <div className="space-y-4">
@@ -501,21 +483,19 @@ function DashboardTab({ readyCount, pipelineCount, templatesCount, letters, lett
         <StatCard label="Offer templates" value={templatesCount} hint={templatesCount ? 'ready to use' : 'create the first one'} tone={templatesCount ? 'slate' : 'amber'} icon={<FiEdit2 className="h-4 w-4" />} onClick={() => onGoSetup('templates')} />
       </div>
 
-      {/* Process — exactly the 3 steps HR follows, each with a 3D accent */}
+      {/* Process — exactly the 3 steps HR follows, in order */}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-sm font-bold text-slate-900">The offer process <span className="font-semibold text-slate-400">· three steps, in order</span></h2>
-          <Illus src="/images/offers/of-accepted.png" alt="successful offer process" className="hidden h-16 w-16 flex-none rounded-xl object-cover md:block" />
         </div>
         <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
           {steps.map((s) => (
             <div key={s.n} className="group relative overflow-hidden rounded-2xl border border-slate-100 bg-gradient-to-br from-slate-50/80 to-white p-3.5 transition-all duration-200 hover:border-emerald-200 hover:shadow-md">
-              <Illus src={s.img} alt="" className="absolute -right-2 -top-2 h-20 w-20 opacity-90 transition-transform duration-200 group-hover:scale-105" />
-              <div className="flex items-center gap-2 pr-16">
+              <div className="flex items-center gap-2">
                 <span className="flex h-6 w-6 flex-none items-center justify-center rounded-full bg-gradient-to-br from-green-600 to-emerald-500 text-xs font-bold text-white shadow-md shadow-green-500/25">{s.n}</span>
                 <b className="text-xs font-bold text-slate-900">{s.title}</b>
               </div>
-              <p className="mt-1.5 pr-14 text-[11px] leading-relaxed text-slate-500">{s.desc}</p>
+              <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500">{s.desc}</p>
               <button onClick={s.action} className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-green-700 transition hover:gap-1.5 hover:text-green-800">{s.cta}<FiArrowRight className="h-3 w-3" /></button>
             </div>
           ))}
@@ -554,8 +534,7 @@ function DashboardTab({ readyCount, pipelineCount, templatesCount, letters, lett
         </div>
         {recent.length === 0 ? (
           <div className="py-4 text-center">
-            <Illus src="/images/offers/dash-envelope.png" alt="no offers yet" className="mx-auto h-20 w-20 opacity-80" />
-            <p className="mt-1 text-xs text-slate-400">Nothing generated yet — start with step 1 above and the candidate&apos;s offer letter lands here.</p>
+            <p className="text-xs text-slate-400">Nothing generated yet — start with step 1 above and the candidate&apos;s offer letter lands here.</p>
           </div>
         ) : (
           <ul className="divide-y divide-slate-100">
@@ -657,14 +636,12 @@ function CandidatesTab({ candidates, letterBySource, onContinue, onViewLetter }:
               ))}
             </div>
           </div>
-          <Illus src="/images/offers/cand-people.png" alt="candidates" className="hidden h-24 w-24 flex-none sm:block" />
         </div>
       </div>
 
       {candidates.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-10 text-center shadow-sm">
-          <Illus src="/images/offers/of-step1-pick.png" alt="no candidates ready yet" className="mx-auto h-24 w-24 rounded-xl object-cover opacity-90" />
-          <p className="mt-2 text-sm font-semibold text-slate-700">No applications from Recruitment yet</p>
+          <p className="text-sm font-semibold text-slate-700">No applications from Recruitment yet</p>
           <p className="mt-1 text-xs text-slate-400">Once candidates apply to your job postings they appear here. You can still issue an offer manually from the Generate Offer Letter tab.</p>
         </div>
       ) : (
@@ -673,7 +650,6 @@ function CandidatesTab({ candidates, letterBySource, onContinue, onViewLetter }:
             <>
               {ready.length === 0 && filter === 'ready' ? (
                 <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-8 text-center shadow-sm">
-                  <Illus src="/images/offers/of-step1-pick.png" alt="none ready" className="mx-auto h-20 w-20 rounded-xl object-cover opacity-80" />
                   <p className="mt-2 text-sm font-semibold text-slate-700">No candidates at a ready-for-offer stage</p>
                   <p className="mt-1 text-xs text-slate-400">Move candidates to Shortlisted / Interview in Recruitment, or open the &quot;Rest of pipeline&quot; filter to issue an offer anyway.</p>
                 </div>
@@ -863,7 +839,6 @@ function GenerateTab({ candidates, departments, prefillAppId, templates, company
             <h2 className="text-sm font-bold text-slate-900">Generate offer letter <span className="font-semibold text-slate-400">· printed on the company letterhead</span></h2>
             <p className="mt-0.5 text-xs text-slate-500">Every field auto-fetches from the selected candidate — role, department (dropdown, pre-selected), location, CTC and dates. Override anything before generating.</p>
           </div>
-          <Illus src="/images/offers/of-step2-template.png" alt="picking an offer template" className="hidden h-24 w-24 flex-none rounded-xl object-cover sm:block" />
         </div>
         <div className="relative mt-3">
           <Btn tone="line" sm onClick={onBack}><FiArrowLeft className="h-3.5 w-3.5" />Back to candidates</Btn>
@@ -939,10 +914,9 @@ function GenerateTab({ candidates, departments, prefillAppId, templates, company
           </div>
         )}
 
-        {/* CTC annexure — payroll calculator, with 3D accent */}
+        {/* CTC annexure — payroll calculator */}
         <div className="relative mt-4 overflow-hidden rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50/80 to-white p-3 shadow-sm space-y-2">
-          <Illus src="/images/offers/of-step3-ctc.png" alt="salary and CTC discussion" className="pointer-events-none absolute -right-2 -top-4 hidden h-24 w-24 rounded-xl object-cover opacity-90 md:block" />
-          <div className="flex items-center justify-between pr-24">
+          <div className="flex items-center justify-between">
             <label className="flex items-center gap-2 text-xs font-semibold text-emerald-900">
               <input type="checkbox" checked={useCtc} onChange={(e) => setUseCtc(e.target.checked)} className="accent-emerald-600" />
               Attach CTC structure — computed by the payroll CTC calculator and printed as &quot;Annexure — Compensation Structure&quot; inside the offer letter
@@ -1047,7 +1021,6 @@ function OfferTemplatesTab({ templates, allTemplates, reload, companyQuery }: {
             <p className="mt-0.5 text-xs text-slate-500">Templates live in the HR Letters engine — the Generate Offer tab picks them up automatically. AI can draft one for you; every letter prints on the company letterhead.</p>
             <div className="mt-2.5"><Btn onClick={() => setCreating(true)}><FiPlus className="h-3.5 w-3.5" />New offer template</Btn></div>
           </div>
-          <Illus src="/images/offers/of-tpl-organize.png" alt="organizing offer templates" className="hidden h-24 w-24 flex-none rounded-xl object-cover sm:block" />
         </div>
       </div>
 
@@ -1080,8 +1053,7 @@ function OfferTemplatesTab({ templates, allTemplates, reload, companyQuery }: {
         ))}
         {templates.length === 0 && (
           <div className="col-span-full rounded-2xl border border-dashed border-slate-200 bg-white p-10 text-center shadow-sm">
-            <Illus src="/images/offers/of-tpl-organize.png" alt="no templates yet" className="mx-auto h-24 w-24 rounded-xl object-cover opacity-90" />
-            <p className="mt-2 text-sm font-semibold text-slate-700">No offer templates yet</p>
+            <p className="text-sm font-semibold text-slate-700">No offer templates yet</p>
             <p className="mt-1 text-xs text-slate-400">Create one manually or let AI draft it — the built-in standard offer is used until then.</p>
           </div>
         )}
@@ -1221,13 +1193,11 @@ function LettersTab({ letters, onGenerateNew, onView, onSend, reload }: {
             <p className="mt-0.5 text-xs text-slate-500">Every generated offer letter — view it, send it by email (with the candidate-portal login &amp; accept link), or clean it up.</p>
             <div className="mt-2.5"><Btn onClick={onGenerateNew}><FiPlus className="h-3.5 w-3.5" />New offer letter</Btn></div>
           </div>
-          <Illus src="/images/offers/of-step5-send.png" alt="sending an offer" className="hidden h-24 w-24 flex-none rounded-xl object-cover sm:block" />
         </div>
       </div>
 
       {letters.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-10 text-center shadow-sm">
-          <Illus src="/images/offers/dash-envelope.png" alt="no offers yet" className="mx-auto h-24 w-24 opacity-80" />
           <p className="mt-2 text-sm font-semibold text-slate-700">No offer letters generated yet</p>
           <p className="mt-1 text-xs text-slate-400">Pick a candidate on the Candidates tab and continue — the generated letter lands here.</p>
         </div>
@@ -1454,14 +1424,12 @@ function LetterheadTab({ letterhead, companyName, reload, companyQuery }: {
             <h2 className="text-sm font-bold text-slate-900">Company letterhead <span className="font-semibold text-slate-400">· upload once, every offer letter prints on it</span></h2>
             <p className="mt-0.5 text-xs text-slate-500">Logo, contact line, address, signatory and brand colour — the generator wraps every offer letter in this letterhead automatically.</p>
           </div>
-          <Illus src="/images/offers/lh-branding.png" alt="letterhead branding" className="hidden h-24 w-24 flex-none sm:block" />
         </div>
       </div>
 
       {/* AI letterhead builder */}
       <div className="relative overflow-hidden rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50/80 to-white p-4 shadow-sm space-y-3">
-        <Illus src="/images/offers/lh-branding.png" alt="AI letterhead" className="pointer-events-none absolute -right-2 -top-2 hidden h-24 w-24 opacity-90 md:block" />
-        <div className="flex items-center gap-2 pr-24">
+        <div className="flex items-center gap-2">
           <IconTile tone="emerald" icon={<FiZap className="h-4 w-4" />} className="h-9 w-9" />
           <div>
             <p className="text-sm font-bold text-slate-900">AI Letterhead Builder — upload a sample letter, the AI designs it for you</p>

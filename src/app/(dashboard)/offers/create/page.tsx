@@ -21,7 +21,6 @@
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import Image from 'next/image';
 import {
   FiPlus, FiCheck, FiInfo, FiArrowRight, FiArrowLeft, FiAlertTriangle,
   FiUser, FiFileText, FiSearch, FiClock, FiSend, FiSave, FiCheckCircle,
@@ -366,7 +365,6 @@ export default function CreateOfferPage() {
               <div className="px-4 py-3 border-b border-slate-200 flex items-center gap-2.5 flex-wrap">
                 <b className="text-[13.5px] text-slate-900">Who are you offering to?</b>
                 <small className="text-[11px] text-slate-400">candidates marked “Offered” in your pipeline</small>
-                <Image src="/images/offers/of-step1-pick.png" alt="Picking a candidate illustration" width={40} height={40} className="ml-auto h-10 w-10 rounded-xl object-cover" />
                 <span className="text-[10px] font-extrabold tracking-wider text-slate-400">STEP 1 / 5</span>
               </div>
               <div className="p-4 flex flex-col gap-3 overflow-y-auto">
@@ -447,7 +445,6 @@ export default function CreateOfferPage() {
               <div className="px-4 py-3 border-b border-slate-200 flex items-center gap-2.5 flex-wrap">
                 <b className="text-[13.5px] text-slate-900">Choose the offer letter template</b>
                 <small className="text-[11px] text-slate-400">you can still edit content later in Offer Management</small>
-                <Image src="/images/offers/of-step2-template.png" alt="Choosing a template illustration" width={40} height={40} className="ml-auto h-10 w-10 rounded-xl object-cover" />
                 <span className="text-[10px] font-extrabold tracking-wider text-slate-400">STEP 2 / 5</span>
               </div>
               <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-2.5 overflow-y-auto">
@@ -502,7 +499,6 @@ export default function CreateOfferPage() {
               <div className="px-4 py-3 border-b border-slate-200 flex items-center gap-2.5 flex-wrap">
                 <b className="text-[13.5px] text-slate-900">Compensation for {picked?.name || 'the candidate'}</b>
                 <small className="text-[11px] text-slate-400">{picked?.position}{picked?.department ? ` · ${picked.department}` : ''}</small>
-                <Image src="/images/offers/of-step3-ctc.png" alt="Compensation discussion illustration" width={40} height={40} className="ml-auto h-10 w-10 rounded-xl object-cover" />
                 <span className="text-[10px] font-extrabold tracking-wider text-slate-400">STEP 3 / 5</span>
               </div>
               <div className="p-4 flex flex-col gap-3 overflow-y-auto">
@@ -568,7 +564,6 @@ export default function CreateOfferPage() {
               <div className="px-4 py-3 border-b border-slate-200 flex items-center gap-2.5 flex-wrap">
                 <b className="text-[13.5px] text-slate-900">Terms &amp; conditions</b>
                 <small className="text-[11px] text-slate-400">these go straight into the letter</small>
-                <Image src="/images/offers/of-step4-approve.png" alt="Approval illustration" width={40} height={40} className="ml-auto h-10 w-10 rounded-xl object-cover" />
                 <span className="text-[10px] font-extrabold tracking-wider text-slate-400">STEP 4 / 5</span>
               </div>
               <div className="p-4 flex flex-col gap-3 overflow-y-auto">
@@ -603,7 +598,6 @@ export default function CreateOfferPage() {
               <div className="px-4 py-3 border-b border-slate-200 flex items-center gap-2.5 flex-wrap">
                 <b className="text-[13.5px] text-slate-900">Review everything, then send</b>
                 <small className="text-[11px] text-slate-400">nothing reaches the candidate until approvals finish</small>
-                <Image src="/images/offers/of-step5-send.png" alt="Sending the offer illustration" width={40} height={40} className="ml-auto h-10 w-10 rounded-xl object-cover" />
                 <span className="text-[10px] font-extrabold tracking-wider text-slate-400">STEP 5 / 5</span>
               </div>
               <div className="p-4 flex flex-col gap-3 overflow-y-auto">

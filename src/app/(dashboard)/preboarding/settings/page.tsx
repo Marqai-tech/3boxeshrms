@@ -111,7 +111,6 @@ export default function PreboardingSettingsPage() {
         subtitle="Configure the module's rules — checklist and BGV timing; other guarantees are fixed"
         onRefresh={load}
         refreshing={loading}
-        image="/preboarding/settings.png"
       />
 
       <div className="grid gap-4 lg:grid-cols-2">

@@ -4,32 +4,29 @@
  * ProcessSteps — the numbered workflow strip used across the recruitment
  * module (Post Jobs, Interview Management, My Interviews, Offer Management).
  *
- * Every tab shows ITS OWN lifecycle as "Step 1 · Step 2 · …" cards, each
- * carrying a matching 3D human-interaction illustration, so a user can see
- * at a glance how many steps the process has and what happens next.
+ * Every tab shows ITS OWN lifecycle as "Step 1 · Step 2 · …" chips connected
+ * by a rail, so a user can see at a glance how many steps the process has
+ * and what happens next.
  *
- * Design: pastel accent tiles rotate through the HRMS palette (emerald /
+ * Design: pastel accent chips rotate through the HRMS palette (emerald /
  * teal / amber / violet / rose), connecting rail between steps, collapses
  * to a horizontal scroll on mobile. Purely presentational — no state.
  */
-import Image from 'next/image';
 
 export interface ProcessStep {
   /** Short step title, e.g. "Requisition approved" */
   title: string;
   /** One-line description of what happens in this step */
   desc: string;
-  /** 3D illustration for this step (served from /images/...) */
-  img: string;
 }
 
 const ACCENTS = [
-  { chip: 'bg-emerald-600', tile: 'bg-emerald-50', ring: 'group-hover:ring-emerald-300' },
-  { chip: 'bg-teal-600', tile: 'bg-teal-50', ring: 'group-hover:ring-teal-300' },
-  { chip: 'bg-amber-500', tile: 'bg-amber-50', ring: 'group-hover:ring-amber-300' },
-  { chip: 'bg-violet-600', tile: 'bg-violet-50', ring: 'group-hover:ring-violet-300' },
-  { chip: 'bg-rose-500', tile: 'bg-rose-50', ring: 'group-hover:ring-rose-300' },
-  { chip: 'bg-green-600', tile: 'bg-green-50', ring: 'group-hover:ring-green-300' },
+  { chip: 'bg-emerald-600', text: 'text-emerald-700', ring: 'group-hover:ring-emerald-300' },
+  { chip: 'bg-teal-600', text: 'text-teal-700', ring: 'group-hover:ring-teal-300' },
+  { chip: 'bg-amber-500', text: 'text-amber-700', ring: 'group-hover:ring-amber-300' },
+  { chip: 'bg-violet-600', text: 'text-violet-700', ring: 'group-hover:ring-violet-300' },
+  { chip: 'bg-rose-500', text: 'text-rose-700', ring: 'group-hover:ring-rose-300' },
+  { chip: 'bg-green-600', text: 'text-green-700', ring: 'group-hover:ring-green-300' },
 ];
 
 export function ProcessSteps({ steps, label = 'Process steps' }: { steps: ProcessStep[]; label?: string }) {
@@ -44,18 +41,15 @@ export function ProcessSteps({ steps, label = 'Process steps' }: { steps: Proces
           const a = ACCENTS[i % ACCENTS.length];
           return (
             <li key={s.title} className="group relative flex min-w-[148px] flex-1 flex-col items-center gap-1.5 px-2 py-1.5 text-center max-lg:snap-start">
-              {/* connector rail */}
+              {/* connector rail through the number chips */}
               {i > 0 && (
-                <span aria-hidden className="pointer-events-none absolute left-0 top-[52px] hidden h-0.5 w-full -translate-x-1/2 bg-gradient-to-r from-slate-200 to-slate-300 lg:block" style={{ width: '100%', left: '50%' }} />
+                <span aria-hidden className="pointer-events-none absolute left-0 top-[16px] hidden h-0.5 w-full -translate-x-1/2 bg-gradient-to-r from-slate-200 to-slate-300 lg:block" style={{ width: '100%', left: '50%' }} />
               )}
               <span className={`relative z-10 inline-flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-extrabold text-white shadow-sm ${a.chip}`}>
                 {i + 1}
               </span>
-              <span className={`relative flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl ring-2 ring-transparent transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md ${a.tile} ${a.ring}`}>
-                <Image src={s.img} alt={`${s.title} illustration`} width={64} height={64} className="h-full w-full object-cover" />
-              </span>
-              <span className="text-[11.5px] font-bold leading-tight text-slate-800">Step {i + 1} · {s.title}</span>
-              <span className="text-[10px] leading-snug text-slate-400">{s.desc}</span>
+              <span className={`text-[11.5px] font-bold leading-tight ${a.text}`}>Step {i + 1} · {s.title}</span>
+              <span className="max-w-[150px] text-[10px] leading-snug text-slate-400">{s.desc}</span>
             </li>
           );
         })}

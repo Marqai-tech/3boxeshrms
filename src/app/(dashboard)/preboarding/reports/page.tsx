@@ -118,7 +118,6 @@ export default function PreboardingReportsPage() {
         subtitle="BGV, access, hires and pipeline — every candidate and employee, exportable as CSV"
         onRefresh={load}
         refreshing={loading}
-        image="/preboarding/reports.png"
       />
 
       {/* Report tabs */}

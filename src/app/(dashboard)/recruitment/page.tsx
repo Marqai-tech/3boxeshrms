@@ -3,7 +3,6 @@
 import { useEffect, useState, useCallback, Fragment, useMemo } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import Image from 'next/image';
 import { FindCandidates } from '@/components/hrms/find-candidates';
 import { ProcessSteps } from '@/components/hrms/process-steps';
 import { JobsToPostFlow } from '@/components/recruitment/JobsToPostFlow';
@@ -2652,7 +2651,6 @@ export default function RecruitmentPage() {
               </p>
             </div>
           </div>
-          <Image src="/images/jobs/pj-hero.png" alt="HR manager posting a job on the job board" width={88} height={88} className="hidden h-[88px] w-[88px] flex-none rounded-2xl object-cover shadow-md shadow-emerald-900/10 sm:block" />
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative min-w-[180px] flex-1 sm:w-56 sm:flex-none">
               <FiSearch className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" aria-hidden />
@@ -2673,15 +2671,15 @@ export default function RecruitmentPage() {
           </div>
         </div>
 
-        {/* Post-Jobs lifecycle — Step 1..5 with 3D human art (2026-12 brief) */}
+        {/* Post-Jobs lifecycle — Step 1..5 (2026-12 brief) */}
         <ProcessSteps
           label="Post Jobs — the 5-step flow"
           steps={[
-            { title: 'Requisition approved', desc: 'Approved requisitions land in Ready Reqs automatically', img: '/images/jobs/pj-step1-approve.png' },
-            { title: 'Create the job', desc: 'One click on Ready Reqs creates the job draft', img: '/images/jobs/pj-step2-create.png' },
-            { title: 'Edit while draft', desc: 'Fine-tune details in Job Info — editable until posted', img: '/images/jobs/pj-step3-edit.png' },
-            { title: 'Post it live', desc: 'Posting locks the job & puts it on the Portal Job Board', img: '/images/jobs/pj-step4-post.png' },
-            { title: 'Track applicants', desc: 'Applications arrive and flow into Find Candidates', img: '/images/jobs/pj-step5-applicants.png' },
+            { title: 'Requisition approved', desc: 'Approved requisitions land in Ready Reqs automatically' },
+            { title: 'Create the job', desc: 'One click on Ready Reqs creates the job draft' },
+            { title: 'Edit while draft', desc: 'Fine-tune details in Job Info — editable until posted' },
+            { title: 'Post it live', desc: 'Posting locks the job & puts it on the Portal Job Board' },
+            { title: 'Track applicants', desc: 'Applications arrive and flow into Find Candidates' },
           ]}
         />
 
@@ -2736,8 +2734,7 @@ export default function RecruitmentPage() {
                     <div className="divide-y divide-slate-50">
                       {loadingApprovedReqs ? Array.from({ length: 3 }).map((_, i) => <div key={i} className="h-14 animate-pulse bg-slate-50" />) : approvedRequisitions.length === 0 ? (
                         <div className="px-4 py-8 text-center">
-                          <Image src="/images/jobs/pj-empty-ready.png" alt="No approved requisitions waiting illustration" width={132} height={132} className="mx-auto rounded-2xl opacity-90" />
-                          <p className="mt-2 text-sm font-semibold text-slate-700">No approved requisitions waiting</p>
+                          <p className="text-sm font-semibold text-slate-700">No approved requisitions waiting</p>
                           <p className="mt-1 text-xs text-slate-400">Requisitions appear here once they are fully approved in the Requisitions module and don&apos;t have a job posting yet.</p>
                         </div>
                       ) : approvedRequisitions.filter((req) => {
@@ -2808,7 +2805,6 @@ export default function RecruitmentPage() {
                     <div className="divide-y divide-slate-50">
                       {loading ? Array.from({ length: 4 }).map((_, i) => <div key={i} className="h-14 animate-pulse bg-slate-50" />) : boardJobs.length === 0 ? (
                         <div className="px-4 py-8 text-center">
-                          <Image src="/images/jobs/pj-board.png" alt="No jobs on the board illustration" width={132} height={132} className="mx-auto rounded-2xl opacity-90" />
                           <p className="mt-2 text-sm font-semibold text-slate-700">No jobs here yet</p>
                           <p className="mt-1 text-xs text-slate-400">Create one from the Ready Reqs tab or press Create Job.</p>
                         </div>
@@ -2861,8 +2857,7 @@ export default function RecruitmentPage() {
             {/* ═══ JOB INFO TAB — editable draft / locked posted ═══ */}
             {jobsConsoleTab === 'jobinfo' && (!selectedConsoleJob ? (
               <section aria-label="No job selected" className="rounded-xl border border-green-100 bg-white px-4 py-12 text-center shadow-sm">
-                <Image src="/images/jobs/pj-info.png" alt="Job details presentation illustration" width={140} height={140} className="mx-auto rounded-2xl opacity-90" />
-                <p className="mt-2 text-sm font-bold text-slate-700">No job selected</p>
+                <p className="text-sm font-bold text-slate-700">No job selected</p>
                 <p className="mt-1 text-xs text-slate-400">Open a job from the Jobs tab — Drafts open editable, Posted jobs open locked.</p>
                 <button type="button" onClick={() => setJobsConsoleTab('jobs')} className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-green-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-green-700">Back to the Jobs board</button>
               </section>

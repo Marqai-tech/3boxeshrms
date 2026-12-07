@@ -26,7 +26,6 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { Fragment, useEffect, useRef, useState, useCallback } from 'react';
-import Image from 'next/image';
 import { FiCalendar, FiClock, FiSearch, FiCheck, FiVideo, FiMapPin, FiX, FiChevronDown } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 
@@ -378,7 +377,6 @@ export default function ScheduleScreen({
             Department and round are automatic — panel availability is checked live before you book.
           </p>
         </div>
-        <Image src="/images/interviews/iv-schedule.png" alt="Scheduling an interview on a calendar" width={72} height={72} className="hidden h-[72px] w-[72px] flex-none rounded-2xl object-cover shadow-md shadow-emerald-900/10 sm:block" />
       </div>
 
       {/* stepper — 1 Candidate → 2 Panel → 3 Schedule → 4 Details */}

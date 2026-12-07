@@ -138,7 +138,6 @@ export default function InitiateBgvPage() {
         title="Initiate BGV"
         subtitle="Step 3 — start the background verification with a vendor (all candidates shown)"
         current="bgv"
-        image="/preboarding/bgv.png"
         done={['invitation', 'documents']}
         onRefresh={load}
         refreshing={loading}

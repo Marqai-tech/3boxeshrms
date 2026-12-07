@@ -30,7 +30,6 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import Image from 'next/image';
 import { ProcessSteps } from '@/components/hrms/process-steps';
 import {
   FiPlus, FiArrowLeft, FiArrowRight, FiBriefcase, FiFileText,
@@ -711,7 +710,6 @@ export function JobsToPostFlow() {
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">Jobs to post</h1>
             <p className="mt-1.5 max-w-3xl text-[13px] text-slate-500">Requisitions that are approved and assigned to you. Post one and applications start landing in <b>Find candidates</b> — no portals to log into separately.</p>
           </div>
-          <Image src="/images/jobs/pj-hero.png" alt="HR manager posting a job on the job board" width={84} height={84} className="hidden h-[84px] w-[84px] flex-none rounded-2xl object-cover shadow-md shadow-emerald-900/10 sm:block" />
           <div className="flex flex-none items-center gap-2">
             {/* 2026-12 (user requirement): Create Job button lives at the TOP
                 RIGHT corner so HR can start a job from anywhere on this screen.
@@ -739,15 +737,15 @@ export function JobsToPostFlow() {
             REQ-0010 is the priority … / Message Tenant" — is REMOVED.
             Only the real job-posting filters stay on this screen. */}
 
-        {/* Post-Jobs lifecycle — Step 1..5 with 3D human art (2026-12 brief) */}
+        {/* Post-Jobs lifecycle — Step 1..5 (2026-12 brief) */}
         <ProcessSteps
           label="Post Jobs — the 5-step flow"
           steps={[
-            { title: 'Requisition assigned', desc: 'Approved requisitions land here assigned to you', img: '/images/jobs/pj-step1-approve.png' },
-            { title: 'Draft the post', desc: 'Write the job details in the Post wizard', img: '/images/jobs/pj-step2-create.png' },
-            { title: 'Preview', desc: 'Check the job exactly as candidates will see it', img: '/images/jobs/pj-info.png' },
-            { title: 'Publish', desc: 'One click puts the job live on every channel', img: '/images/jobs/pj-step4-post.png' },
-            { title: 'Get applicants', desc: 'Applications collect in Find Candidates', img: '/images/jobs/pj-step5-applicants.png' },
+            { title: 'Requisition assigned', desc: 'Approved requisitions land here assigned to you' },
+            { title: 'Draft the post', desc: 'Write the job details in the Post wizard' },
+            { title: 'Preview', desc: 'Check the job exactly as candidates will see it' },
+            { title: 'Publish', desc: 'One click puts the job live on every channel' },
+            { title: 'Get applicants', desc: 'Applications collect in Find Candidates' },
           ]}
         />
 
@@ -766,7 +764,6 @@ export function JobsToPostFlow() {
           Array.from({ length: 3 }).map((_, i) => <div key={i} className="h-28 animate-pulse rounded-xl bg-white" />)
         ) : filteredAssigned.length === 0 ? (
           <div className="rounded-xl border border-slate-200 bg-white p-8 text-center shadow-sm">
-            <Image src="/images/jobs/pj-empty-ready.png" alt="No jobs to post illustration" width={132} height={132} className="mx-auto rounded-2xl opacity-90" />
             <p className="mt-2 text-sm font-semibold text-slate-700">No jobs to post right now</p>
             <p className="mt-1 text-xs text-slate-400">Approved requisitions land here automatically — check back after the next approval.</p>
           </div>
@@ -912,7 +909,6 @@ export function JobsToPostFlow() {
             <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-slate-900">Post this job <span className="rounded-md border border-green-200 bg-green-50 px-2 py-0.5 align-middle text-[11px] font-bold text-green-700">{activeReq.requisitionId}</span></h1>
             <p className="mt-1.5 max-w-3xl text-[13px] text-slate-500">{activeReq.managerName || 'HR'} assigned this to you on {fmtDate(activeReq.updatedAt)}. Title, headcount, location and pay band were already approved — you only write the advert and choose where it goes.</p>
           </div>
-          <Image src="/images/jobs/pj-step2-create.png" alt="Writing the job post illustration" width={72} height={72} className="hidden h-[72px] w-[72px] flex-none rounded-2xl object-cover shadow-md shadow-emerald-900/10 sm:block" />
           <Btn tone="line" onClick={onSaveDraft} disabled={saving}><FiClock className="h-3.5 w-3.5" />{saving ? 'Saving…' : 'Save & finish later'}</Btn>
         </div>
 
@@ -1315,7 +1311,6 @@ export function JobsToPostFlow() {
                 : <>Posted just now{p?.postedDate ? ` · ${fmtDate(p.postedDate)}` : ''}. Applications will start arriving in Candidates automatically — you do not need to check each portal separately.</>}
             </p>
           </div>
-          <Image src="/images/jobs/pj-step5-applicants.png" alt="Candidates lining up to apply" width={72} height={72} className="hidden h-[72px] w-[72px] flex-none rounded-2xl object-cover shadow-lg sm:block" />
           <div className="flex flex-none gap-2 pt-1">
             <Btn tone="bright" onClick={() => router.push('/recruitment?tab=candidates&single=candidates')}><FiUsers className="h-3.5 w-3.5" />See candidates</Btn>
             <Btn onClick={() => window.open('/careers', '_blank')} className="!border-green-300 !bg-transparent !text-white hover:!bg-green-600"><FiExternalLink className="h-3.5 w-3.5" />View job</Btn>

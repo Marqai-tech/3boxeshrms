@@ -93,8 +93,6 @@ export default function PreboardingDashboardPage() {
               <span className="inline-flex items-center gap-1.5 rounded-full bg-white/80 px-3 py-1.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-100"><FiUserPlus className="h-3 w-3" /> Onboard</span>
             </div>
           </div>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/preboarding/hero.png" alt="HR team welcoming a new joiner" draggable={false} className="hidden h-32 w-auto shrink-0 select-none object-contain drop-shadow-sm sm:block" />
         </div>
       </div>
 

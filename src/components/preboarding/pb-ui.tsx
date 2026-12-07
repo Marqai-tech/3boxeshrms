@@ -337,8 +337,8 @@ export function FunnelBar({ label, count, total, href, color }: { label: string;
   );
 }
 
-/** Empty state block — colorful 3D illustration + message (per HR's request). */
-export function EmptyState({ icon: Icon, title, text, image = '/preboarding/empty.png' }: { icon?: ComponentType<{ className?: string }>; title: string; text?: string; image?: string | null }) {
+/** Empty state block — icon + message. */
+export function EmptyState({ icon: Icon, title, text, image = null }: { icon?: ComponentType<{ className?: string }>; title: string; text?: string; image?: string | null }) {
   return (
     <div className="flex flex-col items-center justify-center gap-2.5 px-6 py-10 text-center">
       {image ? (
@@ -385,10 +385,9 @@ export function StepTracker({ current, done = [] }: { current?: string; done?: s
   );
 }
 
-/** Page shell — reference header: 28px title, 14px subtitle, step tracker,
- *  plus a colorful 3D process illustration on the right (per HR's request). */
+/** Page shell — reference header: 28px title, 14px subtitle, step tracker. */
 export function PbShell({
-  title, subtitle, current, done = [], onRefresh, refreshing = false, actions, image,
+  title, subtitle, current, done = [], onRefresh, refreshing = false, actions,
 }: {
   title: string;
   subtitle: string;
@@ -397,7 +396,6 @@ export function PbShell({
   onRefresh?: () => void;
   refreshing?: boolean;
   actions?: React.ReactNode;
-  image?: string;
 }) {
   return (
     <div className="space-y-4">
@@ -407,10 +405,6 @@ export function PbShell({
           <p className="mt-1 text-sm text-slate-500">{subtitle}</p>
         </div>
         <div className="flex items-center gap-3">
-          {image && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={image} alt="" draggable={false} className="hidden h-24 w-24 shrink-0 select-none object-contain md:block" />
-          )}
           <div className="flex items-center gap-2 pt-1.5">
             {actions}
             {onRefresh && (
