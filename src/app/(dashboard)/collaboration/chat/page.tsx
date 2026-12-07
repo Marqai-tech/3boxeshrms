@@ -1113,7 +1113,7 @@ export default function ChatPage() {
               <input
                 type="text"
                 value={employeeSearch}
-                onChange={e => { setEmployeeSearch(e.target.value); if (e.target.value.length >= 2) fetchEmployees(e.target.value); }}
+                onChange={e => { setEmployeeSearch(e.target.value); if (e.target.value.length >= 1) fetchEmployees(e.target.value); }}
                 placeholder="Search employees..."
                 className="w-full rounded-lg border border-[#E9E9F0] py-2 pl-9 pr-3 text-sm focus:border-[#5B3FD4] focus:outline-none focus:ring-2 focus:ring-[#5B3FD4]/15"
               />
@@ -1195,7 +1195,7 @@ export default function ChatPage() {
               <input
                 type="text"
                 value={employeeSearch}
-                onChange={e => { setEmployeeSearch(e.target.value); if (e.target.value.length >= 2) fetchEmployees(e.target.value); }}
+                onChange={e => { setEmployeeSearch(e.target.value); if (e.target.value.length >= 1) fetchEmployees(e.target.value); }}
                 placeholder="Search employees..."
                 className="w-full rounded-lg border border-[#E9E9F0] py-2 pl-9 pr-3 text-sm focus:border-[#5B3FD4] focus:outline-none focus:ring-2 focus:ring-[#5B3FD4]/15"
               />

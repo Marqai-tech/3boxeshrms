@@ -5133,6 +5133,9 @@ model ChatRoom {
   retentionDays Int?     // REQ-6.2: Auto-delete messages older than N days
   lastMessageAt DateTime?
   isActive      Boolean  @default(true)
+  // Task 122 — soft-delete audit columns (retained for Super Admin eDiscovery)
+  deletedAt     DateTime?
+  deletedBy     String?
 
   members       ChatRoomMember[]
   messages      ChatMessage[]
@@ -5155,6 +5158,10 @@ model ChatRoomMember {
   joinedAt      DateTime @default(now())
   lastReadAt    DateTime?
   mutedUntil    DateTime?
+  // Task 122 — per-member hide flag for "delete direct chat" (room stays
+  // for the other participant; a new message clears this to resurface it).
+  isHidden      Boolean  @default(false)
+  hiddenAt      DateTime?
 
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt

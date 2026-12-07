@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getDb, getPlatformDb } from '@/lib/tenant-db';
 import { verifyToken, getTokenFromHeaders } from '@/lib/auth';
 import { getChatContext } from '@/lib/chat-permissions';
+import { withSchemaSync } from '@/lib/schema-sync';
 
 /**
  * GET /api/collaboration/chat/rooms
@@ -10,6 +11,7 @@ import { getChatContext } from '@/lib/chat-permissions';
 export async function GET(request: NextRequest) {
   const db = await getDb(request);
   try {
+    await withSchemaSync(() => Promise.resolve());
     const token = getTokenFromHeaders(request);
     if (!token) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     const decoded = await verifyToken(token);
@@ -79,6 +81,7 @@ export async function POST(request: NextRequest) {
   const db = await getDb(request);
   const platformDb = getPlatformDb();
   try {
+    await withSchemaSync(() => Promise.resolve());
     const token = getTokenFromHeaders(request);
     if (!token) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     const decoded = await verifyToken(token);
