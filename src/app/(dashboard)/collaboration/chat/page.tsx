@@ -13,6 +13,7 @@ import {
 import toast from 'react-hot-toast';
 import { useAuthStore } from '@/store/authStore';
 import { useCompanyContextStore } from '@/store/companyContextStore';
+import { CallModal, useCall } from '@/components/collaboration/CallManager';
 
 function getAuthHeaders() {
   const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
@@ -200,7 +201,25 @@ export default function ChatPage() {
   const [chatFilter, setChatFilter] = useState<ChatFilter>('all');
   const [openListMenu, setOpenListMenu] = useState<string | null>(null);
   const [showEmoji, setShowEmoji] = useState(false);
+  // Message actions: edit, delete, forward
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
+  const [editValue, setEditValue] = useState('');
+  const [showForwardModal, setShowForwardModal] = useState(false);
+  const [forwardMessageId, setForwardMessageId] = useState<string | null>(null);
+  const [forwardRecipients, setForwardRecipients] = useState<string[]>([]);
+  const [forwarding, setForwarding] = useState(false);
+  // Message search in sidebar
+  const [showMessageSearch, setShowMessageSearch] = useState(false);
+  const [messageSearchQuery, setMessageSearchQuery] = useState('');
+  const [messageSearchResults, setMessageSearchResults] = useState<Array<{
+    messageId: string; roomId: string; roomName: string | null; roomType: string | null;
+    body: string; createdAt: string; senderName: string | null; senderAvatar: string | null;
+  }>>([]);
+  const [searchingMessages, setSearchingMessages] = useState(false);
   const isGroupish = (t: string) => t !== 'direct';
+
+  // ─── WebRTC Audio/Video Calling ────────────────
+  const call = useCall();
 
   // ─── Fetch Chat Rooms ──────────────────────────
   const fetchRooms = useCallback(async () => {
@@ -470,6 +489,101 @@ export default function ChatPage() {
     }
   };
 
+  // ─── Edit Message ──────────────────────────────
+  const handleEditMessage = async (messageId: string) => {
+    const text = editValue.trim();
+    if (!text) {
+      toast.error('Message cannot be empty');
+      return;
+    }
+    try {
+      const r = await fetch(`/api/collaboration/chat/rooms/${selectedRoom?.id}/messages/${messageId}`, {
+        method: 'PATCH',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ body: text }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'Failed');
+      setEditingMessageId(null);
+      setEditValue('');
+      if (selectedRoom) fetchMessages(selectedRoom.id);
+      toast.success('Message edited');
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : 'Failed to edit message');
+    }
+  };
+
+  // ─── Delete Message (soft delete) ──────────────
+  const handleDeleteMessage = async (messageId: string) => {
+    if (!window.confirm('Delete this message? It will be removed for everyone.')) return;
+    try {
+      const r = await fetch(`/api/collaboration/chat/rooms/${selectedRoom?.id}/messages/${messageId}`, {
+        method: 'DELETE',
+        headers: getAuthHeaders(),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'Failed');
+      if (selectedRoom) fetchMessages(selectedRoom.id);
+      toast.success('Message deleted');
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : 'Failed to delete message');
+    }
+  };
+
+  // ─── Forward Message ───────────────────────────
+  const handleForwardMessage = async () => {
+    if (!forwardMessageId || forwardRecipients.length === 0) {
+      toast.error('Select at least one recipient');
+      return;
+    }
+    setForwarding(true);
+    try {
+      const r = await fetch('/api/collaboration/chat/forward', {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ messageId: forwardMessageId, recipientIds: forwardRecipients }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'Failed');
+      toast.success(`Message forwarded to ${d.forwarded} recipient(s)`);
+      setShowForwardModal(false);
+      setForwardMessageId(null);
+      setForwardRecipients([]);
+      fetchRooms(); // refresh rooms list (new chats may have been created)
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : 'Failed to forward message');
+    } finally {
+      setForwarding(false);
+    }
+  };
+
+  // ─── Message Search ────────────────────────────
+  const handleMessageSearch = useCallback(async (q: string) => {
+    setMessageSearchQuery(q);
+    if (q.trim().length < 1) {
+      setMessageSearchResults([]);
+      return;
+    }
+    setSearchingMessages(true);
+    try {
+      const r = await fetch(`/api/collaboration/chat/search?q=${encodeURIComponent(q)}&limit=20`, { headers: getAuthHeaders() });
+      const d = await r.json();
+      if (r.ok) setMessageSearchResults(d.results || []);
+    } catch {
+      /* ignore */
+    } finally {
+      setSearchingMessages(false);
+    }
+  }, []);
+
+  // ─── Polling: refresh rooms every 15s for unread counts ──
+  useEffect(() => {
+    const interval = setInterval(() => {
+      fetchRooms();
+    }, 15000);
+    return () => clearInterval(interval);
+  }, [fetchRooms]);
+
   // ─── Get room display name ─────────────────────
   const getRoomName = (room: ChatRoom) => {
     if (room.name) return room.name;
@@ -528,13 +642,22 @@ export default function ChatPage() {
       messageRows.push(
         <div key={msg.id} className="group flex justify-end">
           <div className="relative flex max-w-[75%] flex-col items-end">
-            {/* Hover actions */}
+            {/* Hover actions: edit, forward, delete, react, reply */}
             <div className="absolute -top-1 right-full mr-1 z-10 flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
               <button type="button" title="Add reaction" aria-label="Add reaction" className="rounded-full bg-white/90 p-1.5 text-slate-400 shadow-sm hover:text-[#5B3FD4]">
                 <TbMoodSmile className="h-3.5 w-3.5" />
               </button>
               <button type="button" title="Reply" aria-label="Reply" className="rounded-full bg-white/90 p-1.5 text-slate-400 shadow-sm hover:text-[#5B3FD4]">
                 <TbCornerUpLeft className="h-3.5 w-3.5" />
+              </button>
+              <button type="button" title="Forward" aria-label="Forward message" className="rounded-full bg-white/90 p-1.5 text-slate-400 shadow-sm hover:text-[#5B3FD4]" onClick={() => { setForwardMessageId(msg.id); setForwardRecipients([]); setShowForwardModal(true); fetchEmployees(); }}>
+                <TbMailForward className="h-3.5 w-3.5" />
+              </button>
+              <button type="button" title="Edit" aria-label="Edit message" className="rounded-full bg-white/90 p-1.5 text-slate-400 shadow-sm hover:text-[#5B3FD4]" onClick={() => { setEditingMessageId(msg.id); setEditValue(msg.body); }}>
+                <TbEdit className="h-3.5 w-3.5" />
+              </button>
+              <button type="button" title="Delete" aria-label="Delete message" className="rounded-full bg-white/90 p-1.5 text-slate-400 shadow-sm hover:text-red-500" onClick={() => handleDeleteMessage(msg.id)}>
+                <TbTrash className="h-3.5 w-3.5" />
               </button>
             </div>
             <div className="rounded-2xl rounded-tr-md bg-[#EDE9FE] px-4 py-2.5 text-sm text-[#1E1B4B] shadow-sm">
@@ -555,9 +678,27 @@ export default function ChatPage() {
                   ))}
                 </div>
               )}
-              <p className="whitespace-pre-wrap break-words">{msg.body}</p>
+              {editingMessageId === msg.id ? (
+                <div className="flex flex-col gap-1.5">
+                  <textarea
+                    value={editValue}
+                    onChange={e => setEditValue(e.target.value)}
+                    autoFocus
+                    onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleEditMessage(msg.id); } if (e.key === 'Escape') { setEditingMessageId(null); setEditValue(''); } }}
+                    className="w-full resize-none rounded-lg border border-[#5B3FD4]/30 bg-white px-2 py-1.5 text-sm text-[#1E1B4B] focus:border-[#5B3FD4] focus:outline-none"
+                    rows={2}
+                  />
+                  <div className="flex items-center justify-end gap-1.5">
+                    <button type="button" onClick={() => { setEditingMessageId(null); setEditValue(''); }} className="rounded-lg px-2 py-1 text-xs text-slate-500 hover:bg-slate-100">Cancel</button>
+                    <button type="button" onClick={() => handleEditMessage(msg.id)} className="rounded-lg bg-[#5B3FD4] px-3 py-1 text-xs font-medium text-white hover:bg-[#4B2FC4]">Save</button>
+                  </div>
+                </div>
+              ) : (
+                <p className="whitespace-pre-wrap break-words">{msg.body}</p>
+              )}
               <span className="mt-1 flex items-center justify-end gap-1 text-[10px] text-[#6B7280]">
                 {formatTime(msg.createdAt)}
+                {msg.isEdited && <span className="italic text-[#9CA3AF]">edited</span>}
                 <TbChecks className="h-3.5 w-3.5 text-[#3B82F6]" title="Read" />
                 {msg.dlpStatus === 'flagged' && <TbAlertCircle className="h-3 w-3 text-amber-500" title="Flagged by DLP policy" />}
               </span>
@@ -574,13 +715,16 @@ export default function ChatPage() {
             {initialsOf(`${msg.sender.firstName} ${msg.sender.lastName}`)}
           </div>
           <div className="relative flex max-w-[75%] flex-col items-start">
-            {/* Hover actions */}
+            {/* Hover actions: forward, react, reply */}
             <div className="absolute -top-1 left-full ml-1 z-10 flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
               <button type="button" title="Add reaction" aria-label="Add reaction" className="rounded-full bg-white/90 p-1.5 text-slate-400 shadow-sm hover:text-[#5B3FD4]">
                 <TbMoodSmile className="h-3.5 w-3.5" />
               </button>
               <button type="button" title="Reply" aria-label="Reply" className="rounded-full bg-white/90 p-1.5 text-slate-400 shadow-sm hover:text-[#5B3FD4]">
                 <TbCornerUpLeft className="h-3.5 w-3.5" />
+              </button>
+              <button type="button" title="Forward" aria-label="Forward message" className="rounded-full bg-white/90 p-1.5 text-slate-400 shadow-sm hover:text-[#5B3FD4]" onClick={() => { setForwardMessageId(msg.id); setForwardRecipients([]); setShowForwardModal(true); fetchEmployees(); }}>
+                <TbMailForward className="h-3.5 w-3.5" />
               </button>
             </div>
             {/* Sender label — group rooms only */}
@@ -637,21 +781,73 @@ export default function ChatPage() {
       <div className="flex h-[calc(100vh-190px)] min-h-[560px] gap-4">
         {/* ═══ LEFT: Chat list card ═══ */}
         <aside className={`${selectedRoom ? 'hidden lg:flex' : 'flex'} w-full shrink-0 flex-col rounded-2xl border border-[#ECECF3] bg-white shadow-sm lg:w-96 lg:max-w-[24rem]`}>
-          {/* Tabs row — Chats / Groups / Direct */}
+          {/* Tabs row — Chats / Groups / Direct + Search toggle */}
           <div className="flex items-center gap-6 border-b border-[#ECECF3] px-5 pt-4">
             {CHAT_FILTERS.map(f => (
               <button
                 key={f.value}
-                onClick={() => setChatFilter(f.value)}
+                onClick={() => { setChatFilter(f.value); setShowMessageSearch(false); }}
                 className={`relative pb-3 text-sm font-medium transition-colors ${
-                  chatFilter === f.value ? 'text-[#5B3FD4]' : 'text-[#6B7280] hover:text-[#111827]'
+                  !showMessageSearch && chatFilter === f.value ? 'text-[#5B3FD4]' : 'text-[#6B7280] hover:text-[#111827]'
                 }`}
               >
                 {f.label}
-                {chatFilter === f.value && <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-[#5B3FD4]" />}
+                {!showMessageSearch && chatFilter === f.value && <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-[#5B3FD4]" />}
               </button>
             ))}
+            <button
+              onClick={() => setShowMessageSearch(v => !v)}
+              className={`ml-auto pb-3 text-sm font-medium transition-colors ${showMessageSearch ? 'text-[#5B3FD4]' : 'text-[#6B7280] hover:text-[#111827]'}`}
+              title="Search messages"
+            >
+              <TbSearch className="h-4 w-4" />
+            </button>
           </div>
+
+          {/* Message Search bar (toggle) */}
+          {showMessageSearch && (
+            <div className="px-4 py-3 border-b border-[#ECECF3]">
+              <div className="relative">
+                <TbSearch className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9CA3AF]" />
+                <input
+                  type="text"
+                  value={messageSearchQuery}
+                  onChange={e => handleMessageSearch(e.target.value)}
+                  placeholder="Search messages..."
+                  autoFocus
+                  className="w-full rounded-xl border border-[#5B3FD4]/30 bg-[#F9FAFB] py-2.5 pl-9 pr-3 text-sm text-[#111827] placeholder:text-[#9CA3AF] focus:border-[#5B3FD4] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#5B3FD4]/15"
+                />
+              </div>
+              {searchingMessages && <p className="mt-1.5 text-xs text-[#9CA3AF]">Searching...</p>}
+              {!searchingMessages && messageSearchQuery && messageSearchResults.length === 0 && (
+                <p className="mt-1.5 text-xs text-[#9CA3AF]">No messages found</p>
+              )}
+              {messageSearchResults.length > 0 && (
+                <div className="mt-2 max-h-48 overflow-y-auto rounded-lg border border-[#ECECF3]">
+                  {messageSearchResults.map(r => (
+                    <button
+                      key={r.messageId}
+                      onClick={() => {
+                        const room = rooms.find(rm => rm.id === r.roomId);
+                        if (room) setSelectedRoom(room);
+                        setShowMessageSearch(false);
+                        setMessageSearchQuery('');
+                        setMessageSearchResults([]);
+                      }}
+                      className="flex w-full flex-col gap-0.5 px-3 py-2 text-left transition-colors hover:bg-[#F4F5FB]"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-[#5B3FD4]">{r.senderName || 'Unknown'}</span>
+                        <span className="text-[10px] text-[#9CA3AF]">{formatListTime(r.createdAt)}</span>
+                      </div>
+                      <p className="truncate text-xs text-[#374151]">{r.body}</p>
+                      <span className="text-[10px] text-[#9CA3AF]">{r.roomName || 'Direct chat'}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Search */}
           <div className="px-4 py-3">
@@ -870,12 +1066,34 @@ export default function ChatPage() {
                   )}
                 </div>
                 <div className="ml-auto flex items-center gap-1">
-                  <button type="button" className="rounded-lg p-2 text-[#6B7280] transition-colors hover:bg-[#F4F5FB] hover:text-[#5B3FD4]" title="Video call">
-                    <TbVideo className="h-5 w-5" />
-                  </button>
-                  <button type="button" className="rounded-lg p-2 text-[#6B7280] transition-colors hover:bg-[#F4F5FB] hover:text-[#5B3FD4]" title="Voice call">
-                    <TbPhone className="h-5 w-5" />
-                  </button>
+                  {/* Video call — only for direct chats (1:1 WebRTC) */}
+                  {selectedRoom.roomType === 'direct' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const otherMember = selectedRoom.members.find(m => m.userId !== user?.id);
+                        if (otherMember) call.initiateCall(otherMember.userId, 'video');
+                      }}
+                      className="rounded-lg p-2 text-[#6B7280] transition-colors hover:bg-[#F4F5FB] hover:text-[#5B3FD4]"
+                      title="Video call"
+                    >
+                      <TbVideo className="h-5 w-5" />
+                    </button>
+                  )}
+                  {/* Audio call — only for direct chats (1:1 WebRTC) */}
+                  {selectedRoom.roomType === 'direct' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const otherMember = selectedRoom.members.find(m => m.userId !== user?.id);
+                        if (otherMember) call.initiateCall(otherMember.userId, 'audio');
+                      }}
+                      className="rounded-lg p-2 text-[#6B7280] transition-colors hover:bg-[#F4F5FB] hover:text-[#5B3FD4]"
+                      title="Voice call"
+                    >
+                      <TbPhone className="h-5 w-5" />
+                    </button>
+                  )}
                   {isGroupish(selectedRoom.roomType) && (perm.canEditGroup || selectedRoom.createdBy === user?.id) && (
                     <button
                       type="button"
@@ -1285,6 +1503,96 @@ export default function ChatPage() {
           </div>
         </div>
       )}
+
+      {/* ─── Forward Message Modal ─── */}
+      {showForwardModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-lg font-semibold text-[#111827]">Forward Message</h3>
+              <button onClick={() => { setShowForwardModal(false); setForwardRecipients([]); }} className="text-[#6B7280] hover:text-[#111827]" aria-label="Close">
+                <TbX className="h-5 w-5" />
+              </button>
+            </div>
+            <p className="mb-4 text-xs text-[#9CA3AF]">Select one or more recipients to forward this message to.</p>
+
+            {/* Employee Search */}
+            <div className="relative mb-3">
+              <TbSearch className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#9CA3AF]" />
+              <input
+                type="text"
+                value={employeeSearch}
+                onChange={e => { setEmployeeSearch(e.target.value); if (e.target.value.length >= 1) fetchEmployees(e.target.value); }}
+                placeholder="Search employees by name, email, ID..."
+                className="w-full rounded-lg border border-[#E9E9F0] py-2 pl-9 pr-3 text-sm focus:border-[#5B3FD4] focus:outline-none focus:ring-2 focus:ring-[#5B3FD4]/15"
+              />
+            </div>
+
+            {/* Selected Recipients */}
+            {forwardRecipients.length > 0 && (
+              <div className="mb-3 flex flex-wrap gap-1.5">
+                {forwardRecipients.map(id => {
+                  const emp = employees.find(e => e.id === id);
+                  return emp ? (
+                    <span key={id} className="flex items-center gap-1 rounded-lg bg-[#EDEBFA] px-2 py-1 text-xs text-[#5B3FD4]">
+                      {emp.firstName} {emp.lastName}
+                      <button onClick={() => setForwardRecipients(prev => prev.filter(r => r !== id))} className="hover:text-red-500" title="Remove">
+                        <TbX className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ) : null;
+                })}
+              </div>
+            )}
+
+            {/* Employee List */}
+            <div className="max-h-48 overflow-y-auto rounded-lg border border-[#ECECF3]">
+              {loadingEmployees ? (
+                <div className="p-4 text-center text-xs text-[#9CA3AF]">Loading...</div>
+              ) : employees.filter(e => e.id !== user?.id).length === 0 ? (
+                <div className="p-4 text-center text-xs text-[#9CA3AF]">No employees found</div>
+              ) : employees.filter(e => e.id !== user?.id).map(emp => (
+                <button
+                  key={emp.id}
+                  onClick={() => setForwardRecipients(prev => prev.includes(emp.id) ? prev.filter(r => r !== emp.id) : [...prev, emp.id])}
+                  className={`flex w-full items-center gap-2 px-3 py-2 text-left text-xs transition-colors hover:bg-[#F4F5FB] ${
+                    forwardRecipients.includes(emp.id) ? 'bg-[#EDEBFA]' : ''
+                  }`}
+                >
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#6366F1] to-[#5B3FD4] text-[10px] font-bold text-white">
+                    {emp.firstName[0]}{emp.lastName[0]}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="truncate font-medium text-[#111827]">{emp.firstName} {emp.lastName}</p>
+                    <p className="text-[10px] text-[#9CA3AF]">{emp.department?.name || 'No Dept'}</p>
+                  </div>
+                  {forwardRecipients.includes(emp.id) && <TbCheck className="ml-auto h-3.5 w-3.5 shrink-0 text-[#5B3FD4]" />}
+                </button>
+              ))}
+            </div>
+
+            <button
+              onClick={handleForwardMessage}
+              disabled={forwarding || forwardRecipients.length === 0}
+              className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-[#5B3FD4] py-2.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#4B2FC4] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <TbMailForward className="h-4 w-4" />
+              {forwarding ? 'Forwarding…' : `Forward to ${forwardRecipients.length || ''} recipient(s)`}
+            </button>
+          </div>
+        </div>
+      )}
+      {/* ─── Call Modal (WebRTC audio/video) ─── */}
+      <CallModal
+        callState={call.callState}
+        localStream={call.localStream}
+        remoteStream={call.remoteStream}
+        onEnd={call.endCall}
+        onToggleMute={call.toggleMute}
+        onToggleVideo={call.toggleVideo}
+        onAccept={call.acceptCall}
+        onReject={call.rejectCall}
+      />
     </div>
   );
 }
