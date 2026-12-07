@@ -1,18 +1,20 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { io, Socket } from 'socket.io-client';
 import {
   TbPhone, TbPhoneOff, TbMicrophone, TbMicrophoneOff,
   TbVideo, TbVideoOff, TbUser,
 } from 'react-icons/tb';
 import toast from 'react-hot-toast';
 import { useAuthStore } from '@/store/authStore';
+import { useChatRealtime } from '@/lib/chat-realtime-client';
 
 interface CallState {
   status: 'idle' | 'calling' | 'ringing' | 'connected' | 'ended';
   callId: string | null;
   callerId: string | null;
+  callerName: string;
+  callerAvatar: string | null;
   calleeId: string | null;
   callType: 'audio' | 'video';
   isMuted: boolean;
@@ -81,19 +83,26 @@ export function CallModal({ callState, onEnd, localStream, remoteStream, onToggl
         {/* Call info */}
         <div className="z-10 flex flex-col items-center gap-4">
           {/* Avatar */}
-          <div className="flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-[#6366F1] to-[#5B3FD4] text-white shadow-2xl">
-            <TbUser className="h-12 w-12" />
-          </div>
+          {callState.callerAvatar ? (
+            <img src={callState.callerAvatar} alt="" className="h-24 w-24 rounded-full object-cover shadow-2xl" />
+          ) : (
+            <div className="flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-[#6366F1] to-[#5B3FD4] text-white shadow-2xl">
+              <TbUser className="h-12 w-12" />
+            </div>
+          )}
 
-          {/* Status text */}
+          {/* Name + Status */}
           <div className="text-center">
             <p className="text-lg font-semibold text-white">
+              {isIncoming ? callState.callerName : 'Call'}
+            </p>
+            <p className="mt-1 text-sm text-white/60">
               {callState.status === 'calling' && 'Calling...'}
               {callState.status === 'ringing' && (isIncoming ? 'Incoming call' : 'Ringing...')}
               {callState.status === 'connected' && 'Connected'}
               {callState.status === 'ended' && 'Call ended'}
             </p>
-            <p className="mt-1 text-sm text-white/60">
+            <p className="mt-0.5 text-xs text-white/40">
               {callState.callType === 'video' ? 'Video call' : 'Audio call'}
             </p>
           </div>
@@ -161,15 +170,22 @@ export function CallModal({ callState, onEnd, localStream, remoteStream, onToggl
   );
 }
 
+const STUN_SERVERS: RTCIceServer[] = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+];
+
 /**
- * useCall hook — manages WebRTC connection + socket.io signaling.
- * Returns the call state + functions to initiate/accept/reject/end calls.
+ * useCall hook — manages WebRTC connection via the unified real-time service.
+ * Uses the useChatRealtime hook for signaling (port 3003).
  */
 export function useCall() {
   const [callState, setCallState] = useState<CallState>({
     status: 'idle',
     callId: null,
     callerId: null,
+    callerName: '',
+    callerAvatar: null,
     calleeId: null,
     callType: 'audio',
     isMuted: false,
@@ -178,82 +194,25 @@ export function useCall() {
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
 
-  const socketRef = useRef<Socket | null>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
+  const callStateRef = useRef(callState);
+  callStateRef.current = callState;
+
   const { user } = useAuthStore();
 
-  const STUN_SERVERS: RTCIceServer[] = [
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
-  ];
-
-  // Connect to signaling server
-  const ensureSocket = useCallback(() => {
-    if (socketRef.current?.connected) return socketRef.current;
-
-    const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
-    if (!token) return null;
-
-    const socket = io('/?XTransformPort=3004', { auth: { token } });
-    socketRef.current = socket;
-
-    socket.on('call:incoming', (data: { callId: string; callerId: string; callType: 'audio' | 'video' }) => {
-      setCallState({
-        status: 'ringing',
-        callId: data.callId,
-        callerId: data.callerId,
-        calleeId: user?.id || null,
-        callType: data.callType,
-        isMuted: false,
-        isVideoOff: false,
-      });
-    });
-
-    socket.on('call:accepted', (data: { callId: string }) => {
-      setCallState(prev => ({ ...prev, status: 'connected' }));
-      createOffer(data.callId);
-    });
-
-    socket.on('call:rejected', () => {
-      endCall();
-      toast.info('Call rejected');
-    });
-
-    socket.on('call:ended', () => {
-      endCall();
-    });
-
-    socket.on('call:offer', async (data: { callId: string; sdp: RTCSessionDescriptionInit }) => {
-      await handleOffer(data.callId, data.sdp);
-    });
-
-    socket.on('call:answer', async (data: { callId: string; sdp: RTCSessionDescriptionInit }) => {
-      if (pcRef.current) {
-        await pcRef.current.setRemoteDescription(data.sdp);
-      }
-    });
-
-    socket.on('call:ice', async (data: { callId: string; candidate: RTCIceCandidateInit }) => {
-      if (pcRef.current && data.candidate) {
-        try {
-          await pcRef.current.addIceCandidate(data.candidate);
-        } catch { /* ignore */ }
-      }
-    });
-
-    return socket;
-  }, [user?.id]);
-
+  // Create peer connection — used by both caller and callee
   const createPeerConnection = useCallback((): RTCPeerConnection => {
     const pc = new RTCPeerConnection({ iceServers: STUN_SERVERS });
 
+    // Add local tracks
     if (localStreamRef.current) {
       localStreamRef.current.getTracks().forEach(track => {
         pc.addTrack(track, localStreamRef.current!);
       });
     }
 
+    // Receive remote tracks
     const remote = new MediaStream();
     setRemoteStream(remote);
 
@@ -264,37 +223,119 @@ export function useCall() {
     };
 
     pc.onicecandidate = (event) => {
-      if (event.candidate && callState.callId) {
-        socketRef.current?.emit('call:ice', { callId: callState.callId, candidate: event.candidate });
+      if (event.candidate && callStateRef.current.callId) {
+        // Send ICE candidate via the real-time socket
+        // We'll use a custom event to avoid circular dependency
+        window.dispatchEvent(new CustomEvent('call:send-ice', {
+          detail: { callId: callStateRef.current.callId, candidate: event.candidate }
+        }));
       }
     };
 
     pcRef.current = pc;
     return pc;
-  }, [callState.callId]);
+  }, []);
 
-  const createOffer = useCallback(async (callId: string) => {
+  // Handle incoming call offer (callee side)
+  const handleCallOffer = useCallback(async (data: { callId: string; sdp: RTCSessionDescriptionInit }) => {
+    const pc = createPeerConnection();
+    await pc.setRemoteDescription(data.sdp);
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+    // Send answer via custom event
+    window.dispatchEvent(new CustomEvent('call:send-answer', {
+      detail: { callId: data.callId, sdp: answer }
+    }));
+  }, [createPeerConnection]);
+
+  // Handle call accepted (caller side) — create offer
+  const handleCallAccepted = useCallback(async (data: { callId: string }) => {
+    setCallState(prev => ({ ...prev, status: 'connected' }));
     const pc = createPeerConnection();
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
-    socketRef.current?.emit('call:offer', { callId, sdp: offer });
+    // Send offer via custom event
+    window.dispatchEvent(new CustomEvent('call:send-offer', {
+      detail: { callId: data.callId, sdp: offer }
+    }));
   }, [createPeerConnection]);
 
-  const handleOffer = useCallback(async (callId: string, sdp: RTCSessionDescriptionInit) => {
-    const pc = createPeerConnection();
-    await pc.setRemoteDescription(sdp);
-    const answer = await pc.createAnswer();
-    await pc.setLocalDescription(answer);
-    socketRef.current?.emit('call:answer', { callId, sdp: answer });
-  }, [createPeerConnection]);
-
-  const initiateCall = useCallback(async (calleeId: string, callType: 'audio' | 'video') => {
-    const socket = ensureSocket();
-    if (!socket) {
-      toast.error('Not connected to call service');
-      return;
+  // Handle call answer (caller side)
+  const handleCallAnswer = useCallback(async (data: { callId: string; sdp: RTCSessionDescriptionInit }) => {
+    if (pcRef.current) {
+      await pcRef.current.setRemoteDescription(data.sdp);
     }
+  }, []);
 
+  // Handle ICE candidate from remote
+  const handleCallIce = useCallback(async (data: { callId: string; candidate: RTCIceCandidateInit }) => {
+    if (pcRef.current && data.candidate) {
+      try {
+        await pcRef.current.addIceCandidate(data.candidate);
+      } catch { /* ignore */ }
+    }
+  }, []);
+
+  // Use the real-time hook for signaling
+  const realtime = useChatRealtime({
+    onCallIncoming: (data) => {
+      setCallState({
+        status: 'ringing',
+        callId: data.callId,
+        callerId: data.callerId,
+        callerName: data.callerName,
+        callerAvatar: data.callerAvatar,
+        calleeId: user?.id || null,
+        callType: data.callType,
+        isMuted: false,
+        isVideoOff: false,
+      });
+    },
+    onCallAccepted: handleCallAccepted,
+    onCallRejected: () => {
+      toast.info('Call rejected');
+      endCall();
+    },
+    onCallEnded: () => {
+      endCall();
+    },
+    onCallOffer: handleCallOffer,
+    onCallAnswer: handleCallAnswer,
+    onCallIce: handleCallIce,
+    onCallFailed: (data) => {
+      toast.error(data.reason);
+      endCall();
+    },
+  });
+
+  // Listen for custom events from createPeerConnection to send signaling data
+  useEffect(() => {
+    const sendOffer = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      realtime.sendCallOffer(detail.callId, detail.sdp);
+    };
+    const sendAnswer = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      realtime.sendCallAnswer(detail.callId, detail.sdp);
+    };
+    const sendIce = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      realtime.sendCallIce(detail.callId, detail.candidate);
+    };
+
+    window.addEventListener('call:send-offer', sendOffer as EventListener);
+    window.addEventListener('call:send-answer', sendAnswer as EventListener);
+    window.addEventListener('call:send-ice', sendIce as EventListener);
+
+    return () => {
+      window.removeEventListener('call:send-offer', sendOffer as EventListener);
+      window.removeEventListener('call:send-answer', sendAnswer as EventListener);
+      window.removeEventListener('call:send-ice', sendIce as EventListener);
+    };
+  }, [realtime]);
+
+  // Initiate a call
+  const initiateCall = useCallback(async (calleeId: string, callType: 'audio' | 'video', callerName?: string, callerAvatar?: string | null) => {
     try {
       const constraints: MediaStreamConstraints = {
         audio: true,
@@ -309,18 +350,21 @@ export function useCall() {
         status: 'calling',
         callId,
         callerId: user?.id || null,
+        callerName: callerName || 'Me',
+        callerAvatar: callerAvatar || null,
         calleeId,
         callType,
         isMuted: false,
         isVideoOff: false,
       });
 
-      socket.emit('call:initiate', { callId, calleeId, callType });
+      realtime.initiateCall(callId, calleeId, callType, callerName, callerAvatar);
     } catch (err: unknown) {
       toast.error(err instanceof Error ? `Media error: ${err.message}` : 'Cannot access camera/microphone');
     }
-  }, [ensureSocket, user?.id]);
+  }, [realtime, user?.id]);
 
+  // Accept incoming call
   const acceptCall = useCallback(async () => {
     if (!callState.callId) return;
 
@@ -333,24 +377,26 @@ export function useCall() {
       localStreamRef.current = stream;
       setLocalStream(stream);
 
-      socketRef.current?.emit('call:accept', { callId: callState.callId });
+      realtime.acceptCall(callState.callId);
       setCallState(prev => ({ ...prev, status: 'connected' }));
     } catch (err: unknown) {
       toast.error(err instanceof Error ? `Media error: ${err.message}` : 'Cannot access camera/microphone');
       endCall();
     }
-  }, [callState.callId, callState.callType]);
+  }, [callState.callId, callState.callType, realtime]);
 
+  // Reject call
   const rejectCall = useCallback(() => {
     if (callState.callId) {
-      socketRef.current?.emit('call:reject', { callId: callState.callId });
+      realtime.rejectCall(callState.callId);
     }
     endCall();
-  }, [callState.callId]);
+  }, [callState.callId, realtime]);
 
+  // End call
   const endCall = useCallback(() => {
-    if (callState.callId) {
-      socketRef.current?.emit('call:end', { callId: callState.callId });
+    if (callStateRef.current.callId) {
+      realtime.endCall(callStateRef.current.callId);
     }
     if (localStreamRef.current) {
       localStreamRef.current.getTracks().forEach(track => track.stop());
@@ -366,45 +412,42 @@ export function useCall() {
       status: 'idle',
       callId: null,
       callerId: null,
+      callerName: '',
+      callerAvatar: null,
       calleeId: null,
       callType: 'audio',
       isMuted: false,
       isVideoOff: false,
     });
-  }, [callState.callId]);
+  }, [realtime]);
 
+  // Toggle mute
   const toggleMute = useCallback(() => {
     if (localStreamRef.current) {
       const audioTrack = localStreamRef.current.getAudioTracks()[0];
       if (audioTrack) {
         audioTrack.enabled = !audioTrack.enabled;
         setCallState(prev => ({ ...prev, isMuted: !audioTrack.enabled }));
-        if (callState.callId) {
-          socketRef.current?.emit('call:mute', { callId: callState.callId, isMuted: !audioTrack.enabled, kind: 'audio' });
+        if (callStateRef.current.callId) {
+          realtime.sendCallMute(callStateRef.current.callId, !audioTrack.enabled, 'audio');
         }
       }
     }
-  }, [callState.callId]);
+  }, [realtime]);
 
+  // Toggle video
   const toggleVideo = useCallback(() => {
     if (localStreamRef.current) {
       const videoTrack = localStreamRef.current.getVideoTracks()[0];
       if (videoTrack) {
         videoTrack.enabled = !videoTrack.enabled;
         setCallState(prev => ({ ...prev, isVideoOff: !videoTrack.enabled }));
-        if (callState.callId) {
-          socketRef.current?.emit('call:mute', { callId: callState.callId, isMuted: !videoTrack.enabled, kind: 'video' });
+        if (callStateRef.current.callId) {
+          realtime.sendCallMute(callStateRef.current.callId, !videoTrack.enabled, 'video');
         }
       }
     }
-  }, [callState.callId]);
-
-  useEffect(() => {
-    ensureSocket();
-    return () => {
-      socketRef.current?.disconnect();
-    };
-  }, [ensureSocket]);
+  }, [realtime]);
 
   return {
     callState,
@@ -416,5 +459,6 @@ export function useCall() {
     endCall,
     toggleMute,
     toggleVideo,
+    isConnected: realtime.isConnected,
   };
 }

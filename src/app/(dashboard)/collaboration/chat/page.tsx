@@ -14,6 +14,7 @@ import toast from 'react-hot-toast';
 import { useAuthStore } from '@/store/authStore';
 import { useCompanyContextStore } from '@/store/companyContextStore';
 import { CallModal, useCall } from '@/components/collaboration/CallManager';
+import { useChatRealtime } from '@/lib/chat-realtime-client';
 
 function getAuthHeaders() {
   const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
@@ -221,6 +222,51 @@ export default function ChatPage() {
   // ─── WebRTC Audio/Video Calling ────────────────
   const call = useCall();
 
+  // ─── Real-time messaging via socket.io ─────────
+  // Track which room is currently open + the user's employee ID for real-time updates
+  const selectedRoomRef = useRef<ChatRoom | null>(null);
+  selectedRoomRef.current = selectedRoom;
+  const myEmployeeId = user?.employee?.id || user?.id || '';
+  // fetchRooms ref so the socket callbacks always call the latest version
+  const fetchRoomsRef = useRef<() => Promise<void>>(async () => {});
+
+  const realtime = useChatRealtime({
+    onMessageNew: (message) => {
+      // If the message is for the currently open room, append it immediately
+      const currentRoom = selectedRoomRef.current;
+      if (currentRoom && message.roomId === currentRoom.id) {
+        setMessages(prev => {
+          // Prevent duplicates
+          if (prev.some(m => m.id === message.id)) return prev;
+          return [...prev, message];
+        });
+      }
+      // Always refresh the rooms list to update last message + unread count
+      fetchRoomsRef.current();
+    },
+    onNotification: (notification) => {
+      // Don't notify for own messages
+      if (notification.senderId === myEmployeeId) return;
+
+      // Show a toast notification with sender name + message preview
+      toast(`${notification.senderName}: ${notification.messagePreview}`, {
+        duration: 4000,
+        icon: '💬',
+        position: 'top-right',
+      });
+
+      // Refresh rooms to update unread badge
+      fetchRoomsRef.current();
+    },
+  });
+
+  // Join the room via socket when a room is selected
+  useEffect(() => {
+    if (selectedRoom && realtime.isConnected) {
+      realtime.joinRoom(selectedRoom.id);
+    }
+  }, [selectedRoom, realtime.isConnected]);
+
   // ─── Fetch Chat Rooms ──────────────────────────
   const fetchRooms = useCallback(async () => {
     setLoadingRooms(true);
@@ -253,6 +299,8 @@ export default function ChatPage() {
   }, [scopeQuery]);
 
   useEffect(() => { fetchRooms(); }, [fetchRooms]);
+  // Keep the ref in sync so socket callbacks always call the latest fetchRooms
+  useEffect(() => { fetchRoomsRef.current = fetchRooms; }, [fetchRooms]);
 
   // ─── Task 122: Chat Governance permissions ─────
   const fetchPermissions = useCallback(async () => {
@@ -576,11 +624,11 @@ export default function ChatPage() {
     }
   }, []);
 
-  // ─── Polling: refresh rooms every 15s for unread counts ──
+  // ─── Fallback polling: refresh rooms every 30s (in addition to real-time) ──
   useEffect(() => {
     const interval = setInterval(() => {
       fetchRooms();
-    }, 15000);
+    }, 30000);
     return () => clearInterval(interval);
   }, [fetchRooms]);
 

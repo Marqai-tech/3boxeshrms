@@ -104,7 +104,10 @@ export async function POST(request: NextRequest) {
             roomId: room.id,
             senderId: forwarder.id,
             body: forwardedBody,
-            attachments: original.attachments, // copy attachments
+            attachments: original.attachments, // copy attachments (JSON string with base64 data URLs)
+          },
+          include: {
+            sender: { select: { id: true, firstName: true, lastName: true, avatar: true, email: true } },
           },
         });
 
@@ -113,6 +116,54 @@ export async function POST(request: NextRequest) {
           where: { id: room.id },
           data: { lastMessageAt: new Date() },
         });
+
+        // ─── Broadcast to the real-time service so the receiver sees it instantly ───
+        try {
+          const broadcastUrl = process.env.CHAT_REALTIME_URL || 'http://localhost:3003';
+          const broadcastSecret = process.env.CHAT_BROADCAST_SECRET || 'chat-broadcast-secret-dev';
+          const senderName = `${forwarder.firstName} ${forwarder.lastName}`.trim();
+          const messagePreview = forwardedBody.length > 80 ? forwardedBody.substring(0, 80) + '…' : forwardedBody;
+
+          // Broadcast message:new to the room
+          await fetch(`${broadcastUrl}/broadcast`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-internal-secret': broadcastSecret },
+            body: JSON.stringify({
+              event: 'message:new',
+              roomId: room.id,
+              payload: {
+                id: newMsg.id,
+                roomId: room.id,
+                senderId: forwarder.id,
+                body: newMsg.body,
+                createdAt: newMsg.createdAt,
+                sender: newMsg.sender,
+                attachments: newMsg.attachments,
+                isEdited: false,
+                isDeleted: false,
+              },
+            }),
+          }).catch(() => null);
+
+          // Broadcast notification:new to the recipient
+          await fetch(`${broadcastUrl}/broadcast`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-internal-secret': broadcastSecret },
+            body: JSON.stringify({
+              event: 'notification:new',
+              recipientIds: [recipientId],
+              payload: {
+                roomId: room.id,
+                senderId: forwarder.id,
+                senderName,
+                senderAvatar: forwarder.avatar || null,
+                messagePreview,
+              },
+            }),
+          }).catch(() => null);
+        } catch {
+          // Broadcast is best-effort
+        }
 
         results.push({ recipientId, roomId: room.id, messageId: newMsg.id, created });
       } catch (err: unknown) {

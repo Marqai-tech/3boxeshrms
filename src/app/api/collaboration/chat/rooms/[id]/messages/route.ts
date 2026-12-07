@@ -208,9 +208,69 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       .updateMany({ where: { roomId: id, isHidden: true }, data: { isHidden: false } })
       .catch(() => null);
 
-    // REQ-COL-04: AI Translation (async — caller can request translation separately)
-    // We don't auto-translate here to keep this endpoint fast. Translation is a
-    // separate endpoint: /api/collaboration/chat/translate
+    // ─── Broadcast to the real-time service ─────────────────────────────
+    // After the message is saved, notify all room members via socket.io so
+    // the message appears instantly without a page refresh.
+    try {
+      const members = await db.chatRoomMember.findMany({
+        where: { roomId: id, userId: { not: employee.id } },
+        select: { userId: true },
+      });
+      const recipientIds = members.map((m) => m.userId);
+      const senderName = `${employee.firstName} ${employee.lastName}`.trim();
+      const messagePreview = messageBody.length > 80 ? messageBody.substring(0, 80) + '…' : messageBody;
+
+      const broadcastUrl = process.env.CHAT_REALTIME_URL || 'http://localhost:3003';
+      const broadcastSecret = process.env.CHAT_BROADCAST_SECRET || 'chat-broadcast-secret-dev';
+
+      // Broadcast message:new to the room
+      await fetch(`${broadcastUrl}/broadcast`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-internal-secret': broadcastSecret,
+        },
+        body: JSON.stringify({
+          event: 'message:new',
+          roomId: id,
+          payload: {
+            id: message.id,
+            roomId: id,
+            senderId: employee.id,
+            body: message.body,
+            createdAt: message.createdAt,
+            sender: message.sender,
+            attachments: message.attachments,
+            isEdited: false,
+            isDeleted: false,
+          },
+        }),
+      }).catch(() => null);
+
+      // Broadcast notification:new to each recipient (not the sender)
+      if (recipientIds.length > 0) {
+        await fetch(`${broadcastUrl}/broadcast`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-internal-secret': broadcastSecret,
+          },
+          body: JSON.stringify({
+            event: 'notification:new',
+            recipientIds,
+            payload: {
+              roomId: id,
+              senderId: employee.id,
+              senderName,
+              senderAvatar: employee.avatar || null,
+              messagePreview,
+            },
+          }),
+        }).catch(() => null);
+      }
+    } catch {
+      // Broadcast is best-effort — don't fail the message send if the real-time service is down
+    }
 
     return NextResponse.json({ message }, { status: 201 });
   } catch (error) {
