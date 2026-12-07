@@ -42,7 +42,11 @@ interface ChatRoom {
   isAnnouncement: boolean;
   avatarUrl?: string | null;
   createdBy?: string;
-  members: Array<{ userId: string; role: string }>;
+  members: Array<{
+    userId: string;
+    role: string;
+    employee?: { id: string; firstName: string; lastName: string; avatar?: string | null; email: string; status?: string } | null;
+  }>;
   messages: Array<{ id: string; body: string; createdAt: string; senderId: string }>;
   lastMessageAt: string | null;
   unreadCount: number;
@@ -217,6 +221,9 @@ export default function ChatPage() {
     body: string; createdAt: string; senderName: string | null; senderAvatar: string | null;
   }>>([]);
   const [searchingMessages, setSearchingMessages] = useState(false);
+  // Typing indicator
+  const [typingUsers, setTypingUsers] = useState<Map<string, string>>(new Map()); // employeeId → name
+  const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isGroupish = (t: string) => t !== 'direct';
 
   // ─── WebRTC Audio/Video Calling ────────────────
@@ -257,6 +264,22 @@ export default function ChatPage() {
 
       // Refresh rooms to update unread badge
       fetchRoomsRef.current();
+    },
+    onTypingStart: (data) => {
+      if (data.employeeId === myEmployeeId) return;
+      // Only show typing for the currently selected room
+      const currentRoom = selectedRoomRef.current;
+      if (currentRoom && data.roomId === currentRoom.id) {
+        // Find the typing user's name from the room members
+        const member = currentRoom.members.find(m => m.userId === data.employeeId);
+        const name = member?.employee
+          ? `${member.employee.firstName} ${member.employee.lastName}`.trim()
+          : 'Someone';
+        setTypingUsers(prev => { const next = new Map(prev); next.set(data.employeeId, name); return next; });
+      }
+    },
+    onTypingStop: (data) => {
+      setTypingUsers(prev => { const next = new Map(prev); next.delete(data.employeeId); return next; });
     },
   });
 
@@ -636,10 +659,10 @@ export default function ChatPage() {
   const getRoomName = (room: ChatRoom) => {
     if (room.name) return room.name;
     if (room.roomType === 'direct') {
-      const otherMember = room.members.find(m => m.userId !== user?.id);
-      if (otherMember) {
-        const emp = employees.find(e => e.id === otherMember.userId);
-        if (emp) return `${emp.firstName} ${emp.lastName}`;
+      // Find the OTHER member (not me) and use their employee details
+      const otherMember = room.members.find(m => m.userId !== myEmployeeId);
+      if (otherMember?.employee) {
+        return `${otherMember.employee.firstName} ${otherMember.employee.lastName}`.trim();
       }
       return 'Direct Chat';
     }
@@ -673,7 +696,7 @@ export default function ChatPage() {
   const messageRows: ReactNode[] = [];
   let prevDayKey = '';
   messages.forEach(msg => {
-    const isOwn = msg.senderId === user?.id;
+    const isOwn = msg.senderId === myEmployeeId;
     const atts = parseAttachments(msg.attachments);
     const dayKey = new Date(msg.createdAt).toDateString();
     if (dayKey !== prevDayKey) {
@@ -775,8 +798,8 @@ export default function ChatPage() {
                 <TbMailForward className="h-3.5 w-3.5" />
               </button>
             </div>
-            {/* Sender label — group rooms only */}
-            {selectedRoom && isGroupish(selectedRoom.roomType) && (
+            {/* Sender label — show for all incoming messages (direct + group) */}
+            {selectedRoom && (
               <p className="mb-1 ml-1 text-xs font-semibold text-[#5B3FD4]">{msg.sender.firstName} {msg.sender.lastName}</p>
             )}
             <div className="rounded-2xl rounded-tl-md bg-[#F3F4F6] px-4 py-2.5 text-sm text-[#1F2937] shadow-sm">
@@ -1119,7 +1142,7 @@ export default function ChatPage() {
                     <button
                       type="button"
                       onClick={() => {
-                        const otherMember = selectedRoom.members.find(m => m.userId !== user?.id);
+                        const otherMember = selectedRoom.members.find(m => m.userId !== myEmployeeId);
                         if (otherMember) call.initiateCall(otherMember.userId, 'video');
                       }}
                       className="rounded-lg p-2 text-[#6B7280] transition-colors hover:bg-[#F4F5FB] hover:text-[#5B3FD4]"
@@ -1133,7 +1156,7 @@ export default function ChatPage() {
                     <button
                       type="button"
                       onClick={() => {
-                        const otherMember = selectedRoom.members.find(m => m.userId !== user?.id);
+                        const otherMember = selectedRoom.members.find(m => m.userId !== myEmployeeId);
                         if (otherMember) call.initiateCall(otherMember.userId, 'audio');
                       }}
                       className="rounded-lg p-2 text-[#6B7280] transition-colors hover:bg-[#F4F5FB] hover:text-[#5B3FD4]"
@@ -1152,7 +1175,12 @@ export default function ChatPage() {
                       <TbUserPlus className="h-5 w-5" />
                     </button>
                   )}
-                  <button type="button" className="rounded-lg p-2 text-[#6B7280] transition-colors hover:bg-[#F4F5FB] hover:text-[#5B3FD4]" title="Search in conversation">
+                  <button
+                    type="button"
+                    onClick={() => setShowMessageSearch(v => !v)}
+                    className={`rounded-lg p-2 transition-colors hover:bg-[#F4F5FB] hover:text-[#5B3FD4] ${showMessageSearch ? 'text-[#5B3FD4]' : 'text-[#6B7280]'}`}
+                    title="Search in conversation"
+                  >
                     <TbSearch className="h-4 w-4" />
                   </button>
                   <div className="relative">
@@ -1229,6 +1257,17 @@ export default function ChatPage() {
                 ) : (
                   messageRows
                 )}
+                {/* Typing indicator */}
+                {typingUsers.size > 0 && (
+                  <div className="flex items-center gap-2 px-2 py-1 text-xs text-[#6B7280]">
+                    <div className="flex gap-0.5">
+                      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#5B3FD4]" style={{ animationDelay: '0ms' }} />
+                      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#5B3FD4]" style={{ animationDelay: '150ms' }} />
+                      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#5B3FD4]" style={{ animationDelay: '300ms' }} />
+                    </div>
+                    <span>{Array.from(typingUsers.values()).join(', ')} {typingUsers.size === 1 ? 'is' : 'are'} typing...</span>
+                  </div>
+                )}
                 <div ref={messagesEndRef} />
               </div>
 
@@ -1264,8 +1303,29 @@ export default function ChatPage() {
                     <input
                       type="text"
                       value={newMessage}
-                      onChange={e => setNewMessage(e.target.value)}
-                      onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSendMessage(); } }}
+                      onChange={e => {
+                        setNewMessage(e.target.value);
+                        // Emit typing indicator
+                        if (selectedRoom && realtime.isConnected) {
+                          realtime.sendTypingStart(selectedRoom.id);
+                          // Clear previous timeout and set a new one to stop typing after 2s of inactivity
+                          if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+                          typingTimeoutRef.current = setTimeout(() => {
+                            realtime.sendTypingStop(selectedRoom.id);
+                          }, 2000);
+                        }
+                      }}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          // Stop typing indicator when sending
+                          if (selectedRoom && realtime.isConnected) {
+                            realtime.sendTypingStop(selectedRoom.id);
+                            if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+                          }
+                          handleSendMessage();
+                        }
+                      }}
                       placeholder="Type a message..."
                       className="w-full rounded-xl border border-[#E9E9F0] bg-[#F9FAFB] px-4 py-3 text-sm text-[#111827] placeholder:text-[#9CA3AF] focus:border-[#5B3FD4] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#5B3FD4]/15"
                       aria-label="Message"
