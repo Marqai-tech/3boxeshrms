@@ -1,0 +1,11 @@
+import { PrismaClient } from '../src/generated/prisma/client.js';
+import { PrismaPg } from '@prisma/adapter-pg';
+const adapter = new PrismaPg({ connectionString: 'postgresql://postgres:postgres@127.0.0.1:5433/postgres' });
+const prisma = new PrismaClient({ adapter });
+const jp = await prisma.jobPosting.findFirst({ where: { id: 'cmxczxpa30000b1ptli70j8yj' }, select: { id: true, title: true, status: true, requisitionId: true, closingDate: true, departmentId: true } });
+console.log('JOB POSTING:', JSON.stringify(jp));
+const apps = await prisma.jobApplication.findMany({ select: { id: true, status: true, candidateName: true, candidateEmail: true, jobPostingId: true, recruiterId: true, appliedDate: true }, take: 10 });
+console.log('APPLICATIONS:', JSON.stringify(apps));
+const candidates = await prisma.candidate.findMany({ select: { id: true, email: true, firstName: true, lastName: true }, take: 10 });
+console.log('CANDIDATES:', JSON.stringify(candidates));
+await prisma.$disconnect();

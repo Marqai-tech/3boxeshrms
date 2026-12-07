@@ -539,6 +539,20 @@ export async function POST(request: Request) {
       if (hm) resolvedHiringManagerId = String(hiringManagerId);
     }
 
+    // QA-EDGE-DATE (2026-12): a tentative joining date in the past is a data
+    // entry mistake — the downstream job posting inherits it as its closing
+    // date, and the public board auto-closed such jobs the moment they went
+    // live. Reject past dates on submit (drafts may keep them while editing).
+    if (!isDraft && expectedJoiningDate) {
+      const jd = new Date(expectedJoiningDate);
+      if (!isNaN(jd.getTime()) && jd.getTime() < Date.now()) {
+        return NextResponse.json(
+          { error: 'Tentative joining date must be in the future — it becomes the job posting\'s closing date' },
+          { status: 400, headers: corsHeaders() },
+        );
+      }
+    }
+
     const requisition = await db.requisition.create({
       data: {
         requisitionId,

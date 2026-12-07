@@ -165,6 +165,22 @@ export default function Sidebar({ collapsed, onToggle, isMobileMenu = false, cur
           }
         ),
       }))
+      .filter((section) => section.items.length > 0)
+      .map((section) => ({
+        ...section,
+        // BUG-REC-ORPHAN-DIVIDER (QA 2026-12): when every item under a
+        // divider is hidden by role checks (e.g. recruiters lost the three
+        // Settings screens), the bare "Settings" label still rendered with
+        // nothing under it. Drop dividers with no surviving children.
+        items: section.items.filter((item, idx) => {
+          if (!item.isDivider) return true;
+          for (let j = idx + 1; j < section.items.length; j++) {
+            if (section.items[j].isDivider) return false;
+            if (!section.items[j].isDivider) return true; // a sibling survived
+          }
+          return false;
+        }),
+      }))
       .filter((section) => section.items.length > 0);
   }, [userRole, tenantSlug, effectiveRoles, enabledModules, user, rbacPermissions, permissionsLoaded, bgvRestricted]);
 

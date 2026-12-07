@@ -10,7 +10,7 @@
 // Class names are prefixed rq- to avoid collisions with app-wide styles.
 // ============================================================================
 
-import { useEffect, useState, useCallback, useMemo, Fragment, Suspense } from 'react';
+import { useEffect, useState, useCallback, useMemo, Fragment, Suspense, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { FiArrowLeft } from 'react-icons/fi';
 import toast from 'react-hot-toast';
@@ -125,6 +125,12 @@ function RequisitionsInner() {
   const isHr = HR_ROLES.includes(userRole);
   const isFinance = FINANCE_ROLES.includes(userRole);
   const isRecruiter = userRole === 'recruiter';
+  // BUG-REC-RAISE-BUTTON (QA 2026-12): the API rejects requisition creation
+  // from anyone who is not a department head/manager or HR/Admin (403), but
+  // the UI still painted "+ Raise Requisition" and the "Raise your first
+  // requisition" chip for recruiters/employees — a dead control that only
+  // produced an error toast. Gate both on the same rule the API enforces.
+  const canRaiseRequisition = isHr || userRole === 'manager';
 
   const [requisitions, setRequisitions] = useState<Requisition[]>([]);
   const [wfTiers, setWfTiers] = useState<Array<{ tier: number; approverType?: string; label?: string }>>([
@@ -138,6 +144,14 @@ function RequisitionsInner() {
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [viewingId, setViewingId] = useState<string | null>(null);
+  // BUG-REQ-DETAIL-LOOP (QA 2026-12): openDetailById calls router.replace with
+  // ?detail=<id>; every replace hands back a NEW useSearchParams instance, so
+  // the URL effect re-runs and called openDetailById again — an infinite
+  // reset→fetch→replace loop that pinned the detail screen on "Loading approval
+  // status…" forever (API kept 200-ing, UI never painted). The ref mirrors
+  // viewingId synchronously so the effect + openDetailById can no-op when the
+  // same requisition is already on screen.
+  const viewingIdRef = useRef<string | null>(null);
   const [approvalHistory, setApprovalHistory] = useState<ApprovalHistoryEntry[]>([]);
   const [detailRequisition, setDetailRequisition] = useState<Requisition | null>(null);
   // Req-fix (issue 3): while the FRESH detail is being fetched we render a
@@ -185,11 +199,15 @@ function RequisitionsInner() {
     const detailParam = searchParams.get('detail');
     if (searchParams.get('new') === '1') {
       setEditingId(null); setForm(initialForm); setSkillChips([]); setSkillInput('');
-      setShowForm(true); setViewingId(null); setDetailRequisition(null);
+      setShowForm(true); viewingIdRef.current = null; setViewingId(null); setDetailRequisition(null);
+    } else if (searchParams.get('edit') === '1') {
+      // BUG-REQ-EDIT-WIPE: show the prefilled edit form without resetting it —
+      // handleEdit already loaded the requisition values into state.
+      setShowForm(true); viewingIdRef.current = null; setViewingId(null); setDetailRequisition(null);
     } else if (detailParam) {
       setShowForm(false); openDetailById(detailParam);
     } else if (searchParams.get('view') === 'list') {
-      setShowForm(false); setViewingId(null); setDetailRequisition(null);
+      setShowForm(false); viewingIdRef.current = null; setViewingId(null); setDetailRequisition(null);
     }
   }, [searchParams]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -454,7 +472,12 @@ function RequisitionsInner() {
     setEditingId(item.id);
     setShowForm(true);
     setViewingId(null); setDetailRequisition(null);
-    router.replace('/requisitions?new=1');
+    // BUG-REQ-EDIT-WIPE (QA 2026-12): this previously navigated to ?new=1,
+    // whose URL effect RESET the form to initialForm and cleared editingId —
+    // so Fix & Resubmit / Resume draft / Edit fields always opened a BLANK
+    // form (and would have created a duplicate requisition on save). Navigate
+    // with a dedicated edit flag the URL effect preserves.
+    router.replace('/requisitions?edit=1');
   };
 
   const closeForm = () => {
@@ -520,7 +543,7 @@ function RequisitionsInner() {
       if (!res.ok) { const d = await res.json(); throw new Error(d.error || 'Failed'); }
       toast.success('Requisition deleted');
       setDeleteConfirmId(null);
-      if (viewingId === id) { setViewingId(null); setDetailRequisition(null); }
+      if (viewingId === id) { viewingIdRef.current = null; setViewingId(null); setDetailRequisition(null); }
       fetchData();
     } catch (err: unknown) { toast.error(err instanceof Error ? err.message : 'Failed to delete'); }
     finally { setDeleting(false); }
@@ -551,6 +574,11 @@ function RequisitionsInner() {
   };
 
   const openDetailById = async (id: string) => {
+    // BUG-REQ-DETAIL-LOOP: if this requisition is already on screen, just
+    // refresh its data — do NOT reset to the skeleton and do NOT touch the URL
+    // (that re-fires the searchParams effect and loops forever).
+    if (viewingIdRef.current === id) { fetchDetail(id); return; }
+    viewingIdRef.current = id;
     // Req-fix (issue 3): do NOT paint the list-cache row into the full-screen
     // detail — show the skeleton until the fresh detail arrives so nothing on
     // screen "changes" a second later.
@@ -563,6 +591,7 @@ function RequisitionsInner() {
   };
 
   const closeDetail = () => {
+    viewingIdRef.current = null;
     setViewingId(null);
     setDetailRequisition(null);
     router.replace('/requisitions');
@@ -658,6 +687,9 @@ function RequisitionsInner() {
   const submitAssignRecruiter = (r: Requisition) => {
     if (!assignPickerId) { toast.error('Pick a recruiter first'); return; }
     handleApproval(r.id, 'assign_recruiter', { recruiterId: assignPickerId });
+    // Close the picker immediately — the ownership panel refreshes from the
+    // PATCH response; leaving it open looked like the assignment had failed.
+    setShowAssignPicker(false);
   };
 
   const handleCreateJobPosting = (r: Requisition) => {
@@ -1399,35 +1431,41 @@ function RequisitionsInner() {
             <div className={`rq-approver ${r.assignedRecruiter ? 'ok' : 'brand'}`} style={{ marginTop: 14 }}>
               <div className="pulse" />
               <div style={{ flex: 1 }}>
-                {r.assignedRecruiter ? (
+                {isHr && showAssignPicker ? (
+                  /* BUG-REC-REASSIGN (QA 2026-12): the picker previously only
+                     opened for UNASSIGNED requisitions — HR could never correct
+                     a wrong assignment (the API always allowed re-assigning a
+                     fully-approved requisition). Same picker now also serves
+                     reassignment from the ownership panel. */
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <b>{r.assignedRecruiter ? 'Reassign — pick the recruiter who will own this requisition:' : 'Pick the recruiter who will own this requisition:'}</b>
+                      <select value={assignPickerId} onChange={(e) => setAssignPickerId(e.target.value)} className="rq-inp" style={{ maxWidth: 360 }}>
+                        <option value="">Select recruiter…</option>
+                        {recruiters.filter(rc => !rc.loginPending).map(rc => <option key={rc.id} value={rc.id}>{rc.name}{rc.email ? ` · ${rc.email}` : ''}</option>)}
+                      </select>
+                      <button className="rq-btn pri sm" disabled={assigning || !assignPickerId} onClick={() => submitAssignRecruiter(r)}>{r.assignedRecruiter ? 'Reassign' : 'Assign'}</button>
+                      <button className="rq-btn sm" onClick={() => setShowAssignPicker(false)}>Cancel</button>
+                    </div>
+                    {recruiters.filter(rc => rc.loginPending).length > 0 && (
+                      <span className="rq-hint2">⚠ {recruiters.filter(rc => rc.loginPending).length} recruiter employee(s) exist but have no login yet — create their credentials under <b>Employees → Login Credentials</b>, then reload this page to assign them.</span>
+                    )}
+                    {recruiters.length === 0 && (
+                      <span className="rq-hint2">No recruiters yet — 1) create employees with the <b>Recruiter (Talent Acquisition)</b> role under Employees, 2) generate their <b>Login Credentials</b>, 3) reload this page.</span>
+                    )}
+                  </div>
+                ) : r.assignedRecruiter ? (
                   <>
                     <b>👑 {r.assignedRecruiter.name}</b> owns this requisition — the job posting created from it, every candidate who applies, their interviews and offer all flow under them until hired.
                     <span className="rq-sub" style={{ fontWeight: 400 }}>{r.assignedRecruiter.email}</span>
+                    {isHr && (
+                      <button className="rq-btn sm" style={{ marginLeft: 12 }} disabled={assigning} onClick={() => { setAssignPickerId(''); setShowAssignPicker(true); fetchRecruiters(); }}>👤 Reassign recruiter</button>
+                    )}
                   </>
                 ) : isHr ? (
-                  showAssignPicker ? (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                        <b>Pick the recruiter who will own this requisition:</b>
-                        <select value={assignPickerId} onChange={(e) => setAssignPickerId(e.target.value)} className="rq-inp" style={{ maxWidth: 360 }}>
-                          <option value="">Select recruiter…</option>
-                          {recruiters.filter(rc => !rc.loginPending).map(rc => <option key={rc.id} value={rc.id}>{rc.name}{rc.email ? ` · ${rc.email}` : ''}</option>)}
-                        </select>
-                        <button className="rq-btn pri sm" disabled={assigning || !assignPickerId} onClick={() => submitAssignRecruiter(r)}>Assign</button>
-                        <button className="rq-btn sm" onClick={() => setShowAssignPicker(false)}>Cancel</button>
-                      </div>
-                      {recruiters.filter(rc => rc.loginPending).length > 0 && (
-                        <span className="rq-hint2">⚠ {recruiters.filter(rc => rc.loginPending).length} recruiter employee(s) exist but have no login yet — create their credentials under <b>Employees → Login Credentials</b>, then reload this page to assign them.</span>
-                      )}
-                      {recruiters.length === 0 && (
-                        <span className="rq-hint2">No recruiters yet — 1) create employees with the <b>Recruiter (Talent Acquisition)</b> role under Employees, 2) generate their <b>Login Credentials</b>, 3) reload this page.</span>
-                      )}
-                    </div>
-                  ) : (
-                    <>No recruiter assigned yet — <b>assign one so they can create the job posting and own every candidate</b> that applies.
-                      <span className="rq-sub" style={{ fontWeight: 400 }}>Use “Assign recruiter” in the top bar.</span>
-                    </>
-                  )
+                  <>No recruiter assigned yet — <b>assign one so they can create the job posting and own every candidate</b> that applies.
+                    <span className="rq-sub" style={{ fontWeight: 400 }}>Use “Assign recruiter” in the top bar.</span>
+                  </>
                 ) : (
                   <>Waiting for HR to assign a recruiter — the recruiter will own the posting, candidates, interviews and offer.</>
                 )}
@@ -1493,7 +1531,7 @@ function RequisitionsInner() {
             <b>First time here? Requisitions in 30 seconds.</b>
             <p>A <b>requisition</b> is an approved request to hire. You raise it, the configured approvers sign it off (e.g. manager → HR → finance), then a recruiter is assigned and it becomes a job posting. <b>The {stages.length}-step journey below is the whole story</b> — click any step to see its requisitions.</p>
             <div className="mini3">
-              <span className="m3" onClick={openRaiseForm}>✍ Raise your first requisition</span>
+              {canRaiseRequisition && <span className="m3" onClick={openRaiseForm}>✍ Raise your first requisition</span>}
               <span className="m3" onClick={() => setHowOpen(true)}>💡 Read the 5 tips</span>
               {requisitions[0] && <span className="m3" onClick={() => openDetailById(requisitions[0].id)}>🔎 See a live example</span>}
             </div>
@@ -1511,7 +1549,7 @@ function RequisitionsInner() {
           <h1>Manpower Requisitions</h1>
           <div className="rq-mut" style={{ fontSize: 13, marginTop: 4 }}>Raise hiring requests, get them approved, assign a recruiter, and turn them into job postings.</div>
         </div>
-        <button className="rq-btn pri" style={{ marginLeft: 'auto' }} onClick={openRaiseForm}>+ Raise Requisition</button>
+        {canRaiseRequisition && <button className="rq-btn pri" style={{ marginLeft: 'auto' }} onClick={openRaiseForm}>+ Raise Requisition</button>}
       </div>
 
       {/* ─── The hiring request journey (COLLAPSIBLE stepper) ─── */}

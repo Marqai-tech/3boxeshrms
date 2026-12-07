@@ -92,6 +92,9 @@ export async function POST(req: NextRequest) {
         id: true,
         title: true,
         status: true,
+        // BUG-PUBLIC-APPLY-NOTIF-LEAK: needed to resolve the requisition's
+        // assigned recruiter for the notification below.
+        requisitionId: true,
         department: {
           select: {
             id: true,
@@ -246,17 +249,32 @@ export async function POST(req: NextRequest) {
         // GAP FIX #1: Use the Notification Center (dispatchNotification) instead of
         // raw createMany — this dispatches the recruitment.candidate.applied event
         // with in-app + email channels, and creates a proper NotificationDelivery log.
-        const tenantAdmins = await db.user.findMany({
-          where: { tenantId, role: { in: ['tenant_admin', 'ceo', 'recruiter', 'hr_admin', 'company_hr_admin', 'admin'] }, status: 'active' },
-          select: { id: true, email: true },
-        });
-        if (tenantAdmins.length > 0) {
+        // BUG-PUBLIC-APPLY-NOTIF-LEAK (QA 2026-12): this previously notified EVERY
+        // tenant_admin/ceo/recruiter/HR in the tenant — recruiters received
+        // "New application" alerts for postings that belong to OTHER recruiters'
+        // requisitions. Scope it like the internal apply path: the requisition's
+        // ASSIGNED recruiter first; fall back to HR/admin only when no recruiter
+        // is assigned (or the posting has no requisition link).
+        const notifyRecruiters = job.requisitionId
+          ? (await db.$queryRawUnsafe(
+              `SELECT "assignedRecruiterId" FROM "Requisition" WHERE "id" = $1 LIMIT 1`,
+              String(job.requisitionId),
+            ).catch(() => []) as Array<{ assignedRecruiterId: string | null }>)
+          : [];
+        const assignedRecruiterId = notifyRecruiters[0]?.assignedRecruiterId || null;
+        const recipients = assignedRecruiterId
+          ? [{ userId: assignedRecruiterId }]
+          : (await db.user.findMany({
+              where: { tenantId, role: { in: ['tenant_admin', 'ceo', 'hr_admin', 'company_hr_admin', 'admin'] }, status: 'active' },
+              select: { id: true, email: true },
+            }).catch(() => [] as Array<{ id: string; email: string }>)).map(u => ({ userId: u.id }));
+        if (recipients.length > 0) {
           const { dispatchNotification } = await import('@/lib/notification-center');
           await dispatchNotification({
             tenantId,
             module: 'recruitment',
             eventKey: 'recruitment.candidate.applied',
-            recipients: tenantAdmins.map(u => ({ userId: u.id })),
+            recipients,
             vars: {
               Candidate_Name: candidateName,
               Job_Title: job.title,

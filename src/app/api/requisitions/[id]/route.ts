@@ -230,7 +230,12 @@ function parseRequisitionHistoryNote(details: unknown): string {
       return String(obj?.note || obj?.reason || obj?.comments || '');
     } catch { /* fall through to text parsing */ }
   }
-  const m = raw.match(/^([A-Za-z_ ]+)\s+requisition\s+\S+\s*(?:—|-|:)?\s*(.*)$/);
+  // BUG-REQ-HISTORY-NOTE (QA 2026-12): the PATCH-route entries are written as
+  // "LABEL — requisition REQ-XXXX — note" (em-dash after the label), but the
+  // regex only matched "LABEL requisition REQ-XXXX — note" — so approval,
+  // rejection and return reasons silently disappeared from the requisition
+  // timeline. Allow the optional dash/colon separator after the label too.
+  const m = raw.match(/^([A-Za-z_ ]+?)\s*(?:—|-|:)?\s+requisition\s+\S+\s*(?:—|-|:)?\s*(.*)$/);
   if (m && m[2]) {
     const tail = m[2].trim();
     // The tail often just repeats the action name (e.g. "submit") — drop it.
@@ -431,6 +436,15 @@ export async function GET(
       }
     } catch { /* non-fatal */ }
 
+    // BUG-REQ-DETAIL-NEXTTIER (QA 2026-12): the requisition detail screen pins
+    // its Approve / Return / Reject bar to requisition.nextTier — but this
+    // route only returned nextTier at the TOP level of the payload, so
+    // requisition.nextTier stayed null and approvers (HR / Finance / manager)
+    // saw NO approval buttons at all even though the API said eligible: true.
+    // Attach the resolved tier onto the requisition object too; the top-level
+    // field is kept for backwards compatibility with older clients.
+    (requisition as { nextTier?: unknown }).nextTier = nextTier;
+
     return NextResponse.json({ requisition, approvalHistory, nextTier }, { headers: corsHeaders() });
   } catch (error) {
     console.error('Get requisition error:', error);
@@ -619,6 +633,12 @@ export async function PATCH(
         }
         if (currentStatus !== 'draft' && currentStatus !== 'returned') {
           return NextResponse.json({ error: `Cannot submit: current status is ${currentStatus}` }, { status: 400, headers: corsHeaders() });
+        }
+        // QA-EDGE-DATE (2026-12): same future-date guard as POST — a past
+        // tentative joining date becomes a job closing date that is already
+        // expired on publish day.
+        if (existing.expectedJoiningDate && new Date(existing.expectedJoiningDate).getTime() < Date.now()) {
+          return NextResponse.json({ error: 'Tentative joining date must be in the future — edit the requisition before submitting' }, { status: 400, headers: corsHeaders() });
         }
         updateData.approvalStatus = 'pending';
         updateData.status = 'open';
@@ -884,7 +904,12 @@ export async function PATCH(
       // user's wording — "HR Approved" / "Finance Approved", not the vague
       // "Approved (tier)". The tier that just signed is tierIdxDone (the
       // tier the approval was waiting on before this call advanced it).
-      const tierIdxDone = STATUS_TO_TIER_INDEX[currentStatus] ?? 0;
+      // BUG-REQ-AUDIT-REF (QA 2026-12): this used `currentStatus`, which is
+      // scoped inside the action-dispatch block — ReferenceError → the PATCH
+      // returned 500 AFTER the approval had already committed, so the UI
+      // showed a stale step and the audit history lost the approval entry.
+      // Use prevApprovalStatus (same pre-action status, outer scope).
+      const tierIdxDone = STATUS_TO_TIER_INDEX[prevApprovalStatus] ?? 0;
       const approvingTier = effectiveTiers[tierIdxDone];
       const approvingLabel = approvingTier ? (approvingTier.label || approvingTier.approverType) : '';
       const doneForm = approvingLabel
@@ -925,16 +950,21 @@ export async function PATCH(
         const empName = decoded.name || decoded.email || 'Approver';
 
         // ─── 2026-12: notify the assigned recruiter ───
+        // BUG-REC-ASSIGN-NOTIF (QA 2026-12): this previously dispatched the
+        // 'recruitment.requisition.submitted' template ("Please review and
+        // approve, reject, or return it") to the recruiter — an instruction
+        // the recruiter cannot act on and that pollutes their approval
+        // filters. Use the dedicated recruiter-assignment event instead.
         if (action === 'assign_recruiter' && updateData.assignedRecruiterId) {
           await dispatchNotification({
             tenantId: decoded.tenantId as string,
             module: 'recruitment',
-            eventKey: 'recruitment.requisition.submitted',
+            eventKey: 'recruitment.requisition.recruiter_assigned',
             recipients: [{ userId: String(updateData.assignedRecruiterId) }],
             vars: {
               Requisition_Title: `${(requisition as any).designation?.title || existing.requisitionId} (${existing.requisitionId})`,
               Department: (requisition as any).department?.name || '—',
-              Requested_By: empName,
+              Assigned_By: empName,
             },
             entity: { type: 'requisition', id, link: '/requisitions' },
             origin: request.headers.get('origin') || undefined,

@@ -46,6 +46,7 @@ export async function POST(request: Request) {
       id: true,
       title: true,
       status: true,
+      requisitionId: true,
       department: {
         select: {
           id: true,
@@ -184,10 +185,23 @@ export async function POST(request: Request) {
   try {
     const tenantId = job.department?.company?.companyGroup?.tenant?.id;
     if (tenantId) {
-      const tenantAdmins = await db.user.findMany({
-        where: { tenantId, role: { in: ['tenant_admin', 'ceo', 'hr_admin', 'company_hr_admin', 'admin', 'recruiter'] }, status: 'active' },
-        select: { id: true, email: true },
-      }).catch(() => []);
+      // BUG-QUICK-APPLY-NOTIF-LEAK (QA 2026-12): same fix as /api/public/apply —
+      // notify the requisition's ASSIGNED recruiter, not every recruiter in the
+      // tenant (recruiters were getting "New application" alerts for other
+      // recruiters' postings). HR/admin fallback only when unassigned.
+      const notifyRows = job.requisitionId
+        ? (await db.$queryRawUnsafe(
+            `SELECT "assignedRecruiterId" FROM "Requisition" WHERE "id" = $1 LIMIT 1`,
+            String(job.requisitionId),
+          ).catch(() => []) as Array<{ assignedRecruiterId: string | null }>)
+        : [];
+      const assignedRecruiterId = notifyRows[0]?.assignedRecruiterId || null;
+      const tenantAdmins = assignedRecruiterId
+        ? [{ id: assignedRecruiterId, email: '' }]
+        : (await db.user.findMany({
+            where: { tenantId, role: { in: ['tenant_admin', 'ceo', 'hr_admin', 'company_hr_admin', 'admin'] }, status: 'active' },
+            select: { id: true, email: true },
+          }).catch(() => []));
       // Avoid hr@gmail.com per user instruction
       const safeAdmins = tenantAdmins.filter(u => !u.email?.includes('hr@marqaitech'));
 

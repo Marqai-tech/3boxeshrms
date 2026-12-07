@@ -448,11 +448,17 @@ export const navSections: NavSection[] = [
 
       // ── Settings ──
       { label: 'Settings', href: '#settings-divider', icon: <FiSettings className="w-3.5 h-3.5" />, moduleKey: 'recruitment', isDivider: true },
-      { label: 'Workflow Configuration', href: '/recruitment/workflow-config', icon: <FiGitBranch className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
+      { label: 'Workflow Configuration', href: '/recruitment/workflow-config', icon: <FiGitBranch className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true,
+        // BUG-REC-ADMIN-ITEMS (QA 2026-12): workflow/approval/settings screens
+        // are HR-admin configuration — hide them from recruiter/employee roles
+        // (the APIs behind them already 403 non-admins).
+        roles: ['super_admin', 'tenant_admin', 'ceo', 'admin'] },
       // Job Approval config was removed as a duplicate — it lives in
       // Workflow Configuration → Job Approval (same workflowType='job' engine).
-      { label: 'Requisition Approval', href: '/settings/requisition-approval', icon: <FiShield className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
-      { label: 'Recruitment Settings', href: '/recruitment/settings', icon: <FiSettings className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
+      { label: 'Requisition Approval', href: '/settings/requisition-approval', icon: <FiShield className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true,
+        roles: ['super_admin', 'tenant_admin', 'ceo', 'admin'] },
+      { label: 'Recruitment Settings', href: '/recruitment/settings', icon: <FiSettings className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true,
+        roles: ['super_admin', 'tenant_admin', 'ceo', 'admin'] },
 
       // ── Reports ──
       { label: 'Reports', href: '#reports-divider', icon: <FiFileText className="w-3.5 h-3.5" />, moduleKey: 'recruitment', isDivider: true },
@@ -998,10 +1004,17 @@ export const navSections: NavSection[] = [
 ];
 
 // ─── Pinned items always visible at the top of the sidebar ───
+// BUG-REC-NO-MODULES (QA 2026-12): 'recruiter' was missing from the Home and
+// Modules role lists, and MODULE_ACCESS['dashboard'] also excluded it — an
+// assigned recruiter logging in landed on /dashboard with an EMPTY sidebar
+// ("Select a Module") and no pinned link to reach the Modules page. The
+// recruiter could not reach any module even though MODULE_ACCESS['recruitment']
+// grants them the module. Recruiters are operational staff (not self-service),
+// so they get the same pinned navigation as other working roles.
 export const PINNED_ITEMS: NavItem[] = [
-  { label: 'Home', href: '/home', icon: <FiHome className="w-5 h-5" />, roles: ['super_admin', 'tenant_admin', 'admin', 'manager', 'employee'] },
+  { label: 'Home', href: '/home', icon: <FiHome className="w-5 h-5" />, roles: ['super_admin', 'tenant_admin', 'admin', 'manager', 'employee', 'recruiter'] },
   { label: 'Dashboard', href: '/dashboard', icon: <FiGrid className="w-5 h-5" />, moduleKey: 'dashboard' },
-  { label: 'Modules', href: '/modules', icon: <FiGrid className="w-5 h-5" />, roles: ['super_admin', 'tenant_admin', 'admin', 'manager', 'employee'] },
+  { label: 'Modules', href: '/modules', icon: <FiGrid className="w-5 h-5" />, roles: ['super_admin', 'tenant_admin', 'admin', 'manager', 'employee', 'recruiter'] },
 ];
 
 // Routes where no module is auto-selected in the sidebar

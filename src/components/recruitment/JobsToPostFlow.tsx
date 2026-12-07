@@ -353,10 +353,20 @@ export function JobsToPostFlow() {
   // open that requisition directly in the Post wizard (continue an existing
   // draft when one exists, else a fresh template draft).
   const fromRequisitionParam = useSearchParams().get('fromRequisition') || '';
+  // BUG-REC-WIZARD-DEEPLINK (QA 2026-12): this effect re-ran on EVERY
+  // requisitions identity change and called continueDraft(target) again —
+  // continueDraft does setView('post'), so the moment persistDraft refreshed
+  // the lists (every Save draft / Continue / Publish), the wizard was yanked
+  // straight back to the advert step. The user could never reach Preview or
+  // Publish from a deep-linked requisition. Auto-open each deep-link exactly
+  // once; later clicks (Create Job / card buttons) stay user-driven.
+  const autoOpenedReqRef = useRef<string | null>(null);
   useEffect(() => {
     if (!fromRequisitionParam || loading || requisitions.length === 0) return;
+    if (autoOpenedReqRef.current === fromRequisitionParam) return;
     const target = requisitions.find((r) => r.id === fromRequisitionParam);
     if (!target) return;
+    autoOpenedReqRef.current = fromRequisitionParam;
     continueDraft(target);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fromRequisitionParam, loading, requisitions]);
@@ -568,7 +578,19 @@ export function JobsToPostFlow() {
         requirements: buildRequirements(draft.skills, status === 'open' ? `Posted to: ${CHANNELS.filter((c) => draft.channels[c.key]).map((c) => c.name).join(', ')}` : undefined),
         vacancies: activeReq.numberOfOpenings || 1,
         closingDate: activeReq.expectedJoiningDate || '',
-        interviewPlan: JSON.stringify([{ sequence: 1, name: 'Technical Round 1', type: 'technical' }, { sequence: 2, name: 'HR Round', type: 'hr' }]),
+        // BUG-REC-WIZARD-PLAN (QA 2026-12): the wizard previously HARDCODED
+        // [Technical Round 1, HR Round], discarding the interview plan the
+        // requisition was approved with — jobs posted from the same
+        // requisition then configured different (fewer) rounds than the
+        // hiring manager asked for. Inherit the requisition's plan whenever
+        // it exists; fall back to the default two rounds only for
+        // requisitions created without a plan.
+        interviewPlan: (() => {
+          const rp = (activeReq as Record<string, unknown>).interviewPlan;
+          if (typeof rp === 'string' && rp.trim().length > 0) return rp;
+          if (rp && typeof rp === 'object') return JSON.stringify(rp);
+          return JSON.stringify([{ sequence: 1, name: 'Technical Round 1', type: 'technical' }, { sequence: 2, name: 'HR Round', type: 'hr' }]);
+        })(),
         status,
         requisitionId: activeReq.id,
       };

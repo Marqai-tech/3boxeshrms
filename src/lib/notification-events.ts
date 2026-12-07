@@ -89,6 +89,18 @@ export const NOTIFICATION_MODULES: NotificationModuleDef[] = [
         sms: '3Boxes HRMS: Requisition "{{Requisition_Title}}" approved.',
       },
       {
+        eventKey: 'recruitment.requisition.recruiter_assigned',
+        name: 'Job Requisition — Recruiter Assigned',
+        description: 'HR assigns a fully-approved requisition to a recruiter → the recruiter is notified to start sourcing.',
+        defaultChannels: ['in_app', 'email'],
+        recipients: 'Assigned recruiter',
+        placeholders: [...STD, 'Requisition_Title', 'Department', 'Assigned_By'],
+        subject: 'You are the recruiter for {{Requisition_Title}}',
+        body: 'Hi {{Recipient_Name}},\n\n{{Assigned_By}} assigned you as the recruiter for {{Requisition_Title}} ({{Department}}). The requisition is fully approved — open it to see the role details and interview rounds, post the job from Post Jobs, and start sourcing candidates.',
+        slack: '🙋 *Recruiter assigned:* {{Requisition_Title}} ({{Department}}) → {{Recipient_Name}} — start sourcing.',
+        sms: '3Boxes HRMS: You are now the recruiter for "{{Requisition_Title}}".',
+      },
+      {
         eventKey: 'recruitment.requisition.submitted',
         name: 'Job Requisition — Submitted for HR Approval',
         description: 'Manager submits a requisition → HR is notified to review.',

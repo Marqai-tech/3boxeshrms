@@ -1,0 +1,13 @@
+import { PrismaClient } from '../src/generated/prisma/client.js';
+import { PrismaPg } from '@prisma/adapter-pg';
+const adapter = new PrismaPg({ connectionString: 'postgresql://postgres:postgres@127.0.0.1:5433/postgres' });
+const prisma = new PrismaClient({ adapter });
+const tenants = await prisma.tenant.findMany({ select: { id: true, slug: true, name: true } });
+console.log('TENANTS:', JSON.stringify(tenants));
+const users = await prisma.user.findMany({ where: { email: { contains: '@qa.local' } }, select: { email: true, role: true, status: true } });
+console.log('QA USERS:', users.length, JSON.stringify(users));
+const reqs = await prisma.requisition.findMany({ select: { requisitionId: true, status: true, approvalStatus: true }, take: 10 });
+console.log('REQUISITIONS:', reqs.length, JSON.stringify(reqs));
+const vendorUsers = await prisma.vendorUser.findMany({ select: { email: true, role: true, status: true } });
+console.log('VENDOR USERS:', vendorUsers.length, JSON.stringify(vendorUsers));
+await prisma.$disconnect();

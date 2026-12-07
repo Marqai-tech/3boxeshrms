@@ -51,7 +51,10 @@ export const ROLE_LEVELS: Record<string, number> = {
  * manager: same self-service modules + team visibility (own + direct reports)
  */
 export const MODULE_ACCESS: Record<string, string[]> = {
-  dashboard: ['super_admin', 'tenant_admin', 'ceo', 'admin', 'manager', 'employee'],
+  // BUG-REC-NO-MODULES (QA 2026-12): 'recruiter' added — recruiters log in to
+  // /dashboard (dashboardHrefForRole) and the Dashboard pinned item vanished
+  // without this, leaving an empty sidebar with no navigation at all.
+  dashboard: ['super_admin', 'tenant_admin', 'ceo', 'admin', 'manager', 'employee', 'recruiter'],
   employees: ['super_admin', 'tenant_admin', 'ceo', 'admin', 'manager', 'employee'],
   company: ['super_admin', 'tenant_admin', 'ceo', 'admin'],
   recruitment: ['super_admin', 'tenant_admin', 'ceo', 'admin', 'manager', 'finance_admin', 'recruiter', 'recruiter_admin'],

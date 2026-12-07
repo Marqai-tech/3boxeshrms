@@ -62,6 +62,34 @@ function tenantApplicationFilter(id: string, decoded: Record<string, any> | null
   };
 }
 
+// BUG-REC-NO-ROLE-CHECK (QA 2026-12): PUT / PATCH / DELETE on this route had
+// NO role check at all — any authenticated employee in the tenant could edit,
+// publish or DELETE a job posting (cascading all of its applications) and
+// move candidate stages. Gate them the same way POST gates creation:
+// HR/Admin roles, or the requisition's assigned recruiter (they own the
+// posting created from their requisition).
+const MANAGE_POSTING_HR_ROLES = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin'];
+
+async function canManagePosting(
+  db: { $executeRawUnsafe: (q: string, ...v: unknown[]) => Promise<number>; $queryRawUnsafe: (q: string, ...v: unknown[]) => Promise<Array<Record<string, unknown>>> },
+  decoded: Record<string, unknown>,
+  posting: { requisitionId?: string | null } | null,
+): Promise<boolean> {
+  if (!decoded) return false;
+  if (MANAGE_POSTING_HR_ROLES.includes(String(decoded.role || ''))) return true;
+  if (decoded.role === 'recruiter' && decoded.userId && posting?.requisitionId) {
+    try {
+      await db.$executeRawUnsafe(`ALTER TABLE "Requisition" ADD COLUMN IF NOT EXISTS "assignedRecruiterId" TEXT`);
+      const rows = await db.$queryRawUnsafe(
+        `SELECT 1 FROM "Requisition" WHERE "id" = $1 AND "assignedRecruiterId" = $2 LIMIT 1`,
+        String(posting.requisitionId), String(decoded.userId),
+      );
+      return rows.length > 0;
+    } catch { return false; }
+  }
+  return false;
+}
+
 export async function OPTIONS() {
   return NextResponse.json({}, { headers: corsHeaders() });
 }
@@ -185,6 +213,26 @@ export async function PUT(
     const decodedRec = decoded as unknown as Record<string, any>;
 
     const { id } = await params;
+
+    // Check if job posting exists AND belongs to caller's tenant
+    const existing = await db.jobPosting.findFirst({
+      where: tenantJobPostingFilter(id, decodedRec, request),
+    });
+    if (!existing) {
+      return NextResponse.json(
+        { error: 'Job posting not found' },
+        { status: 404, headers: corsHeaders() }
+      );
+    }
+
+    // BUG-REC-NO-ROLE-CHECK: PUT previously had NO role check.
+    if (!(await canManagePosting(db, decodedRec, existing))) {
+      return NextResponse.json(
+        { error: 'Only HR/Admin or the requisition\'s assigned recruiter can edit or publish this job posting' },
+        { status: 403, headers: corsHeaders() }
+      );
+    }
+
     const body = await request.json();
     const {
       title,
@@ -203,17 +251,6 @@ export async function PUT(
       status,
       goLiveAt,
     } = body;
-
-    // Check if job posting exists AND belongs to caller's tenant
-    const existing = await db.jobPosting.findFirst({
-      where: tenantJobPostingFilter(id, decodedRec, request),
-    });
-    if (!existing) {
-      return NextResponse.json(
-        { error: 'Job posting not found' },
-        { status: 404, headers: corsHeaders() }
-      );
-    }
 
     // If moving to a new department, verify it's in the same tenant
     if (departmentId && departmentId !== existing.departmentId) {
@@ -362,6 +399,14 @@ export async function PATCH(
       where: tenantJobPostingFilter(id, decodedRec, request),
     });
     if (jobPosting) {
+      // BUG-REC-NO-ROLE-CHECK: PATCH on a posting previously had NO role check
+      // (any authenticated employee could publish/close/hold a posting).
+      if (!(await canManagePosting(db, decodedRec, jobPosting))) {
+        return NextResponse.json(
+          { error: 'Only HR/Admin or the requisition\'s assigned recruiter can update this job posting' },
+          { status: 403, headers: corsHeaders() }
+        );
+      }
       const updateData: Record<string, unknown> = {};
       if (status !== undefined) updateData.status = status;
 
@@ -735,6 +780,16 @@ export async function DELETE(
       );
     }
 
+    // BUG-REC-NO-ROLE-CHECK: DELETE previously had NO role check — any
+    // authenticated employee could delete a posting and cascade-erase every
+    // application on it.
+    if (!(await canManagePosting(db, decodedRec, existing))) {
+      return NextResponse.json(
+        { error: 'Only HR/Admin or the requisition\'s assigned recruiter can delete this job posting' },
+        { status: 403, headers: corsHeaders() }
+      );
+    }
+
     // Delete associated applications first
     await db.jobApplication.deleteMany({
       where: { jobPostingId: id },
@@ -744,6 +799,26 @@ export async function DELETE(
     await db.jobPosting.delete({
       where: { id },
     });
+
+    // BUG-REC-DELETE-ORPHANS-REQ (QA 2026-12): when the deleted posting was
+    // created from a requisition, the requisition stayed stuck at
+    // status='in_progress' with a dangling jobPostingId pointing at the
+    // deleted row — the assigned recruiter could then NEVER create the
+    // posting again (POST gate 400s "Requisition must be fully approved").
+    // Release the requisition back to its approved state so the flow can be
+    // redone, and only when no OTHER posting still references it.
+    if (existing.requisitionId) {
+      const deletedReqId: string = existing.requisitionId;
+      try {
+        const other = await db.jobPosting.findFirst({ where: { requisitionId: deletedReqId } });
+        if (!other) {
+          await db.$executeRawUnsafe(
+            `UPDATE "Requisition" SET "jobPostingId" = NULL, "status" = CASE WHEN "status" = 'in_progress' THEN 'approved' ELSE "status" END, "updatedAt" = NOW() WHERE "id" = $1`,
+            deletedReqId,
+          );
+        }
+      } catch { /* non-fatal — never block the delete itself */ }
+    }
 
     await db.auditLog.create({
       data: {
