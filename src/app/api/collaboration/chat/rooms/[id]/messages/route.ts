@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/tenant-db';
 import { verifyToken, getTokenFromHeaders } from '@/lib/auth';
 import { scanContentForPII } from '@/lib/dlp';
-import { withSchemaSync } from '@/lib/schema-sync';
+import { ensureChatSchema } from '@/lib/chat-schema';
 
 /**
  * GET /api/collaboration/chat/rooms/[id]/messages?cursor=<iso>&limit=50
@@ -11,7 +11,7 @@ import { withSchemaSync } from '@/lib/schema-sync';
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const db = await getDb(request);
   try {
-    await withSchemaSync(() => Promise.resolve());
+    await ensureChatSchema(db);
     const token = getTokenFromHeaders(request);
     if (!token) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     const decoded = await verifyToken(token);
@@ -78,7 +78,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const db = await getDb(request);
   try {
-    await withSchemaSync(() => Promise.resolve());
+    await ensureChatSchema(db);
     const token = getTokenFromHeaders(request);
     if (!token) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     const decoded = await verifyToken(token);

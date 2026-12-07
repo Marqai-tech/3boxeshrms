@@ -127,7 +127,9 @@ export function computeChatPermissions(
   return {
     isChatAdmin,
     isChatManager,
-    canCreateGroup: isChatManager,
+    // Microsoft Teams behavior: everyone can create group chats.
+    canCreateGroup: true,
+    // Edit/delete are manager-only by default; routes also allow the room creator.
     canEditGroup: isChatManager,
     canDeleteGroup: isChatManager,
     canDeleteDirect: settings.directDeleteEnabled || isChatManager,

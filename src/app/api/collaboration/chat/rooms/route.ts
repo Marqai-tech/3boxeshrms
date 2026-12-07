@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getDb, getPlatformDb } from '@/lib/tenant-db';
 import { verifyToken, getTokenFromHeaders } from '@/lib/auth';
 import { getChatContext } from '@/lib/chat-permissions';
-import { withSchemaSync } from '@/lib/schema-sync';
+import { ensureChatSchema } from '@/lib/chat-schema';
 
 /**
  * GET /api/collaboration/chat/rooms
@@ -11,7 +11,7 @@ import { withSchemaSync } from '@/lib/schema-sync';
 export async function GET(request: NextRequest) {
   const db = await getDb(request);
   try {
-    await withSchemaSync(() => Promise.resolve());
+    await ensureChatSchema(db);
     const token = getTokenFromHeaders(request);
     if (!token) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     const decoded = await verifyToken(token);
@@ -81,7 +81,7 @@ export async function POST(request: NextRequest) {
   const db = await getDb(request);
   const platformDb = getPlatformDb();
   try {
-    await withSchemaSync(() => Promise.resolve());
+    await ensureChatSchema(db);
     const token = getTokenFromHeaders(request);
     if (!token) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     const decoded = await verifyToken(token);
@@ -100,19 +100,10 @@ export async function POST(request: NextRequest) {
     const creator = await db.employee.findFirst({ where: { userId: decoded.userId } });
     if (!creator) return NextResponse.json({ error: 'Employee profile not found' }, { status: 404 });
 
-    // ── Task 122: chat governance ─────────────────────────────────────────
-    // Direct chats stay open to everyone. Group / project / team rooms can
-    // only be created by chat managers (HR/tenant admins by default; plus
-    // the custom manager list when enabled in Collaboration Settings).
-    if (roomType !== 'direct') {
-      const ctx = await getChatContext(request, db, platformDb, decoded, creator.id);
-      if (!ctx.permissions.canCreateGroup) {
-        return NextResponse.json(
-          { error: 'Only HR/tenant admins (or selected chat managers) can create group chats' },
-          { status: 403 },
-        );
-      }
-    }
+    // ── Microsoft Teams behavior: everyone can create group chats ──────────
+    // The governance toggle (customManagersEnabled) still restricts who is a
+    // chat MANAGER, but group chat creation is open to all employees.
+    // Direct chats have always been open to everyone.
 
     // For direct chats: check if a room already exists with exactly these 2 members
     if (roomType === 'direct' && memberIds.length === 1) {

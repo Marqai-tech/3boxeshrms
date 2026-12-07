@@ -39,6 +39,7 @@ interface ChatRoom {
   isE2EE: boolean;
   isAnnouncement: boolean;
   avatarUrl?: string | null;
+  createdBy?: string;
   members: Array<{ userId: string; role: string }>;
   messages: Array<{ id: string; body: string; createdAt: string; senderId: string }>;
   lastMessageAt: string | null;
@@ -754,7 +755,7 @@ export default function ChatPage() {
                             <button type="button" role="menuitem" className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-[#374151] hover:bg-[#F4F5FB]" onClick={e => { e.stopPropagation(); setOpenListMenu(null); }}>
                               <TbArchive className="h-3.5 w-3.5 text-[#6B7280]" /> Archive Chat
                             </button>
-                            {isGroupish(room.roomType) && perm.canEditGroup && (
+                            {isGroupish(room.roomType) && (perm.canEditGroup || room.createdBy === user?.id) && (
                               <button
                                 type="button"
                                 role="menuitem"
@@ -849,7 +850,7 @@ export default function ChatPage() {
                       Online
                     </p>
                   ) : (
-                    perm.canEditGroup ? (
+                    (perm.canEditGroup || selectedRoom?.createdBy === user?.id) ? (
                       <button
                         onClick={() => { setAddMemberIds([]); setShowAddMembersModal(true); fetchEmployees(); }}
                         className="text-left text-xs text-[#6B7280] transition-colors hover:text-[#5B3FD4]"
@@ -875,7 +876,7 @@ export default function ChatPage() {
                   <button type="button" className="rounded-lg p-2 text-[#6B7280] transition-colors hover:bg-[#F4F5FB] hover:text-[#5B3FD4]" title="Voice call">
                     <TbPhone className="h-5 w-5" />
                   </button>
-                  {isGroupish(selectedRoom.roomType) && perm.canEditGroup && (
+                  {isGroupish(selectedRoom.roomType) && (perm.canEditGroup || selectedRoom.createdBy === user?.id) && (
                     <button
                       type="button"
                       onClick={() => { setAddMemberIds([]); setShowAddMembersModal(true); fetchEmployees(); }}
@@ -908,7 +909,7 @@ export default function ChatPage() {
                           <button type="button" role="menuitem" className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-[#374151] hover:bg-[#F4F5FB]" onClick={() => setShowRoomMenu(false)}>
                             <TbUser className="h-3.5 w-3.5 text-[#6B7280]" /> View Profile
                           </button>
-                          {isGroupish(selectedRoom.roomType) && perm.canEditGroup && (
+                          {isGroupish(selectedRoom.roomType) && (perm.canEditGroup || selectedRoom.createdBy === user?.id) && (
                             <button
                               type="button"
                               role="menuitem"
@@ -918,7 +919,7 @@ export default function ChatPage() {
                               <TbUserPlus className="h-3.5 w-3.5 text-[#5B3FD4]" /> Add Members
                             </button>
                           )}
-                          {isGroupish(selectedRoom.roomType) && perm.canEditGroup && (
+                          {isGroupish(selectedRoom.roomType) && (perm.canEditGroup || selectedRoom.createdBy === user?.id) && (
                             <button type="button" role="menuitem" className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-[#374151] hover:bg-[#F4F5FB]" onClick={openRename}>
                               <TbEdit className="h-3.5 w-3.5 text-[#5B3FD4]" /> Rename Chat
                             </button>
