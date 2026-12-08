@@ -23,17 +23,10 @@ export async function GET(request: NextRequest) {
     const rooms = await db.chatRoom.findMany({
       where: {
         isActive: true,
-        // Task 122 — rooms the member hid via "delete direct chat" stay out
-        // of the list until a new message resurfaces them (messages POST
-        // clears the flag).
         members: { some: { userId: employee.id, isHidden: false } },
       },
       include: {
-        members: {
-          include: {
-            room: { select: { id: true, name: true, avatarUrl: true, roomType: true } },
-          },
-        },
+        members: true,
         messages: {
           orderBy: { createdAt: 'desc' },
           take: 1,
@@ -44,9 +37,31 @@ export async function GET(request: NextRequest) {
       orderBy: { lastMessageAt: 'desc' },
     });
 
+    // ─── Fetch employee details for all member userIds (for direct chat names) ───
+    const allMemberIds = new Set<string>();
+    for (const room of rooms) {
+      for (const m of room.members) {
+        allMemberIds.add(m.userId);
+      }
+    }
+    const memberEmployees = await db.employee.findMany({
+      where: { id: { in: Array.from(allMemberIds) } },
+      select: { id: true, firstName: true, lastName: true, avatar: true, email: true, status: true },
+    });
+    const memberById = new Map(memberEmployees.map((e) => [e.id, e]));
+
+    // Attach employee details to each member
+    const roomsWithMemberDetails = rooms.map((room) => ({
+      ...room,
+      members: room.members.map((m) => ({
+        ...m,
+        employee: memberById.get(m.userId) || null,
+      })),
+    }));
+
     // For each room, find the current user's lastReadAt to compute unread count
     const roomsWithUnread = await Promise.all(
-      rooms.map(async (room) => {
+      roomsWithMemberDetails.map(async (room) => {
         const myMembership = room.members.find((m) => m.userId === employee.id);
         const lastReadAt = myMembership?.lastReadAt;
         const unreadCount = lastReadAt
