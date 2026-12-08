@@ -122,7 +122,7 @@ const CHAT_FILTERS: Array<{ value: ChatFilter; label: string }> = [
 ];
 
 const AVATAR_GRADIENTS = [
-  'from-[#6366F1] to-[#5B3FD4]',
+  'from-[#6366F1] to-[#6264A7]',
   'from-[#8B5CF6] to-[#6366F1]',
   'from-[#3B82F6] to-[#6366F1]',
   'from-[#10B981] to-[#3B82F6]',
@@ -782,159 +782,138 @@ export default function ChatPage() {
     return name.includes(roomSearch.toLowerCase());
   });
 
-  // ─── Build the message stream with date separators ──
+  // ─── Build the message stream — Microsoft Teams flat card style ──
   const messageRows: ReactNode[] = [];
   let prevDayKey = '';
+  let prevSenderId = '';
   messages.forEach(msg => {
     const isOwn = msg.senderId === myEmployeeId;
     const atts = parseAttachments(msg.attachments);
     const dayKey = new Date(msg.createdAt).toDateString();
     if (dayKey !== prevDayKey) {
       prevDayKey = dayKey;
+      prevSenderId = ''; // reset sender grouping on new day
       messageRows.push(
-        <div key={`sep-${msg.id}`} className="mx-auto w-fit rounded-full bg-slate-100 px-4 py-1.5 text-xs font-medium text-slate-500">
+        <div key={`sep-${msg.id}`} className="mx-auto my-2 w-fit rounded-full bg-[#EFEBFA] px-3 py-1 text-[11px] font-medium text-[#6264A7]">
           {dayLabel(msg.createdAt)}
         </div>,
       );
     }
 
-    if (isOwn) {
-      // ── Outgoing — right aligned, lavender bubble, inline timestamp + blue ✓✓ ──
-      messageRows.push(
-        <div key={msg.id} className="group flex justify-end">
-          <div className="relative flex max-w-[75%] flex-col items-end">
-            {/* Hover actions: edit, forward, delete, react, reply */}
-            <div className="absolute -top-1 right-full mr-1 z-10 flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
-              <button type="button" title="Add reaction" aria-label="Add reaction" className="rounded-full bg-white/90 p-1.5 text-slate-400 shadow-sm hover:text-[#5B3FD4]">
-                <TbMoodSmile className="h-3.5 w-3.5" />
-              </button>
-              <button type="button" title="Reply" aria-label="Reply" className="rounded-full bg-white/90 p-1.5 text-slate-400 shadow-sm hover:text-[#5B3FD4]">
-                <TbCornerUpLeft className="h-3.5 w-3.5" />
-              </button>
-              <button type="button" title="Forward" aria-label="Forward message" className="rounded-full bg-white/90 p-1.5 text-slate-400 shadow-sm hover:text-[#5B3FD4]" onClick={() => { setForwardMessageId(msg.id); setForwardRecipients([]); setShowForwardModal(true); fetchEmployees(); }}>
-                <TbMailForward className="h-3.5 w-3.5" />
-              </button>
-              <button type="button" title="Edit" aria-label="Edit message" className="rounded-full bg-white/90 p-1.5 text-slate-400 shadow-sm hover:text-[#5B3FD4]" onClick={() => { setEditingMessageId(msg.id); setEditValue(msg.body); }}>
-                <TbEdit className="h-3.5 w-3.5" />
-              </button>
-              <button type="button" title="Delete" aria-label="Delete message" className="rounded-full bg-white/90 p-1.5 text-slate-400 shadow-sm hover:text-red-500" onClick={() => handleDeleteMessage(msg.id)}>
-                <TbTrash className="h-3.5 w-3.5" />
-              </button>
-            </div>
-            <div className="rounded-2xl rounded-tr-md bg-[#EDE9FE] px-4 py-2.5 text-sm text-[#1E1B4B] shadow-sm">
-              {atts.length > 0 && (
-                <div className="mb-1.5 space-y-1">
-                  {atts.map((a, i) => (
-                    <div key={`${msg.id}-att-${i}`} className="flex items-center gap-2 rounded-lg border border-[#5B3FD4]/15 bg-white/60 px-2 py-1.5 text-xs text-slate-700">
-                      <TbFileText className="h-3.5 w-3.5 shrink-0" />
-                      {a.dataUrl ? (
-                        <a href={a.dataUrl} download={a.name} className="truncate underline text-[#5B3FD4]" title="Download">
-                          {a.name}
-                        </a>
-                      ) : (
-                        <span className="truncate">{a.name}</span>
-                      )}
-                      <span className="ml-auto shrink-0 text-slate-400">{formatBytes(a.sizeBytes)}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-              {editingMessageId === msg.id ? (
-                <div className="flex flex-col gap-1.5">
-                  <textarea
-                    value={editValue}
-                    onChange={e => setEditValue(e.target.value)}
-                    autoFocus
-                    onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleEditMessage(msg.id); } if (e.key === 'Escape') { setEditingMessageId(null); setEditValue(''); } }}
-                    className="w-full resize-none rounded-lg border border-[#5B3FD4]/30 bg-white px-2 py-1.5 text-sm text-[#1E1B4B] focus:border-[#5B3FD4] focus:outline-none"
-                    rows={2}
-                  />
-                  <div className="flex items-center justify-end gap-1.5">
-                    <button type="button" onClick={() => { setEditingMessageId(null); setEditValue(''); }} className="rounded-lg px-2 py-1 text-xs text-slate-500 hover:bg-slate-100">Cancel</button>
-                    <button type="button" onClick={() => handleEditMessage(msg.id)} className="rounded-lg bg-[#5B3FD4] px-3 py-1 text-xs font-medium text-white hover:bg-[#4B2FC4]">Save</button>
-                  </div>
-                </div>
-              ) : (
-                <p className="whitespace-pre-wrap break-words">{msg.body}</p>
-              )}
-              <span className="mt-1 flex items-center justify-end gap-1 text-[10px] text-[#6B7280]">
-                {formatTime(msg.createdAt)}
-                {msg.isEdited && <span className="italic text-[#9CA3AF]">edited</span>}
-                {/* Read receipt: blue double-tick if the other member is online (read), gray double-tick if delivered */}
-                {(() => {
-                  if (!selectedRoom) return null;
-                  const otherMember = getOtherMember(selectedRoom);
-                  const isOtherOnline = otherMember ? onlineUsers.has(otherMember.userId) : false;
-                  return (
-                    <TbChecks
-                      className={`h-3.5 w-3.5 ${isOtherOnline ? 'text-[#3B82F6]' : 'text-[#9CA3AF]'}`}
-                      title={isOtherOnline ? 'Read' : 'Delivered'}
-                    />
-                  );
-                })()}
-                {msg.dlpStatus === 'flagged' && <TbAlertCircle className="h-3 w-3 text-amber-500" title="Flagged by DLP policy" />}
+    const isGrouped = prevSenderId === msg.senderId; // consecutive same sender — don't repeat avatar/name
+    prevSenderId = msg.senderId;
+
+    // ── Teams-style: ALL messages left-aligned, flat card, no bubbles ──
+    messageRows.push(
+      <div key={msg.id} className={`group relative flex gap-3 px-4 transition-colors hover:bg-[#F3F3F5] ${isGrouped ? 'pt-0.5' : 'pt-3'}`}>
+        {/* Avatar — hidden for grouped messages (same sender) */}
+        <div className="w-10 shrink-0">
+          {!isGrouped && (
+            msg.sender.avatar ? (
+              <img src={msg.sender.avatar} alt="" className="h-10 w-10 rounded-full object-cover" />
+            ) : (
+              <div className={`flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br ${pickGrad(msg.senderId)} text-sm font-bold text-white`}>
+                {initialsOf(`${msg.sender.firstName} ${msg.sender.lastName}`)}
+              </div>
+            )
+          )}
+        </div>
+
+        {/* Message content */}
+        <div className="min-w-0 flex-1">
+          {/* Sender name + timestamp — only for first message in a group */}
+          {!isGrouped && (
+            <div className="flex items-baseline gap-2">
+              <span className="text-sm font-bold text-[#242424]">
+                {isOwn ? 'You' : `${msg.sender.firstName} ${msg.sender.lastName}`}
               </span>
-            </div>
-          </div>
-        </div>,
-      );
-    } else {
-      // ── Incoming — left aligned, avatar + sender name, gray bubble ──
-      messageRows.push(
-        <div key={msg.id} className="group flex items-end gap-2">
-          {/* Sender avatar — show photo if available, otherwise initials */}
-          {msg.sender.avatar ? (
-            <img src={msg.sender.avatar} alt={`${msg.sender.firstName} ${msg.sender.lastName}`} className="h-9 w-9 shrink-0 rounded-full object-cover shadow-sm" />
-          ) : (
-            <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br ${pickGrad(msg.senderId)} text-white shadow-sm`}>
-              {initialsOf(`${msg.sender.firstName} ${msg.sender.lastName}`)}
+              <span className="text-[11px] text-[#605E5C]">{formatTime(msg.createdAt)}</span>
+              {msg.isEdited && <span className="text-[10px] italic text-[#A19F9D]">edited</span>}
+              {msg.dlpStatus === 'flagged' && <TbAlertCircle className="h-3 w-3 text-amber-500" title="Flagged by DLP policy" />}
             </div>
           )}
-          <div className="relative flex max-w-[75%] flex-col items-start">
-            {/* Hover actions: forward, react, reply */}
-            <div className="absolute -top-1 left-full ml-1 z-10 flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
-              <button type="button" title="Add reaction" aria-label="Add reaction" className="rounded-full bg-white/90 p-1.5 text-slate-400 shadow-sm hover:text-[#5B3FD4]">
-                <TbMoodSmile className="h-3.5 w-3.5" />
-              </button>
-              <button type="button" title="Reply" aria-label="Reply" className="rounded-full bg-white/90 p-1.5 text-slate-400 shadow-sm hover:text-[#5B3FD4]">
-                <TbCornerUpLeft className="h-3.5 w-3.5" />
-              </button>
-              <button type="button" title="Forward" aria-label="Forward message" className="rounded-full bg-white/90 p-1.5 text-slate-400 shadow-sm hover:text-[#5B3FD4]" onClick={() => { setForwardMessageId(msg.id); setForwardRecipients([]); setShowForwardModal(true); fetchEmployees(); }}>
-                <TbMailForward className="h-3.5 w-3.5" />
-              </button>
+
+          {/* Message body / edit textarea */}
+          {editingMessageId === msg.id ? (
+            <div className="mt-1 flex flex-col gap-1.5">
+              <textarea
+                value={editValue}
+                onChange={e => setEditValue(e.target.value)}
+                autoFocus
+                onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleEditMessage(msg.id); } if (e.key === 'Escape') { setEditingMessageId(null); setEditValue(''); } }}
+                className="w-full resize-none rounded-lg border border-[#6264A7]/40 bg-white px-3 py-2 text-sm text-[#242424] focus:border-[#6264A7] focus:outline-none"
+                rows={2}
+              />
+              <div className="flex items-center justify-end gap-1.5">
+                <button type="button" onClick={() => { setEditingMessageId(null); setEditValue(''); }} className="rounded-lg px-3 py-1 text-xs text-[#6264A7] hover:bg-[#EFEBFA]">Cancel</button>
+                <button type="button" onClick={() => handleEditMessage(msg.id)} className="rounded-lg bg-[#6264A7] px-4 py-1 text-xs font-medium text-white hover:bg-[#464775]">Save</button>
+              </div>
             </div>
-            {/* Sender label — show for all incoming messages (direct + group) */}
-            {selectedRoom && (
-              <p className="mb-1 ml-1 text-xs font-semibold text-[#5B3FD4]">{msg.sender.firstName} {msg.sender.lastName}</p>
-            )}
-            <div className="rounded-2xl rounded-tl-md bg-[#F3F4F6] px-4 py-2.5 text-sm text-[#1F2937] shadow-sm">
-              {atts.length > 0 && (
-                <div className="mb-1.5 space-y-1">
-                  {atts.map((a, i) => (
-                    <div key={`${msg.id}-att-${i}`} className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-700">
-                      <TbFileText className="h-3.5 w-3.5 shrink-0" />
-                      {a.dataUrl ? (
-                        <a href={a.dataUrl} download={a.name} className="truncate underline text-[#5B3FD4]" title="Download">
-                          {a.name}
-                        </a>
-                      ) : (
-                        <span className="truncate">{a.name}</span>
-                      )}
-                      <span className="ml-auto shrink-0 text-slate-400">{formatBytes(a.sizeBytes)}</span>
-                    </div>
-                  ))}
+          ) : (
+            <p className="mt-0.5 whitespace-pre-wrap break-words text-sm text-[#242424]">{msg.body}</p>
+          )}
+
+          {/* Attachments */}
+          {atts.length > 0 && (
+            <div className="mt-1.5 space-y-1">
+              {atts.map((a, i) => (
+                <div key={`${msg.id}-att-${i}`} className="flex items-center gap-2 rounded-lg border border-[#EDEBE9] bg-[#FAF9F8] px-3 py-2 text-xs text-[#242424]">
+                  <TbFileText className="h-4 w-4 shrink-0 text-[#6264A7]" />
+                  {a.dataUrl ? (
+                    <a href={a.dataUrl} download={a.name} className="truncate underline text-[#6264A7]" title="Download">{a.name}</a>
+                  ) : (
+                    <span className="truncate">{a.name}</span>
+                  )}
+                  <span className="ml-auto shrink-0 text-[#A19F9D]">{formatBytes(a.sizeBytes)}</span>
                 </div>
-              )}
-              <p className="whitespace-pre-wrap break-words">{msg.body}</p>
+              ))}
             </div>
-            <span className="ml-1 mt-1 flex items-center gap-1 text-[10px] text-[#6B7280]">
-              {formatTime(msg.createdAt)}
-              {msg.dlpStatus === 'flagged' && <TbAlertCircle className="h-3 w-3 text-amber-500" title="Flagged by DLP policy" />}
-            </span>
+          )}
+
+          {/* Read receipt for own messages */}
+          {isOwn && !editingMessageId && (
+            <div className="mt-0.5 flex items-center gap-1 text-[10px] text-[#A19F9D]">
+              {(() => {
+                if (!selectedRoom) return null;
+                const otherMember = getOtherMember(selectedRoom);
+                const isOtherOnline = otherMember ? onlineUsers.has(otherMember.userId) : false;
+                return (
+                  <TbChecks
+                    className={`h-3 w-3 ${isOtherOnline ? 'text-[#6264A7]' : 'text-[#A19F9D]'}`}
+                    title={isOtherOnline ? 'Read' : 'Delivered'}
+                  />
+                );
+              })()}
+            </div>
+          )}
+        </div>
+
+        {/* Hover action bar — Teams style: top-right of message */}
+        {!editingMessageId && (
+          <div className="absolute -top-3 right-4 z-10 flex items-center gap-0.5 rounded-lg border border-[#EDEBE9] bg-white py-0.5 opacity-0 shadow-md transition-opacity group-hover:opacity-100">
+            <button type="button" title="React" aria-label="Add reaction" className="rounded-md p-1.5 text-[#605E5C] hover:bg-[#F3F3F5] hover:text-[#6264A7]">
+              <TbMoodSmile className="h-4 w-4" />
+            </button>
+            <button type="button" title="Reply" aria-label="Reply" className="rounded-md p-1.5 text-[#605E5C] hover:bg-[#F3F3F5] hover:text-[#6264A7]">
+              <TbCornerUpLeft className="h-4 w-4" />
+            </button>
+            <button type="button" title="Forward" aria-label="Forward" className="rounded-md p-1.5 text-[#605E5C] hover:bg-[#F3F3F5] hover:text-[#6264A7]" onClick={() => { setForwardMessageId(msg.id); setForwardRecipients([]); setShowForwardModal(true); fetchEmployees(); }}>
+              <TbMailForward className="h-4 w-4" />
+            </button>
+            {isOwn && (
+              <button type="button" title="Edit" aria-label="Edit" className="rounded-md p-1.5 text-[#605E5C] hover:bg-[#F3F3F5] hover:text-[#6264A7]" onClick={() => { setEditingMessageId(msg.id); setEditValue(msg.body); }}>
+                <TbEdit className="h-4 w-4" />
+              </button>
+            )}
+            {isOwn && (
+              <button type="button" title="Delete" aria-label="Delete" className="rounded-md p-1.5 text-[#605E5C] hover:bg-[#FDE7E9] hover:text-red-600" onClick={() => handleDeleteMessage(msg.id)}>
+                <TbTrash className="h-4 w-4" />
+              </button>
+            )}
           </div>
-        </div>,
-      );
-    }
+        )}
+      </div>,
+    );
   });
 
   return (
@@ -943,7 +922,7 @@ export default function ChatPage() {
       <div>
         <h2 className="mb-1 text-2xl font-bold text-[#111827]">Chat</h2>
         <nav aria-label="breadcrumb" className="flex items-center gap-1.5 text-sm text-[#6B7280]">
-          <button onClick={() => router.push('/')} className="flex items-center gap-1 transition-colors hover:text-[#5B3FD4]" aria-label="Home">
+          <button onClick={() => router.push('/')} className="flex items-center gap-1 transition-colors hover:text-[#6264A7]" aria-label="Home">
             <TbHome className="h-4 w-4" />
           </button>
           <TbChevronRight className="h-3.5 w-3.5 text-slate-400" />
@@ -953,10 +932,10 @@ export default function ChatPage() {
         </nav>
       </div>
 
-      {/* ─── Chat Wrapper — two white rounded cards ─── */}
-      <div className="flex h-[calc(100vh-190px)] min-h-[560px] gap-4">
-        {/* ═══ LEFT: Chat list card ═══ */}
-        <aside className={`${selectedRoom ? 'hidden lg:flex' : 'flex'} w-full shrink-0 flex-col rounded-2xl border border-[#ECECF3] bg-white shadow-sm lg:w-96 lg:max-w-[24rem]`}>
+      {/* ─── Chat Wrapper — single continuous panel (Teams style) ─── */}
+      <div className="flex h-[calc(100vh-190px)] min-h-[560px] overflow-hidden rounded-xl border border-[#E1DFDD] bg-white shadow-sm">
+        {/* ═══ LEFT: Chat list ═══ */}
+        <aside className={`${selectedRoom ? 'hidden lg:flex' : 'flex'} w-full shrink-0 flex-col border-r border-[#E1DFDD] bg-[#F5F5F5] lg:w-96 lg:max-w-[24rem]`}>
           {/* Tabs row — Chats / Groups / Direct + Search toggle */}
           <div className="flex items-center gap-6 border-b border-[#ECECF3] px-5 pt-4">
             {CHAT_FILTERS.map(f => (
@@ -964,16 +943,16 @@ export default function ChatPage() {
                 key={f.value}
                 onClick={() => { setChatFilter(f.value); setShowMessageSearch(false); }}
                 className={`relative pb-3 text-sm font-medium transition-colors ${
-                  !showMessageSearch && chatFilter === f.value ? 'text-[#5B3FD4]' : 'text-[#6B7280] hover:text-[#111827]'
+                  !showMessageSearch && chatFilter === f.value ? 'text-[#6264A7]' : 'text-[#6B7280] hover:text-[#111827]'
                 }`}
               >
                 {f.label}
-                {!showMessageSearch && chatFilter === f.value && <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-[#5B3FD4]" />}
+                {!showMessageSearch && chatFilter === f.value && <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-[#6264A7]" />}
               </button>
             ))}
             <button
               onClick={() => setShowMessageSearch(v => !v)}
-              className={`ml-auto pb-3 text-sm font-medium transition-colors ${showMessageSearch ? 'text-[#5B3FD4]' : 'text-[#6B7280] hover:text-[#111827]'}`}
+              className={`ml-auto pb-3 text-sm font-medium transition-colors ${showMessageSearch ? 'text-[#6264A7]' : 'text-[#6B7280] hover:text-[#111827]'}`}
               title="Search messages"
             >
               <TbSearch className="h-4 w-4" />
@@ -991,7 +970,7 @@ export default function ChatPage() {
                   onChange={e => handleMessageSearch(e.target.value)}
                   placeholder="Search messages..."
                   autoFocus
-                  className="w-full rounded-xl border border-[#5B3FD4]/30 bg-[#F9FAFB] py-2.5 pl-9 pr-3 text-sm text-[#111827] placeholder:text-[#9CA3AF] focus:border-[#5B3FD4] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#5B3FD4]/15"
+                  className="w-full rounded-xl border border-[#6264A7]/30 bg-[#F9FAFB] py-2.5 pl-9 pr-3 text-sm text-[#111827] placeholder:text-[#9CA3AF] focus:border-[#6264A7] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#6264A7]/15"
                 />
               </div>
               {searchingMessages && <p className="mt-1.5 text-xs text-[#9CA3AF]">Searching...</p>}
@@ -1013,7 +992,7 @@ export default function ChatPage() {
                       className="flex w-full flex-col gap-0.5 px-3 py-2 text-left transition-colors hover:bg-[#F4F5FB]"
                     >
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold text-[#5B3FD4]">{r.senderName || 'Unknown'}</span>
+                        <span className="text-xs font-semibold text-[#6264A7]">{r.senderName || 'Unknown'}</span>
                         <span className="text-[10px] text-[#9CA3AF]">{formatListTime(r.createdAt)}</span>
                       </div>
                       <p className="truncate text-xs text-[#374151]">{r.body}</p>
@@ -1034,7 +1013,7 @@ export default function ChatPage() {
                 value={roomSearch}
                 onChange={e => setRoomSearch(e.target.value)}
                 placeholder="Search chats…"
-                className="w-full rounded-xl border border-[#E9E9F0] bg-[#F9FAFB] py-2.5 pl-9 pr-3 text-sm text-[#111827] placeholder:text-[#9CA3AF] focus:border-[#5B3FD4] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#5B3FD4]/15"
+                className="w-full rounded-xl border border-[#E9E9F0] bg-[#F9FAFB] py-2.5 pl-9 pr-3 text-sm text-[#111827] placeholder:text-[#9CA3AF] focus:border-[#6264A7] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#6264A7]/15"
               />
             </div>
           </div>
@@ -1071,7 +1050,7 @@ export default function ChatPage() {
                   aria-current={isSelected ? 'true' : undefined}
                   onClick={() => setSelectedRoom(room)}
                   onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelectedRoom(room); } }}
-                  className={`group relative flex cursor-pointer items-center gap-3 rounded-xl px-3 py-3 text-left transition-colors ${isSelected ? 'bg-[#EDEBFA]' : 'hover:bg-[#F4F5FB]'}`}
+                  className={`group relative flex cursor-pointer items-center gap-3 rounded-xl px-3 py-3 text-left transition-colors ${isSelected ? 'bg-[#EFEBFA]' : 'hover:bg-[#F4F5FB]'}`}
                 >
                   {/* Avatar */}
                   <div className="relative shrink-0">
@@ -1103,7 +1082,7 @@ export default function ChatPage() {
                         })()}
                       </>
                     ) : (
-                      <div className={`flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br text-white shadow-sm ${isAnnouncement ? 'from-[#F59E0B] to-[#EF4444]' : 'from-[#6366F1] to-[#5B3FD4]'}`}>
+                      <div className={`flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br text-white shadow-sm ${isAnnouncement ? 'from-[#F59E0B] to-[#EF4444]' : 'from-[#6366F1] to-[#6264A7]'}`}>
                         {getRoomIcon(room)}
                       </div>
                     )}
@@ -1112,7 +1091,7 @@ export default function ChatPage() {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1">
                       <p className="truncate text-sm font-semibold text-[#111827]">{getRoomName(room)}</p>
-                      {room.isE2EE && <TbLock className="h-3 w-3 shrink-0 text-[#5B3FD4]" title="End-to-end encrypted" />}
+                      {room.isE2EE && <TbLock className="h-3 w-3 shrink-0 text-[#6264A7]" title="End-to-end encrypted" />}
                     </div>
                     <p className="mt-0.5 truncate text-xs text-[#6B7280]">{room.messages?.[0]?.body || 'No messages yet'}</p>
                   </div>
@@ -1160,7 +1139,7 @@ export default function ChatPage() {
                                   setShowRenameModal(true);
                                 }}
                               >
-                                <TbEdit className="h-3.5 w-3.5 text-[#5B3FD4]" /> Rename Chat
+                                <TbEdit className="h-3.5 w-3.5 text-[#6264A7]" /> Rename Chat
                               </button>
                             )}
                             {((isDirect && perm.canDeleteDirect) || (isGroupish(room.roomType) && perm.canDeleteGroup)) && (
@@ -1188,7 +1167,7 @@ export default function ChatPage() {
           <div className="border-t border-[#ECECF3] p-3">
             <button
               onClick={() => { setShowNewChatModal(true); fetchEmployees(); }}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#5B3FD4] py-3 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#4B2FC4]"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#6264A7] py-3 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#464775]"
             >
               <TbPlus className="h-4 w-4" />
               New Chat
@@ -1197,12 +1176,12 @@ export default function ChatPage() {
         </aside>
 
         {/* ═══ RIGHT: Conversation card ═══ */}
-        <section className={`${selectedRoom ? 'flex' : 'hidden lg:flex'} min-w-0 flex-1 flex-col rounded-2xl border border-[#ECECF3] bg-white shadow-sm`}>
+        <section className={`${selectedRoom ? 'flex' : 'hidden lg:flex'} min-w-0 flex-1 flex-col bg-white`}>
           {!selectedRoom ? (
             /* Empty state */
             <div className="flex h-full flex-col items-center justify-center p-6 text-[#9CA3AF]">
-              <div className="mb-4 flex h-20 w-20 items-center justify-center rounded-full bg-[#EDEBFA]">
-                <TbMessageCircle className="h-10 w-10 text-[#5B3FD4]" />
+              <div className="mb-4 flex h-20 w-20 items-center justify-center rounded-full bg-[#EFEBFA]">
+                <TbMessageCircle className="h-10 w-10 text-[#6264A7]" />
               </div>
               <p className="text-sm font-semibold text-[#374151]">Select a chat to start messaging</p>
               <p className="mt-1 text-xs">Pick a conversation from the list</p>
@@ -1246,14 +1225,14 @@ export default function ChatPage() {
                     })()}
                   </div>
                 ) : (
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#6366F1] to-[#5B3FD4] text-white shadow-sm">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#6366F1] to-[#6264A7] text-white shadow-sm">
                     {getRoomIcon(selectedRoom)}
                   </div>
                 )}
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
                     <h3 className="truncate font-bold text-[#111827]">{getRoomName(selectedRoom)}</h3>
-                    {selectedRoom.isE2EE && <TbLock className="h-3.5 w-3.5 shrink-0 text-[#5B3FD4]" title="End-to-end encrypted" />}
+                    {selectedRoom.isE2EE && <TbLock className="h-3.5 w-3.5 shrink-0 text-[#6264A7]" title="End-to-end encrypted" />}
                   </div>
                   {selectedRoom.roomType === 'direct' ? (
                     (() => {
@@ -1270,7 +1249,7 @@ export default function ChatPage() {
                     (perm.canEditGroup || selectedRoom?.createdBy === user?.id) ? (
                       <button
                         onClick={() => { setAddMemberIds([]); setShowAddMembersModal(true); fetchEmployees(); }}
-                        className="text-left text-xs text-[#6B7280] transition-colors hover:text-[#5B3FD4]"
+                        className="text-left text-xs text-[#6B7280] transition-colors hover:text-[#6264A7]"
                         title="Add members"
                       >
                         {selectedRoom.members.length} member{selectedRoom.members.length !== 1 ? 's' : ''}
@@ -1298,7 +1277,7 @@ export default function ChatPage() {
                           call.initiateCall(other.userId, 'video', callerName, user?.avatar || user?.employee?.avatar || null);
                         }
                       }}
-                      className="rounded-lg p-2 text-[#6B7280] transition-colors hover:bg-[#F4F5FB] hover:text-[#5B3FD4]"
+                      className="rounded-lg p-2 text-[#6B7280] transition-colors hover:bg-[#F4F5FB] hover:text-[#6264A7]"
                       title="Video call"
                     >
                       <TbVideo className="h-5 w-5" />
@@ -1315,7 +1294,7 @@ export default function ChatPage() {
                           call.initiateCall(other.userId, 'audio', callerName, user?.avatar || user?.employee?.avatar || null);
                         }
                       }}
-                      className="rounded-lg p-2 text-[#6B7280] transition-colors hover:bg-[#F4F5FB] hover:text-[#5B3FD4]"
+                      className="rounded-lg p-2 text-[#6B7280] transition-colors hover:bg-[#F4F5FB] hover:text-[#6264A7]"
                       title="Voice call"
                     >
                       <TbPhone className="h-5 w-5" />
@@ -1325,19 +1304,19 @@ export default function ChatPage() {
                     <button
                       type="button"
                       onClick={() => { setAddMemberIds([]); setShowAddMembersModal(true); fetchEmployees(); }}
-                      className="rounded-lg p-2 text-[#6B7280] transition-colors hover:bg-[#F4F5FB] hover:text-[#5B3FD4]"
+                      className="rounded-lg p-2 text-[#6B7280] transition-colors hover:bg-[#F4F5FB] hover:text-[#6264A7]"
                       title="Add members"
                     >
                       <TbUserPlus className="h-5 w-5" />
                     </button>
                   )}
-                  <button type="button" className="rounded-lg p-2 text-[#6B7280] transition-colors hover:bg-[#F4F5FB] hover:text-[#5B3FD4]" title="Search in conversation">
+                  <button type="button" className="rounded-lg p-2 text-[#6B7280] transition-colors hover:bg-[#F4F5FB] hover:text-[#6264A7]" title="Search in conversation">
                     <TbSearch className="h-4 w-4" />
                   </button>
                   <div className="relative">
                     <button
                       onClick={() => { setShowRoomMenu(v => !v); setOpenListMenu(null); }}
-                      className="rounded-lg p-2 text-[#6B7280] transition-colors hover:bg-[#F4F5FB] hover:text-[#5B3FD4]"
+                      className="rounded-lg p-2 text-[#6B7280] transition-colors hover:bg-[#F4F5FB] hover:text-[#6264A7]"
                       title="Chat actions"
                       aria-haspopup="menu"
                       aria-expanded={showRoomMenu}
@@ -1361,12 +1340,12 @@ export default function ChatPage() {
                               className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-[#374151] hover:bg-[#F4F5FB]"
                               onClick={() => { setShowRoomMenu(false); setAddMemberIds([]); setShowAddMembersModal(true); fetchEmployees(); }}
                             >
-                              <TbUserPlus className="h-3.5 w-3.5 text-[#5B3FD4]" /> Add Members
+                              <TbUserPlus className="h-3.5 w-3.5 text-[#6264A7]" /> Add Members
                             </button>
                           )}
                           {isGroupish(selectedRoom.roomType) && (perm.canEditGroup || selectedRoom.createdBy === user?.id) && (
                             <button type="button" role="menuitem" className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-[#374151] hover:bg-[#F4F5FB]" onClick={openRename}>
-                              <TbEdit className="h-3.5 w-3.5 text-[#5B3FD4]" /> Rename Chat
+                              <TbEdit className="h-3.5 w-3.5 text-[#6264A7]" /> Rename Chat
                             </button>
                           )}
                           <button type="button" role="menuitem" className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-[#374151] hover:bg-[#F4F5FB]" onClick={() => setShowRoomMenu(false)}>
@@ -1380,7 +1359,7 @@ export default function ChatPage() {
                               className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-[#374151] hover:bg-[#F4F5FB]"
                               onClick={() => { setShowRoomMenu(false); handleToggleAIAgent(); }}
                             >
-                              <TbRobot className="h-3.5 w-3.5 text-[#5B3FD4]" />
+                              <TbRobot className="h-3.5 w-3.5 text-[#6264A7]" />
                               {selectedRoom.aiAgentEnabled ? 'Disable AI Agent' : 'Enable AI Agent'}
                             </button>
                           )}
@@ -1425,12 +1404,12 @@ export default function ChatPage() {
               <div className={`flex-1 space-y-4 overflow-y-auto bg-white px-5 py-4 ${SLIM_SCROLLBAR}`}>
                 {loadingMessages ? (
                   <div className="flex h-full items-center justify-center">
-                    <TbRefresh className="h-5 w-5 animate-spin text-[#5B3FD4]" />
+                    <TbRefresh className="h-5 w-5 animate-spin text-[#6264A7]" />
                   </div>
                 ) : messages.length === 0 ? (
                   <div className="flex h-full flex-col items-center justify-center text-[#9CA3AF]">
-                    <div className="mb-3 flex h-16 w-16 items-center justify-center rounded-full bg-[#EDEBFA]">
-                      <TbMessageCircle className="h-8 w-8 text-[#5B3FD4]" />
+                    <div className="mb-3 flex h-16 w-16 items-center justify-center rounded-full bg-[#EFEBFA]">
+                      <TbMessageCircle className="h-8 w-8 text-[#6264A7]" />
                     </div>
                     <p className="text-sm font-medium text-[#374151]">No messages yet. Say hello!</p>
                   </div>
@@ -1441,9 +1420,9 @@ export default function ChatPage() {
                 {typingUsers.size > 0 && (
                   <div className="flex items-center gap-2 px-2 py-1 text-xs text-[#6B7280]">
                     <div className="flex gap-0.5">
-                      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#5B3FD4]" style={{ animationDelay: '0ms' }} />
-                      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#5B3FD4]" style={{ animationDelay: '150ms' }} />
-                      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#5B3FD4]" style={{ animationDelay: '300ms' }} />
+                      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#6264A7]" style={{ animationDelay: '0ms' }} />
+                      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#6264A7]" style={{ animationDelay: '150ms' }} />
+                      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#6264A7]" style={{ animationDelay: '300ms' }} />
                     </div>
                     <span>{Array.from(typingUsers.values()).join(', ')} {typingUsers.size === 1 ? 'is' : 'are'} typing...</span>
                   </div>
@@ -1451,12 +1430,12 @@ export default function ChatPage() {
                 <div ref={messagesEndRef} />
               </div>
 
-              {/* Composer */}
-              <footer className="border-t border-[#ECECF3] bg-white px-5 py-3">
+              {/* Composer — Teams style: rounded box with toolbar inside at bottom */}
+              <footer className="px-4 pb-4 pt-2">
                 {pendingAttachments.length > 0 && (
                   <div className="mb-2 flex flex-wrap gap-1.5">
                     {pendingAttachments.map((a, i) => (
-                      <span key={`pending-${i}`} className="inline-flex max-w-[240px] items-center gap-1.5 rounded-lg border border-[#5B3FD4]/20 bg-[#EDEBFA] px-2 py-1 text-xs text-[#5B3FD4]">
+                      <span key={`pending-${i}`} className="inline-flex max-w-[240px] items-center gap-1.5 rounded-lg border border-[#6264A7]/20 bg-[#EFEBFA] px-2 py-1 text-xs text-[#6264A7]">
                         <TbFileText className="h-3 w-3 shrink-0" />
                         <span className="truncate">{a.name}</span>
                         <span className="shrink-0 text-[#9CA3AF]">{formatBytes(a.sizeBytes)}</span>
@@ -1467,97 +1446,100 @@ export default function ChatPage() {
                     ))}
                   </div>
                 )}
-                <div className="flex items-center gap-2">
-                  <input ref={fileInputRef} type="file" multiple className="hidden" onChange={e => handleFilesPicked(e.target.files)} />
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={sendingMessage}
-                    className="shrink-0 rounded-full p-2.5 text-[#6B7280] transition-colors hover:bg-[#F4F5FB] hover:text-[#5B3FD4] disabled:opacity-50"
-                    title="Attach files (max 5 × 4 MB)"
-                    aria-label="Attach files"
-                  >
-                    <TbPaperclip className="h-5 w-5" />
-                  </button>
-                  <div className="relative min-w-0 flex-1">
-                    <input
-                      type="text"
-                      value={newMessage}
-                      onChange={e => {
-                        setNewMessage(e.target.value);
-                        // Emit typing indicator
+                <input ref={fileInputRef} type="file" multiple className="hidden" onChange={e => handleFilesPicked(e.target.files)} />
+                <div className="rounded-lg border border-[#E1DFDD] bg-white shadow-sm">
+                  {/* Input field */}
+                  <input
+                    type="text"
+                    value={newMessage}
+                    onChange={e => {
+                      setNewMessage(e.target.value);
+                      if (selectedRoom && realtime.isConnected) {
+                        realtime.sendTypingStart(selectedRoom.id);
+                        if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+                        typingTimeoutRef.current = setTimeout(() => {
+                          realtime.sendTypingStop(selectedRoom.id);
+                        }, 2000);
+                      }
+                    }}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
                         if (selectedRoom && realtime.isConnected) {
-                          realtime.sendTypingStart(selectedRoom.id);
+                          realtime.sendTypingStop(selectedRoom.id);
                           if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
-                          typingTimeoutRef.current = setTimeout(() => {
-                            realtime.sendTypingStop(selectedRoom.id);
-                          }, 2000);
                         }
-                      }}
-                      onKeyDown={e => {
-                        if (e.key === 'Enter' && !e.shiftKey) {
-                          e.preventDefault();
-                          if (selectedRoom && realtime.isConnected) {
-                            realtime.sendTypingStop(selectedRoom.id);
-                            if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
-                          }
-                          handleSendMessage();
-                        }
-                      }}
-                      placeholder="Type a message..."
-                      className="w-full rounded-xl border border-[#E9E9F0] bg-[#F9FAFB] px-4 py-3 text-sm text-[#111827] placeholder:text-[#9CA3AF] focus:border-[#5B3FD4] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#5B3FD4]/15"
-                      aria-label="Message"
-                    />
-                    {showEmoji && (
-                      <>
-                        <div className="fixed inset-0 z-30" onClick={() => setShowEmoji(false)} />
-                        <div className="absolute bottom-full right-0 z-40 mb-2 w-64 rounded-2xl border border-[#ECECF3] bg-white p-2 shadow-lg">
-                          <div className="grid grid-cols-8 gap-1">
-                            {EMOJI_PICKS.map(em => (
-                              <button
-                                key={em}
-                                type="button"
-                                onClick={() => { setNewMessage(prev => prev + em); setShowEmoji(false); }}
-                                className="rounded-lg p-1 text-lg transition-colors hover:bg-[#F4F5FB]"
-                                title={`Insert ${em}`}
-                              >
-                                {em}
-                              </button>
-                            ))}
+                        handleSendMessage();
+                      }
+                    }}
+                    placeholder="Type a new message"
+                    className="w-full border-0 bg-transparent px-4 pt-3 text-sm text-[#242424] placeholder:text-[#A19F9D] focus:outline-none"
+                    aria-label="Message"
+                  />
+                  {/* Toolbar row — Teams style: at the bottom of the compose box */}
+                  <div className="flex items-center gap-1 px-2 py-1.5">
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={sendingMessage}
+                      className="rounded-md p-2 text-[#605E5C] transition-colors hover:bg-[#F3F3F5] hover:text-[#6264A7] disabled:opacity-50"
+                      title="Attach files (max 5 × 4 MB)"
+                      aria-label="Attach files"
+                    >
+                      <TbPaperclip className="h-5 w-5" />
+                    </button>
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => setShowEmoji(v => !v)}
+                        className={`rounded-md p-2 transition-colors hover:bg-[#F3F3F5] ${showEmoji ? 'text-[#6264A7]' : 'text-[#605E5C] hover:text-[#6264A7]'}`}
+                        title="Emoji"
+                        aria-label="Insert emoji"
+                        aria-expanded={showEmoji}
+                      >
+                        <TbMoodSmile className="h-5 w-5" />
+                      </button>
+                      {showEmoji && (
+                        <>
+                          <div className="fixed inset-0 z-30" onClick={() => setShowEmoji(false)} />
+                          <div className="absolute bottom-full left-0 z-40 mb-2 w-64 rounded-lg border border-[#E1DFDD] bg-white p-2 shadow-lg">
+                            <div className="grid grid-cols-8 gap-1">
+                              {EMOJI_PICKS.map(em => (
+                                <button
+                                  key={em}
+                                  type="button"
+                                  onClick={() => { setNewMessage(prev => prev + em); setShowEmoji(false); }}
+                                  className="rounded-lg p-1 text-lg transition-colors hover:bg-[#F3F3F5]"
+                                  title={`Insert ${em}`}
+                                >
+                                  {em}
+                                </button>
+                              ))}
+                            </div>
                           </div>
-                        </div>
-                      </>
-                    )}
+                        </>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      className="rounded-md p-2 text-[#605E5C] transition-colors hover:bg-[#F3F3F5] hover:text-[#6264A7]"
+                      title="Photo"
+                      aria-label="Photo"
+                    >
+                      <TbPhoto className="h-5 w-5" />
+                    </button>
+                    {/* Send button — Teams purple, right-aligned */}
+                    <button
+                      type="button"
+                      onClick={handleSendMessage}
+                      disabled={sendingMessage || (!newMessage.trim() && pendingAttachments.length === 0)}
+                      className="ml-auto flex h-9 w-9 items-center justify-center rounded-md bg-[#6264A7] text-white transition-all hover:bg-[#464775] disabled:cursor-not-allowed disabled:opacity-40"
+                      title="Send"
+                      aria-label="Send message"
+                    >
+                      {sendingMessage ? <TbRefresh className="h-4 w-4 animate-spin" /> : <TbSend className="h-4 w-4" />}
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowEmoji(v => !v)}
-                    className={`shrink-0 rounded-full p-2.5 transition-colors hover:bg-[#F4F5FB] ${showEmoji ? 'text-[#5B3FD4]' : 'text-[#6B7280] hover:text-[#5B3FD4]'}`}
-                    title="Emoji"
-                    aria-label="Insert emoji"
-                    aria-expanded={showEmoji}
-                  >
-                    <TbMoodSmile className="h-5 w-5" />
-                  </button>
-                  <button
-                    type="button"
-                    className="shrink-0 rounded-full p-2.5 text-[#6B7280] transition-colors hover:bg-[#F4F5FB] hover:text-[#5B3FD4]"
-                    title="Photo"
-                    aria-label="Photo"
-                  >
-                    <TbPhoto className="h-5 w-5" />
-                  </button>
-                  {/* Send button — indigo circle */}
-                  <button
-                    type="button"
-                    onClick={handleSendMessage}
-                    disabled={sendingMessage || (!newMessage.trim() && pendingAttachments.length === 0)}
-                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#5B3FD4] text-white shadow-lg shadow-[#5B3FD4]/30 transition-all hover:bg-[#4B2FC4] disabled:cursor-not-allowed disabled:opacity-50"
-                    title="Send"
-                    aria-label="Send message"
-                  >
-                    {sendingMessage ? <TbRefresh className="h-4 w-4 animate-spin" /> : <TbSend className="h-4 w-4" />}
-                  </button>
                 </div>
               </footer>
             </>
@@ -1582,8 +1564,8 @@ export default function ChatPage() {
                 onClick={() => setNewChatType('direct')}
                 className={`flex-1 rounded-lg py-2 text-sm font-medium transition-colors ${
                   newChatType === 'direct'
-                    ? 'bg-[#5B3FD4] text-white shadow-sm'
-                    : 'bg-[#F4F5FB] text-[#6B7280] hover:bg-[#EDEBFA]'
+                    ? 'bg-[#6264A7] text-white shadow-sm'
+                    : 'bg-[#F4F5FB] text-[#6B7280] hover:bg-[#EFEBFA]'
                 }`}
               >
                 <TbMessageCircle className="mr-1 inline h-4 w-4" /> Direct
@@ -1593,8 +1575,8 @@ export default function ChatPage() {
                   onClick={() => setNewChatType('group')}
                   className={`flex-1 rounded-lg py-2 text-sm font-medium transition-colors ${
                     newChatType === 'group'
-                      ? 'bg-[#5B3FD4] text-white shadow-sm'
-                      : 'bg-[#F4F5FB] text-[#6B7280] hover:bg-[#EDEBFA]'
+                      ? 'bg-[#6264A7] text-white shadow-sm'
+                      : 'bg-[#F4F5FB] text-[#6B7280] hover:bg-[#EFEBFA]'
                   }`}
                 >
                   <TbUsers className="mr-1 inline h-4 w-4" /> Group
@@ -1608,7 +1590,7 @@ export default function ChatPage() {
                 value={newChatName}
                 onChange={e => setNewChatName(e.target.value)}
                 placeholder="Group name..."
-                className="mb-4 w-full rounded-lg border border-[#E9E9F0] px-3 py-2 text-sm focus:border-[#5B3FD4] focus:outline-none focus:ring-2 focus:ring-[#5B3FD4]/15"
+                className="mb-4 w-full rounded-lg border border-[#E9E9F0] px-3 py-2 text-sm focus:border-[#6264A7] focus:outline-none focus:ring-2 focus:ring-[#6264A7]/15"
               />
             )}
 
@@ -1620,7 +1602,7 @@ export default function ChatPage() {
                 value={employeeSearch}
                 onChange={e => { setEmployeeSearch(e.target.value); if (e.target.value.length >= 1) fetchEmployees(e.target.value); }}
                 placeholder="Search employees..."
-                className="w-full rounded-lg border border-[#E9E9F0] py-2 pl-9 pr-3 text-sm focus:border-[#5B3FD4] focus:outline-none focus:ring-2 focus:ring-[#5B3FD4]/15"
+                className="w-full rounded-lg border border-[#E9E9F0] py-2 pl-9 pr-3 text-sm focus:border-[#6264A7] focus:outline-none focus:ring-2 focus:ring-[#6264A7]/15"
               />
             </div>
 
@@ -1630,7 +1612,7 @@ export default function ChatPage() {
                 {newChatMembers.map(id => {
                   const emp = employees.find(e => e.id === id);
                   return emp ? (
-                    <span key={id} className="flex items-center gap-1 rounded-lg bg-[#EDEBFA] px-2 py-1 text-xs text-[#5B3FD4]">
+                    <span key={id} className="flex items-center gap-1 rounded-lg bg-[#EFEBFA] px-2 py-1 text-xs text-[#6264A7]">
                       {emp.firstName} {emp.lastName}
                       <button onClick={() => setNewChatMembers(prev => prev.filter(m => m !== id))} className="hover:text-red-500" title="Remove">
                         <TbX className="h-3 w-3" />
@@ -1656,17 +1638,17 @@ export default function ChatPage() {
                     }
                   }}
                   className={`flex w-full items-center gap-2 px-3 py-2 text-left text-xs transition-colors hover:bg-[#F4F5FB] ${
-                    newChatMembers.includes(emp.id) ? 'bg-[#EDEBFA]' : ''
+                    newChatMembers.includes(emp.id) ? 'bg-[#EFEBFA]' : ''
                   }`}
                 >
-                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#6366F1] to-[#5B3FD4] text-[10px] font-bold text-white">
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#6366F1] to-[#6264A7] text-[10px] font-bold text-white">
                     {emp.firstName[0]}{emp.lastName[0]}
                   </div>
                   <div className="min-w-0">
                     <p className="truncate font-medium text-[#111827]">{emp.firstName} {emp.lastName}</p>
                     <p className="text-[10px] text-[#9CA3AF]">{emp.department?.name || 'No Dept'}</p>
                   </div>
-                  {newChatMembers.includes(emp.id) && <TbCheck className="ml-auto h-3.5 w-3.5 shrink-0 text-[#5B3FD4]" />}
+                  {newChatMembers.includes(emp.id) && <TbCheck className="ml-auto h-3.5 w-3.5 shrink-0 text-[#6264A7]" />}
                 </button>
               ))}
             </div>
@@ -1674,7 +1656,7 @@ export default function ChatPage() {
             <button
               onClick={handleCreateRoom}
               disabled={newChatMembers.length === 0}
-              className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-[#5B3FD4] py-2.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#4B2FC4] disabled:cursor-not-allowed disabled:opacity-50"
+              className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-[#6264A7] py-2.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#464775] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <TbPlus className="h-4 w-4" />
               Create {newChatType === 'direct' ? 'Direct' : 'Group'} Chat
@@ -1702,7 +1684,7 @@ export default function ChatPage() {
                 value={employeeSearch}
                 onChange={e => { setEmployeeSearch(e.target.value); if (e.target.value.length >= 1) fetchEmployees(e.target.value); }}
                 placeholder="Search employees..."
-                className="w-full rounded-lg border border-[#E9E9F0] py-2 pl-9 pr-3 text-sm focus:border-[#5B3FD4] focus:outline-none focus:ring-2 focus:ring-[#5B3FD4]/15"
+                className="w-full rounded-lg border border-[#E9E9F0] py-2 pl-9 pr-3 text-sm focus:border-[#6264A7] focus:outline-none focus:ring-2 focus:ring-[#6264A7]/15"
               />
             </div>
 
@@ -1711,7 +1693,7 @@ export default function ChatPage() {
                 {addMemberIds.map(id => {
                   const emp = employees.find(e => e.id === id);
                   return emp ? (
-                    <span key={id} className="flex items-center gap-1 rounded-lg bg-[#EDEBFA] px-2 py-1 text-xs text-[#5B3FD4]">
+                    <span key={id} className="flex items-center gap-1 rounded-lg bg-[#EFEBFA] px-2 py-1 text-xs text-[#6264A7]">
                       {emp.firstName} {emp.lastName}
                       <button onClick={() => setAddMemberIds(prev => prev.filter(m => m !== id))} className="hover:text-red-500" title="Remove">
                         <TbX className="h-3 w-3" />
@@ -1732,17 +1714,17 @@ export default function ChatPage() {
                   key={emp.id}
                   onClick={() => setAddMemberIds(prev => prev.includes(emp.id) ? prev.filter(m => m !== emp.id) : [...prev, emp.id])}
                   className={`flex w-full items-center gap-2 px-3 py-2 text-left text-xs transition-colors hover:bg-[#F4F5FB] ${
-                    addMemberIds.includes(emp.id) ? 'bg-[#EDEBFA]' : ''
+                    addMemberIds.includes(emp.id) ? 'bg-[#EFEBFA]' : ''
                   }`}
                 >
-                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#6366F1] to-[#5B3FD4] text-[10px] font-bold text-white">
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#6366F1] to-[#6264A7] text-[10px] font-bold text-white">
                     {emp.firstName[0]}{emp.lastName[0]}
                   </div>
                   <div className="min-w-0">
                     <p className="truncate font-medium text-[#111827]">{emp.firstName} {emp.lastName}</p>
                     <p className="text-[10px] text-[#9CA3AF]">{emp.department?.name || 'No Dept'}</p>
                   </div>
-                  {addMemberIds.includes(emp.id) && <TbCheck className="ml-auto h-3.5 w-3.5 shrink-0 text-[#5B3FD4]" />}
+                  {addMemberIds.includes(emp.id) && <TbCheck className="ml-auto h-3.5 w-3.5 shrink-0 text-[#6264A7]" />}
                 </button>
               ))}
             </div>
@@ -1750,7 +1732,7 @@ export default function ChatPage() {
             <button
               onClick={handleAddMembers}
               disabled={addingMembers || addMemberIds.length === 0}
-              className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-[#5B3FD4] py-2.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#4B2FC4] disabled:cursor-not-allowed disabled:opacity-50"
+              className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-[#6264A7] py-2.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#464775] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <TbUserPlus className="h-4 w-4" />
               {addingMembers ? 'Adding…' : `Add ${addMemberIds.length || ''} to Chat`}
@@ -1776,12 +1758,12 @@ export default function ChatPage() {
               placeholder="New chat name..."
               autoFocus
               onKeyDown={e => { if (e.key === 'Enter') handleRenameRoom(); }}
-              className="mb-4 w-full rounded-lg border border-[#E9E9F0] px-3 py-2 text-sm focus:border-[#5B3FD4] focus:outline-none focus:ring-2 focus:ring-[#5B3FD4]/15"
+              className="mb-4 w-full rounded-lg border border-[#E9E9F0] px-3 py-2 text-sm focus:border-[#6264A7] focus:outline-none focus:ring-2 focus:ring-[#6264A7]/15"
             />
             <button
               onClick={handleRenameRoom}
               disabled={roomActionBusy || !renameValue.trim()}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#5B3FD4] py-2.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#4B2FC4] disabled:cursor-not-allowed disabled:opacity-50"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#6264A7] py-2.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#464775] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <TbCheck className="h-4 w-4" />
               {roomActionBusy ? 'Saving…' : 'Save Name'}
@@ -1810,7 +1792,7 @@ export default function ChatPage() {
                 value={employeeSearch}
                 onChange={e => { setEmployeeSearch(e.target.value); if (e.target.value.length >= 1) fetchEmployees(e.target.value); }}
                 placeholder="Search employees by name, email, ID..."
-                className="w-full rounded-lg border border-[#E9E9F0] py-2 pl-9 pr-3 text-sm focus:border-[#5B3FD4] focus:outline-none focus:ring-2 focus:ring-[#5B3FD4]/15"
+                className="w-full rounded-lg border border-[#E9E9F0] py-2 pl-9 pr-3 text-sm focus:border-[#6264A7] focus:outline-none focus:ring-2 focus:ring-[#6264A7]/15"
               />
             </div>
 
@@ -1820,7 +1802,7 @@ export default function ChatPage() {
                 {forwardRecipients.map(id => {
                   const emp = employees.find(e => e.id === id);
                   return emp ? (
-                    <span key={id} className="flex items-center gap-1 rounded-lg bg-[#EDEBFA] px-2 py-1 text-xs text-[#5B3FD4]">
+                    <span key={id} className="flex items-center gap-1 rounded-lg bg-[#EFEBFA] px-2 py-1 text-xs text-[#6264A7]">
                       {emp.firstName} {emp.lastName}
                       <button onClick={() => setForwardRecipients(prev => prev.filter(r => r !== id))} className="hover:text-red-500" title="Remove">
                         <TbX className="h-3 w-3" />
@@ -1842,17 +1824,17 @@ export default function ChatPage() {
                   key={emp.id}
                   onClick={() => setForwardRecipients(prev => prev.includes(emp.id) ? prev.filter(r => r !== emp.id) : [...prev, emp.id])}
                   className={`flex w-full items-center gap-2 px-3 py-2 text-left text-xs transition-colors hover:bg-[#F4F5FB] ${
-                    forwardRecipients.includes(emp.id) ? 'bg-[#EDEBFA]' : ''
+                    forwardRecipients.includes(emp.id) ? 'bg-[#EFEBFA]' : ''
                   }`}
                 >
-                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#6366F1] to-[#5B3FD4] text-[10px] font-bold text-white">
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#6366F1] to-[#6264A7] text-[10px] font-bold text-white">
                     {emp.firstName[0]}{emp.lastName[0]}
                   </div>
                   <div className="min-w-0">
                     <p className="truncate font-medium text-[#111827]">{emp.firstName} {emp.lastName}</p>
                     <p className="text-[10px] text-[#9CA3AF]">{emp.department?.name || 'No Dept'}</p>
                   </div>
-                  {forwardRecipients.includes(emp.id) && <TbCheck className="ml-auto h-3.5 w-3.5 shrink-0 text-[#5B3FD4]" />}
+                  {forwardRecipients.includes(emp.id) && <TbCheck className="ml-auto h-3.5 w-3.5 shrink-0 text-[#6264A7]" />}
                 </button>
               ))}
             </div>
@@ -1860,7 +1842,7 @@ export default function ChatPage() {
             <button
               onClick={handleForwardMessage}
               disabled={forwarding || forwardRecipients.length === 0}
-              className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-[#5B3FD4] py-2.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#4B2FC4] disabled:cursor-not-allowed disabled:opacity-50"
+              className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-[#6264A7] py-2.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#464775] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <TbMailForward className="h-4 w-4" />
               {forwarding ? 'Forwarding…' : `Forward to ${forwardRecipients.length || ''} recipient(s)`}
