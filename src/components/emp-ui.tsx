@@ -41,6 +41,7 @@ export function Field({ label, req, hint, span = 1, children }: any) {
   return <label className="field" style={{ gridColumn: `span ${span}` }}><span className="lbl">{label}{req && <em>*</em>}</span>{children}{hint && <span className="hint">{hint}</span>}</label>;
 }
 export const Input = (p: any) => <input className="inp" {...p} />;
+export const Textarea = (p: any) => <textarea className="inp" rows={3} {...p} />;
 export function Select({ options = [], placeholder = 'Select', ...p }: any) {
   return <div className="sel"><select className="inp" {...p}><option value="" disabled>{placeholder}</option>{options.map((o: string) => <option key={o} value={o}>{o}</option>)}</select></div>;
 }
