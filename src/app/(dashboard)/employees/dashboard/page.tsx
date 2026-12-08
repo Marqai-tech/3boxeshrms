@@ -20,7 +20,7 @@ import {
   FiRefreshCw, FiPlus, FiUpload, FiSettings, FiBell,
   FiAward, FiMessageSquare, FiFileText, FiShield, FiLayers,
   FiX, FiCheck, FiKey, FiLock, FiEye, FiEyeOff, FiCopy,
-  FiPen, FiSend, FiRefreshCw as FiRefresh, FiList,
+  FiEdit2, FiSend, FiRefreshCw as FiRefresh, FiList,
 } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 import { useAuthStore } from '@/store/authStore';
@@ -409,7 +409,7 @@ export default function EmployeeDashboardPage() {
             {/* Footer */}
             <div className="sticky bottom-0 bg-white border-t border-slate-200 p-4 flex gap-2">
               <button onClick={() => router.push(`/employees/${selectedEmp.id}`)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-200 text-slate-600 text-[13px] font-semibold hover:bg-slate-50"><FiArrowRight className="w-3.5 h-3.5" />Transfer</button>
-              <button onClick={() => router.push(`/employees/${selectedEmp.id}`)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-green-50 border border-green-200 text-green-700 text-[13px] font-semibold hover:bg-green-100 ml-auto"><FiPen className="w-3.5 h-3.5" />Edit profile</button>
+              <button onClick={() => router.push(`/employees/${selectedEmp.id}`)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-green-50 border border-green-200 text-green-700 text-[13px] font-semibold hover:bg-green-100 ml-auto"><FiEdit2 className="w-3.5 h-3.5" />Edit profile</button>
             </div>
           </div>
         </>
