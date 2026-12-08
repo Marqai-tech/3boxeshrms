@@ -71,7 +71,7 @@ function markOffline(employeeId: string, socketId: string) {
     if (sockets.size === 0) {
       onlineUsers.delete(employeeId);
       // Notify all rooms this user was in that they went offline
-      io.emit('user:offline', { employeeId });
+      io.emit('user:offline', employeeId);
     }
   }
 }
@@ -168,7 +168,13 @@ io.on('connection', (socket: Socket) => {
 
   // ─── Presence: mark online ───
   markOnline(myEmployeeId, socket.id);
-  io.emit('user:online', { employeeId: myEmployeeId });
+  // Send the list of ALL currently online users to the newly connected user
+  // (so they know who was already online before they connected)
+  const onlineList = Array.from(onlineUsers.keys());
+  socket.emit('online:list', onlineList);
+  // Broadcast to everyone else that this user is now online
+  // IMPORTANT: send the employeeId as a STRING, not an object
+  socket.broadcast.emit('user:online', myEmployeeId);
   console.log(`[chat-realtime] User connected: ${myEmployeeId} (${onlineUsers.size} online)`);
 
   // ─── Join a chat room ───
