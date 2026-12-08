@@ -42,6 +42,9 @@ export function Field({ label, req, hint, span = 1, children }: any) {
 }
 export const Input = (p: any) => <input className="inp" {...p} />;
 export const Textarea = (p: any) => <textarea className="inp" rows={3} {...p} />;
+export function Section({ title, children, pad = true }: any) {
+  return <div className="card" style={{ padding: pad ? 16 : 0 }}><h3 style={{ fontSize: 14, fontWeight: 600, marginBottom: 12, color: '#242424' }}>{title}</h3>{children}</div>;
+}
 export function Select({ options = [], placeholder = 'Select', ...p }: any) {
   return <div className="sel"><select className="inp" {...p}><option value="" disabled>{placeholder}</option>{options.map((o: string) => <option key={o} value={o}>{o}</option>)}</select></div>;
 }
