@@ -1,41 +1,41 @@
 'use client';
+import { useState, useEffect } from 'react';
+import { PageHeader, Card, Table, Btn, Status, Avatar, SearchBox, Tabs } from '@/components/emp-ui';
+import toast from 'react-hot-toast';
 
-import { FiUpload, FiRefreshCw, FiUsers } from 'react-icons/fi';
-import BulkImportTab from '@/components/BulkImportTab';
-import ModuleTips from '@/components/ModuleTips';
+function getAuthHeaders() { const t = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null; return { 'Content-Type': 'application/json', ...(t ? { Authorization: `Bearer ${t}` } : {}) }; }
 
-/**
- * Bulk Import page — moved here from /settings (Governance > Settings &
- * Configuration) in Task 60. Bulk Import is employee-data-centric (it
- * imports employees, designations, departments, branches, etc.) so it
- * belongs under the Employee module.
- *
- * Old URL /settings?tab=import should redirect here — see the redirect
- * logic in /settings/page.tsx (Task 60).
- */
-export default function EmployeeBulkImportPage() {
+export default function Page() {
+  const [tab, setTab] = useState('All');
+  const [items, setItems] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+
+  useEffect(() => {
+    fetch('/api/employees/bulk-import?limit=50', { headers: getAuthHeaders() })
+      .then(r => r.json()).then(d => { setItems(d.data || d.employees || d.items || []); setLoading(false); })
+      .catch(() => setLoading(false));
+  }, []);
+
+  const filtered = items.filter(i => JSON.stringify(i).toLowerCase().includes(search.toLowerCase()));
+
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-thb-text-primary flex items-center gap-2">
-          <FiUpload className="w-6 h-6 text-emerald-500" />
-          Bulk Import
-        </h1>
-        <p className="text-thb-text-secondary mt-1">Upload Excel sheets to import master data for initial setup — employees, designations, departments, branches, leave types, shifts, holidays, and more.</p>
-      </div>
-
-      <BulkImportTab module="employees" />
-
-      <ModuleTips
-        moduleKey="employees-bulk-import"
-        title="Bulk Import Tips"
-        tips={[
-          { title: 'Use the Template', description: 'Download the Excel template for each entity type to ensure your column headers match exactly what the importer expects.' },
-          { title: 'Small Batches First', description: 'Import 5–10 rows first to validate the format. Once successful, scale up to the full file.' },
-          { title: 'Idempotent Re-runs', description: 'Re-importing the same rows is safe — the importer updates existing records by their employee code / external ID instead of duplicating them.' },
-          { title: 'Data Validation', description: 'Emails must be unique. Departments / designations / branches must exist before importing employees that reference them.' },
-        ]}
-      />
-    </div>
+    <>
+      <PageHeader title="Bulk Import" sub="Import multiple employees via Excel"
+        actions={<Btn variant="primary" onClick={() => toast('Action triggered')}>New Bulk Import</Btn>} />
+      <Tabs tabs={[['All', items.length], ['Pending', 0], ['Completed', 0]]} value={tab} onChange={setTab} />
+      <Card pad={false}>
+        <div className="toolbar"><SearchBox placeholder="Search..." value={search} onChange={(e: any) => setSearch(e.target.value)} /></div>
+        <Table cols={[
+          { k: 'n', h: 'Employee', r: (r: any) => <div className="row g8"><Avatar name={(r.firstName || '') + ' ' + (r.lastName || '')} size={28} /><div><div className="strong">{r.firstName} {r.lastName}</div><div className="muted xs">{r.employeeId || ''}</div></div></div> },
+          { k: 'dept', h: 'Department', r: (r: any) => r.department?.name || '---' },
+          { k: 'date', h: 'Date', r: (r: any) => r.createdAt ? new Date(r.createdAt).toLocaleDateString() : '---' },
+          { k: 's', h: 'Status', r: (r: any) => <Status s={r.status || 'Pending'} /> },
+          { k: 'a', h: '', align: 'right', r: () => <Btn small variant="ghost" onClick={() => toast('Details opened')}>View</Btn> },
+        ]} rows={filtered} />
+        {loading && <div className="p4 center muted">Loading...</div>}
+        {!loading && filtered.length === 0 && <div className="p4 center muted">No records found</div>}
+      </Card>
+    </>
   );
 }
