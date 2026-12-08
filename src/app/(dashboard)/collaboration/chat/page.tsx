@@ -9,6 +9,7 @@ import {
   TbChevronDown, TbChevronRight, TbHome, TbChecks, TbArrowLeft,
   TbPin, TbArchive, TbMailForward, TbVolumeOff, TbUser, TbEraser,
   TbMicrophone, TbMoodSmile, TbPaperclip, TbVideo, TbPhone, TbPhoto,
+  TbBan, TbRobot,
 } from 'react-icons/tb';
 import toast from 'react-hot-toast';
 import { useAuthStore } from '@/store/authStore';
@@ -40,6 +41,7 @@ interface ChatRoom {
   roomType: string;
   isE2EE: boolean;
   isAnnouncement: boolean;
+  aiAgentEnabled?: boolean;
   avatarUrl?: string | null;
   createdBy?: string;
   members: Array<{
@@ -224,6 +226,8 @@ export default function ChatPage() {
   // Typing indicator state
   const [typingUsers, setTypingUsers] = useState<Map<string, string>>(new Map());
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Block/unblock state
+  const [blockedUserIds, setBlockedUserIds] = useState<Set<string>>(new Set());
   const isGroupish = (t: string) => t !== 'direct';
 
   // ─── WebRTC Audio/Video Calling ────────────────
@@ -632,6 +636,61 @@ export default function ChatPage() {
     }
   };
 
+  // ─── Block / Unblock User ─────────────────────
+  const fetchBlockedUsers = useCallback(async () => {
+    try {
+      const r = await fetch('/api/collaboration/chat/block', { headers: getAuthHeaders() });
+      const d = await r.json();
+      if (r.ok && Array.isArray(d.blocked)) {
+        setBlockedUserIds(new Set(d.blocked.map((u: { id: string }) => u.id)));
+      }
+    } catch { /* ignore */ }
+  }, []);
+
+  useEffect(() => { fetchBlockedUsers(); }, [fetchBlockedUsers]);
+
+  const handleBlockUser = async (employeeId: string) => {
+    if (!window.confirm('Block this person? They will not be able to send you messages.')) return;
+    try {
+      const r = await fetch('/api/collaboration/chat/block', {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ blockedId: employeeId }),
+      });
+      if (!r.ok) throw new Error('Failed');
+      setBlockedUserIds(prev => { const next = new Set(prev); next.add(employeeId); return next; });
+      toast.success('User blocked');
+    } catch { toast.error('Failed to block user'); }
+  };
+
+  const handleUnblockUser = async (employeeId: string) => {
+    try {
+      const r = await fetch(`/api/collaboration/chat/block?blockedId=${employeeId}`, {
+        method: 'DELETE',
+        headers: getAuthHeaders(),
+      });
+      if (!r.ok) throw new Error('Failed');
+      setBlockedUserIds(prev => { const next = new Set(prev); next.delete(employeeId); return next; });
+      toast.success('User unblocked');
+    } catch { toast.error('Failed to unblock user'); }
+  };
+
+  // ─── Toggle AI Agent ───────────────────────────
+  const handleToggleAIAgent = async () => {
+    if (!selectedRoom) return;
+    const newValue = !selectedRoom.aiAgentEnabled;
+    try {
+      const r = await fetch(`/api/collaboration/chat/rooms/${selectedRoom.id}`, {
+        method: 'PATCH',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ aiAgentEnabled: newValue }),
+      });
+      if (!r.ok) throw new Error('Failed');
+      setSelectedRoom(prev => prev ? { ...prev, aiAgentEnabled: newValue } : null);
+      toast.success(newValue ? 'AI Agent enabled — it will respond to messages in this chat' : 'AI Agent disabled');
+    } catch { toast.error('Failed to toggle AI Agent'); }
+  };
+
   // ─── Message Search ────────────────────────────
   const handleMessageSearch = useCallback(async (q: string) => {
     setMessageSearchQuery(q);
@@ -823,10 +882,14 @@ export default function ChatPage() {
       // ── Incoming — left aligned, avatar + sender name, gray bubble ──
       messageRows.push(
         <div key={msg.id} className="group flex items-end gap-2">
-          {/* Sender avatar */}
-          <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br ${pickGrad(msg.senderId)} text-white shadow-sm`}>
-            {initialsOf(`${msg.sender.firstName} ${msg.sender.lastName}`)}
-          </div>
+          {/* Sender avatar — show photo if available, otherwise initials */}
+          {msg.sender.avatar ? (
+            <img src={msg.sender.avatar} alt={`${msg.sender.firstName} ${msg.sender.lastName}`} className="h-9 w-9 shrink-0 rounded-full object-cover shadow-sm" />
+          ) : (
+            <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br ${pickGrad(msg.senderId)} text-white shadow-sm`}>
+              {initialsOf(`${msg.sender.firstName} ${msg.sender.lastName}`)}
+            </div>
+          )}
           <div className="relative flex max-w-[75%] flex-col items-start">
             {/* Hover actions: forward, react, reply */}
             <div className="absolute -top-1 left-full ml-1 z-10 flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
@@ -1014,9 +1077,18 @@ export default function ChatPage() {
                   <div className="relative shrink-0">
                     {isDirect ? (
                       <>
-                        <div className={`flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br ${pickGrad(room.id)} text-sm font-bold text-white shadow-sm`}>
-                          {initialsOf(getRoomName(room))}
-                        </div>
+                        {(() => {
+                          const other = room.members.find(m => m.userId !== myEmployeeId);
+                          const avatarUrl = other?.employee?.avatar;
+                          if (avatarUrl) {
+                            return <img src={avatarUrl} alt={getRoomName(room)} className="h-12 w-12 rounded-2xl object-cover shadow-sm" />;
+                          }
+                          return (
+                            <div className={`flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br ${pickGrad(room.id)} text-sm font-bold text-white shadow-sm`}>
+                              {initialsOf(getRoomName(room))}
+                            </div>
+                          );
+                        })()}
                         {/* Online/offline presence dot — real status from socket.io */}
                         {(() => {
                           const other = room.members.find(m => m.userId !== myEmployeeId);
@@ -1149,9 +1221,18 @@ export default function ChatPage() {
                 </button>
                 {selectedRoom.roomType === 'direct' ? (
                   <div className="relative shrink-0">
-                    <div className={`flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br ${pickGrad(selectedRoom.id)} text-xs font-bold text-white shadow-sm`}>
-                      {initialsOf(getRoomName(selectedRoom))}
-                    </div>
+                    {(() => {
+                      const other = getOtherMember(selectedRoom);
+                      const avatarUrl = other?.employee?.avatar;
+                      if (avatarUrl) {
+                        return <img src={avatarUrl} alt={getRoomName(selectedRoom)} className="h-11 w-11 rounded-xl object-cover shadow-sm" />;
+                      }
+                      return (
+                        <div className={`flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br ${pickGrad(selectedRoom.id)} text-xs font-bold text-white shadow-sm`}>
+                          {initialsOf(getRoomName(selectedRoom))}
+                        </div>
+                      );
+                    })()}
                     {(() => {
                       const other = getOtherMember(selectedRoom);
                       const isOnline = other ? onlineUsers.has(other.userId) : false;
@@ -1291,6 +1372,35 @@ export default function ChatPage() {
                           <button type="button" role="menuitem" className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-[#374151] hover:bg-[#F4F5FB]" onClick={() => setShowRoomMenu(false)}>
                             <TbEraser className="h-3.5 w-3.5 text-[#6B7280]" /> Clear Messages
                           </button>
+                          {/* AI Agent toggle — only for group chats */}
+                          {isGroupish(selectedRoom.roomType) && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-[#374151] hover:bg-[#F4F5FB]"
+                              onClick={() => { setShowRoomMenu(false); handleToggleAIAgent(); }}
+                            >
+                              <TbRobot className="h-3.5 w-3.5 text-[#5B3FD4]" />
+                              {selectedRoom.aiAgentEnabled ? 'Disable AI Agent' : 'Enable AI Agent'}
+                            </button>
+                          )}
+                          {/* Block / Unblock — only for direct chats */}
+                          {selectedRoom.roomType === 'direct' && (() => {
+                            const other = getOtherMember(selectedRoom);
+                            if (!other) return null;
+                            const isBlocked = blockedUserIds.has(other.userId);
+                            return (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-red-600 hover:bg-red-50"
+                                onClick={() => { setShowRoomMenu(false); isBlocked ? handleUnblockUser(other.userId) : handleBlockUser(other.userId); }}
+                              >
+                                <TbBan className="h-3.5 w-3.5" />
+                                {isBlocked ? 'Unblock' : 'Block'} User
+                              </button>
+                            );
+                          })()}
                           {((selectedRoom.roomType === 'direct' && perm.canDeleteDirect) ||
                             (isGroupish(selectedRoom.roomType) && perm.canDeleteGroup)) && (
                             <button

@@ -114,6 +114,15 @@ export function useChatRealtime(options: UseChatRealtimeOptions = {}) {
       }
     });
 
+    // ─── Presence: receive initial online list on connect ───
+    socket.on('online:list', (employeeIds: string[]) => {
+      if (Array.isArray(employeeIds)) {
+        for (const id of employeeIds) {
+          optionsRef.current.onUserOnline?.(id);
+        }
+      }
+    });
+
     socket.on('user:online', (employeeId: string) => {
       optionsRef.current.onUserOnline?.(employeeId);
     });

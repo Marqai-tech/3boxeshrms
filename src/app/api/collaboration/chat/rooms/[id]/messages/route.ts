@@ -272,6 +272,30 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       // Broadcast is best-effort — don't fail the message send if the real-time service is down
     }
 
+    // ─── Trigger AI Agent if enabled for this room ─────────────────────
+    // After the message is saved + broadcast, check if the room has AI agent
+    // enabled. If so, call the AI agent endpoint to generate a response.
+    // This is fire-and-forget (non-blocking) so the message send isn't delayed.
+    try {
+      const roomInfo = await db.chatRoom.findUnique({
+        where: { id },
+        select: { aiAgentEnabled: true, roomType: true },
+      });
+      if (roomInfo?.aiAgentEnabled && roomInfo.roomType !== 'direct') {
+        // Fire-and-forget — don't block the response
+        fetch(`${process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000'}/api/collaboration/chat/ai-agent`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ roomId: id, message: messageBody }),
+        }).catch(() => null);
+      }
+    } catch {
+      // AI agent trigger is best-effort
+    }
+
     return NextResponse.json({ message }, { status: 201 });
   } catch (error) {
     console.error('POST chat messages error:', error);

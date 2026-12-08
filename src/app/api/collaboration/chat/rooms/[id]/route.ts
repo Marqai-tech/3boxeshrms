@@ -25,6 +25,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     const body = await request.json().catch(() => ({}));
     const name = typeof body?.name === 'string' ? body.name.trim() : undefined;
     const description = typeof body?.description === 'string' ? body.description.trim() : undefined;
+    const aiAgentEnabled = typeof body?.aiAgentEnabled === 'boolean' ? body.aiAgentEnabled : undefined;
     if (name !== undefined && name.length === 0) {
       return NextResponse.json({ error: 'Name cannot be empty' }, { status: 400 });
     }
@@ -52,6 +53,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       data: {
         ...(name !== undefined && { name }),
         ...(description !== undefined && { description }),
+        ...(aiAgentEnabled !== undefined && { aiAgentEnabled }),
       },
     });
 

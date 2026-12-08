@@ -5212,6 +5212,8 @@ model ChatRoom {
   // Task 122 — soft-delete audit columns (retained for Super Admin eDiscovery)
   deletedAt     DateTime?
   deletedBy     String?
+  // AI Agent — when enabled, an AI bot responds to messages in this room
+  aiAgentEnabled Boolean @default(false)
 
   members       ChatRoomMember[]
   messages      ChatMessage[]
@@ -5223,6 +5225,18 @@ model ChatRoom {
   @@index([roomType])
   @@index([companyId])
   @@index([projectId])
+}
+
+// ─── Chat Block — employees can block others from messaging them ───
+model ChatBlock {
+  id          String   @id @default(cuid())
+  blockerId   String   // Employee who blocked
+  blockedId   String   // Employee who was blocked
+  createdAt   DateTime @default(now())
+
+  @@unique([blockerId, blockedId])
+  @@index([blockerId])
+  @@index([blockedId])
 }
 
 model ChatRoomMember {
