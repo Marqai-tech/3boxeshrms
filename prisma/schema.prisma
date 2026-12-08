@@ -440,6 +440,7 @@ model Employee {
   personalEmail  String?  // Personal email (gmail/yahoo/etc.) — optional, used for backup contact
   phone          String?
   avatar         String?
+  lastSeenAt     DateTime? // Last seen timestamp for presence (updated on disconnect)
 
   userId         String? @unique
   user           User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
@@ -5292,6 +5293,31 @@ model ChatMessage {
   @@index([roomId, createdAt])
   @@index([parentMessageId])
   @@index([senderId])
+}
+
+// ─── ChatMessageRead — per-message, per-user read tracking (Teams-style read receipts) ──
+model ChatMessageRead {
+  id          String   @id @default(cuid())
+  messageId   String
+  userId      String   // Employee who read the message
+  readAt      DateTime @default(now())
+
+  @@unique([messageId, userId])
+  @@index([messageId])
+  @@index([userId])
+}
+
+// ─── ChatMessageReaction — emoji reactions on messages ──
+model ChatMessageReaction {
+  id          String   @id @default(cuid())
+  messageId   String
+  userId      String   // Employee who reacted
+  emoji       String   // The emoji character
+  createdAt   DateTime @default(now())
+
+  @@unique([messageId, userId, emoji])
+  @@index([messageId])
+  @@index([userId])
 }
 
 // ─── REQ-COL-05/06/07: Voice & Video Calls ────────────────────────────

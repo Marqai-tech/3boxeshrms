@@ -46,7 +46,7 @@ export async function GET(request: NextRequest) {
     }
     const memberEmployees = await db.employee.findMany({
       where: { id: { in: Array.from(allMemberIds) } },
-      select: { id: true, firstName: true, lastName: true, avatar: true, email: true, status: true },
+      select: { id: true, firstName: true, lastName: true, avatar: true, email: true, status: true, lastSeenAt: true },
     });
     const memberById = new Map(memberEmployees.map((e) => [e.id, e]));
 

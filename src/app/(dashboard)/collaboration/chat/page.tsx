@@ -9,7 +9,7 @@ import {
   TbChevronDown, TbChevronRight, TbHome, TbChecks, TbArrowLeft,
   TbPin, TbArchive, TbMailForward, TbVolumeOff, TbUser, TbEraser,
   TbMicrophone, TbMoodSmile, TbPaperclip, TbVideo, TbPhone, TbPhoto,
-  TbBan, TbRobot,
+  TbBan, TbRobot, TbCopy, TbEye, TbClock,
 } from 'react-icons/tb';
 import toast from 'react-hot-toast';
 import { useAuthStore } from '@/store/authStore';
@@ -47,7 +47,7 @@ interface ChatRoom {
   members: Array<{
     userId: string;
     role: string;
-    employee?: { id: string; firstName: string; lastName: string; avatar?: string | null; email: string; status?: string } | null;
+    employee?: { id: string; firstName: string; lastName: string; avatar?: string | null; email: string; status?: string; lastSeenAt?: string | null } | null;
   }>;
   messages: Array<{ id: string; body: string; createdAt: string; senderId: string }>;
   lastMessageAt: string | null;
@@ -228,6 +228,19 @@ export default function ChatPage() {
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Block/unblock state
   const [blockedUserIds, setBlockedUserIds] = useState<Set<string>>(new Set());
+  // Last seen tracking — employeeId → ISO timestamp
+  const [lastSeenMap, setLastSeenMap] = useState<Map<string, string>>(new Map());
+  // Read receipts — set of message IDs that have been read by the other person
+  const [readMessageIds, setReadMessageIds] = useState<Set<string>>(new Set());
+  // Reply to message
+  const [replyToMessage, setReplyToMessage] = useState<ChatMessage | null>(null);
+  // View profile modal
+  const [showProfileModal, setShowProfileModal] = useState(false);
+  const [profileEmployee, setProfileEmployee] = useState<{ id: string; firstName: string; lastName: string; avatar?: string | null; email: string; status?: string; lastSeenAt?: string | null } | null>(null);
+  // Reactions — messageId → Array<{ emoji, userId }>
+  const [messageReactions, setMessageReactions] = useState<Map<string, Array<{ emoji: string; userId: string }>>>(new Map());
+  // Notification sound toggle
+  const [soundEnabled, setSoundEnabled] = useState(true);
   const isGroupish = (t: string) => t !== 'direct';
 
   // ─── WebRTC Audio/Video Calling ────────────────
@@ -271,9 +284,15 @@ export default function ChatPage() {
     },
     onUserOnline: (employeeId) => {
       setOnlineUsers(prev => { const next = new Set(prev); next.add(employeeId); return next; });
+      // Clear last seen when user comes online
+      setLastSeenMap(prev => { const next = new Map(prev); next.delete(employeeId); return next; });
     },
-    onUserOffline: (employeeId) => {
+    onUserOffline: (employeeId, lastSeenAt) => {
       setOnlineUsers(prev => { const next = new Set(prev); next.delete(employeeId); return next; });
+      // Store last seen timestamp
+      if (lastSeenAt) {
+        setLastSeenMap(prev => { const next = new Map(prev); next.set(employeeId, lastSeenAt); return next; });
+      }
     },
     onTypingStart: (data) => {
       if (data.employeeId === myEmployeeId) return;
@@ -288,6 +307,34 @@ export default function ChatPage() {
     },
     onTypingStop: (data) => {
       setTypingUsers(prev => { const next = new Map(prev); next.delete(data.employeeId); return next; });
+    },
+    onMessageRead: (data) => {
+      // The other person read these messages — mark them as read
+      if (data.readerId !== myEmployeeId) {
+        setReadMessageIds(prev => {
+          const next = new Set(prev);
+          for (const id of data.messageIds) next.add(id);
+          return next;
+        });
+      }
+    },
+    onReactionAdd: (data) => {
+      setMessageReactions(prev => {
+        const next = new Map(prev);
+        const existing = next.get(data.messageId) || [];
+        if (!existing.some(r => r.emoji === data.emoji && r.userId === data.userId)) {
+          next.set(data.messageId, [...existing, { emoji: data.emoji, userId: data.userId }]);
+        }
+        return next;
+      });
+    },
+    onReactionRemove: (data) => {
+      setMessageReactions(prev => {
+        const next = new Map(prev);
+        const existing = next.get(data.messageId) || [];
+        next.set(data.messageId, existing.filter(r => !(r.emoji === data.emoji && r.userId === data.userId)));
+        return next;
+      });
     },
   });
 
@@ -420,6 +467,7 @@ export default function ChatPage() {
         body: JSON.stringify({
           body: text || pendingAttachments.map(a => `📎 ${a.name}`).join('\n'),
           attachments: pendingAttachments.length > 0 ? pendingAttachments : undefined,
+          parentMessageId: replyToMessage?.id || undefined,
         }),
       });
       const d = await r.json();
@@ -427,6 +475,7 @@ export default function ChatPage() {
       setNewMessage('');
       setPendingAttachments([]);
       setShowEmoji(false);
+      setReplyToMessage(null);
       fetchMessages(selectedRoom.id);
       fetchRooms(); // Refresh unread counts
     } catch (e: unknown) {
@@ -691,6 +740,67 @@ export default function ChatPage() {
     } catch { toast.error('Failed to toggle AI Agent'); }
   };
 
+  // ─── Format last seen ──────────────────────────
+  const formatLastSeen = (lastSeenAt?: string | null) => {
+    if (!lastSeenAt) return 'Offline';
+    const d = new Date(lastSeenAt);
+    const now = new Date();
+    const isToday = d.toDateString() === now.toDateString();
+    const isYesterday = d.toDateString() === new Date(now.getTime() - 86400000).toDateString();
+    const time = d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+    if (isToday) return `Last seen Today, ${time}`;
+    if (isYesterday) return `Last seen Yesterday, ${time}`;
+    return `Last seen ${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ${time}`;
+  };
+
+  // ─── Copy message ──────────────────────────────
+  const handleCopyMessage = (text: string) => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      navigator.clipboard.writeText(text).then(() => {
+        toast.success('Message copied');
+      }).catch(() => toast.error('Failed to copy'));
+    }
+  };
+
+  // ─── Toggle reaction ───────────────────────────
+  const handleReactionToggle = async (messageId: string, emoji: string) => {
+    if (!selectedRoom) return;
+    // Optimistic update
+    setMessageReactions(prev => {
+      const next = new Map(prev);
+      const existing = next.get(messageId) || [];
+      const mine = existing.find(r => r.emoji === emoji && r.userId === myEmployeeId);
+      if (mine) {
+        next.set(messageId, existing.filter(r => !(r.emoji === emoji && r.userId === myEmployeeId)));
+      } else {
+        next.set(messageId, [...existing, { emoji, userId: myEmployeeId }]);
+      }
+      return next;
+    });
+    // Call API
+    try {
+      await fetch('/api/collaboration/chat/reactions', {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ messageId, roomId: selectedRoom.id, emoji }),
+      });
+    } catch { /* best-effort */ }
+  };
+
+  // ─── View profile ──────────────────────────────
+  const handleViewProfile = (employeeId: string) => {
+    if (!selectedRoom) return;
+    const member = selectedRoom.members.find(m => m.userId === employeeId);
+    if (member?.employee) {
+      setProfileEmployee({
+        ...member.employee,
+        lastSeenAt: lastSeenMap.get(employeeId) || member.employee.lastSeenAt || null,
+      });
+      setShowProfileModal(true);
+      setShowRoomMenu(false);
+    }
+  };
+
   // ─── Message Search ────────────────────────────
   const handleMessageSearch = useCallback(async (q: string) => {
     setMessageSearchQuery(q);
@@ -870,43 +980,87 @@ export default function ChatPage() {
             </div>
           )}
 
-          {/* Read receipt for own messages */}
+          {/* Read receipt for own messages — Sent ✓ → Delivered ✓✓ gray → Seen ✓✓ purple */}
           {isOwn && !editingMessageId && (
             <div className="mt-0.5 flex items-center gap-1 text-[10px] text-[#A19F9D]">
               {(() => {
-                if (!selectedRoom) return null;
+                const isRead = readMessageIds.has(msg.id);
+                if (isRead) {
+                  return <TbChecks className="h-3 w-3 text-[#6264A7]" title="Seen" />;
+                }
+                if (!selectedRoom) return <TbCheck className="h-3 w-3 text-[#A19F9D]" title="Sent" />;
                 const otherMember = getOtherMember(selectedRoom);
                 const isOtherOnline = otherMember ? onlineUsers.has(otherMember.userId) : false;
-                return (
-                  <TbChecks
-                    className={`h-3 w-3 ${isOtherOnline ? 'text-[#6264A7]' : 'text-[#A19F9D]'}`}
-                    title={isOtherOnline ? 'Read' : 'Delivered'}
-                  />
-                );
+                if (isOtherOnline) {
+                  return <TbChecks className="h-3 w-3 text-[#A19F9D]" title="Delivered" />;
+                }
+                return <TbCheck className="h-3 w-3 text-[#A19F9D]" title="Sent" />;
               })()}
             </div>
           )}
+
+          {/* Reactions */}
+          {(() => {
+            const reactions = messageReactions.get(msg.id) || [];
+            if (reactions.length === 0) return null;
+            // Group by emoji and count
+            const grouped = new Map<string, number>();
+            for (const r of reactions) {
+              grouped.set(r.emoji, (grouped.get(r.emoji) || 0) + 1);
+            }
+            return (
+              <div className="mt-1 flex flex-wrap gap-1">
+                {Array.from(grouped.entries()).map(([emoji, count]) => (
+                  <button
+                    key={emoji}
+                    onClick={() => handleReactionToggle(msg.id, emoji)}
+                    className="flex items-center gap-1 rounded-full border border-[#E1DFDD] bg-[#F3F3F5] px-2 py-0.5 text-xs hover:border-[#6264A7]"
+                  >
+                    <span>{emoji}</span>
+                    <span className="text-[#605E5C]">{count}</span>
+                  </button>
+                ))}
+              </div>
+            );
+          })()}
         </div>
 
         {/* Hover action bar — Teams style: top-right of message */}
         {!editingMessageId && (
           <div className="absolute -top-3 right-4 z-10 flex items-center gap-0.5 rounded-lg border border-[#EDEBE9] bg-white py-0.5 opacity-0 shadow-md transition-opacity group-hover:opacity-100">
-            <button type="button" title="React" aria-label="Add reaction" className="rounded-md p-1.5 text-[#605E5C] hover:bg-[#F3F3F5] hover:text-[#6264A7]">
+            {/* React with quick emojis */}
+            <button type="button" title="Like" className="rounded-md p-1.5 text-[#605E5C] hover:bg-[#F3F3F5] hover:text-[#6264A7]" onClick={() => handleReactionToggle(msg.id, '👍')}>
+              👍
+            </button>
+            <button type="button" title="Heart" className="rounded-md p-1.5 text-[#605E5C] hover:bg-[#F3F3F5] hover:text-[#6264A7]" onClick={() => handleReactionToggle(msg.id, '❤️')}>
+              ❤️
+            </button>
+            <button type="button" title="Laugh" className="rounded-md p-1.5 text-[#605E5C] hover:bg-[#F3F3F5] hover:text-[#6264A7]" onClick={() => handleReactionToggle(msg.id, '😂')}>
+              😂
+            </button>
+            {/* More reactions */}
+            <button type="button" title="More reactions" className="rounded-md p-1.5 text-[#605E5C] hover:bg-[#F3F3F5] hover:text-[#6264A7]">
               <TbMoodSmile className="h-4 w-4" />
             </button>
-            <button type="button" title="Reply" aria-label="Reply" className="rounded-md p-1.5 text-[#605E5C] hover:bg-[#F3F3F5] hover:text-[#6264A7]">
+            {/* Reply */}
+            <button type="button" title="Reply" className="rounded-md p-1.5 text-[#605E5C] hover:bg-[#F3F3F5] hover:text-[#6264A7]" onClick={() => setReplyToMessage(msg)}>
               <TbCornerUpLeft className="h-4 w-4" />
             </button>
-            <button type="button" title="Forward" aria-label="Forward" className="rounded-md p-1.5 text-[#605E5C] hover:bg-[#F3F3F5] hover:text-[#6264A7]" onClick={() => { setForwardMessageId(msg.id); setForwardRecipients([]); setShowForwardModal(true); fetchEmployees(); }}>
+            {/* Copy */}
+            <button type="button" title="Copy" className="rounded-md p-1.5 text-[#605E5C] hover:bg-[#F3F3F5] hover:text-[#6264A7]" onClick={() => handleCopyMessage(msg.body)}>
+              <TbCopy className="h-4 w-4" />
+            </button>
+            {/* Forward */}
+            <button type="button" title="Forward" className="rounded-md p-1.5 text-[#605E5C] hover:bg-[#F3F3F5] hover:text-[#6264A7]" onClick={() => { setForwardMessageId(msg.id); setForwardRecipients([]); setShowForwardModal(true); fetchEmployees(); }}>
               <TbMailForward className="h-4 w-4" />
             </button>
             {isOwn && (
-              <button type="button" title="Edit" aria-label="Edit" className="rounded-md p-1.5 text-[#605E5C] hover:bg-[#F3F3F5] hover:text-[#6264A7]" onClick={() => { setEditingMessageId(msg.id); setEditValue(msg.body); }}>
+              <button type="button" title="Edit" className="rounded-md p-1.5 text-[#605E5C] hover:bg-[#F3F3F5] hover:text-[#6264A7]" onClick={() => { setEditingMessageId(msg.id); setEditValue(msg.body); }}>
                 <TbEdit className="h-4 w-4" />
               </button>
             )}
             {isOwn && (
-              <button type="button" title="Delete" aria-label="Delete" className="rounded-md p-1.5 text-[#605E5C] hover:bg-[#FDE7E9] hover:text-red-600" onClick={() => handleDeleteMessage(msg.id)}>
+              <button type="button" title="Delete" className="rounded-md p-1.5 text-[#605E5C] hover:bg-[#FDE7E9] hover:text-red-600" onClick={() => handleDeleteMessage(msg.id)}>
                 <TbTrash className="h-4 w-4" />
               </button>
             )}
@@ -1238,10 +1392,11 @@ export default function ChatPage() {
                     (() => {
                       const other = getOtherMember(selectedRoom);
                       const isOnline = other ? onlineUsers.has(other.userId) : false;
+                      const lastSeen = other ? (lastSeenMap.get(other.userId) || other.employee?.lastSeenAt || null) : null;
                       return (
                         <p className={`flex items-center gap-1.5 text-xs ${isOnline ? 'text-[#22C55E]' : 'text-[#9CA3AF]'}`}>
                           <span className={`h-1.5 w-1.5 rounded-full ${isOnline ? 'bg-[#22C55E]' : 'bg-[#9CA3AF]'}`} aria-hidden="true" />
-                          {isOnline ? 'Online' : 'Offline'}
+                          {isOnline ? 'Online' : formatLastSeen(lastSeen)}
                         </p>
                       );
                     })()
@@ -1330,7 +1485,10 @@ export default function ChatPage() {
                           <button type="button" role="menuitem" className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-[#374151] hover:bg-[#F4F5FB]" onClick={() => setShowRoomMenu(false)}>
                             <TbVolumeOff className="h-3.5 w-3.5 text-[#6B7280]" /> Mute Notification
                           </button>
-                          <button type="button" role="menuitem" className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-[#374151] hover:bg-[#F4F5FB]" onClick={() => setShowRoomMenu(false)}>
+                          <button type="button" role="menuitem" className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-[#374151] hover:bg-[#F4F5FB]" onClick={() => {
+                            const other = getOtherMember(selectedRoom);
+                            if (other) handleViewProfile(other.userId);
+                          }}>
                             <TbUser className="h-3.5 w-3.5 text-[#6B7280]" /> View Profile
                           </button>
                           {isGroupish(selectedRoom.roomType) && (perm.canEditGroup || selectedRoom.createdBy === user?.id) && (
@@ -1432,6 +1590,19 @@ export default function ChatPage() {
 
               {/* Composer — Teams style: rounded box with toolbar inside at bottom */}
               <footer className="px-4 pb-4 pt-2">
+                {/* Reply preview */}
+                {replyToMessage && (
+                  <div className="mb-2 flex items-center gap-2 rounded-lg border border-[#6264A7]/30 bg-[#EFEBFA] px-3 py-2">
+                    <TbCornerUpLeft className="h-4 w-4 shrink-0 text-[#6264A7]" />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-semibold text-[#6264A7]">Replying to {replyToMessage.sender.firstName} {replyToMessage.sender.lastName}</p>
+                      <p className="truncate text-xs text-[#605E5C]">{replyToMessage.body}</p>
+                    </div>
+                    <button onClick={() => setReplyToMessage(null)} className="text-[#605E5C] hover:text-red-500" title="Cancel reply">
+                      <TbX className="h-4 w-4" />
+                    </button>
+                  </div>
+                )}
                 {pendingAttachments.length > 0 && (
                   <div className="mb-2 flex flex-wrap gap-1.5">
                     {pendingAttachments.map((a, i) => (
@@ -1861,6 +2032,77 @@ export default function ChatPage() {
         onAccept={call.acceptCall}
         onReject={call.rejectCall}
       />
+
+      {/* ─── View Profile Modal ─── */}
+      {showProfileModal && profileEmployee && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-lg font-semibold text-[#242424]">Employee Profile</h3>
+              <button onClick={() => setShowProfileModal(false)} className="text-[#605E5C] hover:text-[#242424]" aria-label="Close">
+                <TbX className="h-5 w-5" />
+              </button>
+            </div>
+            {/* Avatar */}
+            <div className="mb-4 flex justify-center">
+              {profileEmployee.avatar ? (
+                <img src={profileEmployee.avatar} alt="" className="h-24 w-24 rounded-full object-cover shadow-lg" />
+              ) : (
+                <div className="flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-[#6264A7] to-[#464775] text-2xl font-bold text-white shadow-lg">
+                  {initialsOf(`${profileEmployee.firstName} ${profileEmployee.lastName}`)}
+                </div>
+              )}
+            </div>
+            {/* Name + Status */}
+            <div className="mb-4 text-center">
+              <p className="text-lg font-bold text-[#242424]">{profileEmployee.firstName} {profileEmployee.lastName}</p>
+              <div className="mt-1 flex items-center justify-center gap-1.5 text-xs">
+                {onlineUsers.has(profileEmployee.id) ? (
+                  <>
+                    <span className="h-2 w-2 rounded-full bg-[#22C55E]" />
+                    <span className="text-[#22C55E]">Online</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="h-2 w-2 rounded-full bg-[#9CA3AF]" />
+                    <span className="text-[#9CA3AF]">{formatLastSeen(profileEmployee.lastSeenAt)}</span>
+                  </>
+                )}
+              </div>
+            </div>
+            {/* Details */}
+            <div className="space-y-2 rounded-lg bg-[#F5F5F5] p-3">
+              <div className="flex items-center gap-2 text-xs">
+                <TbUser className="h-4 w-4 text-[#6264A7]" />
+                <span className="text-[#605E5C]">Email:</span>
+                <span className="font-medium text-[#242424]">{profileEmployee.email}</span>
+              </div>
+              {profileEmployee.status && (
+                <div className="flex items-center gap-2 text-xs">
+                  <TbCheck className="h-4 w-4 text-[#6264A7]" />
+                  <span className="text-[#605E5C]">Status:</span>
+                  <span className="font-medium text-[#242424] capitalize">{profileEmployee.status}</span>
+                </div>
+              )}
+            </div>
+            {/* Block/Unblock button */}
+            {(() => {
+              const isBlocked = blockedUserIds.has(profileEmployee.id);
+              return (
+                <button
+                  onClick={() => { isBlocked ? handleUnblockUser(profileEmployee.id) : handleBlockUser(profileEmployee.id); }}
+                  className={`mt-4 flex w-full items-center justify-center gap-2 rounded-lg py-2.5 text-sm font-semibold text-white transition-all ${
+                    isBlocked ? 'bg-green-500 hover:bg-green-600' : 'bg-red-500 hover:bg-red-600'
+                  }`}
+                >
+                  <TbBan className="h-4 w-4" />
+                  {isBlocked ? 'Unblock' : 'Block'} User
+                </button>
+              );
+            })()}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

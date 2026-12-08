@@ -70,8 +70,9 @@ function markOffline(employeeId: string, socketId: string) {
     sockets.delete(socketId);
     if (sockets.size === 0) {
       onlineUsers.delete(employeeId);
-      // Notify all rooms this user was in that they went offline
-      io.emit('user:offline', employeeId);
+      const lastSeenAt = new Date().toISOString();
+      // Notify everyone that this user went offline + when they were last seen
+      io.emit('user:offline', { employeeId, lastSeenAt });
     }
   }
 }
@@ -203,6 +204,25 @@ io.on('connection', (socket: Socket) => {
       roomId: data.roomId,
       readerId: myEmployeeId,
       messageIds: data.messageIds,
+    });
+  });
+
+  // ─── Reactions ───
+  socket.on('reaction:add', (data: { roomId: string; messageId: string; emoji: string }) => {
+    socket.to(`room:${data.roomId}`).emit('reaction:add', {
+      roomId: data.roomId,
+      messageId: data.messageId,
+      emoji: data.emoji,
+      userId: myEmployeeId,
+    });
+  });
+
+  socket.on('reaction:remove', (data: { roomId: string; messageId: string; emoji: string }) => {
+    socket.to(`room:${data.roomId}`).emit('reaction:remove', {
+      roomId: data.roomId,
+      messageId: data.messageId,
+      emoji: data.emoji,
+      userId: myEmployeeId,
     });
   });
 

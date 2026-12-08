@@ -56,6 +56,33 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       data: { lastReadAt: new Date() },
     });
 
+    // ─── Create read receipts for all messages not yet read by this user ───
+    // This enables Teams-style "Seen" indicators for the sender.
+    try {
+      const messageIds = items.map((m) => m.id);
+      // Bulk upsert read receipts (skip duplicates)
+      for (const msgId of messageIds) {
+        await db.chatMessageRead.upsert({
+          where: { messageId_userId: { messageId: msgId, userId: employee.id } },
+          update: {},
+          create: { messageId: msgId, userId: employee.id },
+        }).catch(() => null);
+      }
+
+      // Broadcast message:read to the room so senders see "Seen" in real-time
+      const broadcastUrl = process.env.CHAT_REALTIME_URL || 'http://localhost:3003';
+      const broadcastSecret = process.env.CHAT_BROADCAST_SECRET || 'chat-broadcast-secret-dev';
+      await fetch(`${broadcastUrl}/broadcast`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-internal-secret': broadcastSecret },
+        body: JSON.stringify({
+          event: 'message:read',
+          roomId: id,
+          payload: { roomId: id, readerId: employee.id, messageIds },
+        }),
+      }).catch(() => null);
+    } catch { /* best-effort */ }
+
     return NextResponse.json({
       messages: items.reverse(), // Return in chronological order
       nextCursor,
@@ -103,10 +130,27 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     // Task 122 — a deleted (deactivated) room rejects new messages. History
     // stays queryable by Super Admin; members see the room vanish instead.
-    const roomState = await db.chatRoom.findUnique({ where: { id }, select: { isActive: true } });
+    const roomState = await db.chatRoom.findUnique({ where: { id }, select: { isActive: true, roomType: true } });
     if (!roomState || !roomState.isActive) {
       return NextResponse.json({ error: 'This chat was deleted' }, { status: 404 });
     }
+
+    // ─── Block enforcement: check if the sender is blocked by any direct chat member ───
+    if (roomState.roomType === 'direct') {
+      const otherMembers = await db.chatRoomMember.findMany({
+        where: { roomId: id, userId: { not: employee.id } },
+        select: { userId: true },
+      });
+      for (const m of otherMembers) {
+        const blockExists = await db.chatBlock.findUnique({
+          where: { blockerId_blockedId: { blockerId: m.userId, blockedId: employee.id } },
+        }).catch(() => null);
+        if (blockExists) {
+          return NextResponse.json({ error: 'You cannot send messages to this person', code: 'BLOCKED' }, { status: 403 });
+        }
+      }
+    }
+
     const dlpResult = scanContentForPII(messageBody);
     if (dlpResult.action === 'block') {
       // Log the DLP block

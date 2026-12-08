@@ -29,10 +29,12 @@ interface UseChatRealtimeOptions {
   onMessageNew?: (message: RealtimeMessage) => void;
   onNotification?: (notification: RealtimeNotification) => void;
   onUserOnline?: (employeeId: string) => void;
-  onUserOffline?: (employeeId: string) => void;
+  onUserOffline?: (employeeId: string, lastSeenAt?: string) => void;
   onTypingStart?: (data: { roomId: string; employeeId: string }) => void;
   onTypingStop?: (data: { roomId: string; employeeId: string }) => void;
   onMessageRead?: (data: { roomId: string; readerId: string; messageIds: string[] }) => void;
+  onReactionAdd?: (data: { roomId: string; messageId: string; emoji: string; userId: string }) => void;
+  onReactionRemove?: (data: { roomId: string; messageId: string; emoji: string; userId: string }) => void;
   // Call events
   onCallIncoming?: (data: { callId: string; callerId: string; callerName: string; callerAvatar: string | null; callType: 'audio' | 'video' }) => void;
   onCallAccepted?: (data: { callId: string }) => void;
@@ -127,8 +129,14 @@ export function useChatRealtime(options: UseChatRealtimeOptions = {}) {
       optionsRef.current.onUserOnline?.(employeeId);
     });
 
-    socket.on('user:offline', (employeeId: string) => {
-      optionsRef.current.onUserOffline?.(employeeId);
+    // user:offline now sends { employeeId, lastSeenAt } object
+    socket.on('user:offline', (data: string | { employeeId: string; lastSeenAt: string }) => {
+      // Handle both old format (string) and new format (object)
+      if (typeof data === 'string') {
+        optionsRef.current.onUserOffline?.(data);
+      } else {
+        optionsRef.current.onUserOffline?.(data.employeeId, data.lastSeenAt);
+      }
     });
 
     socket.on('typing:start', (data: { roomId: string; employeeId: string }) => {
@@ -141,6 +149,15 @@ export function useChatRealtime(options: UseChatRealtimeOptions = {}) {
 
     socket.on('message:read', (data: { roomId: string; readerId: string; messageIds: string[] }) => {
       optionsRef.current.onMessageRead?.(data);
+    });
+
+    // ─── Reaction events ───
+    socket.on('reaction:add', (data: { roomId: string; messageId: string; emoji: string; userId: string }) => {
+      optionsRef.current.onReactionAdd?.(data);
+    });
+
+    socket.on('reaction:remove', (data: { roomId: string; messageId: string; emoji: string; userId: string }) => {
+      optionsRef.current.onReactionRemove?.(data);
     });
 
     // ─── Call events ───
@@ -203,6 +220,15 @@ export function useChatRealtime(options: UseChatRealtimeOptions = {}) {
     socketRef.current?.emit('message:read', { roomId, messageIds });
   }, []);
 
+  // ─── Reaction helpers ───
+  const sendReactionAdd = useCallback((roomId: string, messageId: string, emoji: string) => {
+    socketRef.current?.emit('reaction:add', { roomId, messageId, emoji });
+  }, []);
+
+  const sendReactionRemove = useCallback((roomId: string, messageId: string, emoji: string) => {
+    socketRef.current?.emit('reaction:remove', { roomId, messageId, emoji });
+  }, []);
+
   // ─── Call signaling helpers ───
   const initiateCall = useCallback((callId: string, calleeId: string, callType: 'audio' | 'video', callerName?: string, callerAvatar?: string | null) => {
     socketRef.current?.emit('call:initiate', { callId, calleeId, callType, callerName, callerAvatar });
@@ -244,6 +270,8 @@ export function useChatRealtime(options: UseChatRealtimeOptions = {}) {
     sendTypingStart,
     sendTypingStop,
     sendMessageRead,
+    sendReactionAdd,
+    sendReactionRemove,
     initiateCall,
     acceptCall,
     rejectCall,
