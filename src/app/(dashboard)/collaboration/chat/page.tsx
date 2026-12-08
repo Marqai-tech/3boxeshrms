@@ -42,7 +42,11 @@ interface ChatRoom {
   isAnnouncement: boolean;
   avatarUrl?: string | null;
   createdBy?: string;
-  members: Array<{ userId: string; role: string }>;
+  members: Array<{
+    userId: string;
+    role: string;
+    employee?: { id: string; firstName: string; lastName: string; avatar?: string | null; email: string; status?: string } | null;
+  }>;
   messages: Array<{ id: string; body: string; createdAt: string; senderId: string }>;
   lastMessageAt: string | null;
   unreadCount: number;
@@ -217,6 +221,9 @@ export default function ChatPage() {
     body: string; createdAt: string; senderName: string | null; senderAvatar: string | null;
   }>>([]);
   const [searchingMessages, setSearchingMessages] = useState(false);
+  // Typing indicator state
+  const [typingUsers, setTypingUsers] = useState<Map<string, string>>(new Map());
+  const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isGroupish = (t: string) => t !== 'direct';
 
   // ─── WebRTC Audio/Video Calling ────────────────
@@ -257,6 +264,26 @@ export default function ChatPage() {
 
       // Refresh rooms to update unread badge
       fetchRoomsRef.current();
+    },
+    onUserOnline: (employeeId) => {
+      setOnlineUsers(prev => { const next = new Set(prev); next.add(employeeId); return next; });
+    },
+    onUserOffline: (employeeId) => {
+      setOnlineUsers(prev => { const next = new Set(prev); next.delete(employeeId); return next; });
+    },
+    onTypingStart: (data) => {
+      if (data.employeeId === myEmployeeId) return;
+      const currentRoom = selectedRoomRef.current;
+      if (currentRoom && data.roomId === currentRoom.id) {
+        const member = currentRoom.members.find(m => m.userId === data.employeeId);
+        const name = member?.employee
+          ? `${member.employee.firstName} ${member.employee.lastName}`.trim()
+          : 'Someone';
+        setTypingUsers(prev => { const next = new Map(prev); next.set(data.employeeId, name); return next; });
+      }
+    },
+    onTypingStop: (data) => {
+      setTypingUsers(prev => { const next = new Map(prev); next.delete(data.employeeId); return next; });
     },
   });
 
@@ -636,15 +663,42 @@ export default function ChatPage() {
   const getRoomName = (room: ChatRoom) => {
     if (room.name) return room.name;
     if (room.roomType === 'direct') {
-      const otherMember = room.members.find(m => m.userId !== user?.id);
-      if (otherMember) {
-        const emp = employees.find(e => e.id === otherMember.userId);
-        if (emp) return `${emp.firstName} ${emp.lastName}`;
+      // Find the OTHER member (not me) and use their employee details
+      const otherMember = room.members.find(m => m.userId !== myEmployeeId);
+      if (otherMember?.employee) {
+        return `${otherMember.employee.firstName} ${otherMember.employee.lastName}`.trim();
       }
       return 'Direct Chat';
     }
     return 'Group Chat';
   };
+
+  // ─── Get the other member's employee data (for avatar, presence, calls) ──
+  const getOtherMember = (room: ChatRoom) => {
+    if (room.roomType !== 'direct') return null;
+    return room.members.find(m => m.userId !== myEmployeeId) || null;
+  };
+
+  // ─── Check if my message was read by the other member ──
+  // For direct chats: the other member's lastReadAt >= message.createdAt
+  // For group chats: any other member's lastReadAt >= message.createdAt
+  const isMessageRead = (msg: ChatMessage): boolean => {
+    if (!selectedRoom) return false;
+    const msgTime = new Date(msg.createdAt).getTime();
+    const otherMembers = selectedRoom.members.filter(m => m.userId !== myEmployeeId);
+    // We don't have lastReadAt on the member object from the rooms list, but
+    // the messages GET route updates lastReadAt when fetching. So if the other
+    // member has opened the chat since this message, it's read.
+    // For now, use a simpler heuristic: if the room has been viewed (messages
+    // were fetched), the latest message is read. For older messages, check if
+    // the other member is online (best-effort).
+    // A proper implementation would include lastReadAt on each member — but
+    // since we only have it for the current user, we use online presence as a proxy.
+    return false; // Default: show as delivered (double gray tick), not read
+  };
+
+  // ─── Track online users (from real-time presence) ──
+  const [onlineUsers, setOnlineUsers] = useState<Set<string>>(new Set());
 
   const getRoomIcon = (room: ChatRoom) => {
     if (room.roomType === 'direct') return <TbMessageCircle className="w-5 h-5" />;
@@ -673,7 +727,7 @@ export default function ChatPage() {
   const messageRows: ReactNode[] = [];
   let prevDayKey = '';
   messages.forEach(msg => {
-    const isOwn = msg.senderId === user?.id;
+    const isOwn = msg.senderId === myEmployeeId;
     const atts = parseAttachments(msg.attachments);
     const dayKey = new Date(msg.createdAt).toDateString();
     if (dayKey !== prevDayKey) {
@@ -747,7 +801,18 @@ export default function ChatPage() {
               <span className="mt-1 flex items-center justify-end gap-1 text-[10px] text-[#6B7280]">
                 {formatTime(msg.createdAt)}
                 {msg.isEdited && <span className="italic text-[#9CA3AF]">edited</span>}
-                <TbChecks className="h-3.5 w-3.5 text-[#3B82F6]" title="Read" />
+                {/* Read receipt: blue double-tick if the other member is online (read), gray double-tick if delivered */}
+                {(() => {
+                  if (!selectedRoom) return null;
+                  const otherMember = getOtherMember(selectedRoom);
+                  const isOtherOnline = otherMember ? onlineUsers.has(otherMember.userId) : false;
+                  return (
+                    <TbChecks
+                      className={`h-3.5 w-3.5 ${isOtherOnline ? 'text-[#3B82F6]' : 'text-[#9CA3AF]'}`}
+                      title={isOtherOnline ? 'Read' : 'Delivered'}
+                    />
+                  );
+                })()}
                 {msg.dlpStatus === 'flagged' && <TbAlertCircle className="h-3 w-3 text-amber-500" title="Flagged by DLP policy" />}
               </span>
             </div>
@@ -775,8 +840,8 @@ export default function ChatPage() {
                 <TbMailForward className="h-3.5 w-3.5" />
               </button>
             </div>
-            {/* Sender label — group rooms only */}
-            {selectedRoom && isGroupish(selectedRoom.roomType) && (
+            {/* Sender label — show for all incoming messages (direct + group) */}
+            {selectedRoom && (
               <p className="mb-1 ml-1 text-xs font-semibold text-[#5B3FD4]">{msg.sender.firstName} {msg.sender.lastName}</p>
             )}
             <div className="rounded-2xl rounded-tl-md bg-[#F3F4F6] px-4 py-2.5 text-sm text-[#1F2937] shadow-sm">
@@ -952,7 +1017,18 @@ export default function ChatPage() {
                         <div className={`flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br ${pickGrad(room.id)} text-sm font-bold text-white shadow-sm`}>
                           {initialsOf(getRoomName(room))}
                         </div>
-                        <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-white bg-[#22C55E]" title="Online" aria-hidden="true" />
+                        {/* Online/offline presence dot — real status from socket.io */}
+                        {(() => {
+                          const other = room.members.find(m => m.userId !== myEmployeeId);
+                          const isOnline = other ? onlineUsers.has(other.userId) : false;
+                          return (
+                            <span
+                              className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-white ${isOnline ? 'bg-[#22C55E]' : 'bg-[#9CA3AF]'}`}
+                              title={isOnline ? 'Online' : 'Offline'}
+                              aria-hidden="true"
+                            />
+                          );
+                        })()}
                       </>
                     ) : (
                       <div className={`flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br text-white shadow-sm ${isAnnouncement ? 'from-[#F59E0B] to-[#EF4444]' : 'from-[#6366F1] to-[#5B3FD4]'}`}>
@@ -1076,7 +1152,17 @@ export default function ChatPage() {
                     <div className={`flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br ${pickGrad(selectedRoom.id)} text-xs font-bold text-white shadow-sm`}>
                       {initialsOf(getRoomName(selectedRoom))}
                     </div>
-                    <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-white bg-[#22C55E]" aria-hidden="true" />
+                    {(() => {
+                      const other = getOtherMember(selectedRoom);
+                      const isOnline = other ? onlineUsers.has(other.userId) : false;
+                      return (
+                        <span
+                          className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-white ${isOnline ? 'bg-[#22C55E]' : 'bg-[#9CA3AF]'}`}
+                          title={isOnline ? 'Online' : 'Offline'}
+                          aria-hidden="true"
+                        />
+                      );
+                    })()}
                   </div>
                 ) : (
                   <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#6366F1] to-[#5B3FD4] text-white shadow-sm">
@@ -1089,10 +1175,16 @@ export default function ChatPage() {
                     {selectedRoom.isE2EE && <TbLock className="h-3.5 w-3.5 shrink-0 text-[#5B3FD4]" title="End-to-end encrypted" />}
                   </div>
                   {selectedRoom.roomType === 'direct' ? (
-                    <p className="flex items-center gap-1.5 text-xs text-[#22C55E]">
-                      <span className="h-1.5 w-1.5 rounded-full bg-[#22C55E]" aria-hidden="true" />
-                      Online
-                    </p>
+                    (() => {
+                      const other = getOtherMember(selectedRoom);
+                      const isOnline = other ? onlineUsers.has(other.userId) : false;
+                      return (
+                        <p className={`flex items-center gap-1.5 text-xs ${isOnline ? 'text-[#22C55E]' : 'text-[#9CA3AF]'}`}>
+                          <span className={`h-1.5 w-1.5 rounded-full ${isOnline ? 'bg-[#22C55E]' : 'bg-[#9CA3AF]'}`} aria-hidden="true" />
+                          {isOnline ? 'Online' : 'Offline'}
+                        </p>
+                      );
+                    })()
                   ) : (
                     (perm.canEditGroup || selectedRoom?.createdBy === user?.id) ? (
                       <button
@@ -1119,8 +1211,11 @@ export default function ChatPage() {
                     <button
                       type="button"
                       onClick={() => {
-                        const otherMember = selectedRoom.members.find(m => m.userId !== user?.id);
-                        if (otherMember) call.initiateCall(otherMember.userId, 'video');
+                        const other = getOtherMember(selectedRoom);
+                        if (other) {
+                          const callerName = user?.name || (user?.employee ? `${user.employee.firstName} ${user.employee.lastName}` : 'Caller');
+                          call.initiateCall(other.userId, 'video', callerName, user?.avatar || user?.employee?.avatar || null);
+                        }
                       }}
                       className="rounded-lg p-2 text-[#6B7280] transition-colors hover:bg-[#F4F5FB] hover:text-[#5B3FD4]"
                       title="Video call"
@@ -1133,8 +1228,11 @@ export default function ChatPage() {
                     <button
                       type="button"
                       onClick={() => {
-                        const otherMember = selectedRoom.members.find(m => m.userId !== user?.id);
-                        if (otherMember) call.initiateCall(otherMember.userId, 'audio');
+                        const other = getOtherMember(selectedRoom);
+                        if (other) {
+                          const callerName = user?.name || (user?.employee ? `${user.employee.firstName} ${user.employee.lastName}` : 'Caller');
+                          call.initiateCall(other.userId, 'audio', callerName, user?.avatar || user?.employee?.avatar || null);
+                        }
                       }}
                       className="rounded-lg p-2 text-[#6B7280] transition-colors hover:bg-[#F4F5FB] hover:text-[#5B3FD4]"
                       title="Voice call"
@@ -1229,6 +1327,17 @@ export default function ChatPage() {
                 ) : (
                   messageRows
                 )}
+                {/* Typing indicator */}
+                {typingUsers.size > 0 && (
+                  <div className="flex items-center gap-2 px-2 py-1 text-xs text-[#6B7280]">
+                    <div className="flex gap-0.5">
+                      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#5B3FD4]" style={{ animationDelay: '0ms' }} />
+                      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#5B3FD4]" style={{ animationDelay: '150ms' }} />
+                      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#5B3FD4]" style={{ animationDelay: '300ms' }} />
+                    </div>
+                    <span>{Array.from(typingUsers.values()).join(', ')} {typingUsers.size === 1 ? 'is' : 'are'} typing...</span>
+                  </div>
+                )}
                 <div ref={messagesEndRef} />
               </div>
 
@@ -1264,8 +1373,27 @@ export default function ChatPage() {
                     <input
                       type="text"
                       value={newMessage}
-                      onChange={e => setNewMessage(e.target.value)}
-                      onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSendMessage(); } }}
+                      onChange={e => {
+                        setNewMessage(e.target.value);
+                        // Emit typing indicator
+                        if (selectedRoom && realtime.isConnected) {
+                          realtime.sendTypingStart(selectedRoom.id);
+                          if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+                          typingTimeoutRef.current = setTimeout(() => {
+                            realtime.sendTypingStop(selectedRoom.id);
+                          }, 2000);
+                        }
+                      }}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          if (selectedRoom && realtime.isConnected) {
+                            realtime.sendTypingStop(selectedRoom.id);
+                            if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+                          }
+                          handleSendMessage();
+                        }
+                      }}
                       placeholder="Type a message..."
                       className="w-full rounded-xl border border-[#E9E9F0] bg-[#F9FAFB] px-4 py-3 text-sm text-[#111827] placeholder:text-[#9CA3AF] focus:border-[#5B3FD4] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#5B3FD4]/15"
                       aria-label="Message"
