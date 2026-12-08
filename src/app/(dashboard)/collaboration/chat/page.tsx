@@ -820,13 +820,26 @@ export default function ChatPage() {
     }
   }, []);
 
-  // ─── Fallback polling: refresh rooms every 30s (in addition to real-time) ──
+  // ─── Polling: refresh rooms every 5s (fast polling for near-instant updates) ──
+  // When socket.io is connected, this is a backup. When socket.io is not
+  // available (production without real-time service), this is the primary
+  // delivery mechanism — 5s is fast enough for a good chat experience.
   useEffect(() => {
     const interval = setInterval(() => {
       fetchRooms();
-    }, 30000);
+    }, 5000);
     return () => clearInterval(interval);
   }, [fetchRooms]);
+
+  // ─── Poll for new messages in the current room every 5s ──
+  // This ensures messages appear without refresh even without socket.io
+  useEffect(() => {
+    if (!selectedRoom) return;
+    const interval = setInterval(() => {
+      fetchMessages(selectedRoom.id);
+    }, 5000);
+    return () => clearInterval(interval);
+  }, [selectedRoom, fetchMessages]);
 
   // ─── Get room display name ─────────────────────
   const getRoomName = (room: ChatRoom) => {

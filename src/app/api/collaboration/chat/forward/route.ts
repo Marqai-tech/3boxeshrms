@@ -119,13 +119,13 @@ export async function POST(request: NextRequest) {
 
         // ─── Broadcast to the real-time service so the receiver sees it instantly ───
         try {
-          const broadcastUrl = process.env.CHAT_REALTIME_URL || 'http://localhost:3003';
+          const broadcastUrl = process.env.CHAT_REALTIME_URL;
           const broadcastSecret = process.env.CHAT_BROADCAST_SECRET || 'chat-broadcast-secret-dev';
           const senderName = `${forwarder.firstName} ${forwarder.lastName}`.trim();
           const messagePreview = forwardedBody.length > 80 ? forwardedBody.substring(0, 80) + '…' : forwardedBody;
 
           // Broadcast message:new to the room
-          await fetch(`${broadcastUrl}/broadcast`, {
+          if (broadcastUrl) await fetch(`${broadcastUrl}/broadcast`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'x-internal-secret': broadcastSecret },
             body: JSON.stringify({
@@ -146,7 +146,7 @@ export async function POST(request: NextRequest) {
           }).catch(() => null);
 
           // Broadcast notification:new to the recipient
-          await fetch(`${broadcastUrl}/broadcast`, {
+          if (broadcastUrl) await fetch(`${broadcastUrl}/broadcast`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'x-internal-secret': broadcastSecret },
             body: JSON.stringify({

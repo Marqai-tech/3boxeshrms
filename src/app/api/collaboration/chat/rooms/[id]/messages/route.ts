@@ -70,9 +70,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       }
 
       // Broadcast message:read to the room so senders see "Seen" in real-time
-      const broadcastUrl = process.env.CHAT_REALTIME_URL || 'http://localhost:3003';
+      const broadcastUrl = process.env.CHAT_REALTIME_URL;
       const broadcastSecret = process.env.CHAT_BROADCAST_SECRET || 'chat-broadcast-secret-dev';
-      await fetch(`${broadcastUrl}/broadcast`, {
+      if (broadcastUrl) await fetch(`${broadcastUrl}/broadcast`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-internal-secret': broadcastSecret },
         body: JSON.stringify({
@@ -264,11 +264,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const senderName = `${employee.firstName} ${employee.lastName}`.trim();
       const messagePreview = messageBody.length > 80 ? messageBody.substring(0, 80) + '…' : messageBody;
 
-      const broadcastUrl = process.env.CHAT_REALTIME_URL || 'http://localhost:3003';
+      const broadcastUrl = process.env.CHAT_REALTIME_URL;
       const broadcastSecret = process.env.CHAT_BROADCAST_SECRET || 'chat-broadcast-secret-dev';
 
       // Broadcast message:new to the room
-      await fetch(`${broadcastUrl}/broadcast`, {
+      if (broadcastUrl) await fetch(`${broadcastUrl}/broadcast`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -293,7 +293,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
       // Broadcast notification:new to each recipient (not the sender)
       if (recipientIds.length > 0) {
-        await fetch(`${broadcastUrl}/broadcast`, {
+        if (broadcastUrl) await fetch(`${broadcastUrl}/broadcast`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -327,7 +327,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       });
       if (roomInfo?.aiAgentEnabled && roomInfo.roomType !== 'direct') {
         // Fire-and-forget — don't block the response
-        fetch(`${process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000'}/api/collaboration/chat/ai-agent`, {
+        fetch(`${new URL(request.url).origin}/api/collaboration/chat/ai-agent`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',

@@ -73,13 +73,33 @@ export function useChatRealtime(options: UseChatRealtimeOptions = {}) {
     const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
     if (!token) return;
 
-    const socket = io('/?XTransformPort=3003', {
+    // ─── Determine the socket.io server URL ───
+    // In the sandbox: use '/?XTransformPort=3003' (gateway forwards to port 3003)
+    // In production: use NEXT_PUBLIC_CHAT_REALTIME_URL if set, otherwise skip
+    // socket.io entirely and rely on polling (the chat still works, just not instant)
+    const realtimeUrl = process.env.NEXT_PUBLIC_CHAT_REALTIME_URL;
+    const isSandbox = typeof window !== 'undefined' && window.location.hostname === 'localhost';
+
+    let socketUrl: string | null = null;
+    if (realtimeUrl) {
+      socketUrl = realtimeUrl;
+    } else if (isSandbox) {
+      socketUrl = '/?XTransformPort=3003';
+    }
+
+    // If no real-time URL is available, skip socket.io — polling handles message delivery
+    if (!socketUrl) {
+      console.log('[chat-realtime] No real-time URL configured — using polling only');
+      return;
+    }
+
+    const socket = io(socketUrl, {
       auth: { token },
       transports: ['websocket', 'polling'],
       reconnection: true,
       reconnectionDelay: 1000,
       reconnectionDelayMax: 5000,
-      reconnectionAttempts: Infinity,
+      reconnectionAttempts: 5, // Don't retry forever in production
     });
     socketRef.current = socket;
 
