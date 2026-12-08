@@ -667,6 +667,11 @@ model Employee {
   kanbanBoardsCreated    KanbanBoard[]       @relation("KanbanBoard_Creator")
   kanbanCardsAssigned    KanbanCard[]        @relation("KanbanCard_Assignee")
 
+  // ─── Implementation pack: onboarding workflow fields (runtime-synced) ───
+  preboardingCandidateId String?   // link to the PreboardingCandidate this hire came from
+  buddyEmployeeId        String?   // onboarding buddy (Employee.id)
+  onboardingStatus       String?   // not_started | in_progress | provisional | completed
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -674,6 +679,7 @@ model Employee {
   @@index([designationId])
   @@index([status])
   @@index([reportingManagerId])
+  @@index([preboardingCandidateId])
 }
 
 model Dependent {
@@ -934,12 +940,68 @@ model OnboardingTask {
   remindersEnabled Boolean  @default(true)
   lastRemindedAt   DateTime?
 
+  // ─── Implementation pack: workflow/audit extensions ───
+  ownerRole          String?   // owning role: hr|manager|buddy|it|finance|trainer|employee
+  evidenceNote       String?   // evidence note captured on submit
+  submittedAt        DateTime?
+  originalDueDate    DateTime?   // kept when rescheduled (follow-ups)
+  rescheduleHistory  Json?     // [{from,to,reason,by,at}]
+  waivedReason       String?   // authorized waiver (PB-39 / OB-40)
+  waivedById         String?
+  waivedByName       String?
+  waivedAt           DateTime?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([employeeId])
   @@index([preboardingCandidateId])
   @@index([category])
+}
+
+// 4.6 Joining Documents & Agreements — employee-side agreement lifecycle.
+model OnboardingAgreement {
+  id                     String   @id @default(cuid())
+  tenantId               String?
+  employeeId             String
+  preboardingCandidateId String?
+  name                   String
+  category               String   @default("joining_document")
+  version                String   @default("v1.0")
+  source                 String   @default("generated")
+  status                 String   @default("pending") // pending|sent|viewed|signed|acknowledged|rejected
+  dueDate                DateTime?
+  generatedAt            DateTime?
+  sentAt                 DateTime?
+  viewedAt               DateTime?
+  signedAt               DateTime?
+  signedByName           String?
+  acknowledgedAt         DateTime?
+  fileUrl                String?
+  notes                  String?
+  createdById            String?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  @@index([employeeId])
+  @@index([status])
+}
+
+// 4.15 Onboarding Completion Review — authorized closure (immutable once closed).
+model OnboardingClosure {
+  id              String   @id @default(cuid())
+  tenantId        String?
+  employeeId      String   @unique
+  status          String   @default("open") // open | closed
+  progressPercent Int      @default(0)
+  waivers         Json?
+  note            String?
+  closedAt        DateTime?
+  closedById      String?
+  closedByName    String?
+  createdById     String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 }
 
 // ============ LEAVE MANAGEMENT ============
@@ -3119,6 +3181,20 @@ model PreboardingCandidate {
   backgroundChecks   BackgroundCheck[]
   // Welcome series emails (REQ-ONB-04)
   welcomeSeriesEmails WelcomeSeriesEmail[]
+
+  // ─── Implementation pack (PB gates + provisional hire + secure activation) ───
+  // PB-17: BGV consent gate — recorded by the candidate portal declaration or HR capture.
+  bgvConsentAcceptedAt   DateTime?
+  bgvConsentName         String?
+  bgvConsentSource       String?
+  // PB-39: authorized readiness waivers (requirement → {reason, by, at}).
+  readinessWaivers       Json?
+  // PB-31/36/37: provisional hire tracking — joinedFinalizedAt is set only by the
+  // canonical promotion (src/lib/employee-promotion.ts) after BGV pass + joining gate.
+  joinedFinalizedAt      DateTime?
+  hiredById              String?
+  // PB-34: secure activation — a one-time set-password link is sent; never a password.
+  activationSentAt       DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

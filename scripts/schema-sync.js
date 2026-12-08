@@ -1777,6 +1777,82 @@ async function main() {
     `DROP INDEX IF EXISTS "PolicyAcknowledgment_policyId_employeeId_key"`,
     `DROP INDEX IF EXISTS "PolicyAcknowledgment_policyId_employeeId_key1"`,
     `CREATE UNIQUE INDEX IF NOT EXISTS "PolicyAcknowledgment_policyId_employeeId_policyVersion_key" ON "PolicyAcknowledgment"("policyId", "employeeId", "policyVersion")`,
+
+    // ─── Preboarding/Onboarding implementation pack (additive, idempotent) ───
+    // PB-17 consent gate + PB-13 readiness waivers + PB-31/36/37 provisional
+    // hire tracking + PB-34 secure activation (one-time set-password link).
+    `ALTER TABLE "PreboardingCandidate" ADD COLUMN IF NOT EXISTS "bgvConsentAcceptedAt" TIMESTAMP(3)`,
+    `ALTER TABLE "PreboardingCandidate" ADD COLUMN IF NOT EXISTS "bgvConsentName" TEXT`,
+    `ALTER TABLE "PreboardingCandidate" ADD COLUMN IF NOT EXISTS "bgvConsentSource" TEXT`,
+    `ALTER TABLE "PreboardingCandidate" ADD COLUMN IF NOT EXISTS "readinessWaivers" JSONB`,
+    `ALTER TABLE "PreboardingCandidate" ADD COLUMN IF NOT EXISTS "joinedFinalizedAt" TIMESTAMP(3)`,
+    `ALTER TABLE "PreboardingCandidate" ADD COLUMN IF NOT EXISTS "hiredById" TEXT`,
+    `ALTER TABLE "PreboardingCandidate" ADD COLUMN IF NOT EXISTS "activationSentAt" TIMESTAMP(3)`,
+
+    // 4.6 Joining Documents & Agreements — employee-side agreement lifecycle.
+    `CREATE TABLE IF NOT EXISTS "OnboardingAgreement" (
+      "id" TEXT NOT NULL,
+      "tenantId" TEXT,
+      "employeeId" TEXT NOT NULL,
+      "preboardingCandidateId" TEXT,
+      "name" TEXT NOT NULL,
+      "category" TEXT NOT NULL DEFAULT 'joining_document',
+      "version" TEXT NOT NULL DEFAULT 'v1.0',
+      "source" TEXT NOT NULL DEFAULT 'generated',
+      "status" TEXT NOT NULL DEFAULT 'pending',
+      "dueDate" TIMESTAMP(3),
+      "generatedAt" TIMESTAMP(3),
+      "sentAt" TIMESTAMP(3),
+      "viewedAt" TIMESTAMP(3),
+      "signedAt" TIMESTAMP(3),
+      "signedByName" TEXT,
+      "acknowledgedAt" TIMESTAMP(3),
+      "fileUrl" TEXT,
+      "notes" TEXT,
+      "createdById" TEXT,
+      "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT "OnboardingAgreement_pkey" PRIMARY KEY ("id")
+    )`,
+    `CREATE INDEX IF NOT EXISTS "OnboardingAgreement_employeeId_idx" ON "OnboardingAgreement"("employeeId")`,
+    `CREATE INDEX IF NOT EXISTS "OnboardingAgreement_status_idx" ON "OnboardingAgreement"("status")`,
+
+    // 4.15 Onboarding Completion Review — authorized closure (immutable once closed).
+    `CREATE TABLE IF NOT EXISTS "OnboardingClosure" (
+      "id" TEXT NOT NULL,
+      "tenantId" TEXT,
+      "employeeId" TEXT NOT NULL,
+      "status" TEXT NOT NULL DEFAULT 'open',
+      "progressPercent" INTEGER NOT NULL DEFAULT 0,
+      "waivers" JSONB,
+      "note" TEXT,
+      "closedAt" TIMESTAMP(3),
+      "closedById" TEXT,
+      "closedByName" TEXT,
+      "createdById" TEXT,
+      "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT "OnboardingClosure_pkey" PRIMARY KEY ("id")
+    )`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS "OnboardingClosure_employeeId_key" ON "OnboardingClosure"("employeeId")`,
+
+    // 4.14 Follow-ups: reschedule history + authorized waivers on tasks.
+    `ALTER TABLE "OnboardingTask" ADD COLUMN IF NOT EXISTS "rescheduleHistory" JSONB`,
+    `ALTER TABLE "OnboardingTask" ADD COLUMN IF NOT EXISTS "originalDueDate" TIMESTAMP(3)`,
+    `ALTER TABLE "OnboardingTask" ADD COLUMN IF NOT EXISTS "waivedReason" TEXT`,
+    `ALTER TABLE "OnboardingTask" ADD COLUMN IF NOT EXISTS "waivedById" TEXT`,
+    `ALTER TABLE "OnboardingTask" ADD COLUMN IF NOT EXISTS "waivedByName" TEXT`,
+    `ALTER TABLE "OnboardingTask" ADD COLUMN IF NOT EXISTS "waivedAt" TIMESTAMP(3)`,
+    `ALTER TABLE "OnboardingTask" ADD COLUMN IF NOT EXISTS "ownerRole" TEXT`,
+    `ALTER TABLE "OnboardingTask" ADD COLUMN IF NOT EXISTS "evidenceNote" TEXT`,
+    `ALTER TABLE "OnboardingTask" ADD COLUMN IF NOT EXISTS "submittedAt" TIMESTAMP(3)`,
+
+    // CandidateMessage schema convergence (some tenant DBs lack updatedAt).
+    `ALTER TABLE "CandidateMessage" ADD COLUMN IF NOT EXISTS "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP`,
+
+    // Employee onboarding convenience fields.
+    `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "buddyEmployeeId" TEXT`,
+    `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "onboardingStatus" TEXT NOT NULL DEFAULT 'not_started'`,
   ];
 
   // ─── Append auto-generated CREATE TABLE / INDEX statements ───
