@@ -1,0 +1,1074 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Interview Management — Kanban pipeline. One card per candidate: profile, resume and the next action, from Round 1 to the final decision.">
+<title>Interview Management — Kanban Pipeline</title>
+<style>
+:root{
+  --ink:#1a202c;--ink2:#64748b;--ink3:#94a3b8;--page:#f4f6fa;--card:#fff;--soft:#f1f5f9;
+  --brand:#2563eb;--brand2:#0F7FFF;--bd:#e2e8f0;--bds:#eef2f7;
+  --ok:#10b981;--warn:#f59e0b;--bad:#ef4444;--vio:#a855f7;--dark:#0d141c;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--page);color:var(--ink);font-size:14px;-webkit-font-smoothing:antialiased;
+  font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif}
+button,input,select,textarea{font-family:inherit}
+button{cursor:pointer}
+[hidden]{display:none!important}
+h1,h2,h3,p{margin:0}
+.ico{flex-shrink:0;vertical-align:-2px}
+
+/* ── app shell ── */
+.shell{display:flex;height:100vh;overflow:hidden}
+.side{width:204px;flex-shrink:0;background:var(--dark);color:#cbd5e1;padding:14px 10px;display:flex;flex-direction:column;gap:2px;overflow-y:auto}
+.brand{display:flex;align-items:center;gap:7px;color:#fff;font-weight:700;font-size:12px;margin-bottom:12px;white-space:nowrap}
+.sqx{width:17px;height:17px;border-radius:5px;background:linear-gradient(135deg,#10b981,#34d399);flex-shrink:0}
+.itm{display:flex;align-items:center;gap:7px;font-size:11px;padding:6px 8px;border-radius:8px;color:#94a3b8;white-space:nowrap;cursor:default}
+.itm i{width:11px;height:11px;border:1.5px solid currentColor;border-radius:3px;flex-shrink:0}
+.itm .lbl{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.itm.on{background:rgba(16,185,129,.14);color:#34d399;font-weight:600;border:1px solid rgba(16,185,129,.35)}
+.sec{font-size:9px;letter-spacing:.12em;color:#64748b;margin:9px 8px 3px}
+.new{margin-left:auto;background:rgba(16,185,129,.15);color:#34d399;font-size:8px;font-weight:700;padding:1px 5px;border-radius:999px}
+.sfoot{margin-top:auto;border-top:1px solid #1e293b;padding-top:10px;display:flex;align-items:center;gap:8px}
+.sfoot .av{width:26px;height:26px;border-radius:50%;background:#10b981;color:#fff;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.sfoot small{font-size:10px;color:#94a3b8;line-height:1.3}
+.sfoot small b{color:#e2e8f0}
+.pw{font-size:8.5px;color:#475569;margin-top:9px;text-align:center}
+.topbar{display:none;align-items:center;gap:7px;color:#fff;background:var(--dark);font-weight:700;font-size:12px;padding:10px 12px}
+
+/* ── page header ── */
+.main{flex:1;min-width:0;display:flex;flex-direction:column;padding:14px 18px 12px}
+.crumb{font-size:11px;color:var(--ink3)}
+.hrow{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+h1{font-size:21px;margin:4px 0 2px;letter-spacing:-.02em}
+.sub{color:var(--ink2);font-size:12.5px}
+.hctl{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.seg{display:inline-flex;background:#fff;border:1px solid var(--bd);border-radius:999px;padding:2px}
+.seg button{border:none;background:transparent;border-radius:999px;padding:5px 12px;font-size:12px;font-weight:600;color:var(--ink2)}
+.seg button.on{background:var(--ink);color:#fff}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:600;color:var(--ink2);background:#fff;border:1px solid var(--bd);padding:3px 10px;border-radius:999px;white-space:nowrap}
+.pill i{width:6px;height:6px;border-radius:50%;background:var(--warn)}
+.toolbar{display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap}
+.search{position:relative;flex:1;min-width:190px;max-width:380px}
+.search .ico{position:absolute;left:9px;top:50%;transform:translateY(-50%);color:var(--ink3)}
+.search input{width:100%;border:1px solid var(--bd);border-radius:8px;padding:7px 9px 7px 28px;font-size:12.5px;background:#fff;color:var(--ink);outline:none}
+.search input:focus,.sel:focus{border-color:var(--brand2);box-shadow:0 0 0 3px rgba(15,127,255,.15)}
+.sel{background:#fff;border:1px solid var(--bd);border-radius:8px;padding:7px 8px;font-size:12px;color:var(--ink);outline:none}
+.lanes{display:none;gap:6px;margin-top:10px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+.lanes::-webkit-scrollbar{display:none}
+.lchip{white-space:nowrap;font-size:11px;font-weight:600;padding:4px 10px;border-radius:999px;border:1px solid var(--bd);background:#fff;color:var(--ink2)}
+.lchip b{margin-left:4px}
+
+/* ── buttons, chips ── */
+.btn{background:var(--brand);color:#fff;border:none;border-radius:8px;padding:7px 13px;font-weight:600;font-size:12.5px}
+.btn.sm{padding:5px 10px;font-size:11.5px;white-space:nowrap;display:inline-flex;align-items:center;gap:5px}
+.btn.gh{background:#fff;color:var(--brand2);border:1px solid var(--bd)}
+.btn.ok{background:var(--ok)}.btn.vi{background:var(--vio)}.btn.wr{background:var(--warn)}
+.btn.bd2{background:#fff!important;color:var(--bad)!important;border:1px solid #fecaca!important}
+.btn.act{box-shadow:0 0 0 3px rgba(15,127,255,.22)}
+.btn.res{color:#1e40af;border-color:#bfdbfe;background:#eff6ff}
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:600;padding:2px 8px;border-radius:999px;white-space:nowrap;line-height:1.5}
+.chip i{width:6px;height:6px;border-radius:50%;background:currentColor}
+.ch-gray{background:var(--soft);color:var(--ink2)}.ch-green{background:#d1fae5;color:#065f46}
+.ch-amber{background:#fef3c7;color:#92400e}.ch-red{background:#fee2e2;color:#991b1b}
+.ch-blue{background:#dbeafe;color:#1e40af}.ch-vio{background:#f3e8ff;color:#6b21a8}
+.rnd{font-size:10px;font-weight:700;background:var(--soft);border:1px solid var(--bd);border-radius:6px;padding:1px 7px;color:var(--ink2);white-space:nowrap}
+.src{font-size:10.5px;color:var(--ink3)}
+
+/* ── board ── */
+.board{flex:1;min-height:0;display:flex;gap:10px;margin-top:12px;overflow-x:auto;overflow-y:hidden;padding-bottom:6px;scrollbar-width:thin}
+.kcol{flex:1 1 0;min-width:300px;display:flex;flex-direction:column;min-height:0}
+.kcol.over .kbody,.kcol.deny .kbody{outline:2px dashed var(--brand2);outline-offset:-3px;border-radius:10px}
+.kcol.deny .kbody{outline-color:#fca5a5}
+.khead{border-radius:12px;padding:9px 12px;color:#fff;position:relative}
+.khead h2{font-size:12.5px;padding-right:44px}
+.khead p{font-size:10.5px;opacity:.92;margin-top:2px;line-height:1.35}
+.khead .kn{position:absolute;right:10px;top:9px;font-size:12px;font-weight:800;line-height:1;background:rgba(255,255,255,.24);border-radius:8px;padding:5px 8px}
+.kbody{flex:1;min-height:90px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;margin-top:8px;padding:3px 3px 6px;scrollbar-width:thin}
+.empty{font-size:11.5px;color:var(--ink3);padding:12px 10px;text-align:center;border:1px dashed var(--bd);border-radius:10px;background:rgba(255,255,255,.55)}
+
+/* ── card ── */
+.kc{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:10px 11px;display:flex;flex-direction:column;gap:8px;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+.kc:hover{border-color:#c9d5e3;box-shadow:0 4px 12px rgba(15,23,42,.08)}
+.kc.open{border-color:var(--brand2);box-shadow:0 0 0 3px rgba(15,127,255,.14)}
+.kc.dragging{opacity:.5}
+.kc-top{display:flex;gap:8px;align-items:center}
+.kc-id{display:flex;gap:9px;align-items:center;min-width:0;flex:1}
+.kc-names{min-width:0}
+.kc-names b{font-size:13px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kc-names small{font-size:10.5px;color:var(--ink2);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.avb{width:34px;height:34px;border-radius:50%;font-size:12px;font-weight:700;color:#fff;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.kc-profile{display:flex;flex-direction:column;gap:4px;background:#f8fafc;border:1px solid var(--bds);border-radius:9px;padding:8px 9px}
+.prow{display:flex;align-items:center;gap:7px;font-size:11.5px;color:#334155;min-width:0;width:100%;border:none;background:none;padding:0;text-align:left}
+.prow .ico{color:var(--ink3)}
+.prow span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.prow.copy{cursor:pointer;border-radius:5px}
+.prow.copy:hover span{color:var(--brand2);text-decoration:underline}
+.kc-skills{display:flex;gap:4px;flex-wrap:wrap;margin-top:3px}
+.skill{font-size:10px;font-weight:600;background:#fff;border:1px solid var(--bd);border-radius:6px;padding:1px 6px;color:#334155}
+.meta{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.blk{display:flex;flex-direction:column;gap:5px;font-size:11.5px;color:var(--ink2);background:var(--soft);border-radius:9px;padding:7px 9px}
+.blk b{color:var(--ink);font-size:12px}
+.blk .vio{color:#7e22ce}
+.blk .when{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.quote{font-style:italic;color:#475569}
+.kc-foot{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding-top:8px;border-top:1px solid var(--bds)}
+.kc-foot .spacer{flex:1}
+.albl{font-size:11px;font-weight:600;color:var(--ink2)}
+
+/* ── inline panels (inside the card — no dialogs) ── */
+.panel{display:flex;flex-direction:column;gap:8px;background:#f8fafc;border:1px solid var(--bds);border-radius:10px;padding:10px}
+.pt{font-size:12px}
+.muted{color:var(--ink2);font-weight:400;font-size:11px}
+.frow2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.fld{display:flex;flex-direction:column;gap:3px;font-size:10.5px;font-weight:700;color:var(--ink2);letter-spacing:.03em}
+.fld input,.fld select,.fld textarea{font-weight:400;letter-spacing:0;width:100%;border:1px solid var(--bd);border-radius:8px;padding:7px 8px;font-size:12.5px;background:#fff;color:var(--ink)}
+.fld textarea{min-height:46px;resize:vertical}
+.pl{display:flex;align-items:center;gap:8px;font-weight:400;letter-spacing:0;padding:6px 8px;border:1px solid var(--bds);border-radius:8px;background:#fff;cursor:pointer}
+.pl input{width:15px;height:15px;accent-color:var(--brand);margin:0}
+.pl b{font-size:12px;display:block}.pl small{font-size:10.5px;color:var(--ink2)}
+.plist{display:flex;flex-direction:column;gap:5px}
+.pbtns{display:flex;gap:6px;flex-wrap:wrap}
+.perr{font-size:11.5px;color:#b91c1c;background:#fee2e2;border-radius:7px;padding:6px 8px}
+.rate{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;font-size:12px}
+.stars{display:inline-flex;gap:2px}
+.star{cursor:pointer;font-size:17px;color:#cbd5e1;user-select:none;line-height:1;padding:0}
+.star.on{color:#f59e0b}
+.rate small{font-size:10.5px;color:var(--ink3);min-width:50px;text-align:right}
+
+/* ── resume viewer: a full-screen page, not a dialog ── */
+body.viewing-resume .shell{display:none}
+.resume{position:fixed;inset:0;z-index:40;background:#1e293b;color:#e2e8f0;display:flex;flex-direction:column}
+.rv-bar{flex-shrink:0;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 14px;background:var(--dark);border-bottom:1px solid #1e293b}
+.rv-back{background:#fff;color:var(--dark);border:none;border-radius:8px;padding:7px 12px;font-size:12.5px;font-weight:700;display:inline-flex;align-items:center;gap:6px}
+.rv-back:hover{background:#e2e8f0}
+.rv-title{display:flex;flex-direction:column;min-width:0;flex:1}
+.rv-title b{font-size:13.5px;color:#fff}
+.rv-title span{font-size:11px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rv-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.rv-access{font-size:11px;color:#cbd5e1;display:inline-flex;gap:5px;align-items:center;background:rgba(16,185,129,.16);color:#6ee7b7;border-radius:999px;padding:4px 10px;white-space:nowrap}
+.zoom{display:inline-flex;align-items:center;border:1px solid rgba(255,255,255,.18);border-radius:8px;overflow:hidden}
+.zoom button{background:transparent;color:#e2e8f0;border:none;width:30px;height:30px;font-size:15px}
+.zoom span{font-size:11.5px;min-width:44px;text-align:center}
+.rbtn{background:rgba(255,255,255,.08);color:#e2e8f0;border:1px solid rgba(255,255,255,.18);border-radius:8px;padding:6px 10px;font-size:12px;font-weight:600;display:inline-flex;gap:6px;align-items:center;white-space:nowrap}
+.rbtn:hover,.zoom button:hover{background:rgba(255,255,255,.18)}
+.rv-body{flex:1;min-height:0;overflow:auto;display:flex;gap:18px;justify-content:center;align-items:flex-start;padding:22px 16px 40px}
+.sheet{background:#fff;color:#1a202c;width:min(860px,100%);padding:44px 48px 36px;border-radius:6px;box-shadow:0 20px 50px rgba(0,0,0,.35);flex-shrink:1;min-width:0;zoom:1}
+.sheet h2{font-size:27px;letter-spacing:-.02em;line-height:1.15}
+.sh-role{font-size:14px;color:#475569;margin-top:4px}
+.sh-contact{font-size:12px;color:#64748b;margin-top:8px;line-height:1.6}
+.sheet section{margin-top:22px}
+.sheet h3{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#0F7FFF;padding-bottom:4px;border-bottom:1px solid #e2e8f0}
+.sheet p,.sheet li{font-size:13.5px;line-height:1.6;color:#1e293b}
+.sheet ul{padding-left:18px;margin:8px 0 0}
+.sh-x{margin-top:12px}
+.sh-x:first-of-type{margin-top:10px}
+.sh-xh{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.sh-xh b{font-size:14px}
+.sh-xh span{font-size:12.5px;color:#64748b}
+.sh-x small{display:block;font-size:12.5px;color:#475569}
+.sh-ed{margin-top:8px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.sh-foot{margin-top:30px;padding-top:10px;border-top:1px solid #e2e8f0;font-size:11px;color:#94a3b8}
+.rv-side{width:300px;flex-shrink:0;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:16px;align-self:stretch;overflow:auto}
+.rv-side h4{margin:0 0 8px;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#94a3b8}
+.rv-side h4+dl{margin-bottom:16px}
+.rv-side dl{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:0;font-size:12px}
+.rv-side dt{color:#94a3b8}
+.rv-side dd{margin:0;color:#e2e8f0;overflow-wrap:anywhere}
+.rv-hist{display:flex;flex-direction:column;gap:6px}
+.rv-hist div{background:rgba(255,255,255,.06);border-radius:8px;padding:7px 9px;font-size:11.5px;line-height:1.5}
+.rv-hist b{color:#fff}
+
+#toast{position:fixed;bottom:18px;left:50%;transform:translate(-50%,90px);background:var(--dark);color:#fff;font-size:12.5px;font-weight:600;padding:10px 18px;border-radius:999px;transition:transform .25s;z-index:60;box-shadow:0 8px 20px rgba(0,0,0,.25);max-width:min(92vw,560px);text-align:center}
+#toast.show{transform:translate(-50%,0)}
+#toast.warn{background:#7c2d12}
+
+/* ── responsive ── */
+@media (max-width:1560px){.lanes{display:flex}}
+@media (max-width:980px){.side{display:none}.topbar{display:flex}}
+@media (max-width:760px){
+  .shell{height:auto;min-height:100vh;overflow:visible;display:block}
+  .main{display:block;padding:12px}
+  .board{display:block;overflow:visible;margin-top:12px;padding-bottom:0}
+  .kcol{display:block;min-width:0;margin-bottom:12px}
+  .kbody{display:block;overflow:visible;min-height:0}
+  .empty{margin-bottom:4px}
+  .rv-body{flex-direction:column;align-items:center;padding:14px 10px 30px}
+  .rv-side{width:min(860px,100%);align-self:auto}
+  .sheet{padding:26px 22px}
+}
+@media print{
+  body{background:#fff}
+  .shell,.rv-bar,.rv-side,#toast,.lanes{display:none!important}
+  .resume{position:static;background:#fff;color:#000;display:block;overflow:visible}
+  .rv-body{display:block;overflow:visible;padding:0}
+  .sheet{box-shadow:none;width:100%;padding:0;zoom:1!important}
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="topbar"><span class="sqx"></span>3Boxes HRMS</div>
+  <aside class="side" aria-label="Modules">
+    <div class="brand"><span class="sqx"></span>3Boxes HRMS</div>
+    <div class="itm"><i></i><span class="lbl">Home</span></div>
+    <div class="itm"><i></i><span class="lbl">Dashboard</span></div>
+    <div class="itm"><i></i><span class="lbl">Modules</span></div>
+    <div class="sec">RECRUITMENT</div>
+    <div class="itm"><i></i><span class="lbl">Recruitment Dashboard</span><span class="new">NEW</span></div>
+    <div class="itm"><i></i><span class="lbl">Requisitions</span></div>
+    <div class="itm"><i></i><span class="lbl">Post Jobs</span><span class="new">NEW</span></div>
+    <div class="itm"><i></i><span class="lbl">Find Candidates</span><span class="new">NEW</span></div>
+    <div class="itm on" aria-current="page"><i></i><span class="lbl">Interview Management</span><span class="new">NEW</span></div>
+    <div class="itm"><i></i><span class="lbl">My Interviews</span><span class="new">NEW</span></div>
+    <div class="itm"><i></i><span class="lbl">Referral Management</span></div>
+    <div class="itm"><i></i><span class="lbl">Talent Pool</span><span class="new">NEW</span></div>
+    <div class="sfoot"><span class="av" id="whoAv">TA</span><small id="whoName"><b>Tenant Admin</b><br>you@3boxes.io</small></div>
+    <div class="pw">Powered by 3Boxes HRMS</div>
+  </aside>
+  <main class="main">
+    <header>
+      <div class="crumb">Recruitment / Interview Management</div>
+      <div class="hrow">
+        <div>
+          <h1>Interview pipeline</h1>
+          <p class="sub" id="subline"></p>
+        </div>
+        <div class="hctl">
+          <div class="seg" role="group" aria-label="View as">
+            <button type="button" data-role="hr" class="on">HR</button>
+            <button type="button" data-role="interviewer">Interviewer</button>
+          </div>
+          <span class="pill"><i></i>Sample data</span>
+          <button type="button" class="btn sm gh" id="resetBtn">Reset sample data</button>
+        </div>
+      </div>
+      <div class="toolbar">
+        <label class="search"><svg class="ico" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg><input id="q" type="search" placeholder="Search name, email, job or skill" aria-label="Search candidates"></label>
+        <select class="sel" id="job" aria-label="Filter by job"></select>
+      </div>
+    </header>
+    <nav class="lanes" id="laneStrip" aria-label="Jump to a stage"></nav>
+    <section class="board" id="board" aria-label="Interview pipeline"></section>
+  </main>
+</div>
+
+<section class="resume" id="resume" hidden aria-label="Resume viewer"></section>
+<div id="toast" role="status" aria-live="polite"></div>
+<noscript><p style="padding:20px">This page needs JavaScript to run the pipeline.</p></noscript>
+
+<script>
+(function () {
+'use strict';
+
+/* ───────── constants ───────── */
+const KEY = 'interview-kanban-v1';
+const ME = { id: 'me', name: 'You', role: 'Panelist' };
+const ROSTER = [
+  { id: 'kavya',  name: 'Kavya Iyer',   role: 'Hiring Manager' },
+  { id: 'arjun',  name: 'Arjun Nair',   role: 'Sr. Sales Lead' },
+  { id: 'priya',  name: 'Priya Menon',  role: 'Tech Lead' },
+  { id: 'rahul',  name: 'Rahul Gupta',  role: 'HR BP' },
+];
+const ROUNDS = { 'QA Engineer': 3, 'Data Analyst': 2, 'Backend Engineer': 3, 'Sales Manager': 2, 'Product Designer': 3 };
+const JOBS = Object.keys(ROUNDS);
+const LANES = [
+  { id: 'r1',     name: 'Round 1 Ready',       hint: 'Shortlisted — schedule the first interview',            color: '#059669' },
+  { id: 'rnext',  name: 'Next Round Ready',    hint: 'Cleared a round — schedule the next one',                color: '#0F7FFF' },
+  { id: 'sched',  name: 'Interview Scheduled', hint: 'On the calendar — mark attendance once it has happened', color: '#b45309' },
+  { id: 'resched', name: 'Re-schedule Requests', hint: 'A new slot was asked for — approve it or propose one',  color: '#7c3aed' },
+  { id: 'done',   name: 'Completed All Rounds', hint: 'Every round is done — record the final decision',       color: '#dc2626' },
+];
+const LANE = Object.fromEntries(LANES.map(l => [l.id, l]));
+const TIMES = ['10:00 AM', '11:30 AM', '2:00 PM', '3:30 PM', '4:00 PM'];
+const MODES = ['Video', 'Onsite', 'Phone'];
+const RECS = ['Strong Hire', 'Hire', 'Advance', 'Hold', 'Reject'];
+const REASONS = ['Candidate asked for a new slot', 'Panel member unavailable', 'Room or meeting link conflict', 'Hiring manager conflict'];
+const DEFAULT_PANEL = { Technical: ['priya'], Managerial: ['kavya', 'arjun'], 'HR Round': ['rahul', 'kavya'] };
+const AVC = ['#0F7FFF', '#7c3aed', '#10b981', '#f59e0b', '#ef4444', '#0d9488', '#a855f7'];
+
+/* ───────── icons (inline SVG, no external files) ───────── */
+const PATHS = {
+  mail: '<rect x="2" y="3.5" width="12" height="9" rx="1.5"/><path d="M2.5 5 8 9l5.5-4"/>',
+  phone: '<path d="M3.2 2.5h2.6l1 3.2-1.5 1.1a8 8 0 0 0 3.4 3.4l1.1-1.5 3.2 1v2.6a1 1 0 0 1-1 1A10.5 10.5 0 0 1 2.2 3.5a1 1 0 0 1 1-1z"/>',
+  pin: '<path d="M8 14s4-3.7 4-6.5a4 4 0 0 0-8 0C4 10.3 8 14 8 14z"/><circle cx="8" cy="7.5" r="1.3"/>',
+  briefcase: '<rect x="2" y="5" width="12" height="8" rx="1.5"/><path d="M6 5V3.6A1.6 1.6 0 0 1 7.6 2h.8A1.6 1.6 0 0 1 10 3.6V5M2 8.5h12"/>',
+  doc: '<path d="M4 2h5.5L13 5.5V14H4z"/><path d="M9 2v4h4M6 9h4M6 11.5h4"/>',
+  cal: '<rect x="2" y="3" width="12" height="11" rx="1.5"/><path d="M2 6.5h12M5 1.5v3M11 1.5v3"/>',
+  star: '<path d="M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6z"/>',
+  check: '<path d="M3 8.5 6.5 12 13 4.5"/>',
+  user: '<circle cx="8" cy="5.5" r="2.7"/><path d="M2.8 14a5.2 5.2 0 0 1 10.4 0"/>',
+  back: '<path d="M9.5 3.5 5 8l4.5 4.5"/>',
+  expand: '<path d="M2.5 6V2.5H6M13.5 6V2.5H10M2.5 10v3.5H6M13.5 10v3.5H10"/>',
+  print: '<path d="M4.5 6V2.5h7V6"/><rect x="2" y="6" width="12" height="5" rx="1"/><path d="M4.5 11h7v2.5h-7z"/>',
+};
+const icon = n => '<svg class="ico" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + PATHS[n] + '</svg>';
+
+/* ───────── small helpers ───────── */
+const $ = (s, r) => (r || document).querySelector(s);
+const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pad = n => String(n).padStart(2, '0');
+const iso = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+function dayOffset(n) { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + n); return d; }
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const WDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+function fmtDate(s) {
+  if (!s) return '';
+  const p = s.split('-').map(Number), d = new Date(p[0], p[1] - 1, p[2]);
+  if (s === iso(dayOffset(0))) return 'Today';
+  if (s === iso(dayOffset(1))) return 'Tomorrow';
+  return WDAYS[d.getDay()] + ', ' + p[2] + ' ' + MONTHS[p[1] - 1];
+}
+const slotText = s => (s ? fmtDate(s.date) + ' · ' + s.time : '—');
+const opts = (list, sel) => list.map(v => '<option value="' + esc(v) + '"' + (v === sel ? ' selected' : '') + '>' + esc(v) + '</option>').join('');
+const avg = fb => Math.round(((fb.t + fb.c + fb.cul) / 3) * 10) / 10;
+const initials = n => n.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
+const avatar = c => '<span class="avb" style="background:' + AVC[c.id % AVC.length] + '" aria-hidden="true">' + esc(initials(c.name)) + '</span>';
+
+/* ───────── sample candidates (fictional) ───────── */
+function seed() {
+  const P = id => ROSTER.find(r => r.id === id);
+  const other = id => ({ id, name: P(id).name, role: P(id).role, att: 'accepted' });
+  const me = () => ({ id: 'me', name: ME.name, role: ME.role, me: 1, att: 'accepted' });
+  const fb = (t, c, cul, st, con, rec, by) => ({ t, c, cul, st, con, rec, by });
+  const iv = (r, day, time, mode, panel, extra) => Object.assign({ r, date: iso(dayOffset(day)), time, mode, panel, catt: null, fb: null }, extra || {});
+  const base = (id, name, email, phone, job, type, exp, src, title, company, location, notice, ctc, skills, resume, applied) =>
+    ({ id, name, email, phone, job, type, exp, src, title, company, location, notice, ctc, skills, resume, applied: iso(dayOffset(applied)), lane: 'r1', round: 1, dec: null, absentNote: null, ivs: [] });
+
+  const c0 = base(0, 'Aarav Mehta', 'aarav.mehta@mail.com', '+91 90000 00101', 'QA Engineer', 'Technical', '3.2 yrs', 'LinkedIn',
+    'QA Analyst', 'Finlake Labs', 'Pune, India', 30, '₹9.5 LPA', ['Playwright', 'Cypress', 'API testing', 'SQL', 'Jenkins', 'Postman'],
+    { summary: 'QA engineer with 3 years of experience automating web and API tests for fintech products. Built a Playwright suite that cut regression time from two days to three hours and introduced contract tests across nine services.',
+      experience: [
+        { role: 'QA Analyst', company: 'Finlake Labs', period: 'Mar 2024 – Present', points: ['Own the automated regression suite for the lending portal (Playwright, TypeScript), 420 scenarios.', 'Added API contract tests for nine internal services, cutting release-blocking defects by 38%.', 'Run release sign-off with product and engineering every fortnight.'] },
+        { role: 'Associate QA Engineer', company: 'Vertex Systems', period: 'Jul 2022 – Feb 2024', points: ['Executed manual and automated test cycles for a payroll platform used by 1,200 companies.', 'Moved the CI pipeline to Jenkins declarative pipelines with nightly runs.'] },
+      ],
+      education: [{ degree: 'B.E. Computer Engineering', school: 'Pune University', year: '2022' }],
+      certs: ['ISTQB Foundation Level (2022)'] }, -6);
+
+  const c1 = base(1, 'Diya Sharma', 'diya.sharma@mail.com', '+91 90000 00102', 'Data Analyst', 'Technical', '2.4 yrs', 'Referral',
+    'Data Analyst', 'Retailpe', 'Gurugram, India', 15, '₹8 LPA', ['SQL', 'Python', 'Tableau', 'Power BI', 'Excel', 'dbt'],
+    { summary: 'Data analyst with 2 years of experience turning retail and payments data into decision-ready dashboards. Comfortable owning a metric end to end, from SQL modelling to the executive view.',
+      experience: [
+        { role: 'Data Analyst', company: 'Retailpe', period: 'Jan 2024 – Present', points: ['Built the weekly store-performance dashboard used by 40+ regional managers (SQL, dbt, Tableau).', 'Reduced reporting turnaround from three days to four hours by automating refreshes.', 'Partnered with category teams to size the impact of two pricing experiments.'] },
+        { role: 'Junior Analyst', company: 'InsightEdge', period: 'Aug 2023 – Dec 2023', points: ['Cleaned and documented survey data for consumer research studies.'] },
+      ],
+      education: [{ degree: 'B.Sc. Statistics', school: 'University of Delhi', year: '2023' }],
+      certs: ['Google Data Analytics Certificate (2023)'] }, -5);
+
+  const c2 = base(2, 'Kritika Verma', 'kritika.v@mail.com', '+91 90000 00103', 'Backend Engineer', 'Technical', '4.0 yrs', 'Naukri',
+    'Software Engineer', 'LogiServe', 'Bengaluru, India', 60, '₹22 LPA', ['Java', 'Spring Boot', 'PostgreSQL', 'Kafka', 'Redis', 'Docker'],
+    { summary: 'Backend engineer with 4 years of experience building order and inventory services in Java. Recently led a Kafka-based event pipeline that processes 30 million messages a day.',
+      experience: [
+        { role: 'Software Engineer', company: 'LogiServe', period: 'Apr 2022 – Present', points: ['Designed the shipment-tracking service (Spring Boot, PostgreSQL) used by 300 warehouses.', 'Led the migration from batch imports to a Kafka event pipeline handling 30 million messages a day.', 'Cut p95 API latency from 620 ms to 180 ms with query tuning and Redis caching.'] },
+        { role: 'Software Developer', company: 'NovaSoft', period: 'Jun 2021 – Mar 2022', points: ['Delivered reporting modules for a transport-management product.'] },
+      ],
+      education: [{ degree: 'B.Tech Computer Science', school: 'VIT Vellore', year: '2021' }],
+      certs: ['AWS Certified Developer – Associate (2024)'] }, -14);
+  c2.lane = 'rnext'; c2.round = 2;
+  c2.ivs = [iv(1, -6, '11:00 AM', 'Video', [other('priya'), me()], { catt: 'present', fb: fb(4, 4, 5, 'Strong DSA and system-design basics; clear communicator.', 'Limited Kubernetes exposure.', 'Advance', 'Priya Menon') })];
+
+  const c3 = base(3, 'Rohan Patel', 'rohan.patel@mail.com', '+91 90000 00104', 'Sales Manager', 'Managerial', '6.1 yrs', 'LinkedIn',
+    'Regional Sales Manager', 'CartLine', 'Mumbai, India', 45, '₹18 LPA', ['Enterprise sales', 'Pipeline management', 'Negotiation', 'HubSpot CRM', 'Forecasting'],
+    { summary: 'Sales manager with 6 years of experience growing mid-market and enterprise accounts for SaaS commerce products. Led a team of eight and grew the west-region book from ₹4 crore to ₹11 crore in two years.',
+      experience: [
+        { role: 'Regional Sales Manager', company: 'CartLine', period: 'May 2021 – Present', points: ['Grew west-region ARR from ₹4 crore to ₹11 crore across 90 accounts.', 'Built and coached a team of eight account executives; three were promoted.', 'Introduced a forecast-review rhythm that improved quarterly forecast accuracy to 92%.'] },
+        { role: 'Key Account Manager', company: 'TradeMesh', period: 'Jul 2019 – Apr 2021', points: ['Closed 22 enterprise logos in the manufacturing segment.'] },
+      ],
+      education: [{ degree: 'MBA, Marketing', school: 'Symbiosis Institute of Business Management, Pune', year: '2019' }],
+      certs: [] }, -8);
+  c3.lane = 'sched';
+  c3.ivs = [iv(1, 1, '10:00 AM', 'Video', [other('kavya'), other('arjun')])];
+
+  const c4 = base(4, 'Meera Krishnan', 'meera.k@mail.com', '+91 90000 00105', 'Backend Engineer', 'Technical', '5.3 yrs', 'Referral',
+    'Senior Software Engineer', 'PayNest', 'Chennai, India', 30, '₹28 LPA', ['Go', 'Microservices', 'PostgreSQL', 'Kubernetes', 'AWS', 'gRPC'],
+    { summary: 'Backend engineer with 5 years of experience in payments. Designed and ran the billing service of a payments platform serving 2 million merchants, with a focus on correctness and observability.',
+      experience: [
+        { role: 'Senior Software Engineer', company: 'PayNest', period: 'Feb 2022 – Present', points: ['Designed the billing service (Go, PostgreSQL) end to end, including ledger reconciliation.', 'Led the migration of 14 services to Kubernetes with zero-downtime rollouts.', 'Reduced incident mean time to recovery from 70 to 18 minutes with better alerting and runbooks.'] },
+        { role: 'Software Engineer', company: 'CloudKart', period: 'Aug 2020 – Jan 2022', points: ['Built order-management APIs on gRPC handling 8,000 requests per second.'] },
+      ],
+      education: [{ degree: 'B.E. Electronics Engineering', school: 'Anna University', year: '2020' }],
+      certs: ['Certified Kubernetes Administrator (2023)'] }, -16);
+  c4.lane = 'sched'; c4.round = 2;
+  c4.ivs = [
+    iv(1, -9, '2:00 PM', 'Video', [other('priya'), me()], { catt: 'present', fb: fb(5, 4, 4, 'Excellent API design; owned the billing service end to end.', 'None major.', 'Advance', 'Priya Menon') }),
+    iv(2, 0, '3:30 PM', 'Video', [other('priya'), me()]),
+  ];
+
+  const c5 = base(5, 'Sara Fernandes', 'sara.f@mail.com', '+91 90000 00106', 'Product Designer', 'HR Round', '3.8 yrs', 'Dribbble',
+    'Product Designer', 'Loopwork', 'Goa, India', 30, '₹14 LPA', ['Figma', 'User research', 'Design systems', 'Prototyping', 'Accessibility'],
+    { summary: 'Product designer with close to 4 years of experience in collaboration and developer tools. Shipped a design system adopted by six product teams and ran more than 60 usability sessions.',
+      experience: [
+        { role: 'Product Designer', company: 'Loopwork', period: 'Jun 2022 – Present', points: ['Designed the onboarding and sharing flows for a collaboration app with 400,000 monthly users.', 'Built the Loopwork design system in Figma; adopted by six product teams.', 'Ran 60+ moderated usability sessions and turned findings into a quarterly research roadmap.'] },
+        { role: 'UI Designer', company: 'PixelBay Studio', period: 'Mar 2021 – May 2022', points: ['Delivered responsive web designs for clients in fintech and travel.'] },
+      ],
+      education: [{ degree: 'B.Des Communication Design', school: 'Srishti Manipal Institute', year: '2021' }],
+      certs: ['Google UX Design Certificate (2021)'] }, -20);
+  c5.lane = 'resched'; c5.round = 2;
+  c5.ivs = [
+    iv(1, -13, '11:00 AM', 'Onsite', [other('kavya'), me()], { catt: 'present', fb: fb(4, 5, 5, 'Outstanding portfolio; strong user-research grounding.', 'Needs mentoring on design systems.', 'Advance', 'Kavya Iyer') }),
+    iv(2, 0, '11:00 AM', 'Video', [other('kavya'), me()], { req: 'Family emergency — candidate asked for a new slot', by: 'candidate', prop: { date: iso(dayOffset(2)), time: '4:00 PM' } }),
+  ];
+
+  const c6 = base(6, 'Vikram Rao', 'vikram.rao@mail.com', '+91 90000 00107', 'QA Engineer', 'Technical', '4.6 yrs', 'Naukri',
+    'Senior QA Engineer', 'MediTrack', 'Hyderabad, India', 45, '₹15 LPA', ['Test automation', 'Selenium', 'API testing', 'CI/CD', 'Performance testing'],
+    { summary: 'Senior QA engineer with 4.5 years of experience in healthcare and payments. Introduced risk-based regression planning and brought automated coverage of a patient portal from 41% to 86%.',
+      experience: [
+        { role: 'Senior QA Engineer', company: 'MediTrack', period: 'Apr 2022 – Present', points: ['Raised automated coverage of the patient portal from 41% to 86% (Selenium, Java).', 'Introduced risk-based regression planning, cutting cycle time by a third.', 'Mentored three junior QA engineers.'] },
+        { role: 'QA Engineer', company: 'PayBridge', period: 'Nov 2020 – Mar 2022', points: ['Built the API test framework for payment endpoints.'] },
+      ],
+      education: [{ degree: 'M.Sc. Computer Science', school: 'Osmania University', year: '2020' }],
+      certs: ['ISTQB Advanced Level – Test Automation Engineer (2024)'] }, -24);
+  c6.lane = 'done'; c6.round = 3;
+  c6.ivs = [
+    iv(1, -10, '10:00 AM', 'Video', [other('priya'), me()], { catt: 'present', fb: fb(4, 4, 4, 'Solid automation framework experience.', 'Slow to delegate.', 'Advance', 'Priya Menon') }),
+    iv(2, -6, '3:00 PM', 'Video', [other('arjun'), me()], { catt: 'present', fb: fb(5, 3, 4, 'Deep API testing knowledge; great bug reports.', 'Could improve stakeholder communication.', 'Advance', 'Arjun Nair') }),
+    iv(3, -3, '11:30 AM', 'Onsite', [other('kavya'), me()], { catt: 'present', fb: fb(4, 4, 5, 'Confident onsite round; clear ownership of quality processes.', 'Would benefit from exposure to regulated releases.', 'Strong Hire', 'Kavya Iyer') }),
+  ];
+
+  return [c0, c1, c2, c3, c4, c5, c6];
+}
+
+/* ───────── state ───────── */
+function fresh() { return { role: 'hr', candidates: seed() }; }
+function load() {
+  try {
+    const d = JSON.parse(localStorage.getItem(KEY) || 'null');
+    if (d && d.v === 1 && Array.isArray(d.candidates) && d.candidates.length === 7) {
+      return { role: d.role === 'interviewer' ? 'interviewer' : 'hr', candidates: d.candidates };
+    }
+  } catch (e) { /* storage unavailable or unreadable: start from a fresh board */ }
+  return null;
+}
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify({ v: 1, role: state.role, candidates: state.candidates })); } catch (e) { /* private mode: keep working in memory */ }
+}
+
+let state = load() || fresh();
+const ui = { q: '', job: 'All Jobs', open: null, draft: {}, fromBoard: false };
+const board = $('#board'), strip = $('#laneStrip'), subline = $('#subline');
+const byId = id => state.candidates.find(c => c.id === +id);
+const isHR = () => state.role === 'hr';
+const last = c => c.ivs[c.ivs.length - 1];
+const onMyPanel = iv => !!(iv && iv.panel.some(p => p.me));
+const visible = c => isHR() || c.ivs.some(onMyPanel);
+function passes(c) {
+  if (ui.job !== 'All Jobs' && c.job !== ui.job) return false;
+  const q = ui.q.trim().toLowerCase();
+  if (!q) return true;
+  return [c.name, c.email, c.job, c.title, c.company, c.location].concat(c.skills).join(' ').toLowerCase().includes(q);
+}
+
+let toastT = 0;
+function toast(msg, kind) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.className = kind === 'warn' ? 'warn show' : 'show';
+  clearTimeout(toastT);
+  toastT = setTimeout(() => { t.className = ''; }, 3400);
+}
+
+/* ───────── small pieces ───────── */
+const recClass = rec => (rec === 'Reject' ? 'ch-red' : rec === 'Hold' ? 'ch-amber' : 'ch-green');
+const fbChip = (fb, label) => '<span class="chip ' + recClass(fb.rec) + '" title="' + esc(fb.st) + '"><i></i>' + label + ' ★' + avg(fb) + ' · ' + esc(fb.rec) + '</span>';
+const DEC = { Offer: ['ch-green', 'Offer extended'], 'On Hold': ['ch-amber', 'On hold'], Rejected: ['ch-red', 'Rejected'] };
+const decChip = d => '<span class="chip ' + DEC[d][0] + '"><i></i>' + DEC[d][1] + '</span>';
+const stars = (k, v) => Array.from({ length: 5 }, (_, i) =>
+  '<button type="button" class="star' + (i < v ? ' on' : '') + '" data-star="' + k + '" data-v="' + (i + 1) + '" aria-label="' + (i + 1) + ' out of 5">★</button>').join('');
+const act = (name, id, extra) => 'data-act="' + name + '" data-id="' + id + '"' + (extra || '');
+
+/* ───────── card ───────── */
+function headAction(c, openPanel) {
+  if (c.lane === 'r1' || c.lane === 'rnext') {
+    return isHR()
+      ? '<button type="button" class="btn sm' + (openPanel === 'schedule' ? ' act' : '') + '" ' + act('open', c.id, ' data-panel="schedule"') + ' title="Schedule Round ' + c.round + '">' + icon('cal') + 'Schedule R' + c.round + '</button>'
+      : '<span class="chip ch-gray"><i></i>HR to schedule</span>';
+  }
+  if (c.lane === 'sched') return '<span class="chip ch-amber"><i></i>Scheduled</span>';
+  if (c.lane === 'resched') return '<span class="chip ch-vio"><i></i>Reschedule</span>';
+  return c.dec ? decChip(c.dec) : '<span class="chip ch-red"><i></i>Decision pending</span>';
+}
+
+function laneInfo(c, iv) {
+  if (c.lane === 'r1' || c.lane === 'rnext') {
+    const prev = c.ivs.filter(x => x.fb).pop();
+    return '<div class="meta">' +
+      (c.absentNote ? '<span class="chip ch-red"><i></i>Absent on ' + esc(c.absentNote) + '</span>' : '') +
+      (prev ? fbChip(prev.fb, 'Cleared R' + prev.r) : '<span class="chip ch-blue"><i></i>' + esc(c.type) + ' round</span>') +
+      '<span class="src">via ' + esc(c.src) + ' · applied ' + fmtDate(c.applied) + '</span></div>';
+  }
+  if (c.lane === 'sched') {
+    const ok = iv.panel.filter(p => p.att === 'accepted').length;
+    return '<div class="blk">' +
+      '<div class="when"><b>' + slotText(iv) + '</b><span class="rnd">R' + iv.r + ' · ' + esc(iv.mode) + '</span></div>' +
+      '<div class="meta">' + iv.panel.map(p => '<span class="chip ' + (p.att === 'accepted' ? 'ch-green' : p.att === 'declined' ? 'ch-red' : 'ch-amber') + '">' + (p.me ? 'You' : esc(p.name)) + ': ' + p.att + '</span>').join('') +
+      '<span class="chip ' + (ok === iv.panel.length ? 'ch-green' : 'ch-amber') + '"><i></i>' + ok + '/' + iv.panel.length + ' panel accepted</span></div>' +
+      (iv.catt ? '<span class="chip ' + (iv.catt === 'absent' ? 'ch-red' : 'ch-green') + '"><i></i>Candidate ' + iv.catt + '</span>' : '') +
+      '</div>';
+  }
+  if (c.lane === 'resched') {
+    return '<div class="blk">' +
+      '<div>Was <s>' + slotText(iv) + '</s> → <b class="vio">proposes ' + slotText(iv.prop) + '</b></div>' +
+      '<div class="quote">“' + esc(iv.req) + '”</div>' +
+      '<span class="src">' + (iv.by === 'candidate' ? 'Requested by the candidate' : 'Requested by HR') + '</span></div>';
+  }
+  return '<div class="meta">' + c.ivs.map(x => (x.fb ? fbChip(x.fb, 'R' + x.r) : '')).join('') + '</div>';
+}
+
+function actions(c, iv, me, canAct, openPanel) {
+  const hr = isHR();
+  let mid = '';
+  if (c.lane === 'sched') {
+    if (!iv.catt && canAct) {
+      mid = '<span class="albl">Mark attendance</span>' +
+        '<button type="button" class="btn sm ok" ' + act('attend', c.id, ' data-v="present"') + '>Present</button>' +
+        '<button type="button" class="btn sm wr" ' + act('attend', c.id, ' data-v="late"') + '>Late</button>' +
+        '<button type="button" class="btn sm gh bd2" ' + act('attend', c.id, ' data-v="absent"') + '>Absent</button>';
+    } else if (iv.catt && iv.catt !== 'absent' && !iv.fb && canAct) {
+      mid = '<button type="button" class="btn sm ok' + (openPanel === 'feedback' ? ' act' : '') + '" ' + act('open', c.id, ' data-panel="feedback"') + '>' + icon('star') + 'Give feedback</button>';
+    } else if (iv.fb) {
+      mid = fbChip(iv.fb, 'Feedback');
+    }
+    if (hr) mid += '<button type="button" class="btn sm gh' + (openPanel === 'resched' ? ' act' : '') + '" ' + act('open', c.id, ' data-panel="resched"') + '>Re-schedule</button>';
+  } else if (c.lane === 'resched') {
+    mid = hr
+      ? '<button type="button" class="btn sm vi" ' + act('approve', c.id) + ' title="Move the interview to the proposed slot">' + icon('check') + (iv.by === 'candidate' ? 'Approve ' : 'Confirm ') + slotText(iv.prop) + '</button>' +
+        '<button type="button" class="btn sm gh' + (openPanel === 'propose' ? ' act' : '') + '" ' + act('open', c.id, ' data-panel="propose"') + '>Propose another slot</button>'
+      : '<span class="src">HR is handling this request</span>';
+  } else if (c.lane === 'done' && hr && !c.dec) {
+    mid = '<button type="button" class="btn sm bd2' + (openPanel === 'decision' ? ' act' : '') + '" ' + act('open', c.id, ' data-panel="decision"') + '>Record decision</button>';
+  }
+  if (me && me.att === 'pending') {
+    mid += '<button type="button" class="btn sm ok" ' + act('accept', c.id) + '>Accept invite</button><button type="button" class="btn sm gh" ' + act('decline', c.id) + '>Decline</button>';
+  }
+  return '<div class="kc-foot"><button type="button" class="btn sm gh res" ' + act('resume', c.id) + ' title="Open the resume full screen">' + icon('doc') + 'Resume</button>' + mid + '<span class="spacer"></span></div>';
+}
+
+function cardHTML(c) {
+  const iv = last(c);
+  const me = onMyPanel(iv) ? iv.panel.find(p => p.me) : null;
+  const canAct = isHR() || !!(me && me.att !== 'declined');
+  const openPanel = ui.open && ui.open.id === c.id ? ui.open.panel : '';
+  return '<article class="kc' + (openPanel ? ' open' : '') + '" data-card="' + c.id + '" draggable="' + (isHR() && !openPanel) + '" aria-label="' + esc(c.name) + ' — ' + esc(c.job) + '">' +
+    '<div class="kc-top">' +
+      '<div class="kc-id">' + avatar(c) +
+        '<div class="kc-names"><b title="' + esc(c.name) + '">' + esc(c.name) + '</b><small>' + esc(c.job) + ' · Round ' + c.round + ' of ' + ROUNDS[c.job] + '</small></div>' +
+      '</div>' + headAction(c, openPanel) +
+    '</div>' +
+    laneInfo(c, iv) +
+    '<div class="kc-profile">' +
+      '<button type="button" class="prow copy" ' + act('copy', c.id) + ' title="Copy email address">' + icon('mail') + '<span>' + esc(c.email) + '</span></button>' +
+      '<div class="prow" title="Phone">' + icon('phone') + '<span>' + esc(c.phone) + '</span></div>' +
+      '<div class="prow" title="Location · total experience">' + icon('pin') + '<span>' + esc(c.location) + ' · ' + esc(c.exp) + '</span></div>' +
+      '<div class="prow" title="Current role · company">' + icon('briefcase') + '<span>' + esc(c.title) + ' · ' + esc(c.company) + '</span></div>' +
+      '<div class="kc-skills" aria-label="Skills">' + c.skills.map(s => '<span class="skill">' + esc(s) + '</span>').join('') + '</div>' +
+    '</div>' +
+    actions(c, iv, me, canAct, openPanel) +
+    (openPanel ? panelHTML(c, iv, openPanel) : '') +
+  '</article>';
+}
+
+/* ───────── inline panels (rendered inside the card) ───────── */
+function slotFields(dateVal, timeVal) {
+  return '<div class="frow2">' +
+    '<label class="fld">DATE<input type="date" name="date" min="' + iso(dayOffset(0)) + '" value="' + dateVal + '" required></label>' +
+    '<label class="fld">TIME<select name="time">' + opts(TIMES, timeVal) + '</select></label></div>';
+}
+function panelPick(defaults) {
+  return '<div class="fld"><span>PANEL — INVITE IS SENT ON SAVE</span><div class="plist">' +
+    ROSTER.concat([ME]).map(p => '<label class="pl"><input type="checkbox" name="panel" value="' + p.id + '"' + (defaults.indexOf(p.id) > -1 ? ' checked' : '') + '><span><b>' + esc(p.name) + '</b><small>' + esc(p.role) + '</small></span></label>').join('') +
+    '</div></div>';
+}
+function panelHTML(c, iv, kind) {
+  const cancel = '<button type="button" class="btn sm gh" ' + act('close', c.id) + '>Cancel</button>';
+  if (kind === 'schedule') {
+    return '<form class="panel" data-form="schedule" data-id="' + c.id + '" novalidate>' +
+      '<b class="pt">Schedule Round ' + c.round + ' <span class="muted">· ' + esc(c.type) + '</span></b>' +
+      slotFields(iso(dayOffset(1)), '10:00 AM') +
+      '<label class="fld">MODE<select name="mode">' + opts(MODES, 'Video') + '</select></label>' +
+      panelPick(DEFAULT_PANEL[c.type] || ['priya']) +
+      '<div class="perr" data-err hidden></div>' +
+      '<div class="pbtns"><button type="submit" class="btn sm">Schedule & send invites</button>' + cancel + '</div></form>';
+  }
+  if (kind === 'feedback') {
+    const d = ui.draft;
+    return '<form class="panel" data-form="feedback" data-id="' + c.id + '" novalidate>' +
+      '<b class="pt">Feedback · Round ' + iv.r + ' <span class="muted">· submitted as ' + (isHR() ? 'HR' : 'the panel member') + '</span></b>' +
+      [['t', 'Technical depth'], ['c', 'Communication'], ['cul', 'Culture fit']].map(x =>
+        '<div class="rate"><span>' + x[1] + '</span><span class="stars">' + stars(x[0], d[x[0]] || 0) + '</span><small data-out="' + x[0] + '">' + (d[x[0]] ? d[x[0]] + ' / 5' : 'tap to rate') + '</small></div>').join('') +
+      '<label class="fld">STRENGTHS<textarea name="st" rows="2" placeholder="What impressed you?">' + esc(d.st || '') + '</textarea></label>' +
+      '<label class="fld">CONCERNS<textarea name="con" rows="2" placeholder="Risks, gaps, open questions…">' + esc(d.con || '') + '</textarea></label>' +
+      '<label class="fld">RECOMMENDATION<select name="rec">' + opts(RECS, d.rec || 'Advance') + '</select></label>' +
+      '<div class="perr" data-err hidden></div>' +
+      '<div class="pbtns"><button type="submit" class="btn sm ok">Submit feedback</button>' + cancel + '</div></form>';
+  }
+  if (kind === 'resched') {
+    return '<form class="panel" data-form="resched" data-id="' + c.id + '" novalidate>' +
+      '<b class="pt">Request a new slot <span class="muted">· Round ' + iv.r + '</span></b>' +
+      '<label class="fld">REASON<select name="reason">' + opts(REASONS, REASONS[0]) + '</select></label>' +
+      slotFields(iso(dayOffset(1)), '2:00 PM') +
+      '<div class="perr" data-err hidden></div>' +
+      '<div class="pbtns"><button type="submit" class="btn sm vi">Send request</button>' + cancel + '</div></form>';
+  }
+  if (kind === 'propose') {
+    const p = iv.prop || { date: iso(dayOffset(1)), time: '2:00 PM' };
+    return '<form class="panel" data-form="propose" data-id="' + c.id + '" novalidate>' +
+      '<b class="pt">Propose a different slot <span class="muted">· Round ' + iv.r + '</span></b>' +
+      slotFields(p.date, p.time) +
+      '<div class="perr" data-err hidden></div>' +
+      '<div class="pbtns"><button type="submit" class="btn sm vi">Send proposal</button>' + cancel + '</div></form>';
+  }
+  return '<div class="panel" data-id="' + c.id + '"><b class="pt">Final decision</b>' +
+    '<span class="muted">' + c.ivs.filter(x => x.fb).length + ' of ' + ROUNDS[c.job] + ' rounds have feedback</span>' +
+    '<div class="pbtns">' +
+    '<button type="button" class="btn sm ok" ' + act('decide', c.id, ' data-v="Offer"') + '>Extend offer</button>' +
+    '<button type="button" class="btn sm gh" ' + act('decide', c.id, ' data-v="On Hold"') + '>On hold</button>' +
+    '<button type="button" class="btn sm bd2" ' + act('decide', c.id, ' data-v="Rejected"') + '>Reject</button>' + cancel + '</div></div>';
+}
+
+/* ───────── board ───────── */
+function colHTML(L, list) {
+  return '<div class="kcol" data-lane="' + L.id + '">' +
+    '<div class="khead" style="background:' + L.color + '"><span class="kn">' + list.length + '</span><h2>' + L.name + '</h2><p>' + L.hint + '</p></div>' +
+    '<div class="kbody">' + (list.length ? list.map(cardHTML).join('') : '<div class="empty">No candidates here</div>') + '</div></div>';
+}
+function summary(list, filtered) {
+  const n = lane => list.filter(c => c.lane === lane).length;
+  const plural = k => k + (k === 1 ? ' candidate' : ' candidates');
+  if (!isHR()) return 'Interviewer view · ' + plural(list.length) + ' on your panel — open a resume, accept invites and submit feedback. Scheduling and decisions stay with HR.';
+  return 'Kanban pipeline · ' + plural(list.length) + ' across 5 stages · ' + n('r1') + ' waiting for Round 1, ' + n('sched') + ' scheduled, ' + n('resched') + ' reschedule request' + (n('resched') === 1 ? '' : 's') + ', ' + n('done') + ' awaiting a decision' + (filtered ? ' · filters on' : '');
+}
+function render() {
+  const list = state.candidates.filter(c => visible(c) && passes(c));
+  const pos = {};
+  $$('.kbody', board).forEach(b => { pos[b.parentNode.dataset.lane] = b.scrollTop; });
+  const sx = board.scrollLeft;
+  board.innerHTML = LANES.map(L => colHTML(L, list.filter(c => c.lane === L.id))).join('');
+  board.scrollLeft = sx;
+  $$('.kbody', board).forEach(b => { b.scrollTop = pos[b.parentNode.dataset.lane] || 0; });
+  const filtered = !!(ui.q.trim() || ui.job !== 'All Jobs');
+  strip.innerHTML = LANES.map(L => '<button type="button" class="lchip" data-lane="' + L.id + '">' + L.name + '<b style="color:' + L.color + '">' + list.filter(c => c.lane === L.id).length + '</b></button>').join('');
+  subline.textContent = summary(list, filtered);
+  $('#whoAv').textContent = isHR() ? 'TA' : 'YO';
+  $('#whoName').innerHTML = isHR() ? '<b>Tenant Admin</b><br>HR · you@3boxes.io' : '<b>You</b><br>Interviewer · panel member';
+  $('#job').value = ui.job;
+  $$('.seg [data-role]').forEach(x => x.classList.toggle('on', x.dataset.role === state.role));
+}
+
+/* ───────── actions ───────── */
+function commit(msg, kind) { save(); render(); if (msg) toast(msg, kind); }
+function hrOnly(c) {
+  if (!isHR()) { toast('Only HR can do this — switch to the HR view', 'warn'); return false; }
+  return !!c;
+}
+function openPanel(c, panel) {
+  const hrPanels = ['schedule', 'resched', 'propose', 'decision'];
+  if (hrPanels.indexOf(panel) > -1 && !hrOnly(c)) return;
+  ui.open = ui.open && ui.open.id === c.id && ui.open.panel === panel ? null : { id: c.id, panel };
+  if (ui.open && panel === 'feedback') ui.draft = {};
+  render();
+  const card = ui.open && board.querySelector('[data-card="' + c.id + '"]');
+  if (card) card.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+function readSlot(f) {
+  if (!f.date.value) return { err: 'Pick a date for the interview' };
+  if (f.date.value < iso(dayOffset(0))) return { err: 'The date cannot be in the past' };
+  if (!f.time.value) return { err: 'Pick a time for the interview' };
+  return { date: f.date.value, time: f.time.value };
+}
+function attend(c, v) {
+  const iv = last(c);
+  if (c.lane !== 'sched' || !iv || iv.catt) return;
+  const me = onMyPanel(iv) ? iv.panel.find(p => p.me) : null;
+  if (!isHR() && !(me && me.att !== 'declined')) return toast('Only an assigned panel member or HR can mark attendance', 'warn');
+  iv.catt = v;
+  if (v === 'absent') {
+    c.lane = c.round === 1 ? 'r1' : 'rnext';
+    c.absentNote = slotText(iv);
+    ui.open = null;
+    commit(c.name + ' was absent — back in "' + LANE[c.lane].name + '" so Round ' + c.round + ' can be booked again', 'warn');
+    return;
+  }
+  iv.panel.forEach(p => { if (p.att === 'accepted') p.att = 'present'; });
+  ui.open = { id: c.id, panel: 'feedback' };
+  ui.draft = {};
+  commit('Attendance recorded — the feedback form is open on the card');
+}
+function submitSchedule(c, f) {
+  const slot = readSlot(f);
+  if (slot.err) return slot.err;
+  const picked = $$('input[name="panel"]:checked', f).map(i => i.value);
+  if (!picked.length) return 'Pick at least one panel member';
+  const name = id => ROSTER.find(r => r.id === id) || ME;
+  c.ivs.push({
+    r: c.round, date: slot.date, time: slot.time, mode: f.mode.value, catt: null, fb: null,
+    panel: picked.map(id => {
+      const p = name(id);
+      return { id, name: p.name, role: p.role, me: id === 'me' ? 1 : undefined, att: id === 'me' ? 'pending' : 'accepted' };
+    }),
+  });
+  c.lane = 'sched';
+  c.absentNote = null;
+  ui.open = null;
+  commit(c.name + ' scheduled for ' + slotText(slot) + ' — invites sent, card moved to Interview Scheduled');
+  return '';
+}
+function submitFeedback(c, f) {
+  const iv = last(c), d = ui.draft, rec = f.rec.value;
+  if (!d.t || !d.c || !d.cul) return 'Rate all three areas before submitting';
+  iv.fb = { t: d.t, c: d.c, cul: d.cul, st: f.st.value.trim() || '—', con: f.con.value.trim() || '—', rec, by: isHR() ? 'HR' : 'You' };
+  let msg;
+  if (rec === 'Reject' || rec === 'Hold') {
+    c.lane = 'done';
+    c.dec = rec === 'Reject' ? 'Rejected' : 'On Hold';
+    msg = 'Feedback saved — ' + c.name + ' moved to Completed All Rounds with the decision “' + DEC[c.dec][1] + '”';
+  } else if (c.round < ROUNDS[c.job]) {
+    c.round += 1;
+    c.lane = 'rnext';
+    msg = 'Feedback saved — ' + c.name + ' cleared the round and is now in Next Round Ready (Round ' + c.round + ')';
+  } else {
+    c.lane = 'done';
+    c.dec = null;
+    msg = 'Feedback saved — ' + c.name + ' finished the final round and now waits for the decision';
+  }
+  ui.open = null;
+  commit(msg);
+  return '';
+}
+function submitResched(c, f) {
+  const slot = readSlot(f);
+  if (slot.err) return slot.err;
+  const iv = last(c);
+  iv.req = f.reason.value;
+  iv.by = 'hr';
+  iv.prop = { date: slot.date, time: slot.time };
+  c.lane = 'resched';
+  ui.open = null;
+  commit('Re-schedule request sent to ' + c.name + ' for ' + slotText(slot));
+  return '';
+}
+function submitPropose(c, f) {
+  const slot = readSlot(f);
+  if (slot.err) return slot.err;
+  const iv = last(c);
+  iv.prop = { date: slot.date, time: slot.time };
+  iv.by = 'hr';
+  ui.open = null;
+  commit('Counter-proposal sent to ' + c.name + ' for ' + slotText(slot) + ' — confirm it once the candidate agrees');
+  return '';
+}
+function approve(c) {
+  if (!hrOnly(c)) return;
+  const iv = last(c);
+  if (c.lane !== 'resched' || !iv || !iv.prop) return;
+  iv.date = iv.prop.date;
+  iv.time = iv.prop.time;
+  iv.req = null;
+  iv.by = null;
+  iv.prop = null;
+  c.lane = 'sched';
+  commit('Slot approved — ' + c.name + ' is scheduled for ' + slotText(iv));
+}
+function decide(c, v) {
+  if (!hrOnly(c)) return;
+  if (c.lane !== 'done' || !DEC[v]) return;
+  c.dec = v;
+  ui.open = null;
+  commit(v === 'Offer' ? 'Offer extended to ' + c.name : c.name + ' marked: ' + DEC[v][1].toLowerCase());
+}
+function respond(c, yes) {
+  const iv = last(c);
+  const me = onMyPanel(iv) ? iv.panel.find(p => p.me) : null;
+  if (!me || me.att !== 'pending') return;
+  me.att = yes ? 'accepted' : 'declined';
+  commit(yes ? 'Invite accepted — this interview is on your calendar' : 'Invite declined — HR has been notified');
+}
+function fallbackCopy(text) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.cssText = 'position:fixed;opacity:0';
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+  document.body.removeChild(ta);
+  toast(ok ? 'Email copied: ' + text : 'Copying is not available in this browser');
+}
+function copyEmail(c) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(c.email).then(() => toast('Email copied: ' + c.email), () => fallbackCopy(c.email));
+  } else fallbackCopy(c.email);
+}
+
+/* ───────── board events ───────── */
+board.addEventListener('click', e => {
+  const star = e.target.closest('[data-star]');
+  if (star) {
+    const k = star.dataset.star, v = +star.dataset.v;
+    ui.draft[k] = v;
+    $$('.star', star.parentNode).forEach(s => s.classList.toggle('on', +s.dataset.v <= v));
+    const out = board.querySelector('[data-out="' + k + '"]');
+    if (out) out.textContent = v + ' / 5';
+    return;
+  }
+  const b = e.target.closest('[data-act]');
+  if (!b) return;
+  const c = byId(b.dataset.id);
+  if (!c) return;
+  switch (b.dataset.act) {
+    case 'open': openPanel(c, b.dataset.panel); break;
+    case 'close': ui.open = null; render(); break;
+    case 'resume': openResume(c); break;
+    case 'attend': attend(c, b.dataset.v); break;
+    case 'approve': approve(c); break;
+    case 'decide': decide(c, b.dataset.v); break;
+    case 'accept': respond(c, true); break;
+    case 'decline': respond(c, false); break;
+    case 'copy': copyEmail(c); break;
+  }
+});
+board.addEventListener('submit', e => {
+  const f = e.target.closest('form[data-form]');
+  if (!f) return;
+  e.preventDefault();
+  const c = byId(f.dataset.id);
+  if (!c) return;
+  const err = { schedule: submitSchedule, feedback: submitFeedback, resched: submitResched, propose: submitPropose }[f.dataset.form](c, f);
+  const box = f.querySelector('[data-err]');
+  if (err && box) { box.textContent = err; box.hidden = false; }
+});
+board.addEventListener('input', e => {
+  if (e.target.closest('form[data-form="feedback"]') && /^(st|con|rec)$/.test(e.target.name)) ui.draft[e.target.name] = e.target.value;
+});
+
+/* ───────── drag & drop between stages (HR) ───────── */
+function dropAction(c, to) {
+  const from = c.lane, no = msg => ({ ok: false, msg });
+  if (state.role !== 'hr') return no('Switch to the HR view to move candidates between stages');
+  if (from === to) return no('');
+  if ((from === 'r1' || from === 'rnext') && to === 'sched') return { ok: true, run: 'schedule' };
+  if (from === 'sched' && to === 'resched') return { ok: true, run: 'resched' };
+  if (from === 'resched' && to === 'sched') return { ok: true, run: 'approve' };
+  if (to === 'done') return no('“' + c.name + '” reaches Completed All Rounds only after the final round’s feedback is submitted');
+  if (to === 'rnext') return no('“' + c.name + '” moves to Next Round Ready when the current round’s feedback is submitted');
+  if (to === 'r1') return no(from === 'resched' ? 'Resolve the re-schedule request before moving this candidate' : 'A later round cannot go back to Round 1');
+  if (from === 'resched') return no('Resolve the re-schedule request first — approve the proposed slot or send another');
+  return no('“' + c.name + '” already has a scheduled round — submit feedback or request a re-schedule');
+}
+let dragId = null, denyMsg = '';
+const clearOver = () => $$('.kcol', board).forEach(k => k.classList.remove('over', 'deny'));
+board.addEventListener('dragstart', e => {
+  const card = e.target.closest('[data-card]');
+  if (!card) return;
+  dragId = +card.dataset.card;
+  denyMsg = '';
+  card.classList.add('dragging');
+  e.dataTransfer.setData('text/plain', String(dragId));
+  e.dataTransfer.effectAllowed = 'move';
+});
+// The browser fires no drop event on a target that refused the drag, so the reason is reported when the drag ends.
+board.addEventListener('dragend', () => {
+  dragId = null;
+  $$('.dragging', board).forEach(x => x.classList.remove('dragging'));
+  clearOver();
+  if (denyMsg) toast(denyMsg, 'warn');
+  denyMsg = '';
+});
+board.addEventListener('dragover', e => {
+  const col = e.target.closest('[data-lane]');
+  if (!col || dragId == null) return;
+  const res = dropAction(byId(dragId), col.dataset.lane);
+  clearOver();
+  col.classList.add(res.ok ? 'over' : 'deny');
+  denyMsg = res.ok ? '' : res.msg;
+  if (res.ok) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; }
+});
+board.addEventListener('dragleave', e => {
+  const col = e.target.closest('[data-lane]');
+  if (col && !col.contains(e.relatedTarget)) col.classList.remove('over', 'deny');
+});
+board.addEventListener('drop', e => {
+  const col = e.target.closest('[data-lane]');
+  if (!col) return;
+  e.preventDefault();
+  const id = +(e.dataTransfer.getData('text/plain') || dragId);
+  denyMsg = '';
+  clearOver();
+  const c = byId(id);
+  if (!c) return;
+  const res = dropAction(c, col.dataset.lane);
+  if (!res.ok) { if (res.msg) toast(res.msg, 'warn'); return; }
+  if (res.run === 'approve') { approve(c); return; }
+  ui.open = { id: c.id, panel: res.run };
+  render();
+  const card = board.querySelector('[data-card="' + c.id + '"]');
+  if (card) card.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  toast(res.run === 'schedule' ? 'Pick a slot to schedule Round ' + c.round + ' for ' + c.name : 'Tell ' + c.name + ' why the slot changes and propose a new one');
+});
+
+/* ───────── header controls ───────── */
+$$('.seg [data-role]').forEach(b => b.addEventListener('click', () => {
+  if (state.role === b.dataset.role) return;
+  state.role = b.dataset.role;
+  ui.open = null;
+  $$('.seg [data-role]').forEach(x => x.classList.toggle('on', x === b));
+  commit(isHR() ? 'HR view — the full pipeline with scheduling and decisions' : 'Interviewer view — only the candidates on your panel');
+}));
+$('#q').addEventListener('input', e => { ui.q = e.target.value; render(); });
+$('#job').addEventListener('change', e => { ui.job = e.target.value; render(); });
+strip.addEventListener('click', e => {
+  const b = e.target.closest('[data-lane]');
+  const head = b && board.querySelector('[data-lane="' + b.dataset.lane + '"] .khead');
+  if (head) head.scrollIntoView({ behavior: 'smooth', block: 'start', inline: 'start' });
+});
+let armed = false, armT = 0;
+$('#resetBtn').addEventListener('click', () => {
+  const b = $('#resetBtn');
+  if (!armed) {
+    armed = true;
+    b.textContent = 'Click again to confirm';
+    clearTimeout(armT);
+    armT = setTimeout(() => { armed = false; b.textContent = 'Reset sample data'; }, 3500);
+    return;
+  }
+  clearTimeout(armT);
+  armed = false;
+  b.textContent = 'Reset sample data';
+  state = fresh();
+  ui.open = null;
+  ui.q = '';
+  ui.job = 'All Jobs';
+  $('#q').value = '';
+  $$('.seg [data-role]').forEach(x => x.classList.toggle('on', x.dataset.role === 'hr'));
+  commit('Sample data restored');
+});
+
+/* ───────── resume viewer: a full-screen page with its own address, never a dialog ───────── */
+const resumeEl = $('#resume');
+const ZOOMS = [0.75, 0.9, 1, 1.1, 1.25, 1.5];
+let zoomIdx = 2, lastResumeId = null;
+
+function resumeHTML(c) {
+  const r = c.resume;
+  const hist = c.ivs.map(iv => '<div><b>Round ' + iv.r + '</b> · ' + slotText(iv) + ' · ' + esc(iv.mode) + '<br>' +
+    (iv.catt === 'absent' ? 'Candidate absent' : iv.fb ? '★' + avg(iv.fb) + ' / 5 · ' + esc(iv.fb.rec) + ' — ' + esc(iv.fb.by) : iv.catt ? 'Attended · feedback pending' : 'Scheduled') + '</div>').join('');
+  return '<div class="rv-bar">' +
+      '<button type="button" class="rv-back" id="rvBack">' + icon('back') + 'Back to pipeline</button>' +
+      '<div class="rv-title"><b>' + esc(c.name) + '</b><span>Resume · ' + esc(c.job) + ' · Round ' + c.round + ' of ' + ROUNDS[c.job] + '</span></div>' +
+      '<div class="rv-tools">' +
+        '<span class="rv-access">' + icon('user') + 'Visible to HR & interviewers</span>' +
+        '<div class="zoom" role="group" aria-label="Resume zoom"><button type="button" data-zoom="-1" aria-label="Zoom out">−</button><span id="zoomVal"></span><button type="button" data-zoom="1" aria-label="Zoom in">+</button></div>' +
+        '<button type="button" class="rbtn" id="rvFs">' + icon('expand') + '<span id="rvFsLabel">Full screen</span></button>' +
+        '<button type="button" class="rbtn" id="rvPrint">' + icon('print') + 'Print / PDF</button>' +
+      '</div>' +
+    '</div>' +
+    '<div class="rv-body">' +
+      '<article class="sheet" id="sheet" aria-label="Resume of ' + esc(c.name) + '">' +
+        '<h2>' + esc(c.name) + '</h2>' +
+        '<p class="sh-role">' + esc(c.title) + ' · applied for ' + esc(c.job) + '</p>' +
+        '<p class="sh-contact">' + esc(c.location) + ' · ' + esc(c.phone) + ' · ' + esc(c.email) + '</p>' +
+        '<section><h3>Summary</h3><p>' + esc(r.summary) + '</p></section>' +
+        '<section><h3>Experience</h3>' + r.experience.map(x =>
+          '<div class="sh-x"><div class="sh-xh"><b>' + esc(x.role) + '</b><span>' + esc(x.company) + ' · ' + esc(x.period) + '</span></div>' +
+          '<ul>' + x.points.map(p => '<li>' + esc(p) + '</li>').join('') + '</ul></div>').join('') + '</section>' +
+        '<section><h3>Education</h3>' + r.education.map(x =>
+          '<div class="sh-ed"><span><b>' + esc(x.degree) + '</b><small>' + esc(x.school) + '</small></span><span>' + esc(x.year) + '</span></div>').join('') + '</section>' +
+        '<section><h3>Skills</h3><p>' + esc(c.skills.join(' · ')) + '</p></section>' +
+        (r.certs.length ? '<section><h3>Certifications</h3><ul>' + r.certs.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></section>' : '') +
+        '<footer class="sh-foot">Sample resume for demonstration · ' + esc(c.name) + '</footer>' +
+      '</article>' +
+      '<aside class="rv-side">' +
+        '<h4>Candidate profile</h4><dl>' +
+          '<dt>Applied for</dt><dd>' + esc(c.job) + '</dd>' +
+          '<dt>Stage</dt><dd>' + LANE[c.lane].name + '</dd>' +
+          '<dt>Round</dt><dd>' + c.round + ' of ' + ROUNDS[c.job] + ' · ' + esc(c.type) + '</dd>' +
+          '<dt>Experience</dt><dd>' + esc(c.exp) + ' · ' + esc(c.title) + ' at ' + esc(c.company) + '</dd>' +
+          '<dt>Notice</dt><dd>' + c.notice + ' days</dd>' +
+          '<dt>Expected CTC</dt><dd>' + esc(c.ctc) + '</dd>' +
+          '<dt>Source</dt><dd>' + esc(c.src) + ' · applied ' + fmtDate(c.applied) + '</dd>' +
+        '</dl>' +
+        '<h4>Interview history</h4><div class="rv-hist">' + (hist || '<div>No interviews yet</div>') + '</div>' +
+      '</aside>' +
+    '</div>';
+}
+function applyZoom() {
+  const s = $('#sheet'), v = $('#zoomVal');
+  if (s) s.style.zoom = ZOOMS[zoomIdx];
+  if (v) v.textContent = Math.round(ZOOMS[zoomIdx] * 100) + '%';
+}
+function enterFullscreen() {
+  const el = document.documentElement;
+  if (document.fullscreenElement || !el.requestFullscreen) return;
+  try { const p = el.requestFullscreen(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* embedded preview without fullscreen permission: the viewer already fills the window */ }
+}
+function exitFullscreen() {
+  if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+}
+function fsLabel() { const l = $('#rvFsLabel'); if (l) l.textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen'; }
+document.addEventListener('fullscreenchange', fsLabel);
+
+function showResume(c) {
+  resumeEl.innerHTML = resumeHTML(c);
+  zoomIdx = 2;
+  applyZoom();
+  resumeEl.hidden = false;
+  document.body.classList.add('viewing-resume');
+  document.title = c.name + ' — Resume · Interview Management';
+  enterFullscreen();
+  const back = $('#rvBack');
+  if (back) back.focus();
+}
+function showBoard() {
+  const wasOpen = !resumeEl.hidden;
+  resumeEl.hidden = true;
+  resumeEl.innerHTML = '';
+  document.body.classList.remove('viewing-resume');
+  document.title = 'Interview Management — Kanban Pipeline';
+  ui.fromBoard = false;
+  if (wasOpen) exitFullscreen();
+  render();
+  const b = wasOpen && lastResumeId != null && board.querySelector('[data-card="' + lastResumeId + '"] [data-act="resume"]');
+  if (b) b.focus();
+}
+function openResume(c) {
+  lastResumeId = c.id;
+  ui.fromBoard = true;
+  if (location.hash === '#resume/' + c.id) route(); else location.hash = 'resume/' + c.id;
+}
+function closeResume() {
+  if (ui.fromBoard) history.back(); else location.hash = 'board';
+}
+function route() {
+  const m = location.hash.match(/^#\/?resume\/(\d+)$/);
+  if (m) {
+    const c = byId(m[1]);
+    if (c && visible(c)) { showResume(c); return; }
+    location.replace('#board');
+    return;
+  }
+  showBoard();
+}
+
+resumeEl.addEventListener('click', e => {
+  const z = e.target.closest('[data-zoom]');
+  if (z) { zoomIdx = Math.min(ZOOMS.length - 1, Math.max(0, zoomIdx + +z.dataset.zoom)); applyZoom(); return; }
+  if (e.target.closest('#rvBack')) { closeResume(); return; }
+  if (e.target.closest('#rvFs')) { if (document.fullscreenElement) exitFullscreen(); else enterFullscreen(); return; }
+  if (e.target.closest('#rvPrint')) { exitFullscreen(); setTimeout(() => window.print(), 80); }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !resumeEl.hidden && !document.fullscreenElement) closeResume();
+});
+window.addEventListener('hashchange', route);
+
+/* ───────── start ───────── */
+$('#job').innerHTML = '<option>All Jobs</option>' + opts(JOBS, 'All Jobs');
+route();
+})();
+</script>
+</body>
+</html>
