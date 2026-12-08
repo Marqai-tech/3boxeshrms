@@ -51,6 +51,30 @@ function Pill({ label }: { label: string }) {
 
 // ─── Profile DNA ───
 const SECTION_NAMES = ['Overview', 'Personal', 'Address', 'Employment', 'Bank', 'Emergency', 'Health', 'Statutory', 'Overseas', 'Experience', 'Documents', 'Policies', 'Company Mapping'];
+
+// Compute a 13-char DNA string from employee data — '1' = section filled, '0' = missing.
+// Sections 0-6 are required, 7-12 are optional.
+function computeDNA(e: any): string {
+  const checks = [
+    // Required (0-6)
+    !!(e.firstName && e.lastName && e.email),                          // 0: Overview
+    !!(e.gender || e.maritalStatus || e.phone),                        // 1: Personal
+    !!(e.address),                                                     // 2: Address
+    !!(e.departmentId && e.designationId && e.employeeType),           // 3: Employment
+    !!(e.bankName || e.bankAccountNo),                                 // 4: Bank
+    !!(e.emergencyContactName || e.emergencyContactPhone),            // 5: Emergency
+    !!(e.bloodGroup),                                                  // 6: Health
+    // Optional (7-12)
+    !!(e.panNumber || e.aadhaarNumber),                               // 7: Statutory
+    !!(e.passportNumber),                                             // 8: Overseas
+    !!(e.experiences && e.experiences.length > 0),                    // 9: Experience
+    false, // 10: Documents — would need a separate query
+    false, // 11: Policies — would need a separate query
+    !!(e.companyId),                                                  // 12: Company Mapping
+  ];
+  return checks.map(f => f ? '1' : '0').join('');
+}
+
 function ProfileDNA({ dna, big }: { dna: string; big?: boolean }) {
   return (
     <div className="flex items-center gap-0.5" title={`${dna.slice(0, 7).split('').filter(x => x === '1').length}/7 required`}>
@@ -332,7 +356,10 @@ export default function EmployeeDashboardPage() {
                 <thead><tr>
                   <th className="text-left text-[10.5px] font-bold text-slate-500 uppercase tracking-wider px-3 py-2.5 border-y border-slate-200 bg-slate-50">Employee</th>
                   <th className="text-left text-[10.5px] font-bold text-slate-500 uppercase tracking-wider px-3 py-2.5 border-y border-slate-200 bg-slate-50">Department</th>
+                  <th className="text-left text-[10.5px] font-bold text-slate-500 uppercase tracking-wider px-3 py-2.5 border-y border-slate-200 bg-slate-50">Location</th>
+                  <th className="text-left text-[10.5px] font-bold text-slate-500 uppercase tracking-wider px-3 py-2.5 border-y border-slate-200 bg-slate-50">Joined</th>
                   <th className="text-left text-[10.5px] font-bold text-slate-500 uppercase tracking-wider px-3 py-2.5 border-y border-slate-200 bg-slate-50">Status</th>
+                  <th className="text-left text-[10.5px] font-bold text-slate-500 uppercase tracking-wider px-3 py-2.5 border-y border-slate-200 bg-slate-50">Profile DNA</th>
                   <th className="text-left text-[10.5px] font-bold text-slate-500 uppercase tracking-wider px-3 py-2.5 border-y border-slate-200 bg-slate-50">Login</th>
                   <th className="px-3 py-2.5 border-y border-slate-200 bg-slate-50"></th>
                 </tr></thead>
@@ -341,7 +368,10 @@ export default function EmployeeDashboardPage() {
                     <tr key={e.id} className="cursor-pointer hover:bg-slate-50 transition-colors border-b border-slate-100" onClick={() => setSelectedEmp(e)}>
                       <td className="px-3 py-3"><div className="flex items-center gap-2.5"><Avatar name={`${e.firstName || ''} ${e.lastName || ''}`.trim()} size={32} /><div><b className="text-[13px] font-semibold text-slate-800 block">{e.firstName} {e.lastName}</b><span className="text-[11.5px] text-slate-500">{e.designation?.title || '—'} · <span className="font-mono text-[10.5px]">{e.employeeId}</span></span></div></div></td>
                       <td className="px-3 py-3 text-[13px] text-slate-600">{e.department?.name || '—'}</td>
+                      <td className="px-3 py-3 text-[13px] text-slate-500">{e.branch?.name || '—'}</td>
+                      <td className="px-3 py-3 text-[13px] text-slate-500 whitespace-nowrap">{e.dateOfJoining ? new Date(e.dateOfJoining).toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}</td>
                       <td className="px-3 py-3"><Pill label={(e.employeeStatus || e.status || 'Active').charAt(0).toUpperCase() + (e.employeeStatus || e.status || 'Active').slice(1)} /></td>
+                      <td className="px-3 py-3"><ProfileDNA dna={computeDNA(e)} /></td>
                       <td className="px-3 py-3">{e.userId ? <span className="text-[12px] font-semibold text-green-700 flex items-center gap-1"><FiShield className="w-3 h-3" />Active</span> : <Pill label="Not set" />}</td>
                       <td className="px-3 py-3"><FiChevronRight className="w-4 h-4 text-slate-300" /></td>
                     </tr>
@@ -391,6 +421,31 @@ export default function EmployeeDashboardPage() {
                 <div><span className="text-[11px] text-slate-500 block">Location</span><b className="text-[13px] text-slate-800">{selectedEmp.branch?.name || '—'}</b></div>
                 <div><span className="text-[11px] text-slate-500 block">Date of joining</span><b className="text-[13px] text-slate-800">{selectedEmp.dateOfJoining ? new Date(selectedEmp.dateOfJoining).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'}</b></div>
                 <div><span className="text-[11px] text-slate-500 block">Work email</span><b className="text-[13px] text-slate-800">{selectedEmp.email || '—'}</b></div>
+              </div>
+
+              {/* Profile completeness with DNA + section chips */}
+              <div>
+                <div className="text-[12px] font-bold text-slate-700 uppercase tracking-wide mb-3">Profile completeness</div>
+                <div className="flex items-center gap-3.5 mb-3">
+                  <ProfileDNA dna={computeDNA(selectedEmp)} big />
+                  <div className="text-[12px] text-slate-500">
+                    <b className="text-slate-800 text-[15px]">{computeDNA(selectedEmp).slice(0, 7).split('').filter(x => x === '1').length}/7</b> required<br />
+                    <b className="text-slate-800">{computeDNA(selectedEmp).slice(7).split('').filter(x => x === '1').length}/6</b> optional
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {SECTION_NAMES.map((name, i) => {
+                    const dna = computeDNA(selectedEmp);
+                    const ok = dna[i] === '1';
+                    const isReq = i < 7;
+                    return (
+                      <span key={name} className={`inline-flex items-center gap-1 text-[10.5px] font-semibold px-2 py-1 rounded-lg ${ok ? 'bg-green-50 text-green-700 border border-green-200' : isReq ? 'bg-red-50 text-red-600 border border-red-200' : 'bg-slate-50 text-slate-400 border border-slate-200'}`}>
+                        {ok ? <FiCheck className="w-3 h-3" /> : <FiAlertCircle className="w-3 h-3" />}
+                        {name}{!isReq && <span className="ml-1 text-[9px] opacity-60">opt</span>}
+                      </span>
+                    );
+                  })}
+                </div>
               </div>
 
               <div>

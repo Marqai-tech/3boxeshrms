@@ -607,11 +607,16 @@ export async function GET(request: Request) {
             companyId: true, phone: true, status: true, employeeStatus: true,
             employeeType: true, dateOfJoining: true, reportingManagerId: true,
             createdAt: true, updatedAt: true,
-            // Bug 2 fix: include gender + maritalStatus so dashboard Gender Distribution widget works
             gender: true, maritalStatus: true,
-            // BUG FIX: include leavePolicyId so /leave/apply can resolve the
-            // employee's assigned policy without a second API round-trip
             leavePolicyId: true,
+            // Profile DNA fields — needed by the Employee Dashboard to compute
+            // which profile sections (Overview, Personal, Address, Employment,
+            // Bank, Emergency, Health, Statutory, etc.) are filled.
+            address: true, bloodGroup: true,
+            emergencyContactName: true, emergencyContactPhone: true, emergencyContactRelation: true,
+            bankName: true, bankAccountNo: true, ifscCode: true,
+            panNumber: true, aadhaarNumber: true,
+            passportNumber: true,
             department: { select: { id: true, name: true } },
             designation: { select: { id: true, title: true } },
             branch: { select: { id: true, name: true } },
