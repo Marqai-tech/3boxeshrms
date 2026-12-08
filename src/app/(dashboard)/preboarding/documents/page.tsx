@@ -45,6 +45,7 @@ export default function ReviewDocumentsPage() {
   const [active, setActive] = useState<PbRow | null>(null);
   const [docs, setDocs] = useState<DocRow[]>([]);
   const [docsLoading, setDocsLoading] = useState(false);
+  const [docsError, setDocsError] = useState<string | null>(null);
   const [profile, setProfile] = useState<PortalDetails | null>(null);
   const [rejectFor, setRejectFor] = useState<DocRow | null>(null);
   const [remarks, setRemarks] = useState('');
@@ -84,6 +85,7 @@ export default function ReviewDocumentsPage() {
     setActive(r);
     setDocs([]);
     setProfile(null);
+    setDocsError(null);
     setDocsLoading(true);
     try {
       const [dRes, pRes] = await Promise.all([
@@ -98,6 +100,9 @@ export default function ReviewDocumentsPage() {
         setProfile(pJson?.candidate?.portalDetails || null);
       }
     } catch (e: unknown) {
+      // PB-FIX: remember the failure so the panel shows a retry state instead
+      // of the misleading "candidate has not uploaded anything" empty state.
+      setDocsError(e instanceof Error ? e.message : 'Failed to load workspace');
       toast.error(e instanceof Error ? e.message : 'Failed to load workspace');
     } finally {
       setDocsLoading(false);
@@ -264,6 +269,16 @@ export default function ReviewDocumentsPage() {
                 <h4 className="mb-2.5 text-xs font-semibold uppercase tracking-wide text-slate-400">Documents</h4>
                 {docsLoading ? (
                   <div className="rounded-lg border border-slate-200 px-8 py-10 text-center text-sm text-slate-400">Loading documents…</div>
+                ) : docsError ? (
+                  <div className="flex flex-col items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-8 py-10 text-center">
+                    <p className="text-sm font-medium text-amber-800">Couldn&apos;t load documents</p>
+                    <p className="text-xs text-amber-700">{docsError}</p>
+                    {active && (
+                      <button onClick={() => openWorkspace(active)} className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-700 hover:bg-amber-100">
+                        Retry
+                      </button>
+                    )}
+                  </div>
                 ) : !docs.length ? (
                   <div className="flex flex-col items-center gap-3 rounded-lg border border-slate-200 px-8 py-10 text-center">
                     <p className="text-sm text-slate-500">No documents yet — candidate has not uploaded anything.</p>

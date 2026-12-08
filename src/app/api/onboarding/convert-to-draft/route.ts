@@ -126,7 +126,7 @@ export async function POST(req: Request) {
 
     // CandidateMessage requires NOT NULL senderName + body in the DB — omitting
     // them made this insert fail silently, so candidates never saw the welcome note.
-    await db.$executeRawUnsafe(`INSERT INTO "CandidateMessage" ("id","candidateEmail","senderName","senderRole","message","body","createdAt","updatedAt") VALUES ($1,$2,'HR System','system',$3,$3,NOW(),NOW())`, `msg-${Date.now()}`, resolvedEmail.toLowerCase(), `Welcome to onboarding! Status: BGV Pending. Please upload your documents.`).catch((e) => console.warn('[convert] portal message insert failed:', e?.message));
+    await db.$executeRawUnsafe(`INSERT INTO "CandidateMessage" ("id","candidateEmail","senderName","senderRole","body","createdAt","updatedAt") VALUES ($1,$2,'HR System','system',$3,$3,NOW(),NOW())`, `msg-${Date.now()}`, resolvedEmail.toLowerCase(), `Welcome to onboarding! Status: BGV Pending. Please upload your documents.`).catch((e) => console.warn('[convert] portal message insert failed:', e?.message));
     await db.auditLog.create({ data: { userId: auth.userId, action: 'CANDIDATE_CONVERTED_TO_DRAFT', module: 'onboarding', details: `Converted ${resolvedName} (${resolvedEmail}) to draft. Company email: ${finalCompanyEmail}` } }).catch(() => null);
 
     return NextResponse.json({ message: 'Candidate converted to draft. Status: BGV Pending.', preboardingCandidateId: pbId, candidateEmail: resolvedEmail, companyEmail: finalCompanyEmail, onboardingStatus: 'bgv_pending', documentsSeeded: defaultDocs.length }, { status: 201, headers: CORS });

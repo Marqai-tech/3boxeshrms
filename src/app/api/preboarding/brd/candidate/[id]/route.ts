@@ -88,7 +88,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     ).catch(() => []) as any[];
     const readiness = computeReadiness(pb, docs);
     const messages = await db.$queryRawUnsafe(
-      `SELECT "id","senderRole","message","createdAt","readAt" FROM "CandidateMessage" WHERE "candidateEmail" = $1 ORDER BY "createdAt" DESC LIMIT 30`,
+      `SELECT "id","senderRole","body" AS "message","createdAt","readAt" FROM "CandidateMessage" WHERE "candidateEmail" = $1 ORDER BY "createdAt" DESC LIMIT 30`,
       pb.candidateEmail,
     ).catch(() => []) as any[];
 

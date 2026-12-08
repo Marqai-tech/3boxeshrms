@@ -88,7 +88,7 @@ export async function POST(req: NextRequest) {
     // Notify HR + candidate (in-app). senderName/body are NOT NULL — omitting
     // them made this insert fail silently in earlier versions.
     await db.$executeRawUnsafe(
-      `INSERT INTO "CandidateMessage" ("id","candidateEmail","senderName","senderRole","message","body","createdAt","updatedAt")
+      `INSERT INTO "CandidateMessage" ("id","candidateEmail","senderName","senderRole","body","createdAt","updatedAt")
        VALUES ($1,$2,'HR System','system',$3,$3,NOW(),NOW())`,
       `msg-${Date.now()}-${Math.random().toString(36).slice(2,6)}`, doc.candidateEmail,
       `Document "${doc.documentLabel}" uploaded and submitted for review${newVersion > 1 ? ` (version ${newVersion})` : ''}.`,

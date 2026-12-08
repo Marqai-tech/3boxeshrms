@@ -256,7 +256,12 @@ export async function sendEmail(
       // to the Resend account owner, and one non-owner CC recipient makes Resend
       // reject the ENTIRE send.
       if (sender === RESEND_SANDBOX_FROM) {
-        return await sendWithSandbox(client, { to: primaryTo, subject, html }, true);
+        // PB-FIX (2026-12): fall through on sandbox failure instead of returning
+        // early — the env-SMTP last resort (and the QA SMTP_DEV_SINK capture)
+        // sat below this return and was unreachable whenever Resend failed.
+        const sb = await sendWithSandbox(client, { to: primaryTo, subject, html }, true);
+        if (sb.success) return sb;
+        resendError = sb.error || 'Resend sandbox send failed';
       }
 
       try {
@@ -271,16 +276,21 @@ export async function sendEmail(
         if (result.error) {
           logResendError(`Primary send failed from "${sender}"`, result.error);
 
-          // If this is a domain/sender verification error, retry with sandbox
+          // If this is a domain/sender verification error, retry with sandbox.
+          // PB-FIX (2026-12): do NOT return early — a failed sandbox retry used to
+          // short-circuit past the env-SMTP last resort below, so internal
+          // recipients (and the QA SMTP_DEV_SINK) never got a fallback attempt.
           if (isDomainVerificationError(result.error)) {
             console.warn(`[EmailService] ⚠️  Domain verification failed for "${sender}".`);
             console.warn(`[EmailService] ⚠️  ADMIN ACTION REQUIRED: Verify your domain at https://resend.com/domains`);
             console.warn(`[EmailService] ⚠️  Then set RESEND_FROM_EMAIL=noreply@your-verified-domain.com`);
             console.warn(`[EmailService] Retrying with sandbox sender ${RESEND_SANDBOX_FROM}...`);
-            return await sendWithSandbox(client, { to: primaryTo, subject, html }, false);
+            const sb = await sendWithSandbox(client, { to: primaryTo, subject, html }, false);
+            if (sb.success) return sb;
+            resendError = sb.error || 'Resend sandbox send failed';
+          } else {
+            resendError = (result.error as Record<string, unknown>)?.message?.toString() || 'Resend send failed';
           }
-
-          resendError = (result.error as Record<string, unknown>)?.message?.toString() || 'Resend send failed';
         } else {
           console.log(`[EmailService] ✉️  Email sent to ${recipients} — Subject: "${subject}" — From: "${sender}"`);
           return { success: true, usedFallbackFrom: false };
@@ -289,15 +299,18 @@ export async function sendEmail(
         logResendError(`Exception during primary send from "${sender}"`, err);
 
         // If this looks like a domain verification error, retry with sandbox
+        // (PB-FIX 2026-12: fall through to SMTP on sandbox failure — see above).
         if (isDomainVerificationError(err)) {
           console.warn(`[EmailService] ⚠️  Domain verification exception for "${sender}".`);
           console.warn(`[EmailService] ⚠️  ADMIN ACTION REQUIRED: Verify your domain at https://resend.com/domains`);
           console.warn(`[EmailService] ⚠️  Then set RESEND_FROM_EMAIL=noreply@your-verified-domain.com`);
           console.warn(`[EmailService] Retrying with sandbox sender ${RESEND_SANDBOX_FROM}...`);
-          return await sendWithSandbox(client, { to: primaryTo, subject, html }, false);
+          const sb = await sendWithSandbox(client, { to: primaryTo, subject, html }, false);
+          if (sb.success) return sb;
+          resendError = sb.error || 'Resend sandbox send failed';
+        } else {
+          resendError = err instanceof Error ? err.message : String(err);
         }
-
-        resendError = err instanceof Error ? err.message : String(err);
       }
     }
   }

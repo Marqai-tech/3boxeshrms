@@ -51,7 +51,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       // Notify candidate
       const pbRows = await db.$queryRawUnsafe(`SELECT "candidateEmail","candidateName" FROM "PreboardingCandidate" WHERE "id"=$1 LIMIT 1`, reqRows[0].preboardingCandidateId).catch(() => []) as any[];
       if (pbRows.length > 0) {
-        await db.$executeRawUnsafe(`INSERT INTO "CandidateMessage" ("id","candidateEmail","senderRole","message","createdAt","updatedAt") VALUES ($1,$2,'system',$3,NOW(),NOW())`, `msg-${Date.now()}`, pbRows[0].candidateEmail, `Your background verification has not been cleared. Please contact HR for more information.`).catch(() => 0);
+        await db.$executeRawUnsafe(`INSERT INTO "CandidateMessage" ("id","candidateEmail","senderRole","body","createdAt","updatedAt") VALUES ($1,$2,'system',$3,NOW(),NOW())`, `msg-${Date.now()}`, pbRows[0].candidateEmail, `Your background verification has not been cleared. Please contact HR for more information.`).catch(() => 0);
       }
     }
 

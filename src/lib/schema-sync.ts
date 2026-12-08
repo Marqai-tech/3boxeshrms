@@ -1316,6 +1316,10 @@ const SYNC_STATEMENTS: string[] = [
   // ─── BRD 5.1 dashboard filters: Company / Branch on preboarding records ───
   `ALTER TABLE "PreboardingCandidate" ADD COLUMN IF NOT EXISTS "companyId" TEXT`,
   `ALTER TABLE "PreboardingCandidate" ADD COLUMN IF NOT EXISTS "branchId" TEXT`,
+  // PB-FIX: companyEmail is written by the BRD 5.3 send-invitation INSERT
+  // (null at invitation time; set only at employee conversion) but was never
+  // in the sync set — fresh tenant DBs failed send-invitation with 42703.
+  `ALTER TABLE "PreboardingCandidate" ADD COLUMN IF NOT EXISTS "companyEmail" TEXT`,
 
   // ─── BRD 5.8 document hardening: metadata, expiry, versioning, dup-detection ───
   `ALTER TABLE "OnboardingDocument" ADD COLUMN IF NOT EXISTS "documentNumber" TEXT`,

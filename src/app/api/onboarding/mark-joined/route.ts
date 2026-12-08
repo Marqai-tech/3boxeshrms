@@ -143,7 +143,7 @@ export async function POST(req: NextRequest) {
 
     // Notify candidate
     await db.$executeRawUnsafe(
-      `INSERT INTO "CandidateMessage" ("id","candidateEmail","senderRole","message","createdAt","updatedAt") VALUES ($1,$2,'system',$3,NOW(),NOW())`,
+      `INSERT INTO "CandidateMessage" ("id","candidateEmail","senderRole","body","createdAt","updatedAt") VALUES ($1,$2,'system',$3,NOW(),NOW())`,
       `msg-${Date.now()}`, pb.candidateEmail,
       `You have been marked as "Joined". You now have provisional access to view attendance and apply for leave. Full access after BGV approval.`,
     ).catch(() => 0);

@@ -37,7 +37,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     // Notify candidate (senderName + body are NOT NULL in the DB — omitting them made this insert fail silently)
     const msgText = action === 'approve' ? `Your document "${doc.documentLabel}" has been approved.` : `Your document "${doc.documentLabel}" has been rejected. ${notes||'Please re-upload.'}`;
     await db.$executeRawUnsafe(
-      `INSERT INTO "CandidateMessage" ("id","candidateEmail","senderName","senderRole","message","body","createdAt","updatedAt") VALUES ($1,$2,'HR System','system',$3,$3,NOW(),NOW())`,
+      `INSERT INTO "CandidateMessage" ("id","candidateEmail","senderName","senderRole","body","createdAt","updatedAt") VALUES ($1,$2,'HR System','system',$3,$3,NOW(),NOW())`,
       `msg-${Date.now()}`, doc.candidateEmail, msgText,
     ).catch(() => 0);
 

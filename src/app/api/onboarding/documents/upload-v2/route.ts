@@ -98,7 +98,7 @@ export async function POST(req: NextRequest) {
     // omitting them made this insert fail silently, so candidates never saw it.
     try {
       await db.$executeRaw`
-        INSERT INTO "CandidateMessage" ("id","candidateEmail","senderName","senderRole","message","body","createdAt","updatedAt")
+        INSERT INTO "CandidateMessage" ("id","candidateEmail","senderName","senderRole","body","createdAt","updatedAt")
         VALUES (${'msg-' + Date.now() + '-' + Math.random().toString(36).slice(2,6)}, ${doc.candidateEmail}, 'HR System', 'system', ${'Document "' + doc.documentLabel + '" uploaded and submitted for review' + (newVersion > 1 ? ` (version ${newVersion})` : '') + '.'}, ${'Document "' + doc.documentLabel + '" uploaded and submitted for review' + (newVersion > 1 ? ` (version ${newVersion})` : '') + '.'}, NOW(), NOW())
       `;
       debugSteps.push('7_msg_ok');

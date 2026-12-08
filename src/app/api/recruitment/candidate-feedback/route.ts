@@ -69,7 +69,7 @@ export async function GET(req: NextRequest) {
 
     const cols = await messageColumns(db);
     const selectList = cols.hasMessage
-      ? `"id","senderName","senderRole","message","createdAt"`
+      ? `"id","senderName","senderRole","body" AS "message","createdAt"`
       : `"id","senderName","senderRole","body" AS "message","createdAt"`;
 
     const rows = await db.$queryRawUnsafe<Array<{ id: string; senderName: string; senderRole: string; message: string; createdAt: string }>>(

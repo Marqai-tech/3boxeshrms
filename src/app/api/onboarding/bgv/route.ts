@@ -99,7 +99,7 @@ export async function PATCH(req: NextRequest) {
         await db.$executeRawUnsafe(`UPDATE "JobApplication" SET "status"='bgv_passed', "updatedAt"=NOW() WHERE "id"=$1`, pb.jobApplicationId).catch(() => 0);
       }
       await db.$executeRawUnsafe(
-        `INSERT INTO "CandidateMessage" ("id","candidateEmail","senderRole","message","createdAt","updatedAt")
+        `INSERT INTO "CandidateMessage" ("id","candidateEmail","senderRole","body","createdAt","updatedAt")
          VALUES ($1,$2,'system',$3,NOW(),NOW())`,
         `msg-${Date.now()}-${Math.random().toString(36).slice(2,6)}`, pb.candidateEmail,
         `Your background verification has been approved. HR will now create your employee login — you will receive the details by email.`,
@@ -114,7 +114,7 @@ export async function PATCH(req: NextRequest) {
 
     } else if (bgvStatus === 'failed') {
       await db.$executeRawUnsafe(`UPDATE "PreboardingCandidate" SET "onboardingStatus"='bgv_failed',"updatedAt"=NOW() WHERE "id"=$1`, preboardingCandidateId).catch(() => 0);
-      await db.$executeRawUnsafe(`INSERT INTO "CandidateMessage" ("id","candidateEmail","senderRole","message","createdAt","updatedAt") VALUES ($1,$2,'system',$3,NOW(),NOW())`, `msg-${Date.now()}`, pb.candidateEmail, `Your background verification has not been cleared. Please contact HR.`).catch(() => 0);
+      await db.$executeRawUnsafe(`INSERT INTO "CandidateMessage" ("id","candidateEmail","senderRole","body","createdAt","updatedAt") VALUES ($1,$2,'system',$3,NOW(),NOW())`, `msg-${Date.now()}`, pb.candidateEmail, `Your background verification has not been cleared. Please contact HR.`).catch(() => 0);
       await db.auditLog.create({ data: { userId: auth.userId, action: 'BGV_FAILED', module: 'onboarding', details: `BGV failed for ${pb.candidateName}` } }).catch(() => null);
       return NextResponse.json({ message: 'BGV Failed. Employee NOT terminated.', bgvStatus: 'failed', onboardingStatus: 'bgv_failed' }, { headers: CORS });
 

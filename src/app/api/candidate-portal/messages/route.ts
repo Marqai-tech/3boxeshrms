@@ -36,7 +36,7 @@ export async function GET(request: Request) {
     let rows: any[] = [];
     // Preferred shape (matches the HR-side feed and every writer in the app).
     rows = await db.$queryRawUnsafe(
-      `SELECT "id","senderName","senderRole","message","createdAt","readAt"
+      `SELECT "id","senderName","senderRole","body" AS "message","createdAt","readAt"
        FROM "CandidateMessage"
        WHERE LOWER("candidateEmail") = $1
        ORDER BY "createdAt" DESC
