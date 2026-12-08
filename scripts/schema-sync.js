@@ -62,6 +62,7 @@ async function main() {
     const hash = crypto.createHash('sha256');
     for (const file of [
       path.join(__dirname, '..', 'prisma', 'schema.prisma'),
+      path.join(__dirname, '..', 'src', 'lib', 'schema-sync.ts'),
       path.join(__dirname, 'schema-sync.js'),
       path.join(__dirname, '_generated-tables.js'),
       path.join(__dirname, '_timestamp-fix.js'),
@@ -3124,6 +3125,30 @@ async function main() {
 
   let applied = 0;
   let skipped = 0;
+
+  // PB-FIX (2026-12): mirror the runtime sync set (src/lib/schema-sync.ts) at
+  // build time. The runtime ensureSchemaSynced() is disabled in production
+  // (returns early for speed), so statements that only exist there — e.g.
+  // PreboardingCandidate.provisionalAccess, OnboardingDocument file/version
+  // columns — never reached the platform DB on fresh environments. All of
+  // them are idempotent DDL (IF NOT EXISTS / ADD COLUMN IF NOT EXISTS).
+  try {
+    const runtimeSyncSrc = require('fs').readFileSync(
+      require('path').join(__dirname, '..', 'src', 'lib', 'schema-sync.ts'), 'utf8');
+    const runtimeRe = /`([^`]+)`/g;
+    let runtimeMatch;
+    let merged = 0;
+    while ((runtimeMatch = runtimeRe.exec(runtimeSyncSrc)) !== null) {
+      const stmtText = runtimeMatch[1].trim();
+      if (/^(CREATE|ALTER|COMMENT)/i.test(stmtText) && !stmtText.includes('${')) {
+        statements.push(stmtText);
+        merged++;
+      }
+    }
+    console.log(`[schema-sync] merged ${merged} runtime statement(s) from src/lib/schema-sync.ts`);
+  } catch (e) {
+    console.warn('[schema-sync] could not merge runtime sync statements (non-fatal):', e && e.message ? e.message : e);
+  }
 
   for (const stmt of statements) {
     try {
