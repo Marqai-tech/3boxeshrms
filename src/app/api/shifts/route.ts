@@ -40,6 +40,9 @@ async function ensureShiftColumns(db: { $executeRawUnsafe: (sql: string) => Prom
     `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "otThresholdMinutes" INTEGER NOT NULL DEFAULT 480`,
     `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "otMultiplier" DOUBLE PRECISION NOT NULL DEFAULT 1.5`,
     `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "otApprovalRequired" BOOLEAN NOT NULL DEFAULT true`,
+    // Shift Master wizard (screen 4): OT buffer + night allowance — additive
+    `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "otBufferAfterShiftEnd" DOUBLE PRECISION NOT NULL DEFAULT 0`,
+    `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "nightAllowanceApplicable" BOOLEAN NOT NULL DEFAULT false`,
     `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "geofenceId" TEXT`,
     `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "allowedIpAddresses" TEXT`,
   ];
@@ -118,7 +121,18 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    const { name, startTime, endTime, breakDuration, graceTime, status, companyId } = body;
+    // Shift Master wizard (screens 2–6) sends the full field set; older/simple
+    // callers still send only the legacy subset, so everything below except
+    // name/startTime/endTime is optional and defaults to the old behavior.
+    const {
+      name, startTime, endTime, breakDuration, graceTime, status, companyId,
+      code, type, crossMidnight, breakIntervals,
+      minimumDailyHours, lateMarkWindow, allowedLateCount, deductionAction,
+      halfDayIfLateBeyond, earlyLoginBuffer, earlyLoginAction,
+      earlyLogoutBuffer, earlyLogoutAction,
+      nightAllowanceApplicable, otEnabled, otBufferAfterShiftEnd, otPolicy,
+      overtimeCalculationMethod, dailyOtThreshold, weeklyOtThreshold,
+    } = body;
 
     if (!name || !startTime || !endTime) {
       return NextResponse.json(
@@ -168,6 +182,18 @@ export async function POST(req: NextRequest) {
         graceTime: parsedGraceTime,
         status: status || 'active',
         companyId: resolvedCompanyId,
+        // ─── Shift Master wizard fields (all optional, additive) ───
+        ...(code != null && { code }),
+        ...(type != null && { type }),
+        ...(crossMidnight != null && { crossMidnight }),
+        ...(breakIntervals != null && { breakIntervals }),
+        ...(nightAllowanceApplicable != null && { nightAllowanceApplicable }),
+        ...(otEnabled != null && { otEnabled }),
+        ...(otBufferAfterShiftEnd != null && { otBufferAfterShiftEnd: Number(otBufferAfterShiftEnd) || 0 }),
+        ...(dailyOtThreshold != null && { otThresholdMinutes: Math.round(Number(dailyOtThreshold) * 60) || 480 }),
+        ...(lateMarkWindow != null && { lateInGrace: Number(lateMarkWindow) || 0 }),
+        ...(earlyLoginBuffer != null && { earlyInGrace: Number(earlyLoginBuffer) || 0 }),
+        ...(earlyLogoutBuffer != null && { earlyOutGrace: Number(earlyLogoutBuffer) || 0 }),
       },
       include: {
         company: { select: { id: true, name: true } },

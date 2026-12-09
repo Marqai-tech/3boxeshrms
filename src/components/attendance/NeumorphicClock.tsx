@@ -43,7 +43,7 @@ function Hand({
 }
 
 export default function NeumorphicClock({
-  size = 190,
+  size = 132,
   hour,
   minute,
   second,

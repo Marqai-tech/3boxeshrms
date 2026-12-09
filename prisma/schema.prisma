@@ -2144,6 +2144,9 @@ model Shift {
   otThresholdMinutes Int @default(480)  // OT starts after this many minutes worked (default 8h = 480m)
   otMultiplier      Float @default(1.5) // 1.5x = time-and-half, 2.0x = double time
   otApprovalRequired Boolean @default(true)
+  // Shift Master wizard (screen 4): OT buffer + night allowance — additive
+  otBufferAfterShiftEnd Float @default(0)   // grace hours after shift end before OT counts
+  nightAllowanceApplicable Boolean @default(false) // night-shift allowance flag (YES/NO in table)
   // Geofence / IP link for punch compliance
   geofenceId  String?
   allowedIpAddresses String?  // comma-separated CIDR or single IPs
