@@ -614,7 +614,7 @@ export async function GET(request: Request) {
             // Bank, Emergency, Health, Statutory, etc.) are filled.
             address: true, bloodGroup: true,
             emergencyContactName: true, emergencyContactPhone: true, emergencyContactRelation: true,
-            bankName: true, bankAccountNo: true, ifscCode: true,
+            bankName: true, bankAccountNo: true, bankIfscCode: true,
             panNumber: true, aadhaarNumber: true,
             passportNumber: true,
             department: { select: { id: true, name: true } },

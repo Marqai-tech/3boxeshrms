@@ -199,6 +199,8 @@ async function main() {
     `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "createdAt" TIMESTAMP(3) NOT NULL DEFAULT NOW()`,
     `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT NOW()`,
     `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "emergencyContactRelation" TEXT`,
+    `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "passportNumber" TEXT`,
+    `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "passportExpiry" TIMESTAMP`,
     `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "currentAddress" TEXT`,
     `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "currentCity" TEXT`,
     `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "currentState" TEXT`,

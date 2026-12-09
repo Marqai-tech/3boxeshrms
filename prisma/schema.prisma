@@ -476,6 +476,10 @@ model Employee {
   bloodGroup     String?
   emergencyContactName  String?
   emergencyContactPhone String?
+  emergencyContactRelation String?
+
+  passportNumber String?
+  passportExpiry DateTime?
 
   status         String @default("active") // active, on_leave, terminated, resigned
 

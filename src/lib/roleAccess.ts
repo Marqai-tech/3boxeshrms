@@ -528,6 +528,7 @@ export function isSelfServicePathAllowed(pathname: string, search = ''): boolean
 
   if (path === '/employees' && viewSelf) return true;
   if (path === '/employees/dashboard') return true;
+  if (path === '/dashboards/employee' || path.startsWith('/dashboards/employee/')) return true;
   if (path === '/my-profile' || path.startsWith('/my-profile/')) return true;
   if (
     path === '/employees/update-requests' ||
