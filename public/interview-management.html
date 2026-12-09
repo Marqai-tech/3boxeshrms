@@ -1025,7 +1025,7 @@ function showBoard() {
   document.body.classList.remove('viewing-resume');
   document.title = 'Interview Management — Kanban Pipeline';
   ui.fromBoard = false;
-  ui.fromProfile = false;
+  ui.fromProfile = false; // returning to the board clears the resume origin
   if (wasOpen) exitFullscreen();
   render();
   const b = wasOpen && lastResumeId != null && board.querySelector('[data-card="' + lastResumeId + '"] [data-act="resume"]');
@@ -1033,8 +1033,7 @@ function showBoard() {
 }
 function openResume(c) {
   lastResumeId = c.id;
-  ui.fromProfile = /^#\/profile\//.test(location.hash);
-  ui.fromBoard = !ui.fromProfile;
+  if (!ui.fromProfile) ui.fromProfile = /^#\/profile\//.test(location.hash);
   if (location.hash === '#resume/' + c.id) route(); else location.hash = 'resume/' + c.id;
 }
 function closeResume() {
@@ -1161,6 +1160,8 @@ function showBoard3() {
   document.body.classList.remove('viewing-profile');
   if (was) document.title = 'Interview Management — Kanban Pipeline';
 }
+/* ui.fromProfile survives showBoard3 so the resume, opened FROM the profile,
+   knows to return to the profile instead of the board */
 function openProfile(c) {
   ui.fromBoard = true;
   if (location.hash === '#profile/' + c.id) route(); else location.hash = 'profile/' + c.id;
@@ -1170,7 +1171,7 @@ profileEl.addEventListener('click', e => {
   if (e.target.closest('#pfBack')) { closeProfile(); return; }
   if (e.target.closest('#pfResume')) {
     const c = byId(location.hash.match(/^#\/?profile\/(\d+)$/)[1]);
-    if (c) openResume(c);
+    if (c) { ui.fromProfile = true; openResume(c); }
     return;
   }
   const cp = e.target.closest('[data-copy]');
