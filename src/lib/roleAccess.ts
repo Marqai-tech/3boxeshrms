@@ -621,10 +621,8 @@ export function isSelfServicePathAllowed(pathname: string, search = ''): boolean
     // final HR decision. Allowed for all authenticated users (the page itself
     // gates HR-only actions behind role checks server-side).
     '/interviews',
-    // HR Interview Management — the new self-contained Kanban pipeline page
-    // (same access rule as /interviews above; the page gates HR-only actions
-    // behind its own HR / Interviewer view toggle).
-    '/interview-management.html',
+    // My Interviews tab lives inside /interviews (?tab=mine) — same access rule.
+    '/my-interviews',
   ];
   return allowedPrefixes.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
 }

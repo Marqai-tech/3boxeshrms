@@ -104,8 +104,8 @@ export function matchRecruitmentTab(pathname: string | null | undefined, search?
     // /recruitment/[jobId] detail pages belong to Create Jobs
     return 'create_jobs';
   }
-  if (p === '/interviews' || p === '/schedule-interview' || p === '/interview-management.html') return 'interviews';
-  if (p === '/my-interviews' || (p === '/interview-management.html' && String(search || '').indexOf('view=mine') > -1)) return 'my_interviews';
+  if (p === '/interviews' || p === '/schedule-interview') return 'interviews';
+  if (p === '/my-interviews' || (p === '/interviews' && String(search || '').indexOf('tab=mine') > -1)) return 'my_interviews';
   if (p === '/referrals') return 'referrals';
   if (p === '/offers' || p.startsWith('/offers/')) return 'offers';
   if (p === '/dashboards/recruitment') return 'recruitment_dashboard';

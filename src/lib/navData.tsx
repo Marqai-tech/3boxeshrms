@@ -422,8 +422,8 @@ export const navSections: NavSection[] = [
       { label: 'Requisitions', href: '/requisitions', icon: <FiClipboard className="w-4 h-4" />, moduleKey: 'recruitment' },
       { label: 'Post Jobs', href: '/recruitment?tab=jobs&single=jobs', icon: <FiBriefcase className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
       { label: 'Find Candidates', href: '/recruitment?tab=candidates&single=candidates', icon: <FiSearch className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
-      { label: 'Interview Management', href: '/interview-management.html', icon: <FiClock className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
-      { label: 'My Interviews', href: '/interview-management.html?view=mine', icon: <FiVideo className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
+      { label: 'Interview Management', href: '/interviews', icon: <FiClock className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
+      { label: 'My Interviews', href: '/interviews?tab=mine', icon: <FiVideo className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true },
       // Referral Management is an expandable parent — clicking it toggles the
       // Dashboard / Create / Apply sub-tabs open or closed (2026-12 mock:
       // "Referral Management > Referral Dashboard, Create Referral, Apply Referral").
