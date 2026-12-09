@@ -1189,7 +1189,21 @@ export default function ChatPage() {
                 <TbMessageCircle className="mx-auto mb-2 h-9 w-9 text-slate-300" />
                 No chats yet. Start a new conversation!
               </div>
-            ) : filteredRooms.map(room => {
+            ) : (() => {
+              // ─── Alphabetical grouping (Jobie style) ───
+              const grouped: Record<string, typeof filteredRooms> = {};
+              for (const room of filteredRooms) {
+                const name = getRoomName(room);
+                const letter = name[0]?.toUpperCase() || '#';
+                if (!grouped[letter]) grouped[letter] = [];
+                grouped[letter].push(room);
+              }
+              const sortedLetters = Object.keys(grouped).sort();
+              return sortedLetters.flatMap(letter => [
+                <div key={`letter-${letter}`} className="px-4 pt-3 pb-1 text-xs font-bold text-[#8A8A98]">
+                  {letter}
+                </div>,
+                ...grouped[letter].map(room => {
               const isSelected = selectedRoom?.id === room.id;
               const isDirect = room.roomType === 'direct';
               const isAnnouncement = room.roomType === 'announcement';
@@ -1312,7 +1326,9 @@ export default function ChatPage() {
                   </div>
                 </div>
               );
-            })}
+            })
+              ])
+            })()}
           </div>
 
           {/* New Chat button */}
@@ -1698,7 +1714,7 @@ export default function ChatPage() {
         </section>
 
         {/* ═══ RIGHT: Media & Files panel (Jobie style) ═══ */}
-        <aside className={`${selectedRoom ? 'hidden xl:flex' : 'hidden'} w-72 shrink-0 flex-col border-l border-[#E1DFDD] bg-white`}>
+        <aside className={`${selectedRoom ? 'hidden lg:flex' : 'flex'} w-72 shrink-0 flex-col border-l border-[#E1DFDD] bg-white`}>
           {/* Tabs: Media / Files / Members */}
           <div className="flex items-center gap-1 border-b border-[#E1DFDD] px-4 py-3">
             {(['Media', 'Files', 'Members'] as const).map(tab => (
