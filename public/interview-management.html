@@ -72,9 +72,9 @@ h1{font-size:21px;margin:4px 0 2px;letter-spacing:-.02em}
 .btn.res{color:#1e40af;border-color:#bfdbfe;background:#eff6ff}
 .chip{display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:600;padding:2px 8px;border-radius:999px;white-space:nowrap;line-height:1.5}
 .chip i{width:6px;height:6px;border-radius:50%;background:currentColor}
-.ch-gray{background:var(--soft);color:var(--ink2)}.ch-green{background:#d1fae5;color:#065f46}
-.ch-amber{background:#fef3c7;color:#92400e}.ch-red{background:#fee2e2;color:#991b1b}
-.ch-blue{background:#dbeafe;color:#1e40af}.ch-vio{background:#f3e8ff;color:#6b21a8}
+/* single-colour rule: every card chip is a light-green gradient, dark-green text */
+.chip.ch-gray,.chip.ch-green,.chip.ch-amber,.chip.ch-red,.chip.ch-blue,.chip.ch-vio
+  {background:linear-gradient(135deg,#e9fbf1 0%,#d1fae5 60%,#bbf7d0 100%);color:#065f46;border:1px solid rgba(5,150,105,.25)}
 .rnd{font-size:10px;font-weight:700;background:var(--soft);border:1px solid var(--bd);border-radius:6px;padding:1px 7px;color:var(--ink2);white-space:nowrap}
 .src{font-size:10.5px;color:var(--ink3)}
 
@@ -91,7 +91,7 @@ h1{font-size:21px;margin:4px 0 2px;letter-spacing:-.02em}
 .empty{font-size:11.5px;color:var(--ink3);padding:12px 10px;text-align:center;border:1px dashed var(--bd);border-radius:10px;background:rgba(255,255,255,.55)}
 
 /* ── card ── */
-.kc{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:10px 11px;display:flex;flex-direction:column;gap:8px;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+.kc{background:linear-gradient(135deg,#ffffff 0%,#f2fdf7 55%,#e6f9ef 100%);border:1px solid rgba(5,150,105,.28);border-radius:12px;padding:10px 11px;display:flex;flex-direction:column;gap:8px;box-shadow:0 1px 2px rgba(15,23,42,.04)}
 .kc:hover{border-color:#c9d5e3;box-shadow:0 4px 12px rgba(15,23,42,.08)}
 .kc.open{border-color:var(--brand2);box-shadow:0 0 0 3px rgba(15,127,255,.14)}
 .kc.dragging{opacity:.5}
@@ -101,7 +101,7 @@ h1{font-size:21px;margin:4px 0 2px;letter-spacing:-.02em}
 .kc-names b{font-size:13px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .kc-names small{font-size:10.5px;color:var(--ink2);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .avb{width:34px;height:34px;border-radius:50%;font-size:12px;font-weight:700;color:#fff;display:flex;align-items:center;justify-content:center;flex-shrink:0}
-.kc-profile{display:flex;flex-direction:column;gap:4px;background:#f8fafc;border:1px solid var(--bds);border-radius:9px;padding:8px 9px}
+.kc-profile{display:flex;flex-direction:column;gap:4px;background:rgba(255,255,255,.65);border:1px solid rgba(5,150,105,.2);border-radius:9px;padding:8px 9px}
 .prow{display:flex;align-items:center;gap:7px;font-size:11.5px;color:#334155;min-width:0;width:100%;border:none;background:none;padding:0;text-align:left}
 .prow .ico{color:var(--ink3)}
 .prow span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
@@ -115,9 +115,19 @@ h1{font-size:21px;margin:4px 0 2px;letter-spacing:-.02em}
 .blk .vio{color:#7e22ce}
 .blk .when{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .quote{font-style:italic;color:#475569}
-.kc-foot{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding-top:8px;border-top:1px solid var(--bds)}
+.kc-foot{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding-top:8px;border-top:1px solid rgba(5,150,105,.18)}
 .kc-foot .spacer{flex:1}
 .albl{font-size:11px;font-weight:600;color:var(--ink2)}
+/* collapsible details: the card shows only the identity + status row until expanded */
+.kc-more{border:none;background:transparent;color:#059669;font-weight:700;font-size:11px;display:inline-flex;align-items:center;gap:4px;padding:3px 6px;border-radius:6px;align-self:flex-start;cursor:pointer}
+.kc-more:hover{background:rgba(5,150,105,.1)}
+.kc-more svg{transition:transform .15s ease}
+.kc.exp .kc-more svg{transform:rotate(180deg)}
+.kc .kc-details{display:none}
+.kc.exp .kc-details{display:flex;flex-direction:column;gap:8px}
+.kc-more .mless{display:none}
+.kc.exp .kc-more .mmore{display:none}
+.kc.exp .kc-more .mless{display:inline}
 
 /* ── inline panels (inside the card — no dialogs) ── */
 .panel{display:flex;flex-direction:column;gap:8px;background:#f8fafc;border:1px solid var(--bds);border-radius:10px;padding:10px}
@@ -141,6 +151,20 @@ h1{font-size:21px;margin:4px 0 2px;letter-spacing:-.02em}
 
 /* ── resume viewer: a full-screen page, not a dialog ── */
 body.viewing-resume .shell{display:none}
+body.viewing-sched .shell{display:none}
+.sched{position:fixed;inset:0;z-index:40;background:#1e293b;color:#e2e8f0;display:flex;flex-direction:column;overflow:auto;padding:14px 14px 40px}
+.sv-bar{flex-shrink:0;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 14px;background:var(--dark);border-bottom:1px solid #1e293b}
+.sv-back{background:#fff;color:var(--dark);border:none;border-radius:8px;padding:7px 12px;font-size:12.5px;font-weight:700;display:inline-flex;align-items:center;gap:6px}
+.sv-back:hover{background:#e2e8f0}
+.sv-title{display:flex;flex-direction:column;min-width:0;flex:1}
+.sv-title b{font-size:13.5px;color:#fff}
+.sv-title span{font-size:11px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sv-body{flex:1;min-height:0;overflow:auto;display:flex;justify-content:center;align-items:flex-start;padding:22px 16px 40px}
+.sv-card{width:min(560px,100%);background:#fff;color:var(--ink);border-radius:14px;padding:18px}
+.sv-card h3{margin:0 0 4px;font-size:15px}
+.sv-card .cand{display:flex;gap:10px;align-items:center;margin:10px 0 14px;padding:10px;background:#f2fdf7;border:1px solid rgba(5,150,105,.25);border-radius:10px}
+.sv-card .cand b{font-size:13px}
+.sv-card .cand small{display:block;color:var(--ink2);font-size:11px}
 .resume{position:fixed;inset:0;z-index:40;background:#1e293b;color:#e2e8f0;display:flex;flex-direction:column}
 .rv-bar{flex-shrink:0;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 14px;background:var(--dark);border-bottom:1px solid #1e293b}
 .rv-back{background:#fff;color:var(--dark);border:none;border-radius:8px;padding:7px 12px;font-size:12.5px;font-weight:700;display:inline-flex;align-items:center;gap:6px}
@@ -203,6 +227,7 @@ body.viewing-resume .shell{display:none}
 @media print{
   body{background:#fff}
   .shell,.rv-bar,.rv-side,#toast,.lanes{display:none!important}
+  .sched,.sv-bar{display:none!important}
   .resume{position:static;background:#fff;color:#000;display:block;overflow:visible}
   .rv-body{display:block;overflow:visible;padding:0}
   .sheet{box-shadow:none;width:100%;padding:0;zoom:1!important}
@@ -257,6 +282,7 @@ body.viewing-resume .shell{display:none}
 </div>
 
 <section class="resume" id="resume" hidden aria-label="Resume viewer"></section>
+<section class="sched" id="sched" hidden aria-label="Schedule interview screen"></section>
 <div id="toast" role="status" aria-live="polite"></div>
 <noscript><p style="padding:20px">This page needs JavaScript to run the pipeline.</p></noscript>
 
@@ -277,10 +303,10 @@ const ROUNDS = { 'QA Engineer': 3, 'Data Analyst': 2, 'Backend Engineer': 3, 'Sa
 const JOBS = Object.keys(ROUNDS);
 const LANES = [
   { id: 'r1',     name: 'Round 1 Ready',       hint: 'Shortlisted — schedule the first interview',            color: '#059669' },
-  { id: 'rnext',  name: 'Next Round Ready',    hint: 'Cleared a round — schedule the next one',                color: '#0F7FFF' },
-  { id: 'sched',  name: 'Interview Scheduled', hint: 'On the calendar — mark attendance once it has happened', color: '#b45309' },
-  { id: 'resched', name: 'Re-schedule Requests', hint: 'A new slot was asked for — approve it or propose one',  color: '#7c3aed' },
-  { id: 'done',   name: 'Completed All Rounds', hint: 'Every round is done — record the final decision',       color: '#dc2626' },
+  { id: 'rnext',  name: 'Next Round Ready',    hint: 'Cleared a round — schedule the next one',                color: '#059669' },
+  { id: 'sched',  name: 'Interview Scheduled', hint: 'On the calendar — mark attendance once it has happened', color: '#059669' },
+  { id: 'resched', name: 'Re-schedule Requests', hint: 'A new slot was asked for — approve it or propose one',  color: '#059669' },
+  { id: 'done',   name: 'Completed All Rounds', hint: 'Every round is done — record the final decision',       color: '#059669' },
 ];
 const LANE = Object.fromEntries(LANES.map(l => [l.id, l]));
 const TIMES = ['10:00 AM', '11:30 AM', '2:00 PM', '3:30 PM', '4:00 PM'];
@@ -327,7 +353,7 @@ const slotText = s => (s ? fmtDate(s.date) + ' · ' + s.time : '—');
 const opts = (list, sel) => list.map(v => '<option value="' + esc(v) + '"' + (v === sel ? ' selected' : '') + '>' + esc(v) + '</option>').join('');
 const avg = fb => Math.round(((fb.t + fb.c + fb.cul) / 3) * 10) / 10;
 const initials = n => n.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
-const avatar = c => '<span class="avb" style="background:' + AVC[c.id % AVC.length] + '" aria-hidden="true">' + esc(initials(c.name)) + '</span>';
+const avatar = c => '<span class="avb" style="background:#0F7FFF" aria-hidden="true">' + esc(initials(c.name)) + '</span>';
 
 /* ───────── sample candidates (fictional) ───────── */
 function seed() {
@@ -448,7 +474,10 @@ function save() {
 }
 
 let state = load() || fresh();
-const ui = { q: '', job: 'All Jobs', open: null, draft: {}, fromBoard: false };
+// The sidebar's "My Interviews" tab opens this page with ?view=mine — the
+// interviewer's own view (panel invites + feedback) instead of the HR board.
+if (new URLSearchParams(location.search).get('view') === 'mine') state.role = 'interviewer';
+const ui = { q: '', job: 'All Jobs', open: null, draft: {}, fromBoard: false, exp: null };
 const board = $('#board'), strip = $('#laneStrip'), subline = $('#subline');
 const byId = id => state.candidates.find(c => c.id === +id);
 const isHR = () => state.role === 'hr';
@@ -484,7 +513,7 @@ const act = (name, id, extra) => 'data-act="' + name + '" data-id="' + id + '"' 
 function headAction(c, openPanel) {
   if (c.lane === 'r1' || c.lane === 'rnext') {
     return isHR()
-      ? '<button type="button" class="btn sm' + (openPanel === 'schedule' ? ' act' : '') + '" ' + act('open', c.id, ' data-panel="schedule"') + ' title="Schedule Round ' + c.round + '">' + icon('cal') + 'Schedule R' + c.round + '</button>'
+      ? '<button type="button" class="btn sm' + (openPanel === 'schedule' ? ' act' : '') + '" ' + act('goSched', c.id) + ' title="Schedule Round ' + c.round + ' on a separate screen">' + icon('cal') + 'Schedule R' + c.round + '</button>'
       : '<span class="chip ch-gray"><i></i>HR to schedule</span>';
   }
   if (c.lane === 'sched') return '<span class="chip ch-amber"><i></i>Scheduled</span>';
@@ -552,13 +581,18 @@ function cardHTML(c) {
   const me = onMyPanel(iv) ? iv.panel.find(p => p.me) : null;
   const canAct = isHR() || !!(me && me.att !== 'declined');
   const openPanel = ui.open && ui.open.id === c.id ? ui.open.panel : '';
-  return '<article class="kc' + (openPanel ? ' open' : '') + '" data-card="' + c.id + '" draggable="' + (isHR() && !openPanel) + '" aria-label="' + esc(c.name) + ' — ' + esc(c.job) + '">' +
+  const exp = ui.exp === c.id;
+  return '<article class="kc' + (exp ? ' exp' : '') + (openPanel ? ' open' : '') + '" data-card="' + c.id + '" draggable="' + (isHR() && !openPanel) + '" aria-label="' + esc(c.name) + ' — ' + esc(c.job) + '">' +
     '<div class="kc-top">' +
       '<div class="kc-id">' + avatar(c) +
         '<div class="kc-names"><b title="' + esc(c.name) + '">' + esc(c.name) + '</b><small>' + esc(c.job) + ' · Round ' + c.round + ' of ' + ROUNDS[c.job] + '</small></div>' +
       '</div>' + headAction(c, openPanel) +
     '</div>' +
     laneInfo(c, iv) +
+    '<button type="button" class="kc-more" ' + act('expand', c.id) + ' aria-expanded="' + exp + '">' +
+      '<span class="mmore">' + icon('expand') + 'Details</span><span class="mless">Hide details ' + icon('expand') + '</span>' +
+    '</button>' +
+    '<div class="kc-details">' +
     '<div class="kc-profile">' +
       '<button type="button" class="prow copy" ' + act('copy', c.id) + ' title="Copy email address">' + icon('mail') + '<span>' + esc(c.email) + '</span></button>' +
       '<div class="prow" title="Phone">' + icon('phone') + '<span>' + esc(c.phone) + '</span></div>' +
@@ -568,6 +602,7 @@ function cardHTML(c) {
     '</div>' +
     actions(c, iv, me, canAct, openPanel) +
     (openPanel ? panelHTML(c, iv, openPanel) : '') +
+    '</div>' +
   '</article>';
 }
 
@@ -822,6 +857,8 @@ board.addEventListener('click', e => {
   switch (b.dataset.act) {
     case 'open': openPanel(c, b.dataset.panel); break;
     case 'close': ui.open = null; render(); break;
+    case 'expand': ui.exp = ui.exp === c.id ? null : c.id; render(); break;
+    case 'goSched': openSched(c); break;
     case 'resume': openResume(c); break;
     case 'attend': attend(c, b.dataset.v); break;
     case 'approve': approve(c); break;
@@ -903,7 +940,13 @@ board.addEventListener('drop', e => {
   const res = dropAction(c, col.dataset.lane);
   if (!res.ok) { if (res.msg) toast(res.msg, 'warn'); return; }
   if (res.run === 'approve') { approve(c); return; }
+  if (res.run === 'schedule') {
+    toast('Pick a slot to schedule Round ' + c.round + ' for ' + c.name);
+    openSched(c);
+    return;
+  }
   ui.open = { id: c.id, panel: res.run };
+  ui.exp = c.id;
   render();
   const card = board.querySelector('[data-card="' + c.id + '"]');
   if (card) card.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -1042,6 +1085,63 @@ function openResume(c) {
 function closeResume() {
   if (ui.fromBoard) history.back(); else location.hash = 'board';
 }
+
+/* ───────── schedule screen (separate full screen, not an in-card panel) ───────── */
+const schedEl = $('#sched');
+function schedHTML(c) {
+  // div-based rows (labels-in-label break the form nesting on this screen)
+  const rows = ROSTER.concat([ME]).map(p =>
+    '<label class="pl"><input type="checkbox" name="panel" value="' + p.id + '"' + ((DEFAULT_PANEL[c.type] || ['priya']).indexOf(p.id) > -1 ? ' checked' : '') + '><span><b>' + esc(p.name) + '</b><small>' + esc(p.role) + '</small></span></label>').join('');
+  return '<div class="sv-bar">' +
+    '<button type="button" class="sv-back" id="svBack">' + icon('back') + 'Back to pipeline</button>' +
+    '<div class="sv-title"><b>Schedule Round ' + c.round + ' · ' + esc(c.name) + '</b><span>' + esc(c.job) + ' · ' + esc(c.type) + ' round · panel invites go out on save</span></div>' +
+    '</div>' +
+    '<form class="sv-card" data-form="schedule" data-id="' + c.id + '" novalidate>' +
+    '<h3>Schedule Round ' + c.round + '</h3><span class="muted">' + esc(c.type) + ' round · ' + esc(c.job) + '</span>' +
+    '<div class="cand">' + avatar(c) + '<div><b>' + esc(c.name) + '</b><small>' + esc(c.title) + ' · ' + esc(c.company) + '</small></div></div>' +
+    slotFields(iso(dayOffset(1)), '10:00 AM') +
+    '<label class="fld">MODE<select name="mode">' + opts(MODES, 'Video') + '</label>' +
+    '<div class="fld"><span>PANEL — INVITE IS SENT ON SAVE</span><div class="plist">' + rows + '</div></div>' +
+    '<div class="perr" data-err hidden></div>' +
+    '<div class="pbtns"><button type="submit" class="btn sm">Schedule &amp; send invites</button>' +
+    '<button type="button" class="btn sm gh" id="svCancel">Cancel</button></div></form>';
+}
+function showSched(c) {
+  schedEl.innerHTML = schedHTML(c);
+  schedEl.hidden = false;
+  document.body.classList.add('viewing-sched');
+  document.title = 'Schedule Round ' + c.round + ' · ' + c.name + ' — Interview Management';
+  const bk = $('#svBack');
+  if (bk) bk.focus();
+}
+function showBoard2() {
+  const was = !schedEl.hidden;
+  schedEl.hidden = true;
+  schedEl.innerHTML = '';
+  document.body.classList.remove('viewing-sched');
+  if (was) document.title = 'Interview Management — Kanban Pipeline';
+}
+function openSched(c) {
+  ui.fromBoard = true;
+  if (location.hash === '#schedule/' + c.id) route(); else location.hash = 'schedule/' + c.id;
+}
+function closeSched() {
+  if (ui.fromBoard) history.back(); else location.hash = 'board';
+}
+schedEl.addEventListener('click', e => {
+  if (e.target.closest('#svBack') || e.target.closest('#svCancel')) { closeSched(); return; }
+});
+schedEl.addEventListener('submit', e => {
+  const f = e.target.closest('form[data-form="schedule"]');
+  if (!f) return;
+  e.preventDefault();
+  const c = byId(f.dataset.id);
+  if (!c) return;
+  const err = submitSchedule(c, f);
+  const box = f.querySelector('[data-err]');
+  if (err) { if (box) { box.textContent = err; box.hidden = false; } return; }
+  closeSched();
+});
 function route() {
   const m = location.hash.match(/^#\/?resume\/(\d+)$/);
   if (m) {
@@ -1050,6 +1150,22 @@ function route() {
     location.replace('#board');
     return;
   }
+  const s = location.hash.match(/^#\/?schedule\/(\d+)$/);
+  if (s) {
+    const c = byId(s[1]);
+    if (c && visible(c)) {
+      if (isHR() && (c.lane === 'r1' || c.lane === 'rnext')) {
+        showBoard2();
+        showSched(c);
+        return;
+      }
+      if (isHR()) { showBoard(); toast('This candidate is already past scheduling — card is in ' + LANE[c.lane].name, 'warn'); return; }
+      showBoard(); toast('Only HR can schedule interviews', 'warn'); return;
+    }
+    location.replace('#board');
+    return;
+  }
+  showBoard2();
   showBoard();
 }
 
@@ -1062,6 +1178,7 @@ resumeEl.addEventListener('click', e => {
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !resumeEl.hidden && !document.fullscreenElement) closeResume();
+  if (e.key === 'Escape' && !schedEl.hidden && !document.fullscreenElement) closeSched();
 });
 window.addEventListener('hashchange', route);
 

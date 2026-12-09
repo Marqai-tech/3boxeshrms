@@ -130,7 +130,8 @@ export default function Sidebar({ collapsed, onToggle, isMobileMenu = false, cur
               // stays hidden for self-service roles. The page + scope=mine API
               // are server-scoped to the logged-in panelist.
               const itemPath = (item.href || '').split('?')[0];
-              if (!(itemPath === '/my-interviews' && user?.isInterviewer === true)) {
+              // "My Interviews" is the new Kanban page with ?view=mine (interviewer tab)
+              if (!(itemPath === '/interview-management.html' && item.href === '/interview-management.html?view=mine' && user?.isInterviewer === true)) {
                 return false;
               }
             }
