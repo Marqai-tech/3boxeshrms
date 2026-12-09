@@ -94,7 +94,7 @@ const navSections: NavSection[] = [
       // Interviewer toggle (User.isInterviewer): the ONLY Talent Acquisition
       // entry visible to a flagged employee — filteredGroups keeps just this
       // item when the recruitment module itself is role-locked.
-      { label: 'My Interviews', href: '/interview-management.html?view=mine', icon: <FiVideo className="w-5 h-5" />, moduleKey: 'recruitment', isNew: true },
+      { label: 'My Interviews', href: '/my-interviews', icon: <FiVideo className="w-5 h-5" />, moduleKey: 'recruitment', isNew: true },
       { label: 'Recruitment Dashboard', href: '/dashboards/recruitment', icon: <FiBriefcase className="w-5 h-5" />, moduleKey: 'recruitment', isNew: true },
       { label: 'Recruitment', href: '/recruitment', icon: <FiBriefcase className="w-5 h-5" />, moduleKey: 'recruitment' },
       { label: 'Requisitions', href: '/requisitions', icon: <FiBriefcase className="w-5 h-5" />, moduleKey: 'recruitment' },
@@ -420,8 +420,7 @@ export default function ModuleStrip({ currentModuleKey, onModuleSelect }: Module
               // sees exactly one Talent Acquisition entry — My Interviews.
               // The Recruitment module itself stays locked for their role.
               const itemPath = (item.href || '').split('?')[0];
-              // "My Interviews" is the new Kanban page with ?view=mine (interviewer tab)
-              if (!(itemPath === '/interview-management.html' && item.href === '/interview-management.html?view=mine' && user?.isInterviewer === true)) {
+              if (!(itemPath === '/my-interviews' && user?.isInterviewer === true)) {
                 return false;
               }
             }
