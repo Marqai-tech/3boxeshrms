@@ -323,17 +323,44 @@ test("simulateRouting: escalation scenario records the escalated approver", () =
 test("simulateRouting: fallback/delegation scenario routes via the proxy", () => {
   const d = createDefaultApprovalDraft();
   (d.levels[0] as ApprovalLevelDraft).approverRole = "reporting_manager";
+  // window must straddle "today" so the proxy is ACTIVE whenever this test runs
+  const iso = (offsetDays: number): string => {
+    const dt = new Date();
+    dt.setUTCDate(dt.getUTCDate() + offsetDays);
+    return dt.toISOString().slice(0, 10);
+  };
   d.proxies.push({
     id: "px1",
     approverName: "Suresh M.",
     proxyName: "Rahul B.",
-    startDate: "2026-12-01",
-    endDate: "2026-12-05",
+    startDate: iso(-3),
+    endDate: iso(3),
     scope: "all",
     status: "active",
   });
   const r = simulateRouting(d, "fallback");
   assert.ok(r.some((s) => s.text.includes("Rahul B.") && s.text.includes("on behalf of")));
+});
+
+test("simulateRouting: expired proxy window is not used for fallback", () => {
+  const d = createDefaultApprovalDraft();
+  (d.levels[0] as ApprovalLevelDraft).approverRole = "reporting_manager";
+  const iso = (offsetDays: number): string => {
+    const dt = new Date();
+    dt.setUTCDate(dt.getUTCDate() + offsetDays);
+    return dt.toISOString().slice(0, 10);
+  };
+  d.proxies.push({
+    id: "px2",
+    approverName: "Suresh M.",
+    proxyName: "Rahul B.",
+    startDate: iso(-10),
+    endDate: iso(-5),
+    scope: "all",
+    status: "expired",
+  });
+  const r = simulateRouting(d, "fallback");
+  assert.ok(!r.some((s) => s.text.includes("Rahul B.")), "expired proxy must not route");
 });
 
 /* ─────────────────────── Audit note (screen 8) ─────────────────────── */

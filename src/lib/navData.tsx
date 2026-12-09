@@ -10,7 +10,7 @@ import {
   FiLayers, FiCreditCard, FiPercent, FiDatabase,
   FiCheckSquare, FiPlayCircle, FiGift, FiCpu,
   FiMap, FiVideo, FiMail, FiStar, FiSearch,
-  FiClipboard, FiHeart, FiBook, FiFile, FiUserCheck,
+  FiClipboard, FiHeart, FiBook, FiFile, FiUserCheck, FiRepeat,
   FiSliders, FiUpload,
   FiMonitor, FiShoppingCart, FiBarChart2, FiAlertCircle,
   FiHome, FiChevronLeft, FiChevronRight, FiChevronDown,
@@ -314,7 +314,9 @@ export const navSections: NavSection[] = [
 
       // ── Masters (admin/manager only) ──
       { label: 'Masters', href: '#masters-divider', icon: <FiDatabase className="w-3.5 h-3.5" />, moduleKey: 'attendance', roles: ['super_admin', 'tenant_admin', 'admin', 'manager'], isDivider: true },
-      { label: 'Shifts', href: '/attendance/shifts', icon: <FiWatch className="w-4 h-4" />, moduleKey: 'attendance', roles: ['super_admin', 'tenant_admin', 'admin', 'manager'] },
+      { label: 'Shift Master', href: '/attendance/shifts', icon: <FiWatch className="w-4 h-4" />, moduleKey: 'attendance', roles: ['super_admin', 'tenant_admin', 'admin', 'manager'] },
+      { label: 'Shift Assignments', href: '/attendance/shift-assignments', icon: <FiUserCheck className="w-4 h-4" />, moduleKey: 'attendance', roles: ['super_admin', 'tenant_admin', 'admin', 'manager'] },
+      { label: 'Shift Rotation', href: '/attendance/shift-rotations', icon: <FiRepeat className="w-4 h-4" />, moduleKey: 'attendance', roles: ['super_admin', 'tenant_admin', 'admin', 'manager'] },
       { label: 'Holiday Master', href: '/attendance/holidays', icon: <FiCalendar className="w-4 h-4" />, moduleKey: 'attendance', roles: ['super_admin', 'tenant_admin', 'admin', 'manager'] },
 
       // ── Configuration (admin only) ──
