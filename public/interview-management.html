@@ -13,8 +13,8 @@
 }
 *{box-sizing:border-box}
 html,body{height:100%}
-body{margin:0;background:var(--page);color:var(--ink);font-size:14px;-webkit-font-smoothing:antialiased;
-  font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif}
+body{margin:0;background:var(--page);color:var(--ink);font-size:13px;-webkit-font-smoothing:antialiased;
+  font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif}
 button,input,select,textarea{font-family:inherit}
 button{cursor:pointer}
 [hidden]{display:none!important}
@@ -22,35 +22,17 @@ h1,h2,h3,p{margin:0}
 .ico{flex-shrink:0;vertical-align:-2px}
 
 /* ── app shell ── */
-.shell{display:flex;height:100vh;overflow:hidden}
-.side{width:204px;flex-shrink:0;background:var(--dark);color:#cbd5e1;padding:14px 10px;display:flex;flex-direction:column;gap:2px;overflow-y:auto}
-.brand{display:flex;align-items:center;gap:7px;color:#fff;font-weight:700;font-size:12px;margin-bottom:12px;white-space:nowrap}
-.sqx{width:17px;height:17px;border-radius:5px;background:linear-gradient(135deg,#10b981,#34d399);flex-shrink:0}
-.itm{display:flex;align-items:center;gap:7px;font-size:11px;padding:6px 8px;border-radius:8px;color:#94a3b8;white-space:nowrap;cursor:default}
-.itm i{width:11px;height:11px;border:1.5px solid currentColor;border-radius:3px;flex-shrink:0}
-.itm .lbl{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.itm.on{background:rgba(16,185,129,.14);color:#34d399;font-weight:600;border:1px solid rgba(16,185,129,.35)}
-.sec{font-size:9px;letter-spacing:.12em;color:#64748b;margin:9px 8px 3px}
-.new{margin-left:auto;background:rgba(16,185,129,.15);color:#34d399;font-size:8px;font-weight:700;padding:1px 5px;border-radius:999px}
-.sfoot{margin-top:auto;border-top:1px solid #1e293b;padding-top:10px;display:flex;align-items:center;gap:8px}
-.sfoot .av{width:26px;height:26px;border-radius:50%;background:#10b981;color:#fff;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0}
-.sfoot small{font-size:10px;color:#94a3b8;line-height:1.3}
-.sfoot small b{color:#e2e8f0}
-.pw{font-size:8.5px;color:#475569;margin-top:9px;text-align:center}
-.topbar{display:none;align-items:center;gap:7px;color:#fff;background:var(--dark);font-weight:700;font-size:12px;padding:10px 12px}
+.shell{display:block;height:100vh;overflow:hidden}
 
 /* ── page header ── */
-.main{flex:1;min-width:0;display:flex;flex-direction:column;padding:14px 18px 12px}
+.main{flex:1;min-width:0;display:flex;flex-direction:column;padding:16px 20px 12px}
 .crumb{font-size:11px;color:var(--ink3)}
 .hrow{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
-h1{font-size:21px;margin:4px 0 2px;letter-spacing:-.02em}
-.sub{color:var(--ink2);font-size:12.5px}
+h1{font-size:24px;margin:4px 0 4px;letter-spacing:-.02em;font-weight:700}
+.sub{color:var(--ink2);font-size:13px}
 .hctl{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.seg{display:inline-flex;background:#fff;border:1px solid var(--bd);border-radius:999px;padding:2px}
-.seg button{border:none;background:transparent;border-radius:999px;padding:5px 12px;font-size:12px;font-weight:600;color:var(--ink2)}
-.seg button.on{background:var(--ink);color:#fff}
 .pill{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:600;color:var(--ink2);background:#fff;border:1px solid var(--bd);padding:3px 10px;border-radius:999px;white-space:nowrap}
-.pill i{width:6px;height:6px;border-radius:50%;background:var(--warn)}
+.pill i{width:6px;height:6px;border-radius:50%;background:var(--ok)}
 .toolbar{display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap}
 .search{position:relative;flex:1;min-width:190px;max-width:380px}
 .search .ico{position:absolute;left:9px;top:50%;transform:translateY(-50%);color:var(--ink3)}
@@ -152,6 +134,7 @@ h1{font-size:21px;margin:4px 0 2px;letter-spacing:-.02em}
 /* ── resume viewer: a full-screen page, not a dialog ── */
 body.viewing-resume .shell{display:none}
 body.viewing-sched .shell{display:none}
+body.viewing-profile .shell{display:none}
 .sched{position:fixed;inset:0;z-index:40;background:#1e293b;color:#e2e8f0;display:flex;flex-direction:column;overflow:auto;padding:14px 14px 40px}
 .sv-bar{flex-shrink:0;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 14px;background:var(--dark);border-bottom:1px solid #1e293b}
 .sv-back{background:#fff;color:var(--dark);border:none;border-radius:8px;padding:7px 12px;font-size:12.5px;font-weight:700;display:inline-flex;align-items:center;gap:6px}
@@ -165,6 +148,28 @@ body.viewing-sched .shell{display:none}
 .sv-card .cand{display:flex;gap:10px;align-items:center;margin:10px 0 14px;padding:10px;background:#f2fdf7;border:1px solid rgba(5,150,105,.25);border-radius:10px}
 .sv-card .cand b{font-size:13px}
 .sv-card .cand small{display:block;color:var(--ink2);font-size:11px}
+
+/* ── candidate profile screen (full screen, Recruitment styling) ── */
+.pf-wrap{width:min(980px,100%);margin:0 auto}
+.pf-head{background:#fff;border:1px solid var(--bd);border-radius:12px;padding:18px;display:flex;gap:16px;align-items:center;flex-wrap:wrap;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+.pf-head .avb{width:56px;height:56px;font-size:18px;border-radius:50%}
+.pf-head h3{margin:0;font-size:18px;font-weight:700;letter-spacing:-.01em}
+.pf-head .pf-sub{color:var(--ink2);font-size:12.5px;margin-top:2px}
+.pf-tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.pf-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px;align-items:start}
+.pf-card{background:#fff;border:1px solid var(--bd);border-radius:12px;padding:14px 16px}
+.pf-card h4{margin:0 0 10px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink3);font-weight:700}
+.pf-card h4 span{color:#059669;float:right;text-transform:none;letter-spacing:0;font-weight:600}
+.pf-dl{display:grid;grid-template-columns:130px 1fr;gap:7px 12px;font-size:12.5px;margin:0}
+.pf-dl dt{color:var(--ink3);font-weight:600}
+.pf-dl dd{margin:0;color:var(--ink);overflow-wrap:anywhere}
+.pf-skills{display:flex;gap:6px;flex-wrap:wrap}
+.pf-skills .skill{font-size:11px;font-weight:600;background:linear-gradient(135deg,#e9fbf1,#d1fae5);border:1px solid rgba(5,150,105,.25);border-radius:999px;padding:2px 10px;color:#065f46}
+.pf-line{display:flex;gap:10px;padding:9px 0;border-top:1px solid var(--bds);font-size:12px;align-items:flex-start}
+.pf-line:first-of-type{border-top:none}
+.pf-line .k{width:96px;flex-shrink:0;font-size:10.5px;color:var(--ink3);font-weight:700;padding-top:2px}
+.pf-cta{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+@media (max-width:760px){.pf-grid{grid-template-columns:1fr}.pf-dl{grid-template-columns:110px 1fr}}
 .resume{position:fixed;inset:0;z-index:40;background:#1e293b;color:#e2e8f0;display:flex;flex-direction:column}
 .rv-bar{flex-shrink:0;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 14px;background:var(--dark);border-bottom:1px solid #1e293b}
 .rv-back{background:#fff;color:var(--dark);border:none;border-radius:8px;padding:7px 12px;font-size:12.5px;font-weight:700;display:inline-flex;align-items:center;gap:6px}
@@ -212,7 +217,6 @@ body.viewing-sched .shell{display:none}
 
 /* ── responsive ── */
 @media (max-width:1560px){.lanes{display:flex}}
-@media (max-width:980px){.side{display:none}.topbar{display:flex}}
 @media (max-width:760px){
   .shell{height:auto;min-height:100vh;overflow:visible;display:block}
   .main{display:block;padding:12px}
@@ -236,24 +240,6 @@ body.viewing-sched .shell{display:none}
 </head>
 <body>
 <div class="shell">
-  <div class="topbar"><span class="sqx"></span>3Boxes HRMS</div>
-  <aside class="side" aria-label="Modules">
-    <div class="brand"><span class="sqx"></span>3Boxes HRMS</div>
-    <div class="itm"><i></i><span class="lbl">Home</span></div>
-    <div class="itm"><i></i><span class="lbl">Dashboard</span></div>
-    <div class="itm"><i></i><span class="lbl">Modules</span></div>
-    <div class="sec">RECRUITMENT</div>
-    <div class="itm"><i></i><span class="lbl">Recruitment Dashboard</span><span class="new">NEW</span></div>
-    <div class="itm"><i></i><span class="lbl">Requisitions</span></div>
-    <div class="itm"><i></i><span class="lbl">Post Jobs</span><span class="new">NEW</span></div>
-    <div class="itm"><i></i><span class="lbl">Find Candidates</span><span class="new">NEW</span></div>
-    <div class="itm on" aria-current="page"><i></i><span class="lbl">Interview Management</span><span class="new">NEW</span></div>
-    <div class="itm"><i></i><span class="lbl">My Interviews</span><span class="new">NEW</span></div>
-    <div class="itm"><i></i><span class="lbl">Referral Management</span></div>
-    <div class="itm"><i></i><span class="lbl">Talent Pool</span><span class="new">NEW</span></div>
-    <div class="sfoot"><span class="av" id="whoAv">TA</span><small id="whoName"><b>Tenant Admin</b><br>you@3boxes.io</small></div>
-    <div class="pw">Powered by 3Boxes HRMS</div>
-  </aside>
   <main class="main">
     <header>
       <div class="crumb">Recruitment / Interview Management</div>
@@ -263,12 +249,7 @@ body.viewing-sched .shell{display:none}
           <p class="sub" id="subline"></p>
         </div>
         <div class="hctl">
-          <div class="seg" role="group" aria-label="View as">
-            <button type="button" data-role="hr" class="on">HR</button>
-            <button type="button" data-role="interviewer">Interviewer</button>
-          </div>
-          <span class="pill"><i></i>Sample data</span>
-          <button type="button" class="btn sm gh" id="resetBtn">Reset sample data</button>
+          <span class="pill"><i></i>Kanban pipeline</span>
         </div>
       </div>
       <div class="toolbar">
@@ -283,6 +264,7 @@ body.viewing-sched .shell{display:none}
 
 <section class="resume" id="resume" hidden aria-label="Resume viewer"></section>
 <section class="sched" id="sched" hidden aria-label="Schedule interview screen"></section>
+<section class="sched" id="profile" hidden aria-label="Candidate profile screen"></section>
 <div id="toast" role="status" aria-live="polite"></div>
 <noscript><p style="padding:20px">This page needs JavaScript to run the pipeline.</p></noscript>
 
@@ -477,7 +459,7 @@ let state = load() || fresh();
 // The sidebar's "My Interviews" tab opens this page with ?view=mine — the
 // interviewer's own view (panel invites + feedback) instead of the HR board.
 if (new URLSearchParams(location.search).get('view') === 'mine') state.role = 'interviewer';
-const ui = { q: '', job: 'All Jobs', open: null, draft: {}, fromBoard: false, exp: null };
+const ui = { q: '', job: 'All Jobs', open: null, draft: {}, fromBoard: false, fromProfile: false, exp: null };
 const board = $('#board'), strip = $('#laneStrip'), subline = $('#subline');
 const byId = id => state.candidates.find(c => c.id === +id);
 const isHR = () => state.role === 'hr';
@@ -573,7 +555,7 @@ function actions(c, iv, me, canAct, openPanel) {
   if (me && me.att === 'pending') {
     mid += '<button type="button" class="btn sm ok" ' + act('accept', c.id) + '>Accept invite</button><button type="button" class="btn sm gh" ' + act('decline', c.id) + '>Decline</button>';
   }
-  return '<div class="kc-foot"><button type="button" class="btn sm gh res" ' + act('resume', c.id) + ' title="Open the resume full screen">' + icon('doc') + 'Resume</button>' + mid + '<span class="spacer"></span></div>';
+  return '<div class="kc-foot"><button type="button" class="btn sm gh prof" ' + act('profile', c.id) + ' title="Open the candidate profile full screen">' + icon('user') + 'My Profile</button><button type="button" class="btn sm gh res" ' + act('resume', c.id) + ' title="Open the resume full screen">' + icon('doc') + 'Resume</button>' + mid + '<span class="spacer"></span></div>';
 }
 
 function cardHTML(c) {
@@ -687,10 +669,7 @@ function render() {
   const filtered = !!(ui.q.trim() || ui.job !== 'All Jobs');
   strip.innerHTML = LANES.map(L => '<button type="button" class="lchip" data-lane="' + L.id + '">' + L.name + '<b style="color:' + L.color + '">' + list.filter(c => c.lane === L.id).length + '</b></button>').join('');
   subline.textContent = summary(list, filtered);
-  $('#whoAv').textContent = isHR() ? 'TA' : 'YO';
-  $('#whoName').innerHTML = isHR() ? '<b>Tenant Admin</b><br>HR · you@3boxes.io' : '<b>You</b><br>Interviewer · panel member';
   $('#job').value = ui.job;
-  $$('.seg [data-role]').forEach(x => x.classList.toggle('on', x.dataset.role === state.role));
 }
 
 /* ───────── actions ───────── */
@@ -860,6 +839,7 @@ board.addEventListener('click', e => {
     case 'expand': ui.exp = ui.exp === c.id ? null : c.id; render(); break;
     case 'goSched': openSched(c); break;
     case 'resume': openResume(c); break;
+    case 'profile': openProfile(c); break;
     case 'attend': attend(c, b.dataset.v); break;
     case 'approve': approve(c); break;
     case 'decide': decide(c, b.dataset.v); break;
@@ -954,40 +934,12 @@ board.addEventListener('drop', e => {
 });
 
 /* ───────── header controls ───────── */
-$$('.seg [data-role]').forEach(b => b.addEventListener('click', () => {
-  if (state.role === b.dataset.role) return;
-  state.role = b.dataset.role;
-  ui.open = null;
-  $$('.seg [data-role]').forEach(x => x.classList.toggle('on', x === b));
-  commit(isHR() ? 'HR view — the full pipeline with scheduling and decisions' : 'Interviewer view — only the candidates on your panel');
-}));
 $('#q').addEventListener('input', e => { ui.q = e.target.value; render(); });
 $('#job').addEventListener('change', e => { ui.job = e.target.value; render(); });
 strip.addEventListener('click', e => {
   const b = e.target.closest('[data-lane]');
   const head = b && board.querySelector('[data-lane="' + b.dataset.lane + '"] .khead');
   if (head) head.scrollIntoView({ behavior: 'smooth', block: 'start', inline: 'start' });
-});
-let armed = false, armT = 0;
-$('#resetBtn').addEventListener('click', () => {
-  const b = $('#resetBtn');
-  if (!armed) {
-    armed = true;
-    b.textContent = 'Click again to confirm';
-    clearTimeout(armT);
-    armT = setTimeout(() => { armed = false; b.textContent = 'Reset sample data'; }, 3500);
-    return;
-  }
-  clearTimeout(armT);
-  armed = false;
-  b.textContent = 'Reset sample data';
-  state = fresh();
-  ui.open = null;
-  ui.q = '';
-  ui.job = 'All Jobs';
-  $('#q').value = '';
-  $$('.seg [data-role]').forEach(x => x.classList.toggle('on', x.dataset.role === 'hr'));
-  commit('Sample data restored');
 });
 
 /* ───────── resume viewer: a full-screen page with its own address, never a dialog ───────── */
@@ -1055,6 +1007,7 @@ function fsLabel() { const l = $('#rvFsLabel'); if (l) l.textContent = document.
 document.addEventListener('fullscreenchange', fsLabel);
 
 function showResume(c) {
+  showBoard3();
   resumeEl.innerHTML = resumeHTML(c);
   zoomIdx = 2;
   applyZoom();
@@ -1072,6 +1025,7 @@ function showBoard() {
   document.body.classList.remove('viewing-resume');
   document.title = 'Interview Management — Kanban Pipeline';
   ui.fromBoard = false;
+  ui.fromProfile = false;
   if (wasOpen) exitFullscreen();
   render();
   const b = wasOpen && lastResumeId != null && board.querySelector('[data-card="' + lastResumeId + '"] [data-act="resume"]');
@@ -1079,11 +1033,13 @@ function showBoard() {
 }
 function openResume(c) {
   lastResumeId = c.id;
-  ui.fromBoard = true;
+  ui.fromProfile = /^#\/profile\//.test(location.hash);
+  ui.fromBoard = !ui.fromProfile;
   if (location.hash === '#resume/' + c.id) route(); else location.hash = 'resume/' + c.id;
 }
 function closeResume() {
-  if (ui.fromBoard) history.back(); else location.hash = 'board';
+  // opened from the profile screen: go back there; otherwise back to the board
+  location.hash = ui.fromProfile ? 'profile/' + lastResumeId : 'board';
 }
 
 /* ───────── schedule screen (separate full screen, not an in-card panel) ───────── */
@@ -1107,6 +1063,7 @@ function schedHTML(c) {
     '<button type="button" class="btn sm gh" id="svCancel">Cancel</button></div></form>';
 }
 function showSched(c) {
+  showBoard3();
   schedEl.innerHTML = schedHTML(c);
   schedEl.hidden = false;
   document.body.classList.add('viewing-sched');
@@ -1125,9 +1082,7 @@ function openSched(c) {
   ui.fromBoard = true;
   if (location.hash === '#schedule/' + c.id) route(); else location.hash = 'schedule/' + c.id;
 }
-function closeSched() {
-  if (ui.fromBoard) history.back(); else location.hash = 'board';
-}
+function closeSched() { location.hash = 'board'; }
 schedEl.addEventListener('click', e => {
   if (e.target.closest('#svBack') || e.target.closest('#svCancel')) { closeSched(); return; }
 });
@@ -1141,6 +1096,88 @@ schedEl.addEventListener('submit', e => {
   const box = f.querySelector('[data-err]');
   if (err) { if (box) { box.textContent = err; box.hidden = false; } return; }
   closeSched();
+});
+
+/* ───────── candidate profile screen (separate full screen with resume access) ───────── */
+const profileEl = $('#profile');
+function profileHTML(c) {
+  const r = c.resume;
+  const iv = last(c);
+  const hist = c.ivs.map(x =>
+    '<div class="pf-line"><span class="k">ROUND ' + x.r + '</span><div><b>' + slotText(x) + ' · ' + esc(x.mode) + '</b>' +
+    '<span class="src" style="display:block;margin-top:2px">' +
+    (x.catt === 'absent' ? 'Candidate absent' : x.fb ? '★' + avg(x.fb) + ' / 5 · ' + esc(x.fb.rec) + ' — by ' + esc(x.fb.by) : x.catt ? 'Attended · feedback pending' : 'Scheduled') +
+    '</span></div></div>').join('');
+  return '<div class="sv-bar">' +
+    '<button type="button" class="sv-back" id="pfBack">' + icon('back') + 'Back to pipeline</button>' +
+    '<div class="sv-title"><b>' + esc(c.name) + ' — My Profile</b><span>Candidate profile · applied for ' + esc(c.job) + '</span></div>' +
+    '</div>' +
+    '<div class="pf-wrap">' +
+    '<div class="pf-head">' + avatar(c) +
+      '<div style="flex:1;min-width:220px"><h3>' + esc(c.name) + '</h3>' +
+      '<p class="pf-sub">' + esc(c.title) + ' at ' + esc(c.company) + ' · applying for ' + esc(c.job) + '</p>' +
+      '<div class="pf-tags"><span class="chip ch-green"><i></i>' + LANE[c.lane].name + '</span><span class="chip ch-gray">Round ' + c.round + ' of ' + ROUNDS[c.job] + '</span>' +
+      (c.dec ? decChip(c.dec) : '') + '</div></div>' +
+      '<div class="pf-cta">' +
+      '<button type="button" class="btn sm" id="pfResume">' + icon('doc') + 'View resume</button>' +
+      '<button type="button" class="btn sm gh copy" data-copy="' + esc(c.email) + '">' + icon('mail') + 'Copy email</button>' +
+      '</div></div>' +
+    '<div class="pf-grid">' +
+      '<div class="pf-card"><h4>Contact &amp; personal details</h4><dl class="pf-dl">' +
+        '<dt>Email</dt><dd>' + esc(c.email) + '</dd>' +
+        '<dt>Phone</dt><dd>' + esc(c.phone) + '</dd>' +
+        '<dt>Location</dt><dd>' + esc(c.location) + '</dd>' +
+        '<dt>Total experience</dt><dd>' + esc(c.exp) + '</dd>' +
+        '<dt>Source</dt><dd>' + esc(c.src) + '</dd>' +
+        '<dt>Applied on</dt><dd>' + fmtDate(c.applied) + '</dd>' +
+      '</dl></div>' +
+      '<div class="pf-card"><h4>Job &amp; offer details</h4><dl class="pf-dl">' +
+        '<dt>Applied for</dt><dd>' + esc(c.job) + '</dd>' +
+        '<dt>Interview type</dt><dd>' + esc(c.type) + '</dd>' +
+        '<dt>Round</dt><dd>' + c.round + ' of ' + ROUNDS[c.job] + '</dd>' +
+        '<dt>Notice period</dt><dd>' + c.notice + ' days</dd>' +
+        '<dt>Expected CTC</dt><dd>' + esc(c.ctc) + '</dd>' +
+        '<dt>Current role</dt><dd>' + esc(c.title) + ' · ' + esc(c.company) + '</dd>' +
+      '</dl></div>' +
+      '<div class="pf-card"><h4>Skills</h4><div class="pf-skills">' +
+        c.skills.map(s => '<span class="skill">' + esc(s) + '</span>').join('') + '</div></div>' +
+      '<div class="pf-card"><h4>Interview history <span>' + c.ivs.length + ' round' + (c.ivs.length === 1 ? '' : 's') + '</span></h4>' +
+        (hist || '<p class="src" style="padding:6px 0">No interviews scheduled yet — this candidate is waiting for Round ' + c.round + '.</p>') + '</div>' +
+      '<div class="pf-card" style="grid-column:1/-1"><h4>Profile summary</h4><p style="font-size:12.5px;line-height:1.65;color:#334155">' + esc(r.summary) + '</p></div>' +
+    '</div></div>';
+}
+function showProfile(c) {
+  profileEl.innerHTML = profileHTML(c);
+  profileEl.hidden = false;
+  document.body.classList.add('viewing-profile');
+  document.title = c.name + ' — My Profile · Interview Management';
+  const bk = $('#pfBack');
+  if (bk) bk.focus();
+}
+function showBoard3() {
+  const was = !profileEl.hidden;
+  profileEl.hidden = true;
+  profileEl.innerHTML = '';
+  document.body.classList.remove('viewing-profile');
+  if (was) document.title = 'Interview Management — Kanban Pipeline';
+}
+function openProfile(c) {
+  ui.fromBoard = true;
+  if (location.hash === '#profile/' + c.id) route(); else location.hash = 'profile/' + c.id;
+}
+function closeProfile() { location.hash = 'board'; }
+profileEl.addEventListener('click', e => {
+  if (e.target.closest('#pfBack')) { closeProfile(); return; }
+  if (e.target.closest('#pfResume')) {
+    const c = byId(location.hash.match(/^#\/?profile\/(\d+)$/)[1]);
+    if (c) openResume(c);
+    return;
+  }
+  const cp = e.target.closest('[data-copy]');
+  if (cp) {
+    const c = byId(location.hash.match(/^#\/?profile\/(\d+)$/)[1]);
+    if (c) copyEmail(c);
+  }
 });
 function route() {
   const m = location.hash.match(/^#\/?resume\/(\d+)$/);
@@ -1165,7 +1202,19 @@ function route() {
     location.replace('#board');
     return;
   }
+  const p = location.hash.match(/^#\/?profile\/(\d+)$/);
+  if (p) {
+    const c = byId(p[1]);
+    if (c && visible(c)) {
+      showBoard2();
+      showProfile(c);
+      return;
+    }
+    location.replace('#board');
+    return;
+  }
   showBoard2();
+  showBoard3();
   showBoard();
 }
 
@@ -1179,6 +1228,7 @@ resumeEl.addEventListener('click', e => {
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !resumeEl.hidden && !document.fullscreenElement) closeResume();
   if (e.key === 'Escape' && !schedEl.hidden && !document.fullscreenElement) closeSched();
+  if (e.key === 'Escape' && !profileEl.hidden && !document.fullscreenElement) closeProfile();
 });
 window.addEventListener('hashchange', route);
 
