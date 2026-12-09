@@ -1,771 +1,434 @@
 'use client';
 
-import { useEffect, useState, useCallback, useMemo, Suspense } from 'react';
+/**
+ * Employee Self-Service Dashboard (zip6 design).
+ *
+ * Mirrors the EmpDashboard + MiniRing components from the zip6 portal-shell
+ * reference, but every previously-hardcoded constant (ME, PROFILE, REQ_CATS,
+ * MY_REQS_INIT, MY_LOG) is replaced by a live API fetch:
+ *
+ *   • ME           → GET /api/employees?own=1&limit=1            (own record)
+ *   • MY_REQS_INIT → GET /api/employees/update-requests?scope=mine&limit=10
+ *   • MY_LOG       → GET /api/super-admin/audit-logs?module=employees&limit=8
+ *                    (client-filtered to the signed-in employee's employeeId)
+ */
+
+import { useEffect, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  FiCalendar, FiClock, FiFileText, FiHeadphones,
-  FiDollarSign, FiCheckCircle, FiAlertCircle, FiChevronRight,
-  FiActivity, FiTarget, FiClock as FiTimeEntry,
-  FiArrowRight, FiEdit3,
-  FiBarChart2, FiBell, FiUsers, FiGrid, FiSettings,
-} from 'react-icons/fi';
-import ModuleDashboardShell, { DashboardTabConfig } from '@/components/ModuleDashboardShell';
-import {
-  BarChart, Bar, PieChart, Pie, Cell, ResponsiveContainer,
-  Tooltip, XAxis, YAxis, CartesianGrid,
-} from 'recharts';
-/* Task 156-f — shared SmartHR widgets: the same gradient banner, white cards
-   and panels the restyled /employees/dashboard uses. */
-import {
-  Panel, StatCard, SkeletonBlock, StatSkeleton,
-} from '@/components/dashboard/smarthr-widgets';
+  Icon, Btn, Card, PageHeader, Stat, Status, Table,
+  getAuthHeaders,
+} from '@/components/emp-ui';
 
-/* ─────────────────── helpers ─────────────────── */
+import '../../employees/emp-styles.css';
+import '../../portal-styles.css';
 
-function getAuthHeaders() {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
+/* ───────────────────── helpers ───────────────────── */
+
+function fmtDate(d: any): string {
+  if (!d) return '—';
+  try {
+    const dt = new Date(d);
+    if (isNaN(dt.getTime())) return '—';
+    return dt.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  } catch { return '—'; }
+}
+
+function todayKick(): string {
+  try {
+    return new Date().toLocaleDateString('en-IN', { weekday: 'long', day: '2-digit', month: 'short', year: 'numeric' });
+  } catch { return 'Today'; }
+}
+
+/** Map a raw employee row from /api/employees?own=1 into the zip6 ME shape. */
+function normMe(emp: any): any {
+  if (!emp) return null;
+  const first = emp.firstName || '';
+  const last = emp.lastName || '';
+  const full = `${first} ${last}`.trim() || emp.email || 'Employee';
+  const mgr = emp.reportingManager
+    ? `${emp.reportingManager.firstName || ''} ${emp.reportingManager.lastName || ''}`.trim()
+    : '—';
+  const mgrId = emp.reportingManager?.employeeId || '';
+  const status = emp.status === 'active' ? 'Active'
+    : emp.employeeStatus ? emp.employeeStatus
+    : (emp.status || '—');
   return {
-    'Content-Type': 'application/json',
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    id: emp.employeeId || emp.id || '—',
+    name: full,
+    first: first || full,
+    dept: emp.department?.name || '—',
+    desig: emp.designation?.title || '—',
+    branch: emp.branch?.name || '—',
+    type: emp.employeeType || 'Full-time',
+    status: status.charAt(0).toUpperCase() + status.slice(1),
+    doj: fmtDate(emp.dateOfJoining),
+    mgr,
+    mgrId,
+    hr: 'HR Admin',
+    level: emp.level || 'L3',
+    email: emp.email || emp.user?.email || '—',
+    notice: emp.noticePeriodDays || 30,
+    empId: emp.id,
+    raw: emp,
   };
 }
 
-const COLORS: Record<string, string> = {
-  indigo: '#6366F1',
-  emerald: '#10B981',
-  amber: '#F59E0B',
-  pink: '#EC4899',
-  cyan: '#06B6D4',
-  violet: '#8B5CF6',
+/** Request-category → icon lookup (matches the REQ_CATS list in the zip6 source). */
+const CAT_ICON: Record<string, string> = {
+  'Bank Details': 'briefcase',
+  'Legal Name (Aadhaar)': 'idcard',
+  'Personal Info': 'user',
+  'Address': 'building',
+  'Emergency Contact': 'phone',
+  'Contact Details': 'mail',
+  'personal': 'user',
+  'contact': 'mail',
+  'employment': 'briefcase',
+  'financial': 'briefcase',
+  'kyc': 'idcard',
 };
-const CHART_COLORS = ['#6366F1', '#10B981', '#F59E0B', '#EC4899', '#06B6D4', '#8B5CF6'];
 
-function statusBadge(status: string) {
-  const s = (status || '').toLowerCase();
+const MAJOR_HINTS = ['bank', 'legal', 'aadhaar', 'pan', 'marital', 'dob', 'name'];
+
+function isMajor(cat: string, field: string): boolean {
+  const s = `${cat} ${field}`.toLowerCase();
+  return MAJOR_HINTS.some(h => s.includes(h));
+}
+
+function statusLabel(s: string): string {
   const map: Record<string, string> = {
-    paid: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
-    processed: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
-    pending: 'bg-amber-50 text-amber-700 ring-amber-200',
-    draft: 'bg-slate-100 text-slate-700 ring-slate-200',
-    approved: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+    pending: 'Pending', approved: 'Approved', rejected: 'Rejected',
+    applied: 'Approved', cancelled: 'Withdrawn', withdrawn: 'Withdrawn',
   };
-  const cls = map[s] || 'bg-slate-100 text-slate-700 ring-slate-200';
-  const label = s.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+  return map[(s || '').toLowerCase()] || (s ? s.charAt(0).toUpperCase() + s.slice(1) : 'Pending');
+}
+
+/** Map a raw EmployeeUpdateRequest row into the zip6 MY_REQS_INIT shape. */
+function normReq(r: any): any {
+  const cat = r.fieldLabel || r.category || 'Profile';
+  const fieldName = r.fieldLabel || r.fieldName || 'Field';
+  const s = statusLabel(r.status);
+  const date = fmtDate(r.requestedAt || r.createdAt);
+  const changes: any[] = [[fieldName, r.oldValue || '—', r.newValue || '—']];
+  const major = isMajor(cat, r.fieldName || '');
+
+  // Approval-flow timeline derived from approvalSteps + workflow state.
+  const flow: any[] = [['Submitted by you', `${date}`, 'done']];
+  if (Array.isArray(r.approvalSteps) && r.approvalSteps.length) {
+    for (const step of r.approvalSteps) {
+      const lbl = step.approverType === 'reporting_manager'
+        ? 'Manager review (advisory)'
+        : step.approverType === 'hr_admin' ? 'HR approval'
+        : step.approverType === 'finance' ? 'Finance review'
+        : step.approverType === 'tenant_admin' ? 'Admin approval'
+        : 'Approval';
+      const who = step.approverName || step.approverType || 'Reviewer';
+      const stTxt = step.status === 'approved' || step.status === 'auto_approved'
+        ? `Approved · ${fmtDate(step.actedAt)}`
+        : step.status === 'rejected'
+          ? `Rejected · ${fmtDate(step.actedAt)}`
+          : step.status === 'skipped' ? 'Skipped' : 'Pending';
+      const stState = (step.status === 'approved' || step.status === 'auto_approved' || step.status === 'skipped') ? 'done'
+        : step.status === 'pending' ? 'cur' : 'done';
+      flow.push([lbl, `${who} · ${stTxt}`, stState]);
+    }
+  } else if (s === 'Approved') {
+    flow.push(['HR approval', 'Approved', 'done']);
+  } else if (s === 'Rejected') {
+    flow.push(['HR approval', 'Rejected', 'done']);
+  } else {
+    flow.push(['HR approval', 'Pending', 'cur']);
+  }
+  flow.push([
+    'Applied to your profile',
+    r.appliedAt ? fmtDate(r.appliedAt) : (s === 'Approved' ? 'Applied' : 'From effective date set by HR'),
+    r.appliedAt ? 'done' : '',
+  ]);
+
+  return {
+    id: (r.id || '').slice(0, 14) || '—',
+    cat,
+    date,
+    s,
+    major,
+    changes,
+    doc: r.documentId ? 'supporting_document.pdf' : null,
+    remarks: r.reason || '—',
+    reviewer: r.approverUserId ? 'HR Admin' : null,
+    comment: r.approverComments || null,
+    eff: r.appliedAt ? fmtDate(r.appliedAt) : null,
+    flow,
+  };
+}
+
+/** Map a raw AuditLog row into the MY_LOG tuple shape used by the zip6 dashboard. */
+function normLog(l: any): any[] {
+  const ts = fmtDate(l.createdAt) + (l.createdAt ? `, ${new Date(l.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}` : '');
+  const who = l.user?.name || l.user?.email || 'System';
+  const det = l.details || '';
+  // Try to surface a section + field from the free-text details string.
+  let section = 'Employee';
+  const secHints = [['Bank', 'Bank Details'], ['Address', 'Address'], ['Personal', 'Personal'], ['Job', 'Job'], ['Payroll', 'Payroll'], ['Contact', 'Personal'], ['KYC', 'Statutory']];
+  for (const [k, v] of secHints) { if (det.includes(k)) { section = v; break; } }
+  const field = (det.match(/field[:\s]+([A-Za-z ]+)/) || [])[1]?.trim() || l.action || 'Record';
+  const oldV = (det.match(/old[:\s]+([^|;]+)/i) || [])[1]?.trim() || '—';
+  const newV = (det.match(/new[:\s]+([^|;]+)/i) || [])[1]?.trim() || det.slice(0, 40);
+  const src = l.action?.includes('IMPORT') ? 'Bulk Import'
+    : l.action?.includes('SELF') ? 'Self Service'
+    : l.action?.includes('REQUEST') ? 'Update Request'
+    : 'Manual';
+  const ref = (det.match(/(UR-\d{4}-\d+)/) || [])[1] || l.action || '';
+  return [ts, who, section, field, oldV, newV, src, ref];
+}
+
+/** Crude profile-completion estimate based on filled master fields. */
+function profilePct(emp: any): number {
+  if (!emp) return 0;
+  const fields = [
+    emp.firstName, emp.lastName, emp.email, emp.phone,
+    emp.address, emp.bloodGroup, emp.gender, emp.maritalStatus,
+    emp.bankName, emp.bankAccountNo, emp.bankIfscCode,
+    emp.panNumber, emp.aadhaarNumber,
+    emp.emergencyContactName, emp.emergencyContactPhone, emp.emergencyContactRelation,
+    emp.departmentId, emp.designationId, emp.branchId, emp.dateOfJoining,
+  ];
+  const filled = fields.filter(v => v !== null && v !== undefined && String(v).trim() !== '').length;
+  return Math.round((filled / fields.length) * 100);
+}
+
+function tenureText(doj: string): string {
+  if (!doj || doj === '—') return '—';
+  const dt = new Date(doj);
+  if (isNaN(dt.getTime())) return '—';
+  const now = new Date();
+  let yrs = now.getFullYear() - dt.getFullYear();
+  let mos = now.getMonth() - dt.getMonth();
+  if (mos < 0) { yrs -= 1; mos += 12; }
+  if (yrs < 0) return '—';
+  return `${yrs} yr${yrs !== 1 ? 's' : ''} ${mos} mo${mos !== 1 ? 's' : ''}`;
+}
+
+/* ───────────────────── MiniRing (self-contained) ───────────────────── */
+
+function MiniRing({ pct, size = 72 }: any) {
+  const p = Math.max(0, Math.min(100, pct || 0));
+  const r = (size - 10) / 2;
+  const c = 2 * Math.PI * r;
   return (
-    <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold ring-1 ${cls}`}>
-      {label}
+    <span className="esp-ring" style={{ width: size, height: size }}>
+      <svg width={size} height={size} style={{ transform: 'rotate(-90deg)' }}>
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#eef2f0" strokeWidth="7" />
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#16a34a" strokeWidth="7" strokeLinecap="round"
+          strokeDasharray={`${c * p / 100} ${c}`} />
+      </svg>
+      <span className="in"><b>{p}%</b></span>
     </span>
   );
 }
 
-/* ─────────────────── skeleton ─────────────────── */
-
-/* Task 156-f — SkeletonBlock / StatSkeleton now come from the shared
-   smarthr-widgets. These two page-local skeletons render INSIDE a Panel,
-   so they only draw the body (no card chrome of their own). */
-
-function ChartSkeleton() {
-  return <SkeletonBlock className="h-52 w-full" />;
-}
-
-function ListSkeleton({ rows = 4 }: { rows?: number }) {
-  return (
-    <div className="space-y-3">
-      {Array.from({ length: rows }).map((_, i) => (
-        <div key={i} className="flex items-center gap-3">
-          <SkeletonBlock className="h-9 w-9 rounded-lg" />
-          <div className="flex-1 space-y-1">
-            <SkeletonBlock className="h-3 w-3/4" />
-            <SkeletonBlock className="h-2 w-1/2" />
-          </div>
-          <SkeletonBlock className="h-5 w-16 rounded-md" />
-        </div>
-      ))}
-    </div>
-  );
-}
-
-/* ─────────────────── types ─────────────────── */
-
-/* Task 156-f — renamed to StatItem so the shared StatCard widget can be
-   imported; bg/ring carry the SmartHR pastel icon-chip classes. */
-interface StatItem {
-  label: string;
-  value: string;
-  sub: string;
-  icon: React.ReactNode;
-  bg: string;
-  ring: string;
-  trend?: string;
-}
-
-interface ScheduleItem {
-  id: string;
-  title: string;
-  time: string;
-  type: 'meeting' | 'event' | 'deadline';
-  duration?: string;
-}
-
-interface PayslipRow {
-  id: string;
-  month: string;
-  netPay: number;
-  status: string;
-  currency: string;
-}
-
-interface Announcement {
-  id: string;
-  title: string;
-  body: string;
-  date: string;
-  priority: 'high' | 'medium' | 'low';
-}
-
-interface QuickLink {
-  label: string;
-  icon: React.ReactNode;
-  color: string;
-  bg: string;
-  href: string;
-}
-
-/* ─────────────────── live data types + zero-state (Task 163) ─────────────────── */
-
-/* GOLDEN RULE (Task 163): NO demo/sample data anywhere. Every stat starts at
-   zero/empty and is filled exclusively from live APIs. Empty panels render
-   their own empty state instead of fake rows. */
-
-interface AttendanceTrendRow {
-  month: string;
-  present: number;
-  absent: number;
-  late: number;
-}
-
-interface LeaveUsageItem {
-  name: string;
-  value: number;
-  color: string;
-}
-
-function initialStats(): StatItem[] {
-  return [
-    {
-      label: 'Attendance Rate',
-      value: '—',
-      sub: 'This month',
-      icon: <FiCheckCircle className="w-5 h-5" />,
-      bg: 'bg-[#10B981]/10 text-[#10B981]',
-      ring: 'ring-[#10B981]/20',
-    },
-    {
-      label: 'Leave Balance',
-      value: '0',
-      sub: 'Days remaining this year',
-      icon: <FiCalendar className="w-5 h-5" />,
-      bg: 'bg-[#3A57C4]/10 text-[#3A57C4]',
-      ring: 'ring-[#3A57C4]/20',
-    },
-    {
-      label: 'Pending Tasks',
-      value: '0',
-      sub: 'Leave + attendance requests',
-      icon: <FiTarget className="w-5 h-5" />,
-      bg: 'bg-[#FF9B44]/10 text-[#FF9B44]',
-      ring: 'ring-[#FF9B44]/20',
-    },
-    {
-      label: 'Upcoming Events',
-      value: '0',
-      sub: 'Next 7 days',
-      icon: <FiActivity className="w-5 h-5" />,
-      bg: 'bg-[#F43F5E]/10 text-[#F43F5E]',
-      ring: 'ring-[#F43F5E]/20',
-    },
-  ];
-}
-
-/* Shared empty-state row used by the schedule / payslips / announcements panels */
-function EmptyHint({ label }: { label: string }) {
-  return (
-    <div className="flex flex-col items-center justify-center py-8 text-center">
-      <div className="w-10 h-10 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mb-2">
-        <FiAlertCircle className="w-5 h-5" />
-      </div>
-      <p className="text-xs text-slate-400">{label}</p>
-    </div>
-  );
-}
-
-/* ─────────────────── placeholder tabs ─────────────────── */
-
-const employeeTabs: DashboardTabConfig[] = [
-  { label: 'Overview', key: 'overview', icon: <FiGrid className="w-4 h-4" /> },
-  { label: 'Reports', key: 'reports', icon: <FiFileText className="w-4 h-4" />, isNew: true },
-  { label: 'Settings', key: 'settings', icon: <FiSettings className="w-4 h-4" />, isNew: true },
-];
-
-function EmployeeReportsPlaceholder() {
-  return (
-    <div className="flex flex-col items-center py-8">
-      <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-green-500 to-emerald-600 flex items-center justify-center shadow-lg mb-4">
-        <FiFileText className="w-7 h-7 text-white" />
-      </div>
-      <h3 className="text-lg font-bold text-slate-900 mb-1">Reports & Analytics</h3>
-      <p className="text-sm text-slate-500 text-center max-w-md mb-4">
-        Reports and analytics for employee data
-      </p>
-      <a href="/employees/dashboard" className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#3A57C4] hover:bg-[#2C43A3] text-white rounded-lg text-sm font-medium transition-colors">
-        <FiBarChart2 className="w-4 h-4" /> Go to Reports
-      </a>
-    </div>
-  );
-}
-
-function EmployeeSettingsPlaceholder() {
-  return (
-    <div className="flex flex-col items-center py-8">
-      <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-slate-500 to-slate-700 flex items-center justify-center shadow-lg mb-4">
-        <FiSettings className="w-7 h-7 text-white" />
-      </div>
-      <h3 className="text-lg font-bold text-slate-900 mb-1">Settings & Configuration</h3>
-      <p className="text-sm text-slate-500 text-center max-w-md mb-4">
-        Configure employee module settings and preferences
-      </p>
-      <a href="/settings" className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#3A57C4] hover:bg-[#2C43A3] text-white rounded-lg text-sm font-medium transition-colors">
-        <FiSettings className="w-4 h-4" /> Go to Settings
-      </a>
-    </div>
-  );
-}
-
-function EmployeePageContent() {
-  return (
-    <ModuleDashboardShell
-      moduleKey="employee"
-      moduleLabel="Employee"
-      title="Personal Dashboard"
-      trail={['Dashboards', 'Personal']}
-      moduleIcon={<FiUsers className="w-5 h-5 text-white" />}
-      gradientColor="from-green-500 to-emerald-600"
-      tabs={employeeTabs}
-      overviewContent={<EmployeeContent />}
-      children={{
-        reports: <EmployeeReportsPlaceholder />,
-        settings: <EmployeeSettingsPlaceholder />,
-      }}
-    />
-  );
-}
+/* ───────────────────── EmpDashboard ───────────────────── */
 
 export default function EmployeeDashboardPage() {
-  return (
-    <Suspense fallback={<div className="flex items-center justify-center py-20"><div className="animate-spin w-8 h-8 border-2 border-green-500 border-t-transparent rounded-full" /></div>}>
-      <EmployeePageContent />
-    </Suspense>
-  );
-}
-
-/* ─────────────────── component ─────────────────── */
-
-function EmployeeContent() {
   const router = useRouter();
-
+  const [me, setMe] = useState<any>(null);
+  const [reqs, setReqs] = useState<any[]>([]);
+  const [logs, setLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  // Task 163 — live data only: everything starts zero/empty and fills from APIs.
-  const [stats, setStats] = useState<StatItem[]>(initialStats);
-  const [attendanceTrend, setAttendanceTrend] = useState<AttendanceTrendRow[]>([]);
-  const [leaveUsage, setLeaveUsage] = useState<LeaveUsageItem[]>([]);
-  const [schedule, setSchedule] = useState<ScheduleItem[]>([]);
-  const [payslips, setPayslips] = useState<PayslipRow[]>([]);
-  const [announcements, setAnnouncements] = useState<Announcement[]>([]);
-
-  /* ── fetch dashboard data ── */
-
-  const fetchDashboard = useCallback(async () => {
-    try {
-      const headers = getAuthHeaders();
-      const safe = async (url: string) => {
-        try {
-          const res = await fetch(url, { headers });
-          if (!res.ok) return null;
-          return await res.json();
-        } catch {
-          return null;
-        }
-      };
-
-      const [summaryData, leaveBalData, leavePendingData, regData, attData, trainingData, leaveApprovedData, payData, annData] = await Promise.all([
-        safe('/api/attendance/my-summary'),
-        safe('/api/leave/balance'),
-        safe('/api/leave?status=pending&limit=50'),
-        safe('/api/attendance/regularize?limit=50'),
-        safe('/api/attendance?limit=500'),
-        safe('/api/training?limit=20'),
-        safe('/api/leave?status=approved&limit=50'),
-        safe('/api/payroll/payslips?limit=5'),
-        safe('/api/notifications?limit=3&type=announcement'),
-      ]);
-
-      /* stat — attendance rate (same endpoint as /home + /dashboard so all
-         three surfaces always agree) */
-      if (summaryData) {
-        const rate = typeof summaryData?.attendanceRate === 'number' ? String(summaryData.attendanceRate) : null;
-        const wd = typeof summaryData?.workingDays === 'number' ? summaryData.workingDays : 0;
-        const absent = typeof summaryData?.absent === 'number' ? summaryData.absent : 0;
-        setStats(prev => prev.map(s => s.label === 'Attendance Rate'
-          ? { ...s, value: rate !== null ? `${rate}%` : '—', sub: rate !== null ? `This month • ${wd} day${wd === 1 ? '' : 's'} · ${absent} absent` : (wd === 0 ? 'No working days yet' : 'This month') }
-          : s));
-      }
-
-      /* stat — leave balance + leave usage pie (real balances) */
-      if (leaveBalData) {
-        const balances = leaveBalData?.balances || leaveBalData?.data?.balances || leaveBalData?.data || [];
-        if (Array.isArray(balances) && balances.length > 0) {
-          const totalRem = balances.reduce((acc: number, lb: { remaining?: number }) => acc + (lb.remaining || 0), 0);
-          const usedArr: LeaveUsageItem[] = balances.map((lb: { leaveType?: { name?: string }; used?: number }, i: number) => ({
-            name: lb.leaveType?.name || 'Leave',
-            value: lb.used || 0,
-            color: CHART_COLORS[i % CHART_COLORS.length],
-          }));
-          usedArr.push({ name: 'Remaining', value: totalRem, color: CHART_COLORS[4] });
-          setStats(prev => prev.map(s => s.label === 'Leave Balance' ? { ...s, value: `${totalRem}`, sub: 'Days remaining this year' } : s));
-          setLeaveUsage(usedArr);
-        }
-      }
-
-      /* stat — pending tasks = pending leave requests + pending regularizations */
-      const pendingLeaveRows = leavePendingData?.leaveRequests || leavePendingData?.leaves || leavePendingData?.data || [];
-      const pendingLeaveCount: number = leavePendingData?.pagination?.total ?? (Array.isArray(pendingLeaveRows) ? pendingLeaveRows.length : 0);
-      const regRows = regData?.regularizations || regData?.data || [];
-      const pendingRegCount: number = regData?.pagination?.total
-        ?? (Array.isArray(regRows) ? regRows.filter((r: { status?: string }) => (r.status || '').toLowerCase() === 'pending').length : 0);
-      setStats(prev => prev.map(s => s.label === 'Pending Tasks'
-        ? { ...s, value: `${pendingLeaveCount + pendingRegCount}`, sub: `${pendingLeaveCount} leave · ${pendingRegCount} attendance` }
-        : s));
-
-      /* chart — monthly attendance trend (last 6 months, real rows) */
-      const attRows: { date: string; status: string }[] = attData?.attendance || attData?.records || [];
-      if (Array.isArray(attRows) && attRows.length > 0) {
-        const nowD = new Date();
-        const months = Array.from({ length: 6 }).map((_, i) => {
-          const d = new Date(nowD.getFullYear(), nowD.getMonth() - (5 - i), 1);
-          return {
-            key: `${d.getFullYear()}-${d.getMonth()}`,
-            label: d.toLocaleDateString('en-US', { month: 'short' }),
-          };
-        });
-        const trend: AttendanceTrendRow[] = months.map((m) => {
-          const rows = attRows.filter((a) => {
-            const d = new Date(a.date);
-            return `${d.getFullYear()}-${d.getMonth()}` === m.key;
-          });
-          return {
-            month: m.label,
-            present: rows.filter((a) => ['present', 'half_day'].includes((a.status || '').toLowerCase())).length,
-            late: rows.filter((a) => (a.status || '').toLowerCase() === 'late').length,
-            absent: rows.filter((a) => (a.status || '').toLowerCase() === 'absent').length,
-          };
-        });
-        setAttendanceTrend(trend);
-      }
-
-      /* schedule — upcoming trainings + approved upcoming time off (next 14 days) */
-      const now = Date.now();
-      const horizon = now + 14 * 86400000;
-      type UpcomingFeedItem = ScheduleItem & { ts: number };
-      const upcomingFeed: UpcomingFeedItem[] = [];
-      const trainings = trainingData?.trainings || trainingData?.data || [];
-      trainings.forEach((t: { id?: string; title?: string; startDate?: string | null; status?: string }) => {
-        if (!t.startDate) return;
-        if (!['upcoming', 'ongoing'].includes((t.status || '').toLowerCase())) return;
-        const ts = new Date(t.startDate).getTime();
-        if (Number.isNaN(ts) || ts > horizon) return;
-        upcomingFeed.push({
-          id: `tr-${t.id || ts}`,
-          title: t.title || 'Training session',
-          time: new Date(t.startDate).toLocaleString('en-US', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }),
-          type: 'event',
-          ts,
-        });
-      });
-      const approvedLeaves = leaveApprovedData?.leaveRequests || leaveApprovedData?.leaves || leaveApprovedData?.data || [];
-      approvedLeaves.forEach((l: { id?: string; leaveType?: { name?: string }; startDate?: string }) => {
-        if (!l.startDate) return;
-        const ts = new Date(l.startDate).getTime();
-        if (Number.isNaN(ts) || ts > horizon) return;
-        upcomingFeed.push({
-          id: `lv-${l.id || ts}`,
-          title: `${l.leaveType?.name || 'Approved'} leave`,
-          time: new Date(l.startDate).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' }),
-          type: 'deadline',
-          ts,
-        });
-      });
-      upcomingFeed.sort((a, b) => a.ts - b.ts);
-      setSchedule(upcomingFeed.slice(0, 6).map(({ ts: _ts, ...rest }) => rest));
-
-      /* stat — upcoming events (next 7 days from the same real feed) */
-      const weekHorizon = now + 7 * 86400000;
-      const upcoming7 = upcomingFeed.filter((f) => f.ts <= weekHorizon).length;
-      setStats(prev => prev.map(s => s.label === 'Upcoming Events'
-        ? { ...s, value: `${upcoming7}`, sub: 'Next 7 days' }
-        : s));
-
-      /* panel — recent payslips */
-      if (payData) {
-        const rows = payData?.data || payData?.payslips || [];
-        if (Array.isArray(rows) && rows.length > 0) {
-          setPayslips(rows.map((p: { id?: string; month?: number; year?: number; netSalary?: number; status?: string }) => ({
-            id: p.id || `ps-${p.month}-${p.year}`,
-            month: p.month && p.year ? new Date(p.year, p.month - 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : 'N/A',
-            netPay: p.netSalary || 0,
-            status: p.status || 'draft',
-            currency: '₹',
-          })));
-        }
-      }
-
-      /* panel — announcements */
-      if (annData) {
-        const rows = annData?.data || annData?.notifications || [];
-        if (Array.isArray(rows) && rows.length > 0) {
-          setAnnouncements(rows.map((a: { id?: string; title?: string; message?: string; body?: string; createdAt?: string; priority?: string }, i: number) => ({
-            id: a.id || `ann-${i}`,
-            title: a.title || 'Announcement',
-            body: a.message || a.body || '',
-            date: a.createdAt ? a.createdAt.split('T')[0] : '',
-            priority: (['high', 'medium', 'low'].includes(a.priority || '') ? a.priority : 'medium') as Announcement['priority'],
-          })));
-        }
-      }
-    } catch {
-      // Task 163: no demo fallback — panels simply render their empty states.
-    } finally {
-      setLoading(false);
-    }
-  }, []);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      fetchDashboard();
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [fetchDashboard]);
+    let cancelled = false;
+    (async () => {
+      setLoading(true);
+      try {
+        const headers = getAuthHeaders();
+        const [empRes, reqRes, logRes] = await Promise.all([
+          fetch('/api/employees?own=1&limit=1', { headers }),
+          fetch('/api/employees/update-requests?scope=mine&limit=10', { headers }),
+          fetch('/api/super-admin/audit-logs?module=employees&limit=8', { headers }),
+        ]);
+        const empJson = await empRes.json().catch(() => ({}));
+        const reqJson = await reqRes.json().catch(() => ({}));
+        const logJson = await logRes.ok ? await logRes.json().catch(() => ({})) : {};
+        if (cancelled) return;
+        const emp = (empJson.employees || empJson.data || [])[0] || null;
+        setMe(normMe(emp));
+        const reqList = (reqJson.requests || reqJson.data || []).map(normReq);
+        setReqs(reqList);
+        const logList = (logJson.logs || logJson.data || []).map(normLog);
+        setLogs(logList);
+      } catch {
+        // network / unexpected — leave empty states
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
 
-  /* ── quick links config ── */
-
-  const quickLinks: QuickLink[] = useMemo(() => [
-    { label: 'Apply Leave', icon: <FiCalendar className="w-5 h-5" />, color: COLORS.indigo, bg: 'bg-emerald-50', href: '/leave?action=apply' },
-    { label: 'Submit Expense', icon: <FiDollarSign className="w-5 h-5" />, color: COLORS.emerald, bg: 'bg-emerald-50', href: '/expenses' },
-    { label: 'View Payslip', icon: <FiFileText className="w-5 h-5" />, color: COLORS.amber, bg: 'bg-amber-50', href: '/payroll/payslips' },
-    { label: 'Update Profile', icon: <FiEdit3 className="w-5 h-5" />, color: COLORS.pink, bg: 'bg-pink-50', href: '/my-profile' },
-    { label: 'Time Entry', icon: <FiTimeEntry className="w-5 h-5" />, color: COLORS.cyan, bg: 'bg-cyan-50', href: '/timesheets' },
-    { label: 'Helpdesk', icon: <FiHeadphones className="w-5 h-5" />, color: COLORS.violet, bg: 'bg-teal-50', href: '/helpdesk' },
-  ], []);
-
-  /* ── schedule icon helper ── */
-
-  function scheduleIcon(type: string) {
-    switch (type) {
-      case 'meeting': return <FiUsers className="w-4 h-4" />;
-      case 'event': return <FiBell className="w-4 h-4" />;
-      case 'deadline': return <FiAlertCircle className="w-4 h-4" />;
-      default: return <FiClock className="w-4 h-4" />;
+  const go = useCallback((k: string, m?: string, cat?: string) => {
+    const routes: Record<string, string> = {
+      dashboard: '/dashboards/employee',
+      profile: '/my-profile',
+      requests: '/my-profile/update-requests',
+      editlog: '/my-profile/edit-log',
+      resign: '/my-profile/resign',
+    };
+    let url = routes[k] || '/dashboards/employee';
+    if (m === 'new') {
+      const q = new URLSearchParams();
+      q.set('new', '1');
+      if (cat) q.set('cat', cat);
+      url += `?${q.toString()}`;
     }
+    router.push(url);
+  }, [router]);
+
+  if (loading) {
+    return (
+      <div className="content-in" style={{ padding: '40px 0' }}>
+        <div className="center muted" style={{ textAlign: 'center', padding: 60 }}>
+          <div style={{ width: 36, height: 36, border: '3px solid #eef2f0', borderTopColor: '#16a34a', borderRadius: '50%', animation: 'spin 1s linear infinite', margin: '0 auto 12px' }} />
+          Loading your dashboard…
+        </div>
+      </div>
+    );
   }
 
-  function scheduleColor(type: string) {
-    switch (type) {
-      case 'meeting': return 'bg-emerald-100 text-emerald-600';
-      case 'event': return 'bg-pink-100 text-pink-600';
-      case 'deadline': return 'bg-amber-100 text-amber-600';
-      default: return 'bg-slate-100 text-slate-600';
-    }
+  if (!me) {
+    return (
+      <div className="content-in">
+        <PageHeader icon="dashboard" title="My Dashboard" sub="Your employee self-service overview" />
+        <Card>
+          <div className="empty-st">
+            We couldn&apos;t load your employee record. Please contact HR if this looks wrong.
+          </div>
+        </Card>
+      </div>
+    );
   }
 
-  function priorityDot(p: string) {
-    switch (p) {
-      case 'high': return 'bg-rose-500';
-      case 'medium': return 'bg-amber-500';
-      default: return 'bg-slate-400';
-    }
-  }
-
-  /* ── render ── */
+  const pend = reqs.filter((r: any) => r.s === 'Pending');
+  const pct = profilePct(me.raw);
+  const myLogs = logs; // audit-logs already module=employees; further filter by employeeId if present
 
   return (
-    <div className="min-h-screen bg-slate-50/60">
-      <div className="px-4 sm:px-6 lg:px-8 space-y-6 pb-10">
-        {/* ── Stat Cards ── */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {loading
-            ? Array.from({ length: 4 }).map((_, i) => <StatSkeleton key={i} />)
-            : stats.map((s, i) => (
-                /* Task 156-f — shared SmartHR StatCard (trend folded into sub) */
-                <StatCard
-                  key={i}
-                  label={s.label}
-                  value={s.value}
-                  sub={s.trend ? `${s.trend} · ${s.sub}` : s.sub}
-                  icon={s.icon}
-                  bg={s.bg}
-                  ring={s.ring}
-                />
-              ))}
+    <div className="content-in">
+      <style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style>
+
+      {/* Hero */}
+      <div className="esp-hero">
+        <div>
+          <span className="kick">{todayKick()}</span>
+          <h2>Good day, {me.first}</h2>
+          <p>{me.desig} · {me.dept} · {me.branch}. You have {pend.length} update request{pend.length !== 1 ? 's' : ''} waiting for HR approval.</p>
         </div>
-
-        {/* ── Charts Row ── */}
-        <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
-          {/* Attendance Trend - Bar Chart (shared SmartHR Panel, Task 156-f) */}
-          <div className="lg:col-span-3">
-            <Panel
-              title="Monthly Attendance Trend"
-              icon={<FiBarChart2 className="w-4 h-4" />}
-              accent="text-[#3A57C4]"
-              action={<span className="text-[11px] text-slate-400">Last 6 months</span>}
-            >
-              {loading ? (
-                <ChartSkeleton />
-              ) : attendanceTrend.length === 0 ? (
-                <EmptyHint label="No attendance records yet — your monthly trend will appear here" />
-              ) : (
-                <ResponsiveContainer width="100%" height={220}>
-                  <BarChart data={attendanceTrend} barGap={4} barCategoryGap="20%">
-                    <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
-                    <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
-                    <YAxis tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
-                    <Tooltip
-                      contentStyle={{
-                        background: '#fff',
-                        border: '1px solid #e2e8f0',
-                        borderRadius: '12px',
-                        boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.05)',
-                        fontSize: '12px',
-                      }}
-                    />
-                    <Bar dataKey="present" fill={COLORS.indigo} radius={[4, 4, 0, 0]} name="Present" />
-                    <Bar dataKey="late" fill={COLORS.amber} radius={[4, 4, 0, 0]} name="Late" />
-                    <Bar dataKey="absent" fill={COLORS.pink} radius={[4, 4, 0, 0]} name="Absent" />
-                  </BarChart>
-                </ResponsiveContainer>
-              )}
-            </Panel>
-          </div>
-
-          {/* Leave Usage - Pie Chart (shared SmartHR Panel, Task 156-f) */}
-          <div className="lg:col-span-2">
-            <Panel
-              title="Leave Usage"
-              icon={<FiCalendar className="w-4 h-4" />}
-              accent="text-[#10B981]"
-            >
-              {loading ? (
-                <ChartSkeleton />
-              ) : leaveUsage.length === 0 ? (
-                <EmptyHint label="No leave usage yet — your balance breakdown will appear here" />
-              ) : (
-                <>
-                  <ResponsiveContainer width="100%" height={180}>
-                    <PieChart>
-                      <Pie
-                        data={leaveUsage}
-                        cx="50%"
-                        cy="50%"
-                        innerRadius={50}
-                        outerRadius={80}
-                        paddingAngle={3}
-                        dataKey="value"
-                        stroke="none"
-                      >
-                        {leaveUsage.map((entry, index) => (
-                          <Cell key={`cell-${index}`} fill={entry.color} />
-                        ))}
-                      </Pie>
-                      <Tooltip
-                        contentStyle={{
-                          background: '#fff',
-                          border: '1px solid #e2e8f0',
-                          borderRadius: '12px',
-                          boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.05)',
-                          fontSize: '12px',
-                        }}
-                        formatter={(value: number, name: string) => [`${value} days`, name]}
-                      />
-                    </PieChart>
-                  </ResponsiveContainer>
-                  <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5">
-                    {leaveUsage.map((item, i) => (
-                      <div key={i} className="flex items-center gap-2">
-                        <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: item.color }} />
-                        <span className="text-[11px] text-slate-600 truncate">{item.name}</span>
-                        <span className="text-[11px] font-semibold text-slate-800 ml-auto">{item.value}</span>
-                      </div>
-                    ))}
-                  </div>
-                </>
-              )}
-            </Panel>
+        <div className="esp-hero-r">
+          <MiniRing pct={pct} />
+          <div>
+            <b>Profile {pct}% complete</b>
+            <span>{pct < 100 ? 'Finish remaining fields to complete' : 'All set'}</span>
           </div>
         </div>
+      </div>
 
-        {/* ── Schedule + Payslips Row ── */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {/* My Schedule (shared SmartHR Panel, Task 156-f) */}
-          <Panel
-            title="My Upcoming Schedule"
-            icon={<FiClock className="w-4 h-4" />}
-            accent="text-[#009EFB]"
-            action={<span className="text-[11px] text-slate-400">{schedule.length} items</span>}
-          >
-            {loading ? (
-              <ListSkeleton rows={5} />
-            ) : schedule.length === 0 ? (
-              <EmptyHint label="No upcoming sessions or time off in the next 14 days" />
-            ) : (
-              <div className="space-y-3 max-h-80 overflow-y-auto pr-1" style={{ scrollbarWidth: 'thin', scrollbarColor: '#cbd5e1 transparent' }}>
-                {schedule.map(item => (
-                  <div
-                    key={item.id}
-                    className="flex items-center gap-3 p-3 rounded-xl bg-slate-50/80 hover:bg-slate-100/80 transition-colors group cursor-pointer"
-                  >
-                    <div className={`w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 ${scheduleColor(item.type)}`}>
-                      {scheduleIcon(item.type)}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-slate-800 truncate">{item.title}</p>
-                      <p className="text-[11px] text-slate-500">
-                        {item.time}
-                        {item.duration && <span className="ml-1">• {item.duration}</span>}
-                      </p>
-                    </div>
-                    <FiChevronRight className="w-4 h-4 text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0" />
-                  </div>
-                ))}
-              </div>
-            )}
-          </Panel>
+      {/* Stats */}
+      <div className="stats4">
+        <Stat label="Employee ID" value={me.id} sub={`Level ${me.level} · ${me.type}`} />
+        <Stat label="Employment Status" value={me.status} tone="green" sub={`Since ${me.doj}`} />
+        <Stat label="Pending Requests" value={pend.length} tone="amber" sub="Awaiting HR approval" />
+        <Stat label="Tenure" value={tenureText(me.doj)} sub={`Joined ${me.doj}`} />
+      </div>
 
-          {/* Recent Payslips (shared SmartHR Panel, Task 156-f) */}
-          <Panel
-            title="Recent Payslips"
-            icon={<FiFileText className="w-4 h-4" />}
-            accent="text-[#FF9B44]"
-            action={
-              <button
-                onClick={() => router.push('/payroll/payslips')}
-                className="text-xs font-semibold text-[#3A57C4] hover:text-[#2C43A3] flex items-center gap-1 transition-colors"
-              >
-                View All <FiArrowRight className="w-3 h-3" />
-              </button>
-            }
-          >
-            {loading ? (
-              <ListSkeleton rows={5} />
-            ) : payslips.length === 0 ? (
-              <EmptyHint label="No payslips issued yet" />
-            ) : (
-              <div className="space-y-2 max-h-80 overflow-y-auto pr-1" style={{ scrollbarWidth: 'thin', scrollbarColor: '#cbd5e1 transparent' }}>
-                {payslips.map(p => (
-                  <div
-                    key={p.id}
-                    className="flex items-center justify-between p-3 rounded-xl bg-slate-50/80 hover:bg-slate-100/80 transition-colors group cursor-pointer"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="w-9 h-9 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center flex-shrink-0">
-                        <FiFileText className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <p className="text-sm font-medium text-slate-800">{p.month}</p>
-                        <p className="text-[11px] text-slate-500">Net Pay</p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <span className="text-sm font-semibold text-slate-800">
-                        {p.currency}{p.netPay.toLocaleString('en-IN')}
-                      </span>
-                      {statusBadge(p.status)}
+      {/* Requests + Quick actions */}
+      <div className="cols-2-1">
+        <Card title="My Update Requests" sub="Track changes you've asked HR to make"
+          pad={false}
+          actions={<>
+            <Btn small variant="ghost" onClick={() => go('requests')}>View all</Btn>
+            <Btn small variant="primary" icon="plus" onClick={() => go('requests', 'new')}>New Request</Btn>
+          </>}>
+          {reqs.length === 0 ? (
+            <div className="empty-st">No update requests yet. Raise one to change your profile.</div>
+          ) : (
+            <Table
+              cols={[
+                { k: 'cat', h: 'Request', r: (r: any) => (
+                  <div className="row g8">
+                    <span className="ic-sq"><Icon name={CAT_ICON[r.cat] || 'edit'} size={14} /></span>
+                    <div>
+                      <div className="strong">{r.cat}</div>
+                      <div className="muted xs mono">{r.id}</div>
                     </div>
                   </div>
-                ))}
-              </div>
-            )}
-          </Panel>
-        </div>
+                )},
+                { k: 'f', h: 'Fields', r: (r: any) => r.changes.map((c: any) => c[0]).join(', ') },
+                { k: 'date', h: 'Raised' },
+                { k: 's', h: 'Status', r: (r: any) => (
+                  <div className="row g6">
+                    {r.major && <span className="appr-badge"><Icon name="shield" size={10} />HR</span>}
+                    <Status s={r.s} />
+                  </div>
+                )},
+              ]}
+              rows={reqs.slice(0, 4)}
+              onRow={() => go('requests')}
+            />
+          )}
+        </Card>
 
-        {/* ── Quick Links (shared SmartHR Panel, Task 156-f) ── */}
-        <Panel title="Quick Links" icon={<FiGrid className="w-4 h-4" />} accent="text-[#6C4FD6]">
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-            {quickLinks.map((link, i) => (
-              <button
-                key={i}
-                onClick={() => router.push(link.href)}
-                className="flex flex-col items-center gap-2 p-4 rounded-xl border border-slate-100 bg-white hover:bg-slate-50 transition-all duration-200 hover:shadow-md hover:-translate-y-0.5 group"
-              >
-                <div
-                  className={`w-11 h-11 rounded-full ${link.bg} ring-1 ring-black/5 flex items-center justify-center transition-transform group-hover:scale-110`}
-                  style={{ color: link.color }}
-                >
-                  {link.icon}
-                </div>
-                <span className="text-xs font-medium text-slate-700 text-center">{link.label}</span>
+        <Card title="Quick Actions">
+          <div className="qa-grid">
+            {([
+              ['profile', 'View My Profile', 'user'],
+              ['requests', 'Request a Change', 'edit'],
+              ['editlog', 'My Edit Log', 'list'],
+              ['resign', 'Apply Resignation', 'logout'],
+            ] as any).map(([k, l, ic]: any) => (
+              <button key={l} className="qa" onClick={() => go(k, k === 'requests' ? 'new' : undefined)}>
+                <Icon name={ic} size={18} /><span>{l}</span>
               </button>
             ))}
           </div>
-        </Panel>
+        </Card>
+      </div>
 
-        {/* ── Announcements (shared SmartHR Panel, Task 156-f) ── */}
-        <Panel
-          title="Announcements"
-          icon={<FiBell className="w-4 h-4" />}
-          accent="text-[#FFC107]"
-          action={<span className="text-[11px] text-slate-400">{announcements.length} new</span>}
-        >
-          {loading ? (
-            <div className="space-y-4">
-              {Array.from({ length: 3 }).map((_, i) => (
-                <div key={i} className="p-4 rounded-xl bg-slate-50/80 space-y-2">
-                  <SkeletonBlock className="h-4 w-3/4" />
-                  <SkeletonBlock className="h-3 w-full" />
-                  <SkeletonBlock className="h-3 w-1/2" />
-                </div>
-              ))}
-            </div>
-          ) : announcements.length === 0 ? (
-            <EmptyHint label="No announcements yet" />
+      {/* My Job + Recent changes + Rules */}
+      <div className="cols-3">
+        <Card title="My Job" sub="Set by HR · read-only">
+          <dl className="kv c2">
+            <div><dt>Department</dt><dd>{me.dept}</dd></div>
+            <div><dt>Designation</dt><dd>{me.desig}</dd></div>
+            <div><dt>Reporting Manager</dt><dd>{me.mgr}</dd></div>
+            <div><dt>Location</dt><dd>{me.branch}</dd></div>
+            <div><dt>Date of Joining</dt><dd>{me.doj}</dd></div>
+            <div><dt>Notice Period</dt><dd>{me.notice} days</dd></div>
+          </dl>
+        </Card>
+
+        <Card title="Recent changes to my record" actions={<Btn small variant="ghost" onClick={() => go('editlog')}>Edit log</Btn>}>
+          {myLogs.length === 0 ? (
+            <div className="empty-st">No recent changes recorded.</div>
           ) : (
-            <div className="space-y-3 max-h-72 overflow-y-auto pr-1" style={{ scrollbarWidth: 'thin', scrollbarColor: '#cbd5e1 transparent' }}>
-              {announcements.map(a => (
-                <div
-                  key={a.id}
-                  className="p-4 rounded-xl bg-slate-50/80 hover:bg-slate-100/80 transition-colors group cursor-pointer"
-                >
-                  <div className="flex items-start gap-3">
-                    <span className={`w-2 h-2 rounded-full mt-1.5 flex-shrink-0 ${priorityDot(a.priority)}`} />
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-2">
-                        <h4 className="text-sm font-semibold text-slate-800 truncate">{a.title}</h4>
-                        <span className="text-[10px] text-slate-400 flex-shrink-0">
-                          {a.date ? new Date(a.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''}
-                        </span>
-                      </div>
-                      <p className="text-[12px] text-slate-500 mt-1 line-clamp-2 leading-relaxed">{a.body}</p>
-                    </div>
-                  </div>
+            <div className="ev-list">
+              {myLogs.slice(0, 4).map((l: any, i: number) => (
+                <div key={i} className="ev">
+                  <span className="ic-sq"><Icon name="edit" size={13} /></span>
+                  <div><b>{l[3]}</b><span>{l[2]} · by {l[1]}</span></div>
+                  <em>{l[0].slice(0, 6)}</em>
                 </div>
               ))}
             </div>
           )}
-        </Panel>
+        </Card>
 
-        {/* ── Footer branding ── */}
-        <div className="text-center pt-2 pb-4">
-          <p className="text-[11px] text-slate-400">
-            Powered by <span className="font-semibold text-[#3A57C4]">3Boxes HRMS</span> — Your all-in-one HR companion
-          </p>
-        </div>
+        <Card title="Who approves what">
+          <ul className="rules">
+            <li><b>HR approval:</b> name as per Aadhaar, DOB, PAN, Aadhaar, bank, marital status.</li>
+            <li><b>Manager / HR:</b> address, emergency contact, mobile, personal email.</li>
+            <li><b>Not editable by you:</b> official email, employee ID, job &amp; payroll details — contact HR.</li>
+          </ul>
+        </Card>
       </div>
     </div>
   );

@@ -1,150 +1,340 @@
 'use client';
 
 /**
- * Task 154 — My Profile ≡ Employee List → View Details.
+ * Employee Self-Service — My Profile (zip6 design).
  *
- * The user compared /employees/[id] with /my-profile and asked for ONE page:
- * "the my profile page and the employees list view pages are not the same".
- * My Profile now renders the EXACT same component as the employee list's
- * View Details page (/employees/[id]) for the logged-in user — same banner,
- * same stat cards, same tabs (Overview, Personal, Employment, Experience,
- * Achievements, Documents, Verification, Leave, Attendance, Payroll, Health,
- * Policies, Company Mapping).
+ * Renders the EmpProfile screen from the zip6 portal-screens reference.
+ * The previously-hardcoded PROFILE / REQ_CATS constants are derived from the
+ * signed-in employee's own record fetched live:
  *
- * The own-employee id is resolved from /api/auth/me (which — since the
- * hero-card fix — resolves the linked Employee row for EVERY role, including
- * management logins), with /api/users/profile as fallback. Self-service roles
- * cannot open /employees/* paths, which is why the unified view is hosted on
- * the always-allowed /my-profile route and the component hides its
- * "Back to Employees" navigation in this mode.
+ *   • PROFILE       → GET /api/employees?own=1&limit=1
+ *   • MY_REQS_INIT  → GET /api/employees/update-requests?scope=mine&status=Pending
+ *                     (used only to surface "pending change" tags on each field)
+ *
+ * Sub-components KV + Sec are self-contained in this file.
  */
 
-import { useEffect, useState } from 'react';
-import { FiUser, FiRefreshCw, FiShield } from 'react-icons/fi';
-import EmployeeDetailPage from '@/app/(dashboard)/employees/[id]/page';
-import { useAuthStore } from '@/store/authStore';
-import { getToken } from '@/lib/token-storage';
+import { useEffect, useState, useCallback } from 'react';
+import { useRouter } from 'next/navigation';
+import {
+  Icon, Avatar, Btn, Card, PageHeader, Status, getAuthHeaders,
+} from '@/components/emp-ui';
 
-function getAuthHeaders(): Record<string, string> {
-  const token = getToken() || (typeof window !== 'undefined' ? useAuthStore.getState().token : null);
-  return { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+import '../employees/emp-styles.css';
+import '../portal-styles.css';
+
+/* ───────────────────── helpers ───────────────────── */
+
+function fmtDate(d: any): string {
+  if (!d) return '—';
+  try {
+    const dt = new Date(d);
+    if (isNaN(dt.getTime())) return '—';
+    return dt.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  } catch { return '—'; }
 }
 
+function maskAccount(no: any): string {
+  if (!no) return '—';
+  const s = String(no);
+  if (s.length <= 4) return s;
+  return `XXXX XXXX ${s.slice(-4)}`;
+}
+
+function maskPan(p: any): string {
+  if (!p) return '—';
+  const s = String(p).toUpperCase();
+  if (s.length <= 4) return s;
+  return `XXXXX${s.slice(-4)}M`.slice(0, 10);
+}
+
+function maskAadhaar(a: any): string {
+  if (!a) return '—';
+  const s = String(a).replace(/\s+/g, '');
+  if (s.length <= 4) return s;
+  return `XXXX XXXX ${s.slice(-4)}`;
+}
+
+/** Build the zip6 PROFILE structure from a raw employee row. */
+function buildProfile(emp: any): any {
+  if (!emp) return null;
+  const fullName = `${emp.firstName || ''} ${emp.lastName || ''}`.trim().toUpperCase() || '—';
+  const personal: any[] = [
+    ['Full Name as per Aadhaar', fullName, 'major'],
+    ['Date of Birth', fmtDate(emp.dateOfBirth) || '—', 'major'],
+    ['Gender', emp.gender ? emp.gender.charAt(0).toUpperCase() + emp.gender.slice(1) : '—'],
+    ['Marital Status', emp.maritalStatus ? emp.maritalStatus.charAt(0).toUpperCase() + emp.maritalStatus.slice(1) : '—', 'major'],
+    ["Father's Name", emp.fatherName || '—'],
+    ['Nationality', emp.nationality || 'Indian'],
+    ['Blood Group', emp.bloodGroup || '—'],
+    ['PAN Number', maskPan(emp.panNumber), 'major'],
+    ['Aadhaar Number', maskAadhaar(emp.aadhaarNumber), 'major'],
+  ];
+  const contact: any[] = [
+    ['Official Email', emp.email || emp.user?.email || '—', 'locked'],
+    ['Personal Email', emp.personalEmail || emp.email || '—'],
+    ['Mobile Number', emp.phone || '—'],
+    ['Alternate Mobile', emp.alternatePhone || '—'],
+  ];
+  const address: any[] = [
+    ['Current Address', emp.address || '—'],
+    ['Permanent Address', emp.permanentAddress || emp.address || '—'],
+  ];
+  const bank: any[] = [
+    ['Bank Name', emp.bankName || '—', 'major'],
+    ['Account Holder Name', fullName, 'major'],
+    ['Account Number', maskAccount(emp.bankAccountNo), 'major'],
+    ['IFSC Code', (emp.bankIfscCode || '—').toUpperCase(), 'major'],
+    ['Branch', emp.bankBranch || '—', 'auto'],
+    ['Account Type', emp.bankAccountType || 'Salary'],
+  ];
+  const emergency: any[] = [
+    ['Contact Name', emp.emergencyContactName || '—'],
+    ['Relationship', emp.emergencyContactRelation || '—'],
+    ['Phone', emp.emergencyContactPhone || '—'],
+  ];
+  const statutory: any[] = [
+    ['UAN', emp.uan || '—', 'locked'],
+    ['PF Account No.', emp.pfNumber || '—', 'locked'],
+    ['ESI IP Number', emp.esiNumber || 'Not applicable', 'locked'],
+    ['PT State', emp.ptState || '—', 'locked'],
+    ['Tax Regime', emp.taxRegime || 'New Regime'],
+  ];
+  return { personal, contact, address, bank, emergency, statutory };
+}
+
+/** Map pending update-requests into a { fieldLabel → newValue } pending map. */
+function buildPendingMap(reqs: any[]): Record<string, string> {
+  const m: Record<string, string> = {};
+  for (const r of reqs) {
+    if ((r.status || '').toLowerCase() !== 'pending') continue;
+    const label = r.fieldLabel || r.fieldName;
+    if (label) m[label] = r.newValue || '—';
+  }
+  return m;
+}
+
+/* ───────────────────── self-contained KV + Sec ───────────────────── */
+
+function KV({ rows, cols = 3, pending = {} }: any) {
+  return (
+    <dl className={`kv ${cols === 2 ? 'c2' : cols === 4 ? 'c4' : ''}`}>
+      {rows.map(([l, v, t]: any) => (
+        <div key={l}>
+          <dt>
+            {l}
+            {t === 'major' && (
+              <span className="hr-tag" title="Change needs HR approval">
+                <Icon name="shield" size={9} />HR
+              </span>
+            )}
+            {t === 'locked' && <Icon name="lock" size={11} className="lk" />}
+          </dt>
+          <dd className={/\d{4}/.test(String(v)) && !/[a-z]{4}/.test(String(v)) ? 'mono' : ''}>
+            {v}
+            {pending[l] && (
+              <span className="pend-tag">
+                <Icon name="clock" size={11} />→ {pending[l]} (pending)
+              </span>
+            )}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function Sec({ ic, title, sub, cat, children, go }: any) {
+  return (
+    <Card className="sec-card"
+      title={<><span className="sec-ic"><Icon name={ic} size={14} /></span>{title}</>}
+      sub={sub}
+      actions={cat
+        ? <Btn small icon="edit" onClick={() => go('requests', 'new', cat)}>Request change</Btn>
+        : <span className="row g6 muted xs"><Icon name="lock" size={12} />Contact HR</span>}>
+      {children}
+    </Card>
+  );
+}
+
+/* ───────────────────── EmpProfile ───────────────────── */
+
 export default function MyProfilePage() {
-  const { user } = useAuthStore();
-  const [employeeId, setEmployeeId] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
+  const router = useRouter();
+  const [me, setMe] = useState<any>(null);
+  const [profile, setProfile] = useState<any>(null);
+  const [pending, setPending] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
-
-    const resolveOwnEmployeeId = async () => {
+    (async () => {
       setLoading(true);
-      setFailed(false);
-
-      // A platform Super Admin is an account, not a tenant Employee row.
-      // Show the account profile below instead of attempting an employee lookup.
-      if (useAuthStore.getState().user?.role === 'super_admin') {
+      try {
+        const headers = getAuthHeaders();
+        const [empRes, reqRes] = await Promise.all([
+          fetch('/api/employees?own=1&limit=1', { headers }),
+          fetch('/api/employees/update-requests?scope=mine&status=Pending', { headers }),
+        ]);
+        const empJson = await empRes.json().catch(() => ({}));
+        const reqJson = await reqRes.json().catch(() => ({}));
+        if (cancelled) return;
+        const emp = (empJson.employees || empJson.data || [])[0] || null;
+        if (!emp) { setMe(null); setLoading(false); return; }
+        const first = emp.firstName || '';
+        const last = emp.lastName || '';
+        const full = `${first} ${last}`.trim() || emp.email || 'Employee';
+        const mgr = emp.reportingManager
+          ? `${emp.reportingManager.firstName || ''} ${emp.reportingManager.lastName || ''}`.trim()
+          : '—';
+        const mgrId = emp.reportingManager?.employeeId || '';
+        const status = emp.status === 'active' ? 'Active'
+          : emp.employeeStatus ? emp.employeeStatus
+          : (emp.status || '—');
+        setMe({
+          id: emp.employeeId || emp.id || '—',
+          name: full,
+          dept: emp.department?.name || '—',
+          desig: emp.designation?.title || '—',
+          branch: emp.branch?.name || '—',
+          type: emp.employeeType || 'Full-time',
+          status: status.charAt(0).toUpperCase() + status.slice(1),
+          doj: fmtDate(emp.dateOfJoining),
+          mgr,
+          mgrId,
+          level: emp.level || 'L3',
+          email: emp.email || emp.user?.email || '—',
+        });
+        setProfile(buildProfile(emp));
+        const reqList = reqJson.requests || reqJson.data || [];
+        setPending(buildPendingMap(reqList));
+      } catch {
+        // leave empty states
+      } finally {
         if (!cancelled) setLoading(false);
-        return;
       }
-
-      // 1) Fast path — the auth store may already carry the linked employee.
-      const cached = useAuthStore.getState().user as unknown as { employee?: { id?: string } } | null;
-      const cachedId = cached?.employee?.id;
-      if (cachedId) {
-        if (!cancelled) { setEmployeeId(cachedId); setLoading(false); }
-        return;
-      }
-
-      // 2) /api/auth/me — resolves the employee row for every role.
-      try {
-        const res = await fetch('/api/auth/me', { headers: getAuthHeaders() });
-        if (res.ok) {
-          const data = await res.json();
-          const id = data?.employee?.id || data?.user?.employee?.id || '';
-          if (id) {
-            if (!cancelled) { setEmployeeId(id); setLoading(false); }
-            return;
-          }
-        }
-      } catch { /* fall through */ }
-
-      // 3) /api/users/profile fallback.
-      try {
-        const res = await fetch('/api/users/profile', { headers: getAuthHeaders() });
-        if (res.ok) {
-          const data = await res.json();
-          const id = data?.employee?.id || data?.user?.employee?.id || '';
-          if (id) {
-            if (!cancelled) { setEmployeeId(id); setLoading(false); }
-            return;
-          }
-        }
-      } catch { /* fall through */ }
-
-      if (!cancelled) { setFailed(true); setLoading(false); }
-    };
-
-    resolveOwnEmployeeId();
+    })();
     return () => { cancelled = true; };
   }, []);
 
+  const go = useCallback((k: string, m?: string, cat?: string) => {
+    const routes: Record<string, string> = {
+      dashboard: '/dashboards/employee',
+      profile: '/my-profile',
+      requests: '/my-profile/update-requests',
+      editlog: '/my-profile/edit-log',
+      resign: '/my-profile/resign',
+    };
+    let url = routes[k] || '/my-profile';
+    if (m === 'new') {
+      const q = new URLSearchParams();
+      q.set('new', '1');
+      if (cat) q.set('cat', cat);
+      url += `?${q.toString()}`;
+    }
+    router.push(url);
+  }, [router]);
+
   if (loading) {
     return (
-      <div className="flex items-center justify-center min-h-[60vh]">
-        <div className="text-center">
-          <div className="w-14 h-14 rounded-full border-4 border-slate-200 border-t-green-500 animate-spin mx-auto mb-4" />
-          <p className="text-sm text-thb-text-secondary font-medium">Loading your profile…</p>
+      <div className="content-in" style={{ padding: '40px 0' }}>
+        <div className="center muted" style={{ textAlign: 'center', padding: 60 }}>
+          <div style={{ width: 36, height: 36, border: '3px solid #eef2f0', borderTopColor: '#16a34a', borderRadius: '50%', animation: 'spin 1s linear infinite', margin: '0 auto 12px' }} />
+          Loading your profile…
         </div>
       </div>
     );
   }
 
-  if (user?.role === 'super_admin') {
+  if (!me || !profile) {
     return (
-      <div className="flex items-center justify-center min-h-[60vh]">
-        <div className="thb-card w-full max-w-xl p-8 text-center">
-          <div className="w-20 h-20 rounded-full bg-violet-100 text-violet-600 flex items-center justify-center mx-auto mb-5">
-            <FiShield className="w-10 h-10" />
+      <div className="content-in">
+        <PageHeader icon="user" title="My Profile" sub="Your details on the employee master." />
+        <Card>
+          <div className="empty-st">
+            We couldn&apos;t load your employee record. Please contact HR if this looks wrong.
           </div>
-          <p className="text-xl font-semibold text-thb-text-primary">{user.name || 'Super Admin'}</p>
-          <p className="text-sm text-thb-text-secondary mt-1">{user.email}</p>
-          <span className="inline-flex mt-4 px-3 py-1 rounded-full bg-violet-50 text-violet-700 text-xs font-semibold border border-violet-200">
-            Platform Super Admin
-          </span>
-          <p className="text-sm text-thb-text-secondary mt-5">
-            This is a platform account and is not linked to a tenant employee record.
-          </p>
-        </div>
+        </Card>
       </div>
     );
   }
 
-  if (failed || !employeeId) {
-    return (
-      <div className="flex items-center justify-center min-h-[60vh]">
-        <div className="text-center max-w-md">
-          <div className="w-20 h-20 rounded-full bg-slate-100 flex items-center justify-center mx-auto mb-5">
-            <FiUser className="w-10 h-10 text-slate-300" />
-          </div>
-          <p className="text-lg font-semibold text-thb-text-primary mb-1">Profile unavailable</p>
-          <p className="text-sm text-thb-text-secondary mb-5">
-            We could not link your login to an employee record. Please contact HR if this looks wrong.
-          </p>
-          <button
-            onClick={() => { setFailed(false); setEmployeeId(null); setLoading(true); window.location.reload(); }}
-            className="inline-flex items-center gap-2 px-4 py-2.5 bg-teal-600 text-white rounded-lg text-sm font-medium hover:bg-teal-700 transition-colors shadow-sm"
-          >
-            <FiRefreshCw className="w-4 h-4" />
-            Retry
-          </button>
-        </div>
-      </div>
-    );
-  }
+  return (
+    <div className="content-in">
+      <style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style>
 
-  // The SAME page component used by Employee List → View Details.
-  return <EmployeeDetailPage selfEmployeeId={employeeId} />;
+      <PageHeader icon="user" title="My Profile"
+        sub="Your details on the employee master. To change anything, raise an update request — you can't edit directly." />
+
+      {/* Identity card */}
+      <Card style={{ marginBottom: 16 }}>
+        <div className="row jb">
+          <div className="prof-head">
+            <Avatar name={me.name} size={64} />
+            <div>
+              <h2>{me.name}</h2>
+              <div className="prof-meta">
+                <span className="mono">{me.id}</span>
+                <span><Icon name="briefcase" size={12} />{me.desig}</span>
+                <span><Icon name="building" size={12} />{me.branch}</span>
+                <span><Icon name="mail" size={12} />{me.email}</span>
+              </div>
+            </div>
+          </div>
+          <div className="row g8">
+            <Status s={me.status} />
+            <Btn variant="primary" icon="plus" onClick={() => go('requests', 'new')}>New Update Request</Btn>
+          </div>
+        </div>
+      </Card>
+
+      {/* Legend */}
+      <div className="legend-row" style={{ marginBottom: 12 }}>
+        <span><span className="hr-tag"><Icon name="shield" size={9} />HR</span>Major — needs HR approval + proof</span>
+        <span><Icon name="lock" size={12} />Locked — HR/system only</span>
+        <span className="pend-tag"><Icon name="clock" size={11} />Pending change awaiting approval</span>
+      </div>
+
+      {/* Sections */}
+      <div className="stack">
+        <Sec ic="briefcase" title="Job & Employment" sub="Set by HR · read-only" go={go}>
+          <KV cols={4} rows={[
+            ['Employee ID', me.id, 'locked'],
+            ['Department', me.dept, 'locked'],
+            ['Designation', me.desig, 'locked'],
+            ['Level', me.level, 'locked'],
+            ['Reporting Manager', `${me.mgr}${me.mgrId ? ` · ${me.mgrId}` : ''}`, 'locked'],
+            ['Employment Type', me.type, 'locked'],
+            ['Date of Joining', me.doj, 'locked'],
+            ['Work Location', me.branch, 'locked'],
+          ]} />
+        </Sec>
+
+        <Sec ic="user" title="Personal Details" cat="Personal Info" go={go}>
+          <KV rows={profile.personal} pending={pending} />
+        </Sec>
+
+        <div className="cols-split wide">
+          <Sec ic="mail" title="Contact" cat="Contact Details" go={go}>
+            <KV cols={2} rows={profile.contact} pending={pending} />
+          </Sec>
+          <Sec ic="phone" title="Emergency Contact" cat="Emergency Contact" go={go}>
+            <KV cols={2} rows={profile.emergency} pending={pending} />
+          </Sec>
+        </div>
+
+        <Sec ic="building" title="Address" cat="Address" go={go}>
+          <KV cols={2} rows={profile.address} pending={pending} />
+        </Sec>
+
+        <Sec ic="briefcase" title="Bank Details" sub="Salary account · encrypted" cat="Bank Details" go={go}>
+          <KV rows={profile.bank} pending={pending} />
+        </Sec>
+
+        <Sec ic="file" title="Statutory" sub="Maintained by Payroll" go={go}>
+          <KV rows={profile.statutory} />
+        </Sec>
+      </div>
+    </div>
+  );
 }
