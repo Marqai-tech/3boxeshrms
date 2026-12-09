@@ -2100,37 +2100,6 @@ module.exports = [
   `CREATE INDEX IF NOT EXISTS "IncomeTaxDeclaration_employeeId_idx" ON "IncomeTaxDeclaration"("employeeId")`,
   `CREATE INDEX IF NOT EXISTS "IncomeTaxDeclaration_financialYear_idx" ON "IncomeTaxDeclaration"("financialYear")`,
   `CREATE INDEX IF NOT EXISTS "IncomeTaxDeclaration_status_idx" ON "IncomeTaxDeclaration"("status")`,
-  `CREATE TABLE IF NOT EXISTS "ChatBlock" (
-  "id" TEXT NOT NULL,
-  "blockerId" TEXT NOT NULL,
-  "blockedId" TEXT NOT NULL,
-  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT "ChatBlock_pkey" PRIMARY KEY ("id")
-)`,
-  `CREATE UNIQUE INDEX IF NOT EXISTS "ChatBlock_blockerId_blockedId_key" ON "ChatBlock"("blockerId", "blockedId")`,
-  `CREATE INDEX IF NOT EXISTS "ChatBlock_blockerId_idx" ON "ChatBlock"("blockerId")`,
-  `CREATE INDEX IF NOT EXISTS "ChatBlock_blockedId_idx" ON "ChatBlock"("blockedId")`,
-  `CREATE TABLE IF NOT EXISTS "ChatMessageRead" (
-  "id" TEXT NOT NULL,
-  "messageId" TEXT NOT NULL,
-  "userId" TEXT NOT NULL,
-  "readAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT "ChatMessageRead_pkey" PRIMARY KEY ("id")
-)`,
-  `CREATE UNIQUE INDEX IF NOT EXISTS "ChatMessageRead_messageId_userId_key" ON "ChatMessageRead"("messageId", "userId")`,
-  `CREATE INDEX IF NOT EXISTS "ChatMessageRead_messageId_idx" ON "ChatMessageRead"("messageId")`,
-  `CREATE INDEX IF NOT EXISTS "ChatMessageRead_userId_idx" ON "ChatMessageRead"("userId")`,
-  `CREATE TABLE IF NOT EXISTS "ChatMessageReaction" (
-  "id" TEXT NOT NULL,
-  "messageId" TEXT NOT NULL,
-  "userId" TEXT NOT NULL,
-  "emoji" TEXT NOT NULL,
-  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT "ChatMessageReaction_pkey" PRIMARY KEY ("id")
-)`,
-  `CREATE UNIQUE INDEX IF NOT EXISTS "ChatMessageReaction_messageId_userId_emoji_key" ON "ChatMessageReaction"("messageId", "userId", "emoji")`,
-  `CREATE INDEX IF NOT EXISTS "ChatMessageReaction_messageId_idx" ON "ChatMessageReaction"("messageId")`,
-  `CREATE INDEX IF NOT EXISTS "ChatMessageReaction_userId_idx" ON "ChatMessageReaction"("userId")`,
   `CREATE TABLE IF NOT EXISTS "Referral" (
   "id" TEXT NOT NULL,
   "jobPostingId" TEXT NOT NULL,
