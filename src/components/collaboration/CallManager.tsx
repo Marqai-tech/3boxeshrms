@@ -94,7 +94,7 @@ export function CallModal({ callState, onEnd, localStream, remoteStream, onToggl
           {/* Name + Status */}
           <div className="text-center">
             <p className="text-lg font-semibold text-white">
-              {isIncoming ? callState.callerName : 'Call'}
+              {callState.callerName || 'Call'}
             </p>
             <p className="mt-1 text-sm text-white/60">
               {callState.status === 'calling' && 'Calling...'}
@@ -335,7 +335,7 @@ export function useCall() {
   }, [realtime]);
 
   // Initiate a call
-  const initiateCall = useCallback(async (calleeId: string, callType: 'audio' | 'video', callerName?: string, callerAvatar?: string | null) => {
+  const initiateCall = useCallback(async (calleeId: string, callType: 'audio' | 'video', callerName?: string, callerAvatar?: string | null, calleeName?: string, calleeAvatar?: string | null) => {
     try {
       const constraints: MediaStreamConstraints = {
         audio: true,
@@ -350,8 +350,9 @@ export function useCall() {
         status: 'calling',
         callId,
         callerId: user?.id || null,
-        callerName: callerName || 'Me',
-        callerAvatar: callerAvatar || null,
+        // Show the CALLEE's name (the person you're calling), not your own name
+        callerName: calleeName || 'Calling...',
+        callerAvatar: calleeAvatar || null,
         calleeId,
         callType,
         isMuted: false,

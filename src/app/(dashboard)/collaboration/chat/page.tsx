@@ -839,24 +839,20 @@ export default function ChatPage() {
     }
   }, []);
 
-  // ─── Polling: refresh rooms every 5s (fast polling for near-instant updates) ──
-  // When socket.io is connected, this is a backup. When socket.io is not
-  // available (production without real-time service), this is the primary
-  // delivery mechanism — 5s is fast enough for a good chat experience.
+  // ─── Polling: refresh rooms every 20s ──
   useEffect(() => {
     const interval = setInterval(() => {
       fetchRooms();
-    }, 5000);
+    }, 20000);
     return () => clearInterval(interval);
   }, [fetchRooms]);
 
-  // ─── Poll for new messages in the current room every 5s ──
-  // This ensures messages appear without refresh even without socket.io
+  // ─── Poll for new messages in the current room every 20s ──
   useEffect(() => {
     if (!selectedRoom) return;
     const interval = setInterval(() => {
       fetchMessages(selectedRoom.id);
-    }, 5000);
+    }, 20000);
     return () => clearInterval(interval);
   }, [selectedRoom, fetchMessages]);
 
@@ -1455,7 +1451,7 @@ export default function ChatPage() {
                     )
                   )}
                 </div>
-                <div className="ml-auto flex items-center gap-1">
+                <div className="ml-auto flex items-center gap-2">
                   {/* Video call — only for direct chats (1:1 WebRTC) */}
                   {selectedRoom.roomType === 'direct' && (
                     <button
@@ -1463,11 +1459,14 @@ export default function ChatPage() {
                       onClick={() => {
                         const other = getOtherMember(selectedRoom);
                         if (other) {
-                          const callerName = user?.name || (user?.employee ? `${user.employee.firstName} ${user.employee.lastName}` : 'Caller');
-                          call.initiateCall(other.userId, 'video', callerName, user?.avatar || user?.employee?.avatar || null);
+                          const myName = user?.name || (user?.employee ? `${user.employee.firstName} ${user.employee.lastName}` : 'Caller');
+                          const myAvatar = user?.avatar || user?.employee?.avatar || null;
+                          const calleeName = other.employee ? `${other.employee.firstName} ${other.employee.lastName}` : 'Unknown';
+                          const calleeAvatar = other.employee?.avatar || null;
+                          call.initiateCall(other.userId, 'video', myName, myAvatar, calleeName, calleeAvatar);
                         }
                       }}
-                      className="rounded-lg p-2 text-[#6E7079] transition-colors hover:bg-[#F5F6FA] hover:text-[#5B3FD4]"
+                      className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#5B3FD4] text-white shadow-sm transition-all hover:bg-[#4C35B8]"
                       title="Video call"
                     >
                       <TbVideo className="h-5 w-5" />
@@ -1480,11 +1479,14 @@ export default function ChatPage() {
                       onClick={() => {
                         const other = getOtherMember(selectedRoom);
                         if (other) {
-                          const callerName = user?.name || (user?.employee ? `${user.employee.firstName} ${user.employee.lastName}` : 'Caller');
-                          call.initiateCall(other.userId, 'audio', callerName, user?.avatar || user?.employee?.avatar || null);
+                          const myName = user?.name || (user?.employee ? `${user.employee.firstName} ${user.employee.lastName}` : 'Caller');
+                          const myAvatar = user?.avatar || user?.employee?.avatar || null;
+                          const calleeName = other.employee ? `${other.employee.firstName} ${other.employee.lastName}` : 'Unknown';
+                          const calleeAvatar = other.employee?.avatar || null;
+                          call.initiateCall(other.userId, 'audio', myName, myAvatar, calleeName, calleeAvatar);
                         }
                       }}
-                      className="rounded-lg p-2 text-[#6E7079] transition-colors hover:bg-[#F5F6FA] hover:text-[#5B3FD4]"
+                      className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#22C55E] text-white shadow-sm transition-all hover:bg-[#1EB457]"
                       title="Voice call"
                     >
                       <TbPhone className="h-5 w-5" />
@@ -1693,9 +1695,8 @@ export default function ChatPage() {
                       </>
                     )}
                   </div>
-                  {/* Text input */}
-                  <input
-                    type="text"
+                  {/* Text input — textarea for Shift+Enter new line support */}
+                  <textarea
                     value={newMessage}
                     onChange={e => {
                       setNewMessage(e.target.value);
@@ -1711,9 +1712,11 @@ export default function ChatPage() {
                         if (selectedRoom && realtime.isConnected) { realtime.sendTypingStop(selectedRoom.id); if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current); }
                         handleSendMessage();
                       }
+                      // Shift+Enter: allow default behavior (new line in textarea)
                     }}
                     placeholder="Type a message..."
-                    className="min-w-0 flex-1 border-0 bg-transparent px-2 text-sm text-[#1A1A1A] placeholder:text-[#8A8A98] focus:outline-none"
+                    rows={1}
+                    className="min-w-0 max-h-24 flex-1 resize-none border-0 bg-transparent px-2 py-2 text-sm text-[#1B1D21] placeholder:text-[#8A8A98] focus:outline-none"
                     aria-label="Message"
                   />
                   {/* Send button — Jobie purple with text + icon */}
@@ -2174,15 +2177,44 @@ export default function ChatPage() {
                 <TbX className="h-5 w-5" />
               </button>
             </div>
-            {/* Avatar */}
+            {/* Avatar — with upload button for own profile */}
             <div className="mb-4 flex justify-center">
-              {profileEmployee.avatar ? (
-                <img src={profileEmployee.avatar} alt="" className="h-24 w-24 rounded-full object-cover shadow-lg" />
-              ) : (
-                <div className="flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-[#5B3FD4] to-[#4C35B8] text-2xl font-bold text-white shadow-lg">
-                  {initialsOf(`${profileEmployee.firstName} ${profileEmployee.lastName}`)}
-                </div>
-              )}
+              <div className="relative">
+                {profileEmployee.avatar ? (
+                  <img src={profileEmployee.avatar} alt="" className="h-24 w-24 rounded-full object-cover shadow-lg" />
+                ) : (
+                  <div className="flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-[#5B3FD4] to-[#4C35B8] text-2xl font-bold text-white shadow-lg">
+                    {initialsOf(`${profileEmployee.firstName} ${profileEmployee.lastName}`)}
+                  </div>
+                )}
+                {/* Upload button — only show for own profile */}
+                {profileEmployee.id === myEmployeeId && (
+                  <label className="absolute bottom-0 right-0 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-[#5B3FD4] text-white shadow-lg hover:bg-[#4C35B8]" title="Upload photo">
+                    <TbPhoto className="h-4 w-4" />
+                    <input type="file" accept="image/*" className="hidden" onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      if (file.size > 5 * 1024 * 1024) { toast.error('Image must be under 5MB'); return; }
+                      const reader = new FileReader();
+                      reader.onload = async () => {
+                        const dataUrl = reader.result as string;
+                        try {
+                          const r = await fetch('/api/auth/me', {
+                            method: 'PATCH',
+                            headers: getAuthHeaders(),
+                            body: JSON.stringify({ avatar: dataUrl }),
+                          });
+                          if (!r.ok) throw new Error('Failed');
+                          toast.success('Profile photo updated');
+                          setProfileEmployee(prev => prev ? { ...prev, avatar: dataUrl } : prev);
+                          fetchRooms();
+                        } catch { toast.error('Failed to upload photo'); }
+                      };
+                      reader.readAsDataURL(file);
+                    }} />
+                  </label>
+                )}
+              </div>
             </div>
             {/* Name + Status */}
             <div className="mb-4 text-center">
