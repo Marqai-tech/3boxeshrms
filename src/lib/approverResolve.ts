@@ -13,12 +13,27 @@
  */
 import { getAuthInfo } from '@/lib/companyScope';
 
-export type ApproverType = 'reporting_manager' | 'hr_admin' | 'tenant_admin' | 'ceo' | 'specific_user' | 'finance';
+export type ApproverType = 'reporting_manager' | 'hr_admin' | 'tenant_admin' | 'ceo' | 'specific_user' | 'specific_employee' | 'finance';
 
 export interface WorkflowTier {
   approverType: ApproverType;
   approverUserId?: string | null;
   approverName?: string | null;
+  // ─── Alternate approver justification ───
+  // designationId: the default designation expected for this tier (from Company Masters).
+  // When the Admin assigns a specific employee whose designationId doesn't match,
+  // alternateApproverReason is mandatory.
+  designationId?: string | null;
+  designationName?: string | null;
+  // employeeId: the specific Employee record ID assigned as approver (for specific_employee type).
+  employeeId?: string | null;
+  employeeName?: string | null;
+  // alternateApproverReason: mandatory justification when the selected employee's
+  // designation doesn't match the default designationId for this tier.
+  alternateApproverReason?: string | null;
+  // Audit fields — who assigned the alternate approver and when.
+  alternateApproverAssignedBy?: string | null;
+  alternateApproverAssignedAt?: string | null;
 }
 
 export interface ParsedWorkflowConfig {
@@ -35,7 +50,7 @@ export interface ParsedWorkflowConfig {
  * written to EmployeeWorkflowConfig and all workflow execution reads the
  * tenant's saved row afterwards.
  */
-export const WORKFLOW_SEEDS: Record<'update_profile' | 'probation_confirmation', WorkflowTier[]> = {
+export const WORKFLOW_SEEDS: Record<string, WorkflowTier[]> = {
   update_profile: [
     { approverType: 'reporting_manager', approverName: 'Reporting Manager' },
     { approverType: 'hr_admin', approverName: 'HR Admin' },
@@ -43,6 +58,19 @@ export const WORKFLOW_SEEDS: Record<'update_profile' | 'probation_confirmation',
   probation_confirmation: [
     { approverType: 'hr_admin', approverName: 'HR Review' },
     { approverType: 'tenant_admin', approverName: 'MD/Admin Final Confirmation' },
+  ],
+  termination: [
+    { approverType: 'reporting_manager', approverName: 'Reporting Manager' },
+    { approverType: 'hr_admin', approverName: 'HR Review' },
+    { approverType: 'tenant_admin', approverName: 'MD/Admin Final Approval' },
+  ],
+  resignation: [
+    { approverType: 'reporting_manager', approverName: 'Reporting Manager' },
+    { approverType: 'hr_admin', approverName: 'HR Review' },
+  ],
+  transfer: [
+    { approverType: 'reporting_manager', approverName: 'Reporting Manager' },
+    { approverType: 'hr_admin', approverName: 'HR Review' },
   ],
 };
 
@@ -58,6 +86,7 @@ export const APPROVER_TYPE_LABELS: Record<ApproverType, string> = {
   tenant_admin: 'MD / Tenant Admin',
   ceo: 'CEO',
   specific_user: 'Specific User',
+  specific_employee: 'Specific Employee',
   finance: 'Finance',
 };
 
@@ -65,7 +94,7 @@ export const APPROVER_TYPE_LABELS: Record<ApproverType, string> = {
 export async function loadWorkflowConfig(
   db: Record<string, any>,
   req: Request,
-  workflowType: 'update_profile' | 'probation_confirmation',
+  workflowType: string,
 ): Promise<ParsedWorkflowConfig | null> {
   try {
     const auth = await getAuthInfo(req);
@@ -89,7 +118,7 @@ export async function loadWorkflowConfig(
 export async function ensureWorkflowConfig(
   db: Record<string, any>,
   req: Request,
-  workflowType: 'update_profile' | 'probation_confirmation',
+  workflowType: string,
 ): Promise<ParsedWorkflowConfig | null> {
   const existing = await loadWorkflowConfig(db, req, workflowType);
   if (existing) {
@@ -108,7 +137,7 @@ export async function ensureWorkflowConfig(
   try {
     const auth = await getAuthInfo(req);
     if (!auth?.tenantId) return null;
-    const tiers = WORKFLOW_SEEDS[workflowType];
+    const tiers = WORKFLOW_SEEDS[workflowType] || WORKFLOW_SEEDS['update_profile'];
     const config = workflowType === 'probation_confirmation'
       ? { tiers, actionRules: PROBATION_RULE_SEED, extension: { enabled: true, maxMonths: 12, defaultMonths: 3 } }
       : { tiers };
@@ -117,7 +146,12 @@ export async function ensureWorkflowConfig(
         tenantId: auth.tenantId,
         workflowType,
         isActive: true,
-        name: workflowType === 'update_profile' ? 'Profile Update Approval Workflow' : 'Probation Confirmation Approval Workflow',
+        name: workflowType === 'update_profile' ? 'Profile Update Approval Workflow'
+          : workflowType === 'probation_confirmation' ? 'Probation Confirmation Approval Workflow'
+          : workflowType === 'termination' ? 'Termination Approval Workflow'
+          : workflowType === 'resignation' ? 'Resignation Approval Workflow'
+          : workflowType === 'transfer' ? 'Transfer Approval Workflow'
+          : 'Approval Workflow',
         config: JSON.stringify(config),
       },
     });
@@ -172,6 +206,10 @@ export async function resolveTierApprovers(
       fin.forEach((a: { id: string }) => userIds.add(a.id));
     } else if (tier.approverType === 'specific_user' && tier.approverUserId) {
       userIds.add(tier.approverUserId);
+    } else if (tier.approverType === 'specific_employee' && tier.employeeId) {
+      // Resolve the Employee record → their linked User ID
+      const emp = await db.employee.findUnique({ where: { id: tier.employeeId }, select: { userId: true } });
+      if (emp?.userId) userIds.add(emp.userId);
     }
   } catch { /* fall through */ }
   return { userIds: [...userIds], label };

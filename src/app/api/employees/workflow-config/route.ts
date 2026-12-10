@@ -15,8 +15,8 @@ import { getAuthInfo } from '@/lib/companyScope';
 import { sanitizeMultiLineText } from '@/lib/sanitize';
 import { APPROVER_TYPE_LABELS, WorkflowTier } from '@/lib/approverResolve';
 
-const VALID_TYPES = ['update_profile', 'probation_confirmation'];
-const VALID_APPROVER_TYPES = ['reporting_manager', 'hr_admin', 'tenant_admin', 'ceo', 'specific_user', 'finance'];
+const VALID_TYPES = ['update_profile', 'probation_confirmation', 'termination', 'resignation', 'transfer'];
+const VALID_APPROVER_TYPES = ['reporting_manager', 'hr_admin', 'tenant_admin', 'ceo', 'specific_user', 'specific_employee', 'finance'];
 
 function corsHeaders() {
   return {
@@ -89,19 +89,78 @@ export async function POST(req: NextRequest) {
 
     // Validate + normalize tiers
     const cleanTiers: WorkflowTier[] = [];
-    for (const t of tiers) {
+    for (const [idx, t] of tiers.entries()) {
       const approverType = String(t?.approverType || '');
       if (!VALID_APPROVER_TYPES.includes(approverType)) {
         return NextResponse.json({ error: `Invalid approverType: ${approverType}. Valid: ${VALID_APPROVER_TYPES.join(', ')}` }, { status: 400, headers: corsHeaders() });
       }
       if (approverType === 'specific_user' && !t?.approverUserId) {
-        return NextResponse.json({ error: 'Each "Specific User" tier needs a selected approver' }, { status: 400, headers: corsHeaders() });
+        return NextResponse.json({ error: `Tier ${idx + 1}: "Specific User" requires a selected approver` }, { status: 400, headers: corsHeaders() });
       }
+      if (approverType === 'specific_employee' && !t?.employeeId) {
+        return NextResponse.json({ error: `Tier ${idx + 1}: "Specific Employee" requires a selected employee` }, { status: 400, headers: corsHeaders() });
+      }
+
+      // ─── Alternate approver justification validation ───
+      // When a specific_employee is assigned and their designationId doesn't match
+      // the tier's default designationId, alternateApproverReason is mandatory.
+      let empDesignationId: string | null = null;
+      let empDesignationName: string | null = null;
+      let empName: string | null = null;
+      if (approverType === 'specific_employee' && t?.employeeId) {
+        try {
+          const emp = await db.employee.findUnique({
+            where: { id: String(t.employeeId) },
+            select: { id: true, firstName: true, lastName: true, designationId: true, designation: { select: { title: true } } },
+          });
+          if (emp) {
+            empDesignationId = emp.designationId;
+            empDesignationName = emp.designation?.title || null;
+            empName = `${emp.firstName || ''} ${emp.lastName || ''}`.trim();
+          }
+        } catch { /* employee lookup failed — proceed without designation check */ }
+      }
+
+      const tierDesignationId = t?.designationId ? String(t.designationId) : null;
+      const isAlternateApprover = approverType === 'specific_employee' &&
+        tierDesignationId && empDesignationId &&
+        tierDesignationId !== empDesignationId;
+
+      if (isAlternateApprover && !t?.alternateApproverReason?.trim()) {
+        return NextResponse.json({
+          error: `Tier ${idx + 1}: The selected employee "${empName}" has designation "${empDesignationName}" which does not match the default designation for this tier. A "Reason for Selecting Alternate Approver" is mandatory.`,
+        }, { status: 400, headers: corsHeaders() });
+      }
+
       cleanTiers.push({
         approverType,
         approverUserId: approverType === 'specific_user' ? String(t.approverUserId) : null,
         approverName: t?.approverName ? sanitizeMultiLineText(String(t.approverName), 100) : (APPROVER_TYPE_LABELS as Record<string, string>)[approverType] || approverType,
+        // Alternate approver fields
+        designationId: tierDesignationId,
+        designationName: t?.designationName ? sanitizeMultiLineText(String(t.designationName), 100) : null,
+        employeeId: approverType === 'specific_employee' ? String(t.employeeId) : null,
+        employeeName: empName,
+        alternateApproverReason: isAlternateApprover ? sanitizeMultiLineText(String(t.alternateApproverReason), 2000) : (t?.alternateApproverReason ? sanitizeMultiLineText(String(t.alternateApproverReason), 2000) : null),
+        alternateApproverAssignedBy: isAlternateApprover ? auth.userId : (t?.alternateApproverAssignedBy || null),
+        alternateApproverAssignedAt: isAlternateApprover ? new Date().toISOString() : (t?.alternateApproverAssignedAt || null),
       });
+    }
+
+    // ─── Audit log: record alternate approver assignments ───
+    for (const tier of cleanTiers) {
+      if (tier.alternateApproverReason && tier.employeeId) {
+        try {
+          await db.auditLog.create({
+            data: {
+              userId: auth.userId,
+              action: 'ALTERNATE_APPROVER_ASSIGNED',
+              module: 'employees',
+              details: `Workflow: ${workflowType}, Tier approver type: ${tier.approverType}, Employee: ${tier.employeeName} (${tier.employeeId}), Designation: ${tier.designationName}, Default Designation ID: ${tier.designationId}, Reason: ${tier.alternateApproverReason}`,
+            },
+          });
+        } catch { /* audit log failure should not block the save */ }
+      }
     }
 
     const configJson = JSON.stringify({
