@@ -44,7 +44,7 @@ export default function DashboardLayout({
   const logout = useAuthStore((state) => state.logout);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [, setMobileSidebarOpen] = useState(false);
   const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [showMobileNotif, setShowMobileNotif] = useState(false);
   const [showMobileProfile, setShowMobileProfile] = useState(false);

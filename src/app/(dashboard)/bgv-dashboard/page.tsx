@@ -17,6 +17,7 @@ import {
   FiCornerUpLeft, FiFileText, FiChevronUp, FiList,
 } from 'react-icons/fi';
 import { structuredFieldsFor } from '@/lib/bgv-check-forms';
+import OnboardingAnalytics from '@/components/onboarding/OnboardingAnalytics';
 
 function getAuthHeaders() {
   const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
@@ -175,6 +176,7 @@ export default function BgvDashboardPage() {
 
   return (
     <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-6 space-y-5">
+      <OnboardingAnalytics screen="bgv" />
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-slate-800 inline-flex items-center gap-2"><FiShield className="text-teal-600" /> BGV Cases</h1>

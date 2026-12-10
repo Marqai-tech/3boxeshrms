@@ -22,6 +22,7 @@ import {
   FiRefreshCw, FiAlertCircle, FiFileText, FiKey, FiCopy, FiEye, FiInfo, FiAward,
 } from 'react-icons/fi';
 import toast from 'react-hot-toast';
+import OnboardingAnalytics from '@/components/onboarding/OnboardingAnalytics';
 
 function getAuthHeaders() {
   const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
@@ -355,6 +356,7 @@ export default function OnboardingReviewPage() {
 
   return (
     <div className="space-y-6">
+      <OnboardingAnalytics screen="review" />
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-semibold flex items-center gap-2"><FiUserPlus className="h-6 w-6 text-emerald-600" /> Onboarding Review</h1>
