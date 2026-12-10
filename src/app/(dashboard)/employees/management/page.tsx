@@ -1,24 +1,23 @@
 'use client';
 import { useState, useEffect, useMemo } from 'react';
+import { useRouter } from 'next/navigation';
 import {
-  Icon, Avatar, Badge, Status, Btn, PageHeader, Card, Select, Table, EmpCell, SearchBox, toast, getAuthHeaders, apiUrl, useCompanyOptions,
+  Icon, Avatar, Badge, Status, Btn, PageHeader, Card, Table, EmpCell, SearchBox, toast, getAuthHeaders, apiUrl, useCompanyOptions,
 } from '@/components/emp-ui';
 import '../emp-styles.css';
-
-const ROLE_LABEL: Record<string, string> = {
-  super_admin: 'Super Admin', tenant_admin: 'Tenant Admin', admin: 'Admin', ceo: 'CEO',
-  hr_admin: 'HR Admin', company_hr_admin: 'Company HR Admin', manager: 'Manager',
-  employee: 'Employee', finance_admin: 'Finance Admin', it_admin: 'IT Admin',
-};
 
 function fmtName(e: any): string {
   return e.name || `${e.firstName || ''} ${e.lastName || ''}`.trim() || '—';
 }
 
 export default function ManagementListPage() {
+  const router = useRouter();
   const [search, setSearch] = useState('');
   const [all, setAll] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [deptFilter, setDeptFilter] = useState('');
+  const [branchFilter, setBranchFilter] = useState('');
+  const [levelFilter, setLevelFilter] = useState('');
   const { departments, branches } = useCompanyOptions();
 
   useEffect(() => {
@@ -38,6 +37,14 @@ export default function ManagementListPage() {
     const current = all.filter(e => ['active', 'on_leave', 'Active'].includes(e.status || ''));
     current.forEach(e => { if (e.reportingManagerId) reportMgrIds.add(e.reportingManagerId); });
     let base = current.filter(e => e.isManagement === true || (e.user && mgmtRoles.includes(e.user.role)) || reportMgrIds.has(e.id));
+    
+    // Apply filters
+    if (deptFilter) base = base.filter(e => (e.department?.name || e.department || '') === deptFilter);
+    if (branchFilter) base = base.filter(e => (e.branch?.name || e.branch || '') === branchFilter);
+    if (levelFilter) base = base.filter(e => {
+      const lvl = e.grade || e.level || 'L' + (e.user && mgmtRoles.includes(e.user.role) ? '2' : '3');
+      return lvl === levelFilter;
+    });
     if (search.trim()) {
       const q = search.toLowerCase();
       base = base.filter(e => {
@@ -61,7 +68,7 @@ export default function ManagementListPage() {
         reportees: reports.slice(0, 4).map(r => fmtName(r)),
       };
     });
-  }, [all, search]);
+  }, [all, search, deptFilter, branchFilter, levelFilter]);
 
   const total = rows.length;
 
@@ -71,14 +78,35 @@ export default function ManagementListPage() {
         sub="Managers and leadership with team span and reporting structure"
         actions={<>
           <Btn icon="download" onClick={() => toast('Export started')}>Export</Btn>
-          <Btn variant="primary" icon="plus" onClick={() => toast('Open assign manager')}>Assign Manager Role</Btn>
+          <Btn variant="primary" icon="plus" onClick={() => router.push('/employees/add')}>Assign Manager Role</Btn>
         </>} />
       <Card pad={false}>
         <div className="toolbar">
           <SearchBox placeholder="Search by name, ID, email…" value={search} onChange={(e: any) => setSearch(e.target.value)} />
-          <Select options={departments} placeholder="Department" />
-          <Select options={branches} placeholder="Branch" />
-          <Select options={['L1', 'L2', 'L3']} placeholder="Level" />
+          <div className="sel">
+            <select className="inp" value={deptFilter} onChange={(e: any) => setDeptFilter(e.target.value)}>
+              <option value="">Department</option>
+              {departments.map((d: string) => <option key={d} value={d}>{d}</option>)}
+            </select>
+            <Icon name="down" size={14} />
+          </div>
+          <div className="sel">
+            <select className="inp" value={branchFilter} onChange={(e: any) => setBranchFilter(e.target.value)}>
+              <option value="">Branch</option>
+              {branches.map((b: string) => <option key={b} value={b}>{b}</option>)}
+            </select>
+            <Icon name="down" size={14} />
+          </div>
+          <div className="sel">
+            <select className="inp" value={levelFilter} onChange={(e: any) => setLevelFilter(e.target.value)}>
+              <option value="">Level</option>
+              {['L1', 'L2', 'L3'].map(l => <option key={l} value={l}>{l}</option>)}
+            </select>
+            <Icon name="down" size={14} />
+          </div>
+          {(deptFilter || branchFilter || levelFilter) && (
+            <Btn small variant="ghost" icon="x" onClick={() => { setDeptFilter(''); setBranchFilter(''); setLevelFilter(''); }}>Clear</Btn>
+          )}
           <div className="f1" />
         </div>
         {loading ? (
@@ -106,14 +134,13 @@ export default function ManagementListPage() {
             { k: 'span', h: 'Total Span', r: (e: any) => <b>{e.reports}</b> },
             { k: 'mgr', h: 'Reports To' },
             { k: 'branch', h: 'Branch' },
-            { k: 'a', h: 'Approval Rights', r: () => (
-              <div className="row g4">
-                <Badge tone="green">Leave</Badge>
-                <Badge tone="blue">Expense</Badge>
+            { k: 'x', h: '', align: 'right', r: (e: any) => (
+              <div className="row g6" onClick={(ev: any) => ev.stopPropagation()}>
+                <Btn small variant="ghost" icon="edit" onClick={() => router.push(`/employees/${e.id}`)}>Edit</Btn>
+                <Btn small variant="ghost" icon="eye" onClick={() => router.push(`/employees/${e.id}`)}>View</Btn>
               </div>
-            ) },
-            { k: 'x', h: '', r: () => <Icon name="more" size={16} /> },
-          ]} rows={rows} />
+            )},
+          ]} rows={rows} onRow={(e: any) => router.push(`/employees/${e.id}`)} />
         )}
         <div className="pager">
           <span className="muted xs">Showing {total} of {total}</span>

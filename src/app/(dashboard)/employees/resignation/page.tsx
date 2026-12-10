@@ -41,78 +41,117 @@ function ExitQuestion({ n, item, val, set }: any) {
   );
 }
 
-function Donut({ data, size = 120 }: any) {
-  const tot = data.reduce((a: number, d: any) => a + d[1], 0) || 1;
-  const r = 46, c = 2 * Math.PI * r;
-  // Pre-compute arc lengths + cumulative offsets so we don't mutate state during render.
-  const arcs = data.reduce((acc: any[], [l, v, col]: any) => {
-    const len = c * v / tot;
-    const prev = acc.length ? acc[acc.length - 1].offsetEnd : 0;
-    acc.push({ l, col, len, offset: -prev });
-    return acc;
-  }, []).map((a: any) => ({ ...a, offsetEnd: -a.offset + a.len }));
-  return (
-    <div className="donut-wrap">
-      <svg width={size} height={size} viewBox="0 0 120 120" style={{ transform: 'rotate(-90deg)' }}>
-        <circle cx="60" cy="60" r={r} fill="none" stroke="#eef2f0" strokeWidth="16" />
-        {arcs.map((a: any) => (
-          <circle key={a.l} className="arc" cx="60" cy="60" r={r} fill="none"
-            stroke={a.col} strokeWidth="16" strokeDasharray={`${a.len} ${c}`} strokeDashoffset={a.offset}
-            style={{ '--len': a.len }} />
-        ))}
-      </svg>
-      <div className="legend">
-        {data.map(([l, v, col]: any) => (
-          <span key={l}>
-            <i style={{ background: col }} />{l}
-            <b className="muted" style={{ marginLeft: 'auto', paddingLeft: 10 }}>{Math.round(v / tot * 100)}%</b>
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 export default function ResignationPage() {
   const [ans, setAns] = useState<any>({});
-  const [ownEmp, setOwnEmp] = useState<any>(null);
-  const { empOptions } = useEmployeeOptions();
+  const [selEmp, setSelEmp] = useState<any>(null);
+  const [resignDate, setResignDate] = useState('');
+  const [reasonCat, setReasonCat] = useState('Better opportunity');
+  const [detailedReason, setDetailedReason] = useState('');
+  const [personalEmail, setPersonalEmail] = useState('');
+  const [personalPhone, setPersonalPhone] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const { empOptions, employees } = useEmployeeOptions();
 
+  // Auto-select the first employee when the list loads
   useEffect(() => {
-    fetch(apiUrl('/api/employees?own=1&limit=1'), { headers: getAuthHeaders() })
-      .then(r => r.json())
-      .then(d => {
-        const list = d.employees || d.data || [];
-        if (Array.isArray(list) && list.length > 0) setOwnEmp(list[0]);
-        else if (list && !Array.isArray(list)) setOwnEmp(list);
-      })
-      .catch(() => {});
-  }, []);
+    if (!selEmp && employees.length > 0) {
+      setSelEmp(employees[0]);
+    }
+  }, [employees, selEmp]);
 
   const done = Object.keys(ans).filter(k => ans[k] && (!Array.isArray(ans[k]) || ans[k].length)).length;
 
-  const ownName = ownEmp ? `${(ownEmp.firstName || '').trim()} ${(ownEmp.lastName || '').trim()}`.trim() : '';
-  const ownId = ownEmp?.employeeId || ownEmp?.id || '';
-  const ownOpt = ownName && ownId ? `${ownName} · ${ownId}` : '';
-  const dept = ownEmp?.department?.name || ownEmp?.department || '';
-  const desig = ownEmp?.designation?.title || ownEmp?.designation || '';
-  const mgrName = ownEmp?.reportingManager
-    ? `${(ownEmp.reportingManager.firstName || '').trim()} ${(ownEmp.reportingManager.lastName || '').trim()}`.trim()
+  const empName = selEmp ? `${(selEmp.firstName || '').trim()} ${(selEmp.lastName || '').trim()}`.trim() : '';
+  const empIdStr = selEmp?.employeeId || selEmp?.id || '';
+  const empRecordId = selEmp?.id || '';  // The UUID used by the API
+  const empOpt = empName && empIdStr ? `${empName} · ${empIdStr}` : '';
+  const dept = selEmp?.department?.name || selEmp?.department || '';
+  const desig = selEmp?.designation?.title || selEmp?.designation || '';
+  const mgrName = selEmp?.reportingManager
+    ? `${(selEmp.reportingManager.firstName || '').trim()} ${(selEmp.reportingManager.lastName || '').trim()}`.trim()
     : '';
 
-  const reasons = [['Career growth', 9], ['Compensation', 7], ['Better opportunity', 6], ['Work-life balance', 3], ['Relocation', 2], ['Higher studies', 1]];
-  const months = [['Jul', 2], ['Aug', 1], ['Sep', 3], ['Oct', 2], ['Nov', 4], ['Dec', 1]];
+  const noticeDays = 30;
+  let lwd = '';
+  if (resignDate) {
+    const d = new Date(resignDate);
+    d.setDate(d.getDate() + noticeDays);
+    lwd = d.toISOString().split('T')[0];
+  }
+
+  const handleEmpChange = (opt: string) => {
+    const found = employees.find((e: any) => {
+      const name = `${(e.firstName || '').trim()} ${(e.lastName || '').trim()}`.trim();
+      const id = e.employeeId || e.id || '';
+      return `${name} · ${id}` === opt;
+    });
+    if (found) setSelEmp(found);
+  };
 
   const submit = async () => {
+    if (!empRecordId) { toast('Please select an employee', 'red'); return; }
+    if (!resignDate) { toast('Please enter resignation date', 'red'); return; }
+    if (!reasonCat) { toast('Please select a reason', 'red'); return; }
+    setSubmitting(true);
     try {
-      await fetch('/api/employees/resignation', {
+      const res = await fetch(apiUrl('/api/employees/resignation'), {
         method: 'POST',
         headers: getAuthHeaders(),
-        body: JSON.stringify({ survey: ans, employeeId: ownId }),
+        body: JSON.stringify({
+          employeeId: empRecordId,
+          employeeName: empName,
+          employeeCode: empIdStr,
+          department: dept,
+          designation: desig,
+          resignationDate: resignDate,
+          lastWorkingDate: lwd || undefined,
+          reasonCategory: reasonCat,
+          detailedReason: detailedReason || (Array.isArray(ans[0]) ? ans[0].join(', ') : ans[0] || ''),
+          noticePeriodDays: noticeDays,
+          isNoticePeriodWaived: false,
+          handoverPlan: '',
+          pendingTasks: '',
+        }),
       });
-    } catch { /* noop */ }
-    toast('Resignation submitted · Recruitment notified for backfill');
+      const data = await res.json();
+      if (data.error) {
+        toast(data.error, 'red');
+      } else {
+        toast('Resignation submitted successfully');
+        setSubmitted(true);
+      }
+    } catch (e: any) {
+      toast('Failed to submit: ' + (e.message || 'error'), 'red');
+    }
+    setSubmitting(false);
   };
+
+  if (submitted) {
+    return (
+      <div className="content-in">
+        <PageHeader icon="logout" title="Apply Resignation" sub="Your resignation has been submitted" />
+        <Card title="Resignation Submitted" sub={`${empName} · ${empIdStr}`}>
+          <div className="notice-calc">
+            <div><span>Resignation date</span><b>{resignDate}</b></div>
+            <div><span>Notice period</span><b>{noticeDays} days</b></div>
+            <div><span>Last working day (tentative)</span><b>{lwd}</b></div>
+          </div>
+          <Timeline items={[
+            { t: 'Submitted', s: `${new Date().toLocaleString()}`, state: 'done' },
+            { t: 'Reporting Manager Review', s: `${mgrName || 'Manager'} · Pending`, state: 'cur' },
+            { t: 'HR Review', s: 'Pending' },
+            { t: 'Notice period & handover', s: `${noticeDays} days` },
+            { t: 'Exit clearance & F&F', s: 'IT, Admin, Finance, Payroll' },
+          ]} />
+          <div className="ffoot">
+            <span className="muted xs">You can withdraw before your manager approves</span>
+            <Btn icon="x" onClick={() => { setSubmitted(false); toast('Resignation withdrawn', 'blue'); }}>Withdraw</Btn>
+          </div>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="content-in">
@@ -124,9 +163,15 @@ export default function ResignationPage() {
           <Section title="Employee Details">
             <Grid cols={3}>
               <Field label="Employee" req span={2}>
-                <Select options={empOptions} value={ownOpt} placeholder="Select employee" />
+                <div className="sel">
+                  <select className="inp" value={empOpt} onChange={(e: any) => handleEmpChange(e.target.value)}>
+                    <option value="" disabled>Select employee</option>
+                    {empOptions.map((o: string) => <option key={o} value={o}>{o}</option>)}
+                  </select>
+                  <Icon name="down" size={14} />
+                </div>
               </Field>
-              <Field label="Employee ID"><LockedInput value={ownId} /></Field>
+              <Field label="Employee ID"><LockedInput value={empIdStr} /></Field>
               <Field label="Department"><Input value={dept} readOnly className="inp ro" /></Field>
               <Field label="Designation"><Input value={desig} readOnly className="inp ro" /></Field>
               <Field label="Reporting Manager"><Input value={mgrName} readOnly className="inp ro" /></Field>
@@ -134,12 +179,20 @@ export default function ResignationPage() {
           </Section>
           <Section title="Resignation Details">
             <Grid cols={3}>
-              <Field label="Resignation Date" req><Input type="date" /></Field>
-              <Field label="Notice Period (days)" hint="As per policy"><LockedInput value={ownEmp?.noticePeriod ? String(ownEmp.noticePeriod) + ' days' : ''} /></Field>
-              <Field label="Last Working Day" hint="Auto-calculated"><LockedInput value="" /></Field>
-              <Field label="Request Notice Buyout?"><Radio options={['No', 'Yes']} /></Field>
-              <Field label="Preferred Last Working Day" hint="Needs HR approval"><Input type="date" /></Field>
-              <Field label="Personal Email (post-exit)" req><Input placeholder="your.email@example.com" /></Field>
+              <Field label="Resignation Date" req><Input type="date" value={resignDate} onChange={(e: any) => setResignDate(e.target.value)} /></Field>
+              <Field label="Notice Period (days)" hint="As per policy"><LockedInput value={`${noticeDays} days`} /></Field>
+              <Field label="Last Working Day" hint="Auto-calculated"><LockedInput value={lwd || '—'} /></Field>
+              <Field label="Reason Category" req span={2}>
+                <div className="sel">
+                  <select className="inp" value={reasonCat} onChange={(e: any) => setReasonCat(e.target.value)}>
+                    {['Better opportunity', 'Compensation', 'Career growth', 'Higher studies', 'Relocation', 'Personal / Family', 'Health', 'Other'].map(o => <option key={o}>{o}</option>)}
+                  </select>
+                  <Icon name="down" size={14} />
+                </div>
+              </Field>
+              <Field label="Personal Email (post-exit)" req><Input value={personalEmail} onChange={(e: any) => setPersonalEmail(e.target.value)} placeholder="your.email@example.com" /></Field>
+              <Field label="Personal Mobile" req><Input value={personalPhone} onChange={(e: any) => setPersonalPhone(e.target.value)} placeholder="+91 ..." /></Field>
+              <Field label="Detailed Reason" span={3}><Textarea rows={3} value={detailedReason} onChange={(e: any) => setDetailedReason(e.target.value)} placeholder="Please describe your reason for leaving..." /></Field>
             </Grid>
           </Section>
           <Section title="Quick exit survey" sub="5 short questions · takes under a minute"
@@ -148,7 +201,6 @@ export default function ResignationPage() {
             {EXIT_Q.map((q, k) => (
               <ExitQuestion key={k} n={k + 1} item={q} val={ans[k]} set={(v: any) => setAns({ ...ans, [k]: v })} />
             ))}
-            <Field label="Anything else you'd like to share? (optional)"><Textarea rows={2} /></Field>
           </Section>
           <Section title="Attachments"><Dropzone label="Upload signed resignation letter (optional)" /></Section>
           <Section title="Declaration">
@@ -158,43 +210,15 @@ export default function ResignationPage() {
             <span className="muted xs">On approval: notice tracker starts & backfill request goes to Recruitment</span>
             <div className="row g8">
               <Btn>Cancel</Btn>
-              <Btn variant="primary" icon="check" onClick={submit}>Submit Resignation</Btn>
+              <Btn variant="primary" icon="check" disabled={submitting || !empRecordId || !resignDate} onClick={submit}>{submitting ? 'Submitting...' : 'Submit Resignation'}</Btn>
             </div>
           </div>
         </Card>
         <div className="stack">
-          <Card title="Exit insights" sub="Last 6 months · 28 responses">
-            <div className="muted xs strong" style={{ marginBottom: 8 }}>TOP REASONS</div>
-            {reasons.map(([l, v]) => (
-              <div key={l} className="hbar">
-                <span>{l}</span>
-                <div className="bar"><i style={{ width: `${(v as number) / 9 * 100}%` }} /></div>
-                <b>{v}</b>
-              </div>
-            ))}
-          </Card>
-          <Card title="Would rejoin?">
-            <Donut data={[['Yes', 14, '#22c55e'], ['Maybe', 9, '#f59e0b'], ['No', 5, '#ef4444']]} />
-          </Card>
-          <Card title="Resignations by month">
-            <div className="vbars">
-              {months.map(([m, v]) => (
-                <div key={m} className="vbar">
-                  <b className="xs">{v}</b>
-                  <i style={{ height: `${(v as number) / 4 * 80}%` }} />
-                  <span>{m}</span>
-                </div>
-              ))}
-            </div>
-            <div className="row jb mt16">
-              <span className="muted xs">Avg. satisfaction</span>
-              <b>3.6 / 5</b>
-            </div>
-          </Card>
           <Card title="Approval Flow">
             <Timeline items={[
               { t: 'Submitted by employee', s: 'Pending submission', state: 'cur' },
-              { t: 'Reporting Manager', s: 'Pending' },
+              { t: 'Reporting Manager', s: `${mgrName || 'Manager'} · Pending` },
               { t: 'HR Review', s: 'Pending' },
               { t: 'Recruitment backfill', s: 'Auto-raised on approval' },
               { t: 'Exit Clearance & F&F', s: 'IT, Admin, Finance, Payroll' },

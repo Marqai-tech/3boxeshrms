@@ -2,7 +2,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import {
   Icon, Status, Btn, PageHeader, Card, Field, Input, Select, Textarea, Grid,
-  Section, Radio, Tabs, Stat, Table, EmpCell, FormFooter, toast, getAuthHeaders, apiUrl,
+  Section, Radio, Tabs, Stat, Table, EmpCell, toast, getAuthHeaders, apiUrl,
   useEmployeeOptions,
 } from '@/components/emp-ui';
 import '../emp-styles.css';
@@ -28,9 +28,16 @@ export default function ProbationPage() {
   const [pick, setPick] = useState<any>(null);
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [actionLoading, setActionLoading] = useState(false);
+  const [outcome, setOutcome] = useState('Confirm');
+  const [confirmDate, setConfirmDate] = useState('');
+  const [extendBy, setExtendBy] = useState('1 month');
+  const [strengths, setStrengths] = useState('');
+  const [improvements, setImprovements] = useState('');
   const { managers } = useEmployeeOptions();
 
-  useEffect(() => {
+  const reload = () => {
+    setLoading(true);
     fetch(apiUrl('/api/employees/probation?limit=50'), { headers: getAuthHeaders() })
       .then(r => r.json())
       .then(d => {
@@ -39,7 +46,9 @@ export default function ProbationPage() {
         setLoading(false);
       })
       .catch(() => setLoading(false));
-  }, []);
+  };
+
+  useEffect(() => { reload(); }, []);
 
   const rows = useMemo(() => items.map((p: any) => {
     const emp = p.employee || p;
@@ -71,6 +80,77 @@ export default function ProbationPage() {
   const pickName = pick?.e?.name || '';
   const pickDesig = pick?.e?.desig || '';
 
+  // Submit probation decision to API
+  const submitDecision = async () => {
+    if (!pick?.raw) return;
+    const prob = pick.raw;
+    const empId = prob.employeeId || prob.employee?.id || prob.id;
+    if (!empId) { toast('Cannot find employee ID', 'red'); return; }
+
+    setActionLoading(true);
+    try {
+      const decision = outcome === 'Confirm' ? 'confirm' : outcome === 'Extend Probation' ? 'extend' : 'terminate';
+      const body: any = {
+        employeeId: empId,
+        decision,
+        effectiveDate: confirmDate || new Date().toISOString().split('T')[0],
+        strengths: strengths || undefined,
+        areasOfImprovement: improvements || undefined,
+      };
+      if (decision === 'extend') {
+        body.extendByMonths = parseInt(extendBy) || 1;
+      }
+
+      const res = await fetch(apiUrl('/api/employees/probation'), {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (data.error) {
+        toast(data.error, 'red');
+      } else {
+        toast(outcome === 'Confirm' ? 'Employee confirmed · letter generated' :
+              outcome === 'Extend Probation' ? `Probation extended by ${extendBy}` :
+              'Routed to termination');
+        setOpen(false);
+        setPick(null);
+        reload();
+      }
+    } catch (e: any) {
+      toast('Failed: ' + (e.message || 'error'), 'red');
+    }
+    setActionLoading(false);
+  };
+
+  // Quick confirm/extend from the table row
+  const quickAction = async (r: any, action: 'confirm' | 'extend') => {
+    const empId = r.raw.employeeId || r.raw.employee?.id || r.raw.id;
+    if (!empId) { toast('Cannot find employee ID', 'red'); return; }
+    setActionLoading(true);
+    try {
+      const res = await fetch(apiUrl('/api/employees/probation'), {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          employeeId: empId,
+          decision: action,
+          effectiveDate: new Date().toISOString().split('T')[0],
+        }),
+      });
+      const data = await res.json();
+      if (data.error) {
+        toast(data.error, 'red');
+      } else {
+        toast(action === 'confirm' ? `${r.e.name} confirmed` : `Probation extended for ${r.e.name}`);
+        reload();
+      }
+    } catch (e: any) {
+      toast('Failed: ' + (e.message || 'error'), 'red');
+    }
+    setActionLoading(false);
+  };
+
   return (
     <div className="content-in">
       <PageHeader icon="clock" title="Probation"
@@ -82,29 +162,6 @@ export default function ProbationPage() {
         <Stat label="Confirmed (YTD)" value={counts.confirmed} tone="green" />
         <Stat label="Extended" value={counts.extended} tone="purple" />
       </div>
-      <Card title="Confirmation workflow" sub="Probation review pipeline" style={{ marginBottom: 16 }}>
-        <div className="pstep">
-          {[
-            ['Probation ends', 'Auto-trigger · T-15 days', 'done'],
-            ['Manager evaluation', 'Reporting Manager', 'done'],
-            ['HR review', 'HR Business Partner', 'cur'],
-            ['Confirmation letter', 'Auto-generated', ''],
-            ['Status → Confirmed', 'Notice period → 60 days', ''],
-          ].map(([t, sub, st], i) => (
-            <div key={t} className={st}>
-              <span>{st === 'done' ? <Icon name="check" size={13} stroke={3} /> : i + 1}</span>
-              <b>{t}</b><small>{sub}</small>
-            </div>
-          ))}
-        </div>
-        <div className="row jb">
-          <span className="muted xs">If extended, the workflow restarts with the new end date. If not confirmed, it routes to Termination.</span>
-          <div className="row g8">
-            <Btn small onClick={() => toast('Probation extended by 1 month', 'blue')}>Extend</Btn>
-            <Btn small variant="primary" icon="check" onClick={() => toast('Confirmed · letter generated & emailed')}>HR Approve & Confirm</Btn>
-          </div>
-        </div>
-      </Card>
       <Tabs tabs={[
         ['Due for Review', counts.due],
         ['All on Probation', counts.all],
@@ -131,6 +188,12 @@ export default function ProbationPage() {
               { k: 'end', h: 'End' },
               { k: 'days', h: 'Days Left', r: (r: any) => <span className={r.days < 15 ? 'txt-red strong' : ''}>{r.days}</span> },
               { k: 's', h: 'Status', r: (r: any) => <Status s={r.s} /> },
+              { k: 'act', h: '', align: 'right', r: (r: any) => (
+                <div className="row g6" onClick={(e: any) => e.stopPropagation()}>
+                  <Btn small disabled={actionLoading} onClick={() => quickAction(r, 'extend')}>Extend</Btn>
+                  <Btn small variant="primary" icon="check" disabled={actionLoading} onClick={() => quickAction(r, 'confirm')}>Confirm</Btn>
+                </div>
+              )},
             ]} rows={rows} onRow={openRow} />
           )}
         </Card>
@@ -141,7 +204,7 @@ export default function ProbationPage() {
               <Grid cols={3}>
                 <Field label="Probation Start"><Input value={pick.start} readOnly className="inp ro" /></Field>
                 <Field label="Probation End"><Input value={pick.end} readOnly className="inp ro" /></Field>
-                <Field label="Evaluator" req><Select options={managers} placeholder="Select evaluator" /></Field>
+                <Field label="Days Left"><Input value={String(pick.days)} readOnly className="inp ro" /></Field>
               </Grid>
               <Section title="Performance Ratings" sub="1 = Poor · 5 = Excellent">
                 {['Job Knowledge', 'Quality of Work', 'Productivity', 'Communication', 'Teamwork', 'Attendance & Punctuality', 'Learning Ability'].map((c) => (
@@ -154,15 +217,34 @@ export default function ProbationPage() {
                 ))}
               </Section>
               <Section title="Recommendation"><Grid cols={2}>
-                <Field label="Outcome" req span={2}><Radio options={['Confirm', 'Extend Probation', 'Terminate']} /></Field>
-                <Field label="Confirmation Date" req><Input type="date" /></Field>
-                <Field label="Extend By" hint="If extending"><Select options={['1 month', '2 months', '3 months']} /></Field>
-                <Field label="Strengths" span={2}><Textarea placeholder="Key strengths observed" /></Field>
-                <Field label="Areas of Improvement" span={2}><Textarea /></Field>
-                <Field label="Revise CTC on confirmation?"><Radio options={['No', 'Yes']} /></Field>
-                <Field label="New CTC"><Input placeholder="—" /></Field>
+                <Field label="Outcome" req span={2}>
+                  <div className="radios">
+                    {['Confirm', 'Extend Probation', 'Terminate'].map(o => (
+                      <span key={o} className={`rad ${outcome === o ? 'on' : ''}`} onClick={() => setOutcome(o)}><i />{o}</span>
+                    ))}
+                  </div>
+                </Field>
+                <Field label="Effective Date" req><Input type="date" value={confirmDate} onChange={(e: any) => setConfirmDate(e.target.value)} /></Field>
+                {outcome === 'Extend Probation' && (
+                  <Field label="Extend By">
+                    <div className="sel">
+                      <select className="inp" value={extendBy} onChange={(e: any) => setExtendBy(e.target.value)}>
+                        {['1 month', '2 months', '3 months'].map(o => <option key={o}>{o}</option>)}
+                      </select>
+                      <Icon name="down" size={14} />
+                    </div>
+                  </Field>
+                )}
+                <Field label="Strengths" span={2}><Textarea value={strengths} onChange={(e: any) => setStrengths(e.target.value)} placeholder="Key strengths observed" /></Field>
+                <Field label="Areas of Improvement" span={2}><Textarea value={improvements} onChange={(e: any) => setImprovements(e.target.value)} /></Field>
               </Grid></Section>
-              <FormFooter primary="Submit to HR" note="Evaluation goes to HR for final approval" />
+              <div className="ffoot">
+                <span className="muted xs">{outcome === 'Confirm' ? 'Confirmation letter auto-generated & emailed' : outcome === 'Extend Probation' ? 'Probation end date extended · workflow restarts' : 'Routes to Termination module'}</span>
+                <div className="row g8">
+                  <Btn onClick={() => setOpen(false)}>Cancel</Btn>
+                  <Btn variant="primary" icon="check" disabled={actionLoading || !confirmDate} onClick={submitDecision}>{actionLoading ? 'Submitting...' : 'Submit Decision'}</Btn>
+                </div>
+              </div>
             </>) : (
               <div className="muted sm empty-note" style={{ padding: 32, textAlign: 'center' }}>
                 <Icon name="info" size={18} style={{ opacity: 0.4, marginBottom: 8 }} />

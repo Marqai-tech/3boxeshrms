@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect, useMemo } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   Icon, Avatar, Badge, Status, Btn, PageHeader, Card, Field, Input, Select, Grid,
   Tabs, Table, EmpCell, SearchBox, toast, getAuthHeaders, apiUrl, useCompanyOptions,
@@ -23,11 +24,15 @@ function fmtDate(d: any): string {
 }
 
 export default function EmployeeListPage() {
+  const router = useRouter();
   const [view, setView] = useState<'Table' | 'Cards'>('Table');
   const [tab, setTab] = useState('All');
   const [search, setSearch] = useState('');
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [deptFilter, setDeptFilter] = useState('');
+  const [branchFilter, setBranchFilter] = useState('');
+  const [typeFilter, setTypeFilter] = useState('');
   const { departments, branches } = useCompanyOptions();
 
   useEffect(() => {
@@ -50,7 +55,7 @@ export default function EmployeeListPage() {
       dept: e.department?.name || e.department || '—',
       desig: e.designation?.title || e.designation || '—',
       branch: e.branch?.name || e.branch || e.location || '—',
-      type: e.employmentType || e.type || 'Full-time',
+      type: e.employeeType || e.type || 'Full-time',
       status: statusLabel(e.status || 'Active'),
       doj: fmtDate(e.dateOfJoining || e.doj || e.joiningDate),
       mgr: e.reportingManager ? `${e.reportingManager.firstName || ''} ${e.reportingManager.lastName || ''}`.trim() : (e.manager || '—'),
@@ -68,12 +73,15 @@ export default function EmployeeListPage() {
   const filtered = useMemo(() => {
     let r = norm;
     if (tab !== 'All') r = r.filter(e => e.status === tab);
+    if (deptFilter) r = r.filter(e => e.dept === deptFilter);
+    if (branchFilter) r = r.filter(e => e.branch === branchFilter);
+    if (typeFilter) r = r.filter(e => e.type === typeFilter);
     if (search.trim()) {
       const q = search.toLowerCase();
-      r = r.filter(e => `${e.name} ${e._id} ${e.email}`.toLowerCase().includes(q));
+      r = r.filter(e => `${e.name} ${e._id} ${e.email} ${e.desig}`.toLowerCase().includes(q));
     }
     return r;
-  }, [norm, tab, search]);
+  }, [norm, tab, search, deptFilter, branchFilter, typeFilter]);
 
   return (
     <div className="content-in">
@@ -81,8 +89,8 @@ export default function EmployeeListPage() {
         sub="Directory of all employees across branches and departments"
         actions={<>
           <Btn icon="download" onClick={() => toast('Export started')}>Export</Btn>
-          <Btn icon="upload" onClick={() => toast('Open import wizard')}>Import</Btn>
-          <Btn variant="primary" icon="userPlus" onClick={() => toast('Open add employee')}>Add Employee</Btn>
+          <Btn icon="upload" onClick={() => router.push('/employees/bulk-import')}>Import</Btn>
+          <Btn variant="primary" icon="userPlus" onClick={() => router.push('/employees/add')}>Add Employee</Btn>
         </>} />
       <Tabs tabs={[
         ['All', counts.All],
@@ -93,9 +101,30 @@ export default function EmployeeListPage() {
       <Card pad={false}>
         <div className="toolbar">
           <SearchBox placeholder="Search by name, ID, email…" value={search} onChange={(e: any) => setSearch(e.target.value)} />
-          <Select options={departments} placeholder="Department" />
-          <Select options={branches} placeholder="Branch" />
-          <Select options={['Full-time', 'Part-time', 'Contract', 'Intern']} placeholder="Employment type" />
+          <div className="sel">
+            <select className="inp" value={deptFilter} onChange={(e: any) => setDeptFilter(e.target.value)}>
+              <option value="">Department</option>
+              {departments.map((d: string) => <option key={d} value={d}>{d}</option>)}
+            </select>
+            <Icon name="down" size={14} />
+          </div>
+          <div className="sel">
+            <select className="inp" value={branchFilter} onChange={(e: any) => setBranchFilter(e.target.value)}>
+              <option value="">Branch</option>
+              {branches.map((b: string) => <option key={b} value={b}>{b}</option>)}
+            </select>
+            <Icon name="down" size={14} />
+          </div>
+          <div className="sel">
+            <select className="inp" value={typeFilter} onChange={(e: any) => setTypeFilter(e.target.value)}>
+              <option value="">Employment type</option>
+              {['Full-time', 'Part-time', 'Contract', 'Intern'].map(t => <option key={t} value={t}>{t}</option>)}
+            </select>
+            <Icon name="down" size={14} />
+          </div>
+          {(deptFilter || branchFilter || typeFilter) && (
+            <Btn small variant="ghost" icon="x" onClick={() => { setDeptFilter(''); setBranchFilter(''); setTypeFilter(''); }}>Clear</Btn>
+          )}
           <div className="f1" />
           <div className="seg">
             {(['Table', 'Cards'] as const).map(v => (
@@ -118,7 +147,7 @@ export default function EmployeeListPage() {
         ) : view === 'Cards' ? (
           <div className="ecards">
             {filtered.map(e => (
-              <div key={e.id} className="ecard">
+              <div key={e.id} className="ecard" onClick={() => router.push(`/employees/${e.id}`)}>
                 <Avatar name={e.name} size={48} />
                 <b>{e.name}</b>
                 <span className="muted xs">{e.desig}</span>
@@ -132,7 +161,7 @@ export default function EmployeeListPage() {
           </div>
         ) : (
           <Table cols={[
-            { k: 'c', h: <span className="cbx" />, w: 30, r: () => <span className="cbx" /> },
+            { k: 'c', h: '', w: 30, r: () => <span className="cbx" /> },
             { k: 'n', h: 'Employee', r: (e: any) => <EmpCell e={e} /> },
             { k: 'dept', h: 'Department' },
             { k: 'branch', h: 'Branch' },
@@ -140,8 +169,13 @@ export default function EmployeeListPage() {
             { k: 'type', h: 'Type' },
             { k: 'doj', h: 'Joined' },
             { k: 's', h: 'Status', r: (e: any) => <Status s={e.status} /> },
-            { k: 'x', h: '', r: () => <Icon name="more" size={16} /> },
-          ]} rows={filtered} />
+            { k: 'x', h: '', align: 'right', r: (e: any) => (
+              <div className="row g6" onClick={(ev: any) => ev.stopPropagation()}>
+                <Btn small variant="ghost" icon="edit" onClick={() => router.push(`/employees/${e.id}`)}>Edit</Btn>
+                <Btn small variant="ghost" icon="eye" onClick={() => router.push(`/employees/${e.id}`)}>View</Btn>
+              </div>
+            )},
+          ]} rows={filtered} onRow={(e: any) => router.push(`/employees/${e.id}`)} />
         )}
         <div className="pager">
           <span className="muted xs">Showing {filtered.length} of {norm.length}</span>
