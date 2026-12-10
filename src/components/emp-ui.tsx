@@ -77,6 +77,73 @@ export function useCompanyOptions() {
 
   return { departments, branches, designations, grades };
 }
+
+// ─── Employee options hook ───
+// Fetches employees from the API and derives:
+//  - empOptions: ["Name · EMP001", ...] for employee picker dropdowns
+//  - managers: ["Manager Name", ...] for reporting-manager dropdowns
+//  - employees: the raw API response for any custom mapping
+// All scoped to the selected company via apiUrl().
+export function useEmployeeOptions() {
+  const [empOptions, setEmpOptions] = useState<string[]>([]);
+  const [managers, setManagers] = useState<string[]>([]);
+  const [employees, setEmployees] = useState<any[]>([]);
+
+  useEffect(() => {
+    fetch(apiUrl('/api/employees?limit=500'), { headers: getAuthHeaders() })
+      .then(r => r.json()).then(d => {
+        const list = d.employees || d.data || [];
+        setEmployees(list);
+        setEmpOptions(list.map((e: any) =>
+          `${(e.firstName || '').trim()} ${(e.lastName || '').trim()}`.trim() + ' · ' + (e.employeeId || e.id || '')
+        ).filter((x: string) => !x.startsWith(' · ')));
+        // Managers = employees who have direct reports OR management role
+        const mgrSet = new Set<string>();
+        list.forEach((e: any) => {
+          const role = e.user?.role || '';
+          if (['manager', 'admin', 'hr_admin', 'tenant_admin', 'super_admin', 'ceo'].includes(role) || e.isManagement) {
+            const name = `${(e.firstName || '').trim()} ${(e.lastName || '').trim()}`.trim();
+            if (name) mgrSet.add(name);
+          }
+        });
+        // Also include anyone who appears as a reportingManager
+        list.forEach((e: any) => {
+          if (e.reportingManager) {
+            const name = `${(e.reportingManager.firstName || '').trim()} ${(e.reportingManager.lastName || '').trim()}`.trim();
+            if (name) mgrSet.add(name);
+          }
+        });
+        setManagers(Array.from(mgrSet));
+      }).catch(() => {});
+  }, []);
+
+  return { empOptions, managers, employees };
+}
+
+// ─── Company info hook ───
+// Returns the current company name and ID from the company switcher.
+// Used to pre-fill forms (e.g. Add Employee's Legal Entity field).
+export function useCompanyInfo() {
+  const [companyName, setCompanyName] = useState<string>('');
+  const [companyId, setCompanyId] = useState<string>('');
+  const [tenantId, setTenantId] = useState<string>('');
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('tb_company_ctx_v3');
+      if (!raw) return;
+      const st = JSON.parse(raw)?.state;
+      if (!st) return;
+      setCompanyId(st.selectedCompanyId || st.ownCompanyId || '');
+      setTenantId(st.selectedTenantId || st.tenantId || '');
+      // Company name from the tenant or company object
+      const name = st.ownCompany?.name || st.tenant?.name || '';
+      setCompanyName(name);
+    } catch {}
+  }, []);
+
+  return { companyName, companyId, tenantId };
+}
 const IP: Record<string, string> = {
   users: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2|M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z|M22 21v-2a4 4 0 0 0-3-3.87|M16 3.13a4 4 0 0 1 0 7.75',
   user: 'M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2|M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z',

@@ -1,8 +1,9 @@
 'use client';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import {
   Icon, Btn, PageHeader, Card, Field, Input, Select, Textarea, Grid,
   Section, Radio, Check, Dropzone, Timeline, LockedInput, toast, getAuthHeaders,
+  apiUrl, useEmployeeOptions,
 } from '@/components/emp-ui';
 import '../emp-styles.css';
 
@@ -72,11 +73,32 @@ function Donut({ data, size = 120 }: any) {
   );
 }
 
-const empOptions = ['Madhuri N · MQ-0001', 'Rohan Kulkarni · MQ-0014', 'Priya Sharma · MQ-0021', 'Aarav Mehta · MQ-0032', 'Sneha Reddy · MQ-0047', 'Vikram Iyer · MQ-0048', 'Fatima Khan · MQ-0039', 'Arjun Nair · MQ-0041', 'Kavya Joshi · MQ-0044', 'Imran Shaikh · MQ-0045', 'Neha Gupta · MQ-0046'];
-
 export default function ResignationPage() {
-  const [ans, setAns] = useState<any>({ 0: ['Better opportunity', 'Career growth'], 1: 4, 2: 4, 3: 'Yes' });
+  const [ans, setAns] = useState<any>({});
+  const [ownEmp, setOwnEmp] = useState<any>(null);
+  const { empOptions } = useEmployeeOptions();
+
+  useEffect(() => {
+    fetch(apiUrl('/api/employees?own=1&limit=1'), { headers: getAuthHeaders() })
+      .then(r => r.json())
+      .then(d => {
+        const list = d.employees || d.data || [];
+        if (Array.isArray(list) && list.length > 0) setOwnEmp(list[0]);
+        else if (list && !Array.isArray(list)) setOwnEmp(list);
+      })
+      .catch(() => {});
+  }, []);
+
   const done = Object.keys(ans).filter(k => ans[k] && (!Array.isArray(ans[k]) || ans[k].length)).length;
+
+  const ownName = ownEmp ? `${(ownEmp.firstName || '').trim()} ${(ownEmp.lastName || '').trim()}`.trim() : '';
+  const ownId = ownEmp?.employeeId || ownEmp?.id || '';
+  const ownOpt = ownName && ownId ? `${ownName} · ${ownId}` : '';
+  const dept = ownEmp?.department?.name || ownEmp?.department || '';
+  const desig = ownEmp?.designation?.title || ownEmp?.designation || '';
+  const mgrName = ownEmp?.reportingManager
+    ? `${(ownEmp.reportingManager.firstName || '').trim()} ${(ownEmp.reportingManager.lastName || '').trim()}`.trim()
+    : '';
 
   const reasons = [['Career growth', 9], ['Compensation', 7], ['Better opportunity', 6], ['Work-life balance', 3], ['Relocation', 2], ['Higher studies', 1]];
   const months = [['Jul', 2], ['Aug', 1], ['Sep', 3], ['Oct', 2], ['Nov', 4], ['Dec', 1]];
@@ -86,7 +108,7 @@ export default function ResignationPage() {
       await fetch('/api/employees/resignation', {
         method: 'POST',
         headers: getAuthHeaders(),
-        body: JSON.stringify({ survey: ans, resignationDate: '2026-11-15' }),
+        body: JSON.stringify({ survey: ans, employeeId: ownId }),
       });
     } catch { /* noop */ }
     toast('Resignation submitted · Recruitment notified for backfill');
@@ -101,21 +123,23 @@ export default function ResignationPage() {
         <Card>
           <Section title="Employee Details">
             <Grid cols={3}>
-              <Field label="Employee" req span={2}><Select options={empOptions} defaultValue={empOptions[7]} /></Field>
-              <Field label="Employee ID"><LockedInput value="MQ-0041" /></Field>
-              <Field label="Department"><Input value="Software Development" readOnly className="inp ro" /></Field>
-              <Field label="Designation"><Input value="Frontend Developer" readOnly className="inp ro" /></Field>
-              <Field label="Reporting Manager"><Input value="Aarav Mehta" readOnly className="inp ro" /></Field>
+              <Field label="Employee" req span={2}>
+                <Select options={empOptions} value={ownOpt} placeholder="Select employee" />
+              </Field>
+              <Field label="Employee ID"><LockedInput value={ownId} /></Field>
+              <Field label="Department"><Input value={dept} readOnly className="inp ro" /></Field>
+              <Field label="Designation"><Input value={desig} readOnly className="inp ro" /></Field>
+              <Field label="Reporting Manager"><Input value={mgrName} readOnly className="inp ro" /></Field>
             </Grid>
           </Section>
           <Section title="Resignation Details">
             <Grid cols={3}>
-              <Field label="Resignation Date" req><Input type="date" defaultValue="2026-11-15" /></Field>
-              <Field label="Notice Period (days)" hint="As per policy: 30 days"><LockedInput value="30 days" /></Field>
-              <Field label="Last Working Day" hint="Auto-calculated"><LockedInput value="15 Dec 2026" /></Field>
+              <Field label="Resignation Date" req><Input type="date" /></Field>
+              <Field label="Notice Period (days)" hint="As per policy"><LockedInput value={ownEmp?.noticePeriod ? String(ownEmp.noticePeriod) + ' days' : ''} /></Field>
+              <Field label="Last Working Day" hint="Auto-calculated"><LockedInput value="" /></Field>
               <Field label="Request Notice Buyout?"><Radio options={['No', 'Yes']} /></Field>
               <Field label="Preferred Last Working Day" hint="Needs HR approval"><Input type="date" /></Field>
-              <Field label="Personal Email (post-exit)" req><Input defaultValue="arjun.nair@gmail.com" /></Field>
+              <Field label="Personal Email (post-exit)" req><Input placeholder="your.email@example.com" /></Field>
             </Grid>
           </Section>
           <Section title="Quick exit survey" sub="5 short questions · takes under a minute"
@@ -169,9 +193,9 @@ export default function ResignationPage() {
           </Card>
           <Card title="Approval Flow">
             <Timeline items={[
-              { t: 'Submitted by employee', s: 'Arjun Nair · 15 Nov', state: 'done' },
-              { t: 'Reporting Manager', s: 'Aarav Mehta · Approved', state: 'done' },
-              { t: 'HR Review', s: 'Madhuri N · Pending', state: 'cur' },
+              { t: 'Submitted by employee', s: 'Pending submission', state: 'cur' },
+              { t: 'Reporting Manager', s: 'Pending' },
+              { t: 'HR Review', s: 'Pending' },
               { t: 'Recruitment backfill', s: 'Auto-raised on approval' },
               { t: 'Exit Clearance & F&F', s: 'IT, Admin, Finance, Payroll' },
             ]} />

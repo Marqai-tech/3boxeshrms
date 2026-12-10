@@ -3,15 +3,14 @@ import { useState, useEffect } from 'react';
 import {
   Icon, Badge, Btn, PageHeader, Card, Field, Input, Select, Textarea, Grid,
   Section, Radio, Check, Dropzone, FormFooter, Timeline, toast, getAuthHeaders, apiUrl,
+  useEmployeeOptions,
 } from '@/components/emp-ui';
 import '../emp-styles.css';
-
-const MANAGERS = ['Madhuri N', 'Rohan Kulkarni', 'Priya Sharma', 'Aarav Mehta'];
-const empOptions = ['Madhuri N · MQ-0001', 'Rohan Kulkarni · MQ-0014', 'Priya Sharma · MQ-0021', 'Aarav Mehta · MQ-0032', 'Sneha Reddy · MQ-0047', 'Vikram Iyer · MQ-0048', 'Fatima Khan · MQ-0039', 'Arjun Nair · MQ-0041', 'Kavya Joshi · MQ-0044', 'Imran Shaikh · MQ-0045', 'Neha Gupta · MQ-0046'];
 
 export default function TerminationPage() {
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const { empOptions, managers } = useEmployeeOptions();
 
   useEffect(() => {
     fetch(apiUrl('/api/employees/termination?limit=50'), { headers: getAuthHeaders() })
@@ -51,7 +50,7 @@ export default function TerminationPage() {
           </Grid></Section>
           <Section title="Termination Details"><Grid cols={3}>
             <Field label="Termination Type" req><Select options={['Performance', 'Misconduct', 'Absconding', 'Redundancy / Layoff', 'Probation failure', 'Contract end', 'Policy violation']} /></Field>
-            <Field label="Initiated By" req><Select options={MANAGERS} /></Field>
+            <Field label="Initiated By" req><Select options={managers} /></Field>
             <Field label="Notice Date" req><Input type="date" /></Field>
             <Field label="Last Working Day" req><Input type="date" /></Field>
             <Field label="Notice Period"><Radio options={['Serve', 'Pay in lieu', 'Waive']} /></Field>

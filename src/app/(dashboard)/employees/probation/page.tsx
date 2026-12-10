@@ -3,6 +3,7 @@ import { useState, useEffect, useMemo } from 'react';
 import {
   Icon, Status, Btn, PageHeader, Card, Field, Input, Select, Textarea, Grid,
   Section, Radio, Tabs, Stat, Table, EmpCell, FormFooter, toast, getAuthHeaders, apiUrl,
+  useEmployeeOptions,
 } from '@/components/emp-ui';
 import '../emp-styles.css';
 
@@ -23,9 +24,11 @@ function daysTo(d: any): number {
 
 export default function ProbationPage() {
   const [tab, setTab] = useState('Due for Review');
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
+  const [pick, setPick] = useState<any>(null);
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const { managers } = useEmployeeOptions();
 
   useEffect(() => {
     fetch(apiUrl('/api/employees/probation?limit=50'), { headers: getAuthHeaders() })
@@ -52,6 +55,7 @@ export default function ProbationPage() {
       start, end, days,
       s: p.status || (days <= 0 ? 'Pending' : 'Scheduled'),
       score: p.score || '—',
+      raw: p,
     };
   }), [items]);
 
@@ -61,6 +65,11 @@ export default function ProbationPage() {
     confirmed: rows.filter(r => ['Confirmed', 'confirmed'].includes(r.s)).length,
     extended: rows.filter(r => ['Extended', 'extended'].includes(r.s)).length,
   };
+
+  const openRow = (r: any) => { setPick(r); setOpen(true); };
+
+  const pickName = pick?.e?.name || '';
+  const pickDesig = pick?.e?.desig || '';
 
   return (
     <div className="content-in">
@@ -122,37 +131,44 @@ export default function ProbationPage() {
               { k: 'end', h: 'End' },
               { k: 'days', h: 'Days Left', r: (r: any) => <span className={r.days < 15 ? 'txt-red strong' : ''}>{r.days}</span> },
               { k: 's', h: 'Status', r: (r: any) => <Status s={r.s} /> },
-            ]} rows={rows} onRow={() => setOpen(true)} />
+            ]} rows={rows} onRow={openRow} />
           )}
         </Card>
         {open && (
-          <Card title="Probation Evaluation" sub="Sneha Reddy · Operations Executive"
+          <Card title="Probation Evaluation" sub={pick ? `${pickName} · ${pickDesig}` : 'Select an employee'}
             actions={<Btn small variant="ghost" icon="x" onClick={() => setOpen(false)} />}>
-            <Grid cols={3}>
-              <Field label="Probation Start"><Input value="02 Sep 2026" readOnly className="inp ro" /></Field>
-              <Field label="Probation End"><Input value="02 Dec 2026" readOnly className="inp ro" /></Field>
-              <Field label="Evaluator" req><Select options={['Rohan Kulkarni', 'Priya Sharma', 'Aarav Mehta', 'Madhuri N']} defaultValue="Rohan Kulkarni" /></Field>
-            </Grid>
-            <Section title="Performance Ratings" sub="1 = Poor · 5 = Excellent">
-              {['Job Knowledge', 'Quality of Work', 'Productivity', 'Communication', 'Teamwork', 'Attendance & Punctuality', 'Learning Ability'].map((c, i) => (
-                <div key={c} className="rate-row">
-                  <span>{c}</span>
-                  <div className="rate">
-                    {[1, 2, 3, 4, 5].map(n => <i key={n} className={n <= [4, 4, 3, 4, 5, 5, 4][i] ? 'on' : ''}>{n}</i>)}
+            {pick ? (<>
+              <Grid cols={3}>
+                <Field label="Probation Start"><Input value={pick.start} readOnly className="inp ro" /></Field>
+                <Field label="Probation End"><Input value={pick.end} readOnly className="inp ro" /></Field>
+                <Field label="Evaluator" req><Select options={managers} placeholder="Select evaluator" /></Field>
+              </Grid>
+              <Section title="Performance Ratings" sub="1 = Poor · 5 = Excellent">
+                {['Job Knowledge', 'Quality of Work', 'Productivity', 'Communication', 'Teamwork', 'Attendance & Punctuality', 'Learning Ability'].map((c) => (
+                  <div key={c} className="rate-row">
+                    <span>{c}</span>
+                    <div className="rate">
+                      {[1, 2, 3, 4, 5].map(n => <i key={n}>{n}</i>)}
+                    </div>
                   </div>
-                </div>
-              ))}
-            </Section>
-            <Section title="Recommendation"><Grid cols={2}>
-              <Field label="Outcome" req span={2}><Radio options={['Confirm', 'Extend Probation', 'Terminate']} /></Field>
-              <Field label="Confirmation Date" req><Input type="date" defaultValue="2026-12-02" /></Field>
-              <Field label="Extend By" hint="If extending"><Select options={['1 month', '2 months', '3 months']} /></Field>
-              <Field label="Strengths" span={2}><Textarea placeholder="Key strengths observed" /></Field>
-              <Field label="Areas of Improvement" span={2}><Textarea /></Field>
-              <Field label="Revise CTC on confirmation?"><Radio options={['No', 'Yes']} /></Field>
-              <Field label="New CTC"><Input placeholder="—" /></Field>
-            </Grid></Section>
-            <FormFooter primary="Submit to HR" note="Evaluation goes to HR for final approval" />
+                ))}
+              </Section>
+              <Section title="Recommendation"><Grid cols={2}>
+                <Field label="Outcome" req span={2}><Radio options={['Confirm', 'Extend Probation', 'Terminate']} /></Field>
+                <Field label="Confirmation Date" req><Input type="date" /></Field>
+                <Field label="Extend By" hint="If extending"><Select options={['1 month', '2 months', '3 months']} /></Field>
+                <Field label="Strengths" span={2}><Textarea placeholder="Key strengths observed" /></Field>
+                <Field label="Areas of Improvement" span={2}><Textarea /></Field>
+                <Field label="Revise CTC on confirmation?"><Radio options={['No', 'Yes']} /></Field>
+                <Field label="New CTC"><Input placeholder="—" /></Field>
+              </Grid></Section>
+              <FormFooter primary="Submit to HR" note="Evaluation goes to HR for final approval" />
+            </>) : (
+              <div className="muted sm empty-note" style={{ padding: 32, textAlign: 'center' }}>
+                <Icon name="info" size={18} style={{ opacity: 0.4, marginBottom: 8 }} />
+                <div>Select an employee from the list to run their probation evaluation.</div>
+              </div>
+            )}
           </Card>
         )}
       </div>

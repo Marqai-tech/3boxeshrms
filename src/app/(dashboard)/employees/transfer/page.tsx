@@ -3,18 +3,19 @@ import { useState, useEffect } from 'react';
 import {
   Icon, Avatar, Badge, Btn, PageHeader, Card, Field, Input, Select, Textarea, Grid,
   Section, Radio, Check, Timeline, toast, getAuthHeaders, apiUrl, useCompanyOptions,
+  useEmployeeOptions, useCompanyInfo,
 } from '@/components/emp-ui';
 import '../emp-styles.css';
 
-const MANAGERS = ['Madhuri N', 'Rohan Kulkarni', 'Priya Sharma', 'Aarav Mehta'];
-
 export default function TransferPage() {
   const [type, setType] = useState('Inter-company');
-  const [newCo, setNewCo] = useState('Acme Global Inc.');
-  const [rp, setRp] = useState<any>({ 'Sneha Reddy': 'Imran Shaikh', 'Vikram Iyer': 'Kavya Joshi' });
+  const [selectedEmpOpt, setSelectedEmpOpt] = useState('');
+  const [rp, setRp] = useState<any>({});
   const [transfers, setTransfers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const { departments, branches, designations } = useCompanyOptions();
+  const { empOptions, managers, employees } = useEmployeeOptions();
+  const { companyName } = useCompanyInfo();
 
   useEffect(() => {
     fetch(apiUrl('/api/employees/transfer?limit=50'), { headers: getAuthHeaders() })
@@ -27,28 +28,40 @@ export default function TransferPage() {
       .catch(() => setLoading(false));
   }, []);
 
-  const POL: any = {
-    'Marqaitech Pvt Ltd': { leave: 'Standard Leave 2026 (MQ)', el: '18 EL · 12 SL · 6 CL', att: 'Office - Biometric', shift: 'General 9:30-18:30', hol: 'India - Maharashtra', wo: 'Sat, Sun' },
-    'Acme Global Inc.': { leave: 'Acme Leave Policy 2026', el: '15 EL · 10 SL · 8 CL', att: 'Hybrid - Geo-fence', shift: 'Flexi 10:00-19:00', hol: 'India - Telangana', wo: 'Alternate Sat, Sun' },
+  const parseOption = (opt: string) => {
+    const idx = opt.lastIndexOf(' · ');
+    if (idx < 0) return { name: opt, id: '' };
+    return { name: opt.slice(0, idx), id: opt.slice(idx + 3) };
   };
-  const cur = POL['Marqaitech Pvt Ltd'], nw = POL[newCo] || cur;
-  const mapRows = [
-    ['Leave Policy', cur.leave, nw.leave],
-    ['Leave Entitlement', cur.el, nw.el],
-    ['Attendance Policy', cur.att, nw.att],
-    ['Shift', cur.shift, nw.shift],
-    ['Holiday Calendar', cur.hol, nw.hol],
-    ['Weekly Off', cur.wo, nw.wo],
-  ];
-  const reportees = ['Sneha Reddy', 'Vikram Iyer'];
-  const empOptions = ['Rohan Kulkarni · MQ-0014', 'Sneha Reddy · MQ-0047', 'Vikram Iyer · MQ-0048', 'Fatima Khan · MQ-0039', 'Aarav Mehta · MQ-0032'];
+
+  const parsed = selectedEmpOpt ? parseOption(selectedEmpOpt) : null;
+  const selectedEmp = parsed
+    ? employees.find((e: any) => {
+        const eid = e.employeeId || e.id || '';
+        const ename = `${(e.firstName || '').trim()} ${(e.lastName || '').trim()}`.trim();
+        return (parsed.id && eid === parsed.id) || (parsed.name && ename === parsed.name);
+      })
+    : null;
+
+  const selName = selectedEmp ? `${(selectedEmp.firstName || '').trim()} ${(selectedEmp.lastName || '').trim()}`.trim() : '';
+
+  const reportees = selectedEmp
+    ? employees.filter((e: any) => {
+        const mgrName = e.reportingManager
+          ? `${(e.reportingManager.firstName || '').trim()} ${(e.reportingManager.lastName || '').trim()}`.trim()
+          : '';
+        return mgrName && mgrName === selName;
+      })
+    : [];
+
+  const legalOptions = companyName ? [companyName] : [];
 
   const submit = async () => {
     try {
       await fetch('/api/employees/transfer', {
         method: 'POST',
         headers: getAuthHeaders(),
-        body: JSON.stringify({ type, newEntity: newCo, reportees: rp }),
+        body: JSON.stringify({ type, newEntity: companyName, reportees: rp, employeeId: selectedEmp?.employeeId }),
       });
     } catch { /* noop */ }
     toast('Transfer sent for HR approval');
@@ -62,7 +75,9 @@ export default function TransferPage() {
       <div className="cols-2-1">
         <Card>
           <Section title="Employee"><Grid cols={3}>
-            <Field label="Select Employee" req span={2}><Select options={empOptions} defaultValue={empOptions[0]} /></Field>
+            <Field label="Select Employee" req span={2}>
+              <Select options={empOptions} value={selectedEmpOpt} onChange={(e: any) => setSelectedEmpOpt(e.target.value)} placeholder="Select employee" />
+            </Field>
             <Field label="Transfer Type" req>
               <Select options={['Inter-branch', 'Inter-department', 'Change of manager', 'Inter-company', 'Promotion with transfer']} value={type} onChange={(e: any) => setType(e.target.value)} />
             </Field>
@@ -71,72 +86,77 @@ export default function TransferPage() {
             <div className="xfer">
               <div className="xf-h"><span /><b>Current</b><span /><b>New</b></div>
               {[
-                ['Legal Entity', 'Marqaitech Pvt Ltd', ['Marqaitech Pvt Ltd', 'Acme Global Inc.']],
-                ['Branch', 'Pune', branches],
-                ['Department', 'Operations', departments],
-                ['Designation', 'Operations Manager', designations],
-                ['Reporting Manager', 'Madhuri N', MANAGERS],
-                ['Cost Center', 'CC-300 Ops', ['CC-100 Corporate', 'CC-200 Engineering', 'CC-300 Ops']],
+                ['Legal Entity', selectedEmp ? (selectedEmp.company?.name || companyName || '') : '', legalOptions.length ? legalOptions : (companyName ? [companyName] : [])],
+                ['Branch', selectedEmp ? (selectedEmp.branch?.name || selectedEmp.branch || '') : '', branches],
+                ['Department', selectedEmp ? (selectedEmp.department?.name || selectedEmp.department || '') : '', departments],
+                ['Designation', selectedEmp ? (selectedEmp.designation?.title || selectedEmp.designation || '') : '', designations],
+                ['Reporting Manager', selectedEmp?.reportingManager ? `${selectedEmp.reportingManager.firstName || ''} ${selectedEmp.reportingManager.lastName || ''}`.trim() : '', managers],
+                ['Cost Center', selectedEmp?.costCenter || '', ['CC-100 Corporate', 'CC-200 Engineering', 'CC-300 Ops']],
               ].map(([l, c, opts]: any) => (
                 <div key={l} className="xf-r">
                   <span className="lbl">{l}</span>
-                  <div className="xf-cur">{c}</div>
+                  <div className="xf-cur">{c || '—'}</div>
                   <Icon name="right" size={14} />
-                  {l === 'Legal Entity' ? (
-                    <Select options={opts} value={newCo} onChange={(e: any) => setNewCo(e.target.value)} />
-                  ) : (
-                    <Select options={opts} defaultValue={l === 'Branch' ? 'Hyderabad HQ' : c} />
-                  )}
+                  <Select options={opts} placeholder="Select" />
                 </div>
               ))}
             </div>
           </Section>
           <Section title="Leave & Attendance — auto-mapped to new company policy"
             sub="Picked from the destination entity's policy master. Override only with HR approval."
-            right={<Badge tone={newCo === 'Marqaitech Pvt Ltd' ? 'gray' : 'green'}>{newCo === 'Marqaitech Pvt Ltd' ? 'No change' : '6 policies remapped'}</Badge>}>
-            <div className="xfer" key={newCo}>
-              <div className="map-row xf-h" style={{ gridTemplateColumns: '150px 1fr 24px 1fr 90px' }}>
-                <span>Policy</span><b>Current</b><span /><b>Mapped to</b><span />
+            right={<Badge tone={selectedEmpOpt ? 'green' : 'gray'}>{selectedEmpOpt ? 'Ready to map' : 'Awaiting selection'}</Badge>}>
+            {!selectedEmp ? (
+              <div className="muted sm empty-note" style={{ padding: 24, textAlign: 'center' }}>
+                <Icon name="info" size={16} style={{ opacity: 0.5, marginBottom: 6 }} />
+                <div>Select an employee and destination to fetch the policy mapping.</div>
               </div>
-              {mapRows.map(([l, a, b]: any, i) => (
-                <div key={l} className="map-row" style={{ animation: `fadeUp .35s ${i * .05}s both` }}>
-                  <span className="lbl">{l}</span>
-                  <span className={a !== b ? 'old' : ''}>{a}</span>
-                  <Icon name="right" size={14} style={{ color: '#94a39e' }} />
-                  <span className={a !== b ? 'nw' : ''}>{b}</span>
-                  {a !== b ? <span className="verify"><Icon name="refresh" size={11} />Auto</span> : <span className="muted xs">Same</span>}
-                </div>
-              ))}
-            </div>
+            ) : (
+              <div className="muted sm empty-note" style={{ padding: 24, textAlign: 'center' }}>
+                <Icon name="refresh" size={16} style={{ opacity: 0.5, marginBottom: 6 }} />
+                <div>Policy mapping will be fetched from the destination entity&rsquo;s policy master on submission.</div>
+              </div>
+            )}
             <div className="mt16"><Grid cols={3}>
               <Field label="Leave balance on transfer" req><Select options={['Carry forward (pro-rated)', 'Encash & reset', 'Carry forward as-is']} defaultValue="Carry forward (pro-rated)" /></Field>
               <Field label="Attendance cut-off"><Select options={['Effective date', 'End of payroll month']} defaultValue="Effective date" /></Field>
               <Field label="Pending leave requests"><Select options={['Re-route to new approver', 'Auto-cancel']} defaultValue="Re-route to new approver" /></Field>
             </Grid></div>
           </Section>
-          <Section title="Transfer of Reportees" sub="Rohan has 2 direct reports — choose who they report to after the move">
-            <div className="rp-row muted xs" style={{ fontWeight: 600 }}>
-              <span>Reportee</span><span /><span>New reporting manager</span>
-            </div>
-            {reportees.map(n => (
-              <div key={n} className="rp-row">
-                <div className="row g10">
-                  <Avatar name={n} size={28} />
-                  <div><b className="sm">{n}</b><div className="muted xs">Currently → Rohan Kulkarni</div></div>
-                </div>
-                <Icon name="right" size={14} style={{ color: '#94a39e' }} />
-                <Select options={['Imran Shaikh', 'Kavya Joshi', 'Madhuri N', 'Priya Sharma', 'Move with Rohan']} value={rp[n]} onChange={(e: any) => setRp({ ...rp, [n]: e.target.value })} />
+          <Section title="Transfer of Reportees" sub={selectedEmp ? `${selName || 'Employee'} has ${reportees.length} direct report${reportees.length === 1 ? '' : 's'} — choose who they report to after the move` : 'Select an employee to see their reportees'}>
+            {reportees.length === 0 ? (
+              <div className="muted sm empty-note" style={{ padding: 24, textAlign: 'center' }}>
+                <Icon name="info" size={16} style={{ opacity: 0.5, marginBottom: 6 }} />
+                <div>{selectedEmp ? 'No direct reports for this employee.' : 'Select an employee above to see their reportees.'}</div>
               </div>
-            ))}
+            ) : (
+              <>
+                <div className="rp-row muted xs" style={{ fontWeight: 600 }}>
+                  <span>Reportee</span><span /><span>New reporting manager</span>
+                </div>
+                {reportees.map((r: any) => {
+                  const name = `${(r.firstName || '').trim()} ${(r.lastName || '').trim()}`.trim() || '—';
+                  return (
+                    <div key={name} className="rp-row">
+                      <div className="row g10">
+                        <Avatar name={name} size={28} />
+                        <div><b className="sm">{name}</b><div className="muted xs">Currently → {selName}</div></div>
+                      </div>
+                      <Icon name="right" size={14} style={{ color: '#94a39e' }} />
+                      <Select options={[...managers, 'Move with transferring manager']} value={rp[name]} onChange={(e: any) => setRp({ ...rp, [name]: e.target.value })} placeholder="Select" />
+                    </div>
+                  );
+                })}
+              </>
+            )}
             <div className="row g24 wrap mt16">
               <Check label="Transfer pending approvals of reportees" def />
               <Check label="Notify reportees by email" def />
             </div>
           </Section>
           <Section title="Transfer Details"><Grid cols={3}>
-            <Field label="Effective Date" req><Input type="date" defaultValue="2026-12-15" /></Field>
+            <Field label="Effective Date" req><Input type="date" /></Field>
             <Field label="Relocation Required"><Radio options={['Yes', 'No']} /></Field>
-            <Field label="Relocation Allowance"><Input defaultValue="25,000" /></Field>
+            <Field label="Relocation Allowance"><Input placeholder="0" /></Field>
             <Field label="Reason for Transfer" req><Select options={['Business requirement', 'Employee request', 'Performance', 'Restructuring', 'Promotion']} defaultValue="Business requirement" /></Field>
             <Field label="Salary Revision"><Radio options={['No', 'Yes']} /></Field>
             <Field label="Revised CTC"><Input placeholder="—" /></Field>
@@ -159,23 +179,29 @@ export default function TransferPage() {
         </Card>
         <div className="stack">
           <Card title="Employee Snapshot">
-            <div className="snap">
-              <Avatar name="Rohan Kulkarni" size={52} />
-              <b>Rohan Kulkarni</b>
-              <span className="muted xs">MQ-0014 · Operations Manager</span>
-              <dl className="mini">
-                <dt>Joined</dt><dd>03 Aug 2020</dd>
-                <dt>Tenure</dt><dd>6y 4m</dd>
-                <dt>Leave balance</dt><dd>14 EL · 6 SL</dd>
-                <dt>Reportees</dt><dd>2</dd>
-              </dl>
-            </div>
+            {selectedEmp ? (
+              <div className="snap">
+                <Avatar name={selName || '?'} size={52} />
+                <b>{selName || '—'}</b>
+                <span className="muted xs">{selectedEmp.employeeId || selectedEmp.id || '—'} · {selectedEmp.designation?.title || selectedEmp.designation || '—'}</span>
+                <dl className="mini">
+                  <dt>Joined</dt><dd>{selectedEmp.dateOfJoining || selectedEmp.joiningDate || '—'}</dd>
+                  <dt>Leave balance</dt><dd>{selectedEmp.leaveBalance || '—'}</dd>
+                  <dt>Reportees</dt><dd>{reportees.length}</dd>
+                </dl>
+              </div>
+            ) : (
+              <div className="muted sm empty-note" style={{ padding: 32, textAlign: 'center' }}>
+                <Icon name="info" size={18} style={{ opacity: 0.4, marginBottom: 8 }} />
+                <div>Select an employee to see their snapshot.</div>
+              </div>
+            )}
           </Card>
           <Card title="Approval Flow">
             <Timeline items={[
-              { t: 'Initiated by HR', s: 'Madhuri N', state: 'done' },
-              { t: 'Current Manager', s: 'Madhuri N', state: 'cur' },
-              { t: 'Receiving entity HR', s: 'Acme Global' },
+              { t: 'Initiated by HR', s: 'Pending', state: 'cur' },
+              { t: 'Current Manager', s: 'Pending' },
+              { t: 'Receiving entity HR', s: 'Pending' },
               { t: 'HR Head', s: 'Final approval' },
             ]} />
           </Card>

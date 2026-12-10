@@ -3,11 +3,11 @@ import { useState } from 'react';
 import {
   Icon, Btn, PageHeader, Card, Field, Input, Select, Grid, Section,
   Radio, Check, Dropzone, LockedInput, toast, getAuthHeaders, useCompanyOptions,
+  useEmployeeOptions, useCompanyInfo,
 } from '@/components/emp-ui';
 import '../emp-styles.css';
 
 const ADD_STEPS = ['Personal', 'Contact & Address', 'Job Details', 'Compensation', 'Bank & Statutory', 'Education & Experience', 'Documents', 'Review'];
-const MANAGERS = ['Madhuri N', 'Rohan Kulkarni', 'Priya Sharma', 'Aarav Mehta'];
 
 function AddPersonal() {
   return (<>
@@ -23,9 +23,9 @@ function AddPersonal() {
       <div><b>Name must match Aadhaar.</b> Enter the Aadhaar number first — the legal name is fetched and locked. Any later change to name, DOB, PAN, Aadhaar or bank needs HR approval.</div>
     </div>
     <Section title="Identity (as per Aadhaar)"><Grid cols={4}>
-      <Field label="Aadhaar Number" req><Input defaultValue="XXXX XXXX 7731" /></Field>
+      <Field label="Aadhaar Number" req><Input placeholder="XXXX XXXX XXXX" /></Field>
       <Field label="Full Name as per Aadhaar" req span={2} hint="Fetched from Aadhaar · used on letters, payroll & statutory">
-        <LockedInput value="SNEHA REDDY" hint="As per Aadhaar · change requires HR approval" />
+        <LockedInput value="" hint="As per Aadhaar · change requires HR approval" />
       </Field>
       <Field label="Verification">
         <div className="locked" style={{ background: '#f0fdf4', borderColor: '#bbf7d0', color: '#15803d', cursor: 'default' }}>
@@ -35,9 +35,9 @@ function AddPersonal() {
     </Grid></Section>
     <Section title="Basic Information"><Grid cols={4}>
       <Field label="Salutation" req><Select options={['Mr.', 'Ms.', 'Mrs.', 'Dr.']} /></Field>
-      <Field label="First Name" req hint="From Aadhaar"><LockedInput value="Sneha" /></Field>
-      <Field label="Middle Name" hint="From Aadhaar"><LockedInput value="—" /></Field>
-      <Field label="Last Name" req hint="From Aadhaar"><LockedInput value="Reddy" /></Field>
+      <Field label="First Name" req hint="From Aadhaar"><Input placeholder="From Aadhaar" /></Field>
+      <Field label="Middle Name" hint="From Aadhaar"><LockedInput value="" /></Field>
+      <Field label="Last Name" req hint="From Aadhaar"><LockedInput value="" /></Field>
       <Field label="Display Name"><Input placeholder="As shown across the app" /></Field>
       <Field label="Date of Birth" req><Input type="date" /></Field>
       <Field label="Gender" req><Select options={['Female', 'Male', 'Non-binary', 'Prefer not to say']} /></Field>
@@ -64,7 +64,7 @@ function AddPersonal() {
 function AddContact() {
   return (<>
     <Section title="Contact"><Grid cols={3}>
-      <Field label="Official Email" req hint="Auto-generated on ID creation · not editable"><LockedInput value="sneha.r@marqaitech.com" /></Field>
+      <Field label="Official Email" req hint="Auto-generated on ID creation · not editable"><LockedInput value="" /></Field>
       <Field label="Personal Email" req><Input /></Field>
       <Field label="Mobile Number" req>
         <div className="row g6">
@@ -100,9 +100,11 @@ function AddContact() {
 
 function AddJob() {
   const { departments, branches, designations } = useCompanyOptions();
+  const { managers } = useEmployeeOptions();
+  const { companyName } = useCompanyInfo();
   return (<>
     <Section title="Employment"><Grid cols={3}>
-      <Field label="Employee ID" req hint="Auto-generated per series · not editable"><LockedInput value="MQ-0049" /></Field>
+      <Field label="Employee ID" req hint="Auto-generated per series · not editable"><LockedInput value="" /></Field>
       <Field label="Date of Joining" req><Input type="date" /></Field>
       <Field label="Employment Type" req><Select options={['Full-time', 'Part-time', 'Contract', 'Intern', 'Consultant']} /></Field>
       <Field label="Employee Category"><Select options={['Staff', 'Worker', 'Trainee', 'Management']} /></Field>
@@ -113,15 +115,15 @@ function AddJob() {
       <Field label="Source of Hire"><Select options={['Referral', 'Job Portal', 'Campus', 'Consultant', 'Direct', 'Rehire']} /></Field>
     </Grid></Section>
     <Section title="Position"><Grid cols={3}>
-      <Field label="Legal Entity" req><Select options={['Marqaitech Pvt Ltd', 'Acme Global Inc.']} /></Field>
+      <Field label="Legal Entity" req><Select options={companyName ? [companyName] : []} defaultValue={companyName || undefined} /></Field>
       <Field label="Branch / Location" req><Select options={branches} /></Field>
       <Field label="Department" req><Select options={departments} /></Field>
       <Field label="Sub-department / Team"><Input /></Field>
       <Field label="Designation" req><Select options={designations} /></Field>
       <Field label="Grade / Level" req><Select options={['L1', 'L2', 'L3', 'L4', 'L5']} /></Field>
-      <Field label="Reporting Manager" req><Select options={MANAGERS} /></Field>
-      <Field label="Functional Manager"><Select options={MANAGERS} /></Field>
-      <Field label="HR Business Partner"><Select options={['Madhuri N']} /></Field>
+      <Field label="Reporting Manager" req><Select options={managers} /></Field>
+      <Field label="Functional Manager"><Select options={managers} /></Field>
+      <Field label="HR Business Partner"><Select options={managers} /></Field>
       <Field label="Cost Center"><Select options={['CC-100 Corporate', 'CC-200 Engineering', 'CC-300 Ops', 'CC-400 QA']} /></Field>
       <Field label="Shift" req><Select options={['General (9:30-18:30)', 'Morning (6-15)', 'Night (21-6)', 'Flexible']} /></Field>
       <Field label="Work Mode"><Select options={['Office', 'Hybrid', 'Remote']} /></Field>
@@ -138,12 +140,12 @@ function AddJob() {
 }
 
 function AddComp() {
-  const comps = [['Basic', '40% of CTC', '20,000', '2,40,000'], ['HRA', '50% of Basic', '10,000', '1,20,000'], ['Special Allowance', 'Balance', '12,050', '1,44,600'], ['Employer PF', '12% of Basic (capped)', '1,800', '21,600'], ['Gratuity', '4.81% of Basic', '962', '11,544']];
+  const comps = [['Basic', '40% of CTC'], ['HRA', '50% of Basic'], ['Special Allowance', 'Balance'], ['Employer PF', '12% of Basic (capped)'], ['Gratuity', '4.81% of Basic']];
   return (<>
     <Section title="Salary Structure"><Grid cols={4}>
       <Field label="Pay Group" req><Select options={['Monthly - India', 'Hourly', 'Stipend']} /></Field>
       <Field label="Salary Template" req><Select options={['Standard CTC', 'Intern Stipend', 'Contract Flat']} defaultValue="Standard CTC" /></Field>
-      <Field label="Annual CTC" req><Input defaultValue="5,37,744" /></Field>
+      <Field label="Annual CTC" req><Input placeholder="0" /></Field>
       <Field label="Effective From" req><Input type="date" /></Field>
       <Field label="Payment Mode" req><Select options={['Bank Transfer', 'Cheque', 'Cash']} defaultValue="Bank Transfer" /></Field>
       <Field label="Variable Pay (%)"><Input type="number" placeholder="0" /></Field>
@@ -154,8 +156,8 @@ function AddComp() {
       <table className="diff comp">
         <thead><tr><th>Component</th><th>Calculation</th><th style={{ textAlign: 'right' }}>Monthly</th><th style={{ textAlign: 'right' }}>Annual</th></tr></thead>
         <tbody>
-          {comps.map(c => <tr key={c[0]}><td className="strong">{c[0]}</td><td className="muted">{c[1]}</td><td className="mono r">{c[2]}</td><td className="mono r">{c[3]}</td></tr>)}
-          <tr className="tot"><td>Total CTC</td><td /><td className="mono r">44,812</td><td className="mono r">5,37,744</td></tr>
+          {comps.map(c => <tr key={c[0]}><td className="strong">{c[0]}</td><td className="muted">{c[1]}</td><td className="mono r">—</td><td className="mono r">—</td></tr>)}
+          <tr className="tot"><td>Total CTC</td><td /><td className="mono r">—</td><td className="mono r">—</td></tr>
         </tbody>
       </table>
     </Section>
@@ -169,7 +171,7 @@ function AddComp() {
 function AddBank() {
   return (<>
     <Section title="Bank Account (Salary)"><Grid cols={3}>
-      <Field label="Account Holder Name" req hint="Must match Aadhaar name"><Input defaultValue="SNEHA REDDY" /></Field>
+      <Field label="Account Holder Name" req hint="Must match Aadhaar name"><Input placeholder="From Aadhaar" /></Field>
       <Field label="Bank Name" req><Select options={['HDFC Bank', 'ICICI Bank', 'State Bank of India', 'Axis Bank', 'Kotak Mahindra']} /></Field>
       <Field label="Account Type" req><Select options={['Savings', 'Current', 'Salary']} defaultValue="Salary" /></Field>
       <Field label="Account Number" req><Input /></Field>
@@ -180,8 +182,8 @@ function AddBank() {
     </Grid></Section>
     <Section title="Identity & Statutory"><Grid cols={3}>
       <Field label="PAN Number" req><Input placeholder="ABCDE1234F" /></Field>
-      <Field label="Aadhaar Number" req hint="Captured in Personal step"><LockedInput value="XXXX XXXX 7731" /></Field>
-      <Field label="Name as per Aadhaar"><LockedInput value="SNEHA REDDY" /></Field>
+      <Field label="Aadhaar Number" req hint="Captured in Personal step"><LockedInput value="" /></Field>
+      <Field label="Name as per Aadhaar"><LockedInput value="" /></Field>
       <Field label="UAN (PF)" hint="If previously employed"><Input /></Field>
       <Field label="Previous PF Number"><Input /></Field>
       <Field label="ESI Number"><Input /></Field>
@@ -203,18 +205,11 @@ function AddEdu() {
   return (<>
     <Section title="Education" right={<Btn small icon="plus">Add Qualification</Btn>}>
       <div className="rep-row"><Grid cols={6}>
-        <Field label="Qualification" req><Select options={['10th', '12th', 'Diploma', "Bachelor's", "Master's", 'PhD']} defaultValue="Bachelor's" /></Field>
-        <Field label="Specialization"><Input defaultValue="B.Tech - CSE" /></Field>
-        <Field label="Institute / University" span={2}><Input defaultValue="JNTU Hyderabad" /></Field>
-        <Field label="Year of Passing"><Input defaultValue="2024" /></Field>
-        <Field label="Score (% / CGPA)"><Input defaultValue="8.2" /></Field>
-      </Grid><Icon name="trash" size={15} className="rep-del" /></div>
-      <div className="rep-row"><Grid cols={6}>
-        <Field label="Qualification" req><Select options={['10th', '12th', 'Diploma', "Bachelor's", "Master's", 'PhD']} defaultValue="12th" /></Field>
-        <Field label="Specialization"><Input defaultValue="MPC" /></Field>
-        <Field label="Institute / Board" span={2}><Input defaultValue="Board of Intermediate Education, TS" /></Field>
-        <Field label="Year of Passing"><Input defaultValue="2020" /></Field>
-        <Field label="Score (% / CGPA)"><Input defaultValue="92%" /></Field>
+        <Field label="Qualification" req><Select options={['10th', '12th', 'Diploma', "Bachelor's", "Master's", 'PhD']} /></Field>
+        <Field label="Specialization"><Input /></Field>
+        <Field label="Institute / University" span={2}><Input /></Field>
+        <Field label="Year of Passing"><Input /></Field>
+        <Field label="Score (% / CGPA)"><Input /></Field>
       </Grid><Icon name="trash" size={15} className="rep-del" /></div>
     </Section>
     <Section title="Previous Employment" right={<Btn small icon="plus">Add Employer</Btn>}>
@@ -243,18 +238,18 @@ function AddEdu() {
 }
 
 function AddDocs() {
-  const docs = [['Offer Letter (signed)', true, 'Uploaded'], ['PAN Card', true, 'Uploaded'], ['Aadhaar Card', true, ''], ['Educational Certificates', true, ''], ['Relieving Letter', false, ''], ['Last 3 Payslips', false, ''], ['Passport Photo', true, 'Uploaded'], ['Address Proof', true, '']];
+  const docs = [['Offer Letter (signed)', true], ['PAN Card', true], ['Aadhaar Card', true], ['Educational Certificates', true], ['Relieving Letter', false], ['Last 3 Payslips', false], ['Passport Photo', true], ['Address Proof', true]];
   return (<>
     <Section title="Required Documents" sub="Mandatory documents must be uploaded before activation">
       <div className="doc-grid">
-        {docs.map(([d, req, st]: any) => (
-          <div key={d} className={`doc ${st ? 'ok' : ''}`}>
-            <span className="ic-sq"><Icon name={st ? 'check' : 'file'} size={15} /></span>
+        {docs.map(([d, req]: any) => (
+          <div key={d} className="doc">
+            <span className="ic-sq"><Icon name="file" size={15} /></span>
             <div className="f1">
               <b>{d}{req && <em className="req">*</em>}</b>
-              <span className="muted xs">{st ? 'file_2026.pdf · 240 KB' : 'Not uploaded'}</span>
+              <span className="muted xs">Not uploaded</span>
             </div>
-            <Btn small icon={st ? 'eye' : 'upload'}>{st ? 'View' : 'Upload'}</Btn>
+            <Btn small icon="upload">Upload</Btn>
           </div>
         ))}
       </div>
@@ -264,26 +259,13 @@ function AddDocs() {
 }
 
 function AddReview() {
-  const blocks = [
-    ['Personal', [['Name (Aadhaar)', 'Ms. SNEHA REDDY'], ['Official Email', 'sneha.r@marqaitech.com'], ['Date of Birth', '14 Apr 2001'], ['Gender', 'Female'], ['Marital Status', 'Single']]],
-    ['Job', [['Employee ID', 'MQ-0049'], ['Department', 'Operations'], ['Designation', 'Operations Executive'], ['Reporting Manager', 'Rohan Kulkarni'], ['Date of Joining', '02 Dec 2026'], ['Branch', 'Hyderabad HQ']]],
-    ['Compensation', [['Annual CTC', '5,37,744'], ['Template', 'Standard CTC'], ['Payment Mode', 'Bank Transfer']]],
-    ['Bank & Statutory', [['Bank', 'HDFC Bank · XXXX 4521'], ['PAN', 'ABCDE1234F'], ['Tax Regime', 'New Regime']]],
-  ];
   return (<>
-    <div className="review">
-      {blocks.map(([t, kv]: any) => (
-        <div key={t} className="rv">
-          <div className="row jb">
-            <h4>{t}</h4>
-            <Btn small variant="ghost" icon="edit">Edit</Btn>
-          </div>
-          <dl>
-            {kv.map(([k, v]: any) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
-          </dl>
-        </div>
-      ))}
-    </div>
+    <Section title="Review Summary" sub="A consolidated view of all sections will appear here once the previous steps are completed">
+      <div className="empty-note muted sm" style={{ padding: 32, textAlign: 'center' }}>
+        <Icon name="info" size={20} style={{ opacity: 0.4, marginBottom: 8 }} />
+        <div>Complete the earlier steps to see a summary of the new employee record.</div>
+      </div>
+    </Section>
     <Section title="On Creation"><div className="stack g10">
       <Check label="Create official mailbox, ESS login & biometric ID" def />
       <Check label="Send welcome email with ESS login credentials" def />
@@ -308,7 +290,7 @@ export default function AddEmployeePage() {
         body: JSON.stringify({ step: 'review' }),
       });
     } catch { /* noop */ }
-    toast('Employee MQ-0049 created · welcome email queued');
+    toast('Employee created · welcome email queued');
   };
 
   return (

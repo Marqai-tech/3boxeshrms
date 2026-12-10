@@ -3,16 +3,9 @@ import { useState, useEffect } from 'react';
 import {
   Icon, Avatar, Badge, Btn, PageHeader, Card, Field, Input, Select, Grid,
   Section, LockedInput, Table, SearchBox, toast, getAuthHeaders, apiUrl, useCompanyOptions,
+  useEmployeeOptions,
 } from '@/components/emp-ui';
 import '../emp-styles.css';
-
-const MANAGERS = ['Madhuri N', 'Rohan Kulkarni', 'Priya Sharma', 'Aarav Mehta'];
-
-const EX_SEED = [
-  ['Rahul Verma', 'MQ-0018', 'QA Engineer', 'Quality Assurance', '30 Jun 2025', 'Resignation', 'Yes'],
-  ['Divya Menon', 'MQ-0025', 'UI Designer', 'Software Development', '15 Jan 2026', 'Contract end', 'Yes'],
-  ['Karthik Rao', 'MQ-0011', 'Ops Analyst', 'Operations', '01 Mar 2024', 'Termination', 'No'],
-];
 
 export default function RejoinPage() {
   const [items, setItems] = useState<any[]>([]);
@@ -21,44 +14,46 @@ export default function RejoinPage() {
   const [pick, setPick] = useState<any>(null);
   const [filled, setFilled] = useState(0);
   const { departments, branches, designations } = useCompanyOptions();
+  const { managers } = useEmployeeOptions();
 
   useEffect(() => {
     fetch(apiUrl('/api/employees/rejoin?limit=50'), { headers: getAuthHeaders() })
       .then(r => r.json())
       .then(d => {
         const list = d.rejoins || d.rejoiners || d.data || d.items || [];
-        const norm = list.length > 0 ? list.map((r: any) => {
+        const norm = list.map((r: any) => {
           const emp = r.employee || r;
           const nm = emp.name || `${emp.firstName || ''} ${emp.lastName || ''}`.trim() || r.name || 'Former Employee';
-          return [
-            nm,
-            emp.employeeId || r.oldEmployeeId || r.employeeId || 'MQ-0',
-            emp.designation?.title || emp.designation || r.designation || '—',
-            emp.department?.name || emp.department || r.department || '—',
-            r.exitDate || r.lastWorkingDay || '—',
-            r.exitType || r.exitReason || 'Resignation',
-            r.rehireEligible === false || r.eligibleForRehire === false ? 'No' : 'Yes',
-          ];
-        }) : EX_SEED;
+          return {
+            name: nm,
+            id: emp.employeeId || r.oldEmployeeId || r.employeeId || 'MQ-0',
+            desig: emp.designation?.title || emp.designation || r.designation || '—',
+            dept: emp.department?.name || emp.department || r.department || '—',
+            exitDate: r.exitDate || r.lastWorkingDay || '—',
+            exitType: r.exitType || r.exitReason || 'Resignation',
+            rehire: r.rehireEligible === false || r.eligibleForRehire === false ? 'No' : 'Yes',
+            raw: r,
+          };
+        });
         setItems(norm);
         setLoading(false);
       })
-      .catch(() => { setItems(EX_SEED); setLoading(false); });
+      .catch(() => { setItems([]); setLoading(false); });
   }, []);
 
-  const AF = [
-    ['Name as per Aadhaar', 'RAHUL VERMA'],
-    ['Date of Birth', '22 Aug 1996'],
-    ['PAN', 'BQXPV••••K'],
-    ['Aadhaar', 'XXXX XXXX 6612'],
-    ['UAN (PF)', '1009 •••• 2231'],
-    ['Bank', 'SBI · XXXX 0912'],
-    ['Address', 'HSR Layout, Bengaluru'],
-    ['Education', 'B.E. ECE · 2018'],
-    ['Emergency Contact', 'Meena Verma (Mother)'],
-    ['Family', '3 members'],
-    ['Documents', '9 files restored'],
-    ['Previous tenure', 'Feb 2022 – Jun 2025'],
+  const AF: [string, string][] = [
+    ['Name as per Aadhaar', pick?.name || '—'],
+    ['Date of Birth', pick?.raw?.dateOfBirth || pick?.raw?.dob || '—'],
+    ['PAN', pick?.raw?.pan || '—'],
+    ['Aadhaar', pick?.raw?.aadhaar ? '•••• •••• ' + String(pick.raw.aadhaar).slice(-4) : '—'],
+    ['UAN (PF)', pick?.raw?.uan || '—'],
+    ['Bank', pick?.raw?.bankName ? `${pick.raw.bankName}${pick.raw.bankAccount ? ' · •••• ' + String(pick.raw.bankAccount).slice(-4) : ''}` : '—'],
+    ['Address', pick?.raw?.address || '—'],
+    ['Education', pick?.raw?.education || '—'],
+    ['Emergency Contact', pick?.raw?.emergencyContact || '—'],
+    ['Family', pick?.raw?.familyMembers ? `${pick.raw.familyMembers} members` : '—'],
+    ['Documents', pick?.raw?.documents ? `${pick.raw.documents} files restored` : '—'],
+    ['Previous tenure', pick?.raw?.previousTenure || (pick?.exitDate ? `Until ${pick.exitDate}` : '—')],
   ];
 
   const choose = (r: any) => {
@@ -68,7 +63,7 @@ export default function RejoinPage() {
   };
 
   const filtered = search.trim()
-    ? items.filter((r: any) => r[0].toLowerCase().includes(search.toLowerCase()) || r[1].toLowerCase().includes(search.toLowerCase()))
+    ? items.filter((r: any) => r.name.toLowerCase().includes(search.toLowerCase()) || r.id.toLowerCase().includes(search.toLowerCase()))
     : items;
 
   const submit = async () => {
@@ -76,10 +71,10 @@ export default function RejoinPage() {
       await fetch('/api/employees/rejoin', {
         method: 'POST',
         headers: getAuthHeaders(),
-        body: JSON.stringify({ formerId: pick?.[1] }),
+        body: JSON.stringify({ formerId: pick?.id }),
       });
     } catch { /* noop */ }
-    toast('Rejoin submitted · new ID MQ-0054 reserved');
+    toast('Rejoin submitted · new ID reserved');
   };
 
   return (
@@ -104,16 +99,16 @@ export default function RejoinPage() {
         ) : (
           <Table cols={[
             { k: 0, h: 'Former Employee', r: (r: any) => (
-              <div className="row g10"><Avatar name={r[0]} />
-                <div><b className="strong">{r[0]}</b><div className="muted xs">{r[1]} · {r[2]}</div></div>
+              <div className="row g10"><Avatar name={r.name} />
+                <div><b className="strong">{r.name}</b><div className="muted xs">{r.id} · {r.desig}</div></div>
               </div>
             ) },
-            { k: 3, h: 'Department' },
-            { k: 4, h: 'Exit Date' },
-            { k: 5, h: 'Exit Type' },
-            { k: 6, h: 'Rehire Eligible', r: (r: any) => <Badge tone={r[6] === 'Yes' ? 'green' : 'red'}>{r[6]}</Badge> },
+            { k: 'dept', h: 'Department' },
+            { k: 'exitDate', h: 'Exit Date' },
+            { k: 'exitType', h: 'Exit Type' },
+            { k: 'rehire', h: 'Rehire Eligible', r: (r: any) => <Badge tone={r.rehire === 'Yes' ? 'green' : 'red'}>{r.rehire}</Badge> },
             { k: 'a', h: '', align: 'right', r: (r: any) => (
-              <Btn small variant={pick === r ? 'primary' : 'default'} disabled={r[6] === 'No'} onClick={() => choose(r)}>
+              <Btn small variant={pick === r ? 'primary' : 'default'} disabled={r.rehire === 'No'} onClick={() => choose(r)}>
                 {pick === r ? 'Selected' : 'Select'}
               </Btn>
             ) },
@@ -122,15 +117,15 @@ export default function RejoinPage() {
       </Card>
       {pick ? (
         <>
-          <div className="match mt16" key={pick[0]}>
-            <Avatar name={pick[0]} size={46} />
+          <div className="match mt16" key={pick.name}>
+            <Avatar name={pick.name} size={46} />
             <div className="f1">
-              <b>{pick[0]}</b>
+              <b>{pick.name}</b>
               <div className="muted xs">Previous record found · details restored from master — no re-entry needed</div>
             </div>
             <div>
               <div className="muted xs" style={{ marginBottom: 4 }}>Employee ID</div>
-              <div className="idswap"><s>{pick[1]}</s><Icon name="right" size={14} /><b>MQ-0054</b></div>
+              <div className="idswap"><s>{pick.id}</s><Icon name="right" size={14} /><b>New ID</b></div>
             </div>
             <Badge tone="blue">New ID issued</Badge>
           </div>
@@ -147,20 +142,20 @@ export default function RejoinPage() {
               ))}
             </div>
             <div className="info-b a mt16">
-              <Icon name="info" size={15} />Old ID {pick[1]} is archived and linked to the new record for history. Bank and address are flagged for the employee to re-confirm in ESS.
+              <Icon name="info" size={15} />Old ID {pick.id} is archived and linked to the new record for history. Bank and address are flagged for the employee to re-confirm in ESS.
             </div>
           </Card>
           <Card title="3. Rejoining details" sub="Only the new job details need to be entered" style={{ marginTop: 16 }}>
             <Grid cols={4}>
-              <Field label="New Employee ID" hint="Auto-generated · old ID not reused"><LockedInput value="MQ-0054" /></Field>
-              <Field label="Official Email" hint="Re-activated · not editable"><LockedInput value="rahul.v@marqaitech.com" /></Field>
-              <Field label="Rejoining Date" req><Input type="date" defaultValue="2026-12-15" /></Field>
+              <Field label="New Employee ID" hint="Auto-generated · old ID not reused"><LockedInput value="" /></Field>
+              <Field label="Official Email" hint="Re-activated · not editable"><LockedInput value="" /></Field>
+              <Field label="Rejoining Date" req><Input type="date" /></Field>
               <Field label="Employment Type" req><Select options={['Full-time', 'Part-time', 'Contract']} defaultValue="Full-time" /></Field>
-              <Field label="Department" req><Select options={departments} defaultValue="Quality Assurance" /></Field>
-              <Field label="Designation" req><Select options={designations} defaultValue="QA Lead" /></Field>
-              <Field label="Reporting Manager" req><Select options={MANAGERS} defaultValue="Priya Sharma" /></Field>
-              <Field label="Branch" req><Select options={branches} defaultValue="Bengaluru" /></Field>
-              <Field label="Annual CTC" req><Input defaultValue="12,00,000" /></Field>
+              <Field label="Department" req><Select options={departments} /></Field>
+              <Field label="Designation" req><Select options={designations} /></Field>
+              <Field label="Reporting Manager" req><Select options={managers} /></Field>
+              <Field label="Branch" req><Select options={branches} /></Field>
+              <Field label="Annual CTC" req><Input placeholder="0" /></Field>
               <Field label="Probation"><Select options={['Waive', '3 months', '6 months']} defaultValue="3 months" /></Field>
               <Field label="Previous Service"><Select options={['Continue (bridge service)', 'Treat as fresh']} defaultValue="Treat as fresh" /></Field>
               <Field label="Leave Balance"><Select options={['Start fresh', 'Restore previous']} defaultValue="Start fresh" /></Field>
