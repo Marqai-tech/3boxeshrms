@@ -302,6 +302,8 @@ export const navSections: NavSection[] = [
 
       // ── Requests (self-service) ──
       { label: 'Requests', href: '#requests-divider', icon: <FiClock className="w-3.5 h-3.5" />, moduleKey: 'attendance', roles: ['super_admin', 'tenant_admin', 'admin', 'manager', 'employee'], isDivider: true },
+      // Employee self-service: duty roster (own shifts, leave, week-offs)
+      { label: 'Duty Roster', href: '/attendance/my-duty-roster', icon: <FiCalendar className="w-4 h-4" />, moduleKey: 'attendance', roles: ['super_admin', 'tenant_admin', 'admin', 'manager', 'employee'], isNew: true },
       // HR-only: Apply attendance on behalf
       { label: 'Apply Attendance by HR', href: '/attendance/apply-by-hr', icon: <FiUserPlus className="w-4 h-4" />, moduleKey: 'attendance', roles: ['super_admin', 'tenant_admin', 'admin'], isNew: true },
       // Employee self-service: regularize attendance, WFH, permissions, gatepass, overtime
