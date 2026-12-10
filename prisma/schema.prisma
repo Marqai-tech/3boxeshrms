@@ -3804,6 +3804,8 @@ model Role {
 
   permissions RolePermission[]
   userRoles   UserRoleAssignment[]
+  pagePermissions   RoleModulePagePermission[]
+  accessSettings    RoleModuleAccessSettings[]
 
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -3862,6 +3864,65 @@ model RolePermission {
   @@unique([roleId, permissionId])
   @@index([roleId])
   @@index([permissionId])
+}
+
+// ─── Role & Permission Settings (page-level grants) ─────────────────────────
+// Stores per-PAGE action grants for a (role, module) pair — the expanded
+// permission model requested by the Role Permission Settings screen:
+// page-level actions (view/create/edit/delete/approve/submit/export/configure)
+// on top of the existing module-level Permission + RolePermission rows.
+model RoleModulePagePermission {
+  id         String   @id @default(cuid())
+  roleId     String
+  role       Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  moduleKey  String   // 'recruitment' | 'preboarding' | 'onboarding'
+  pageKey    String   // stable page key within the module (matches the module's nav entry)
+  pageLabel  String   // display label snapshot (for audit readability)
+
+  actions    String   @default("[]") // JSON array of granted actions: ["view","create",...]
+
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([roleId, moduleKey, pageKey])
+  @@index([roleId])
+  @@index([moduleKey])
+}
+
+// Module-level extras for the same screen: record scope, sensitive-data and
+// document-download switches — saved per (role, module).
+model RoleModuleAccessSettings {
+  id                 String   @id @default(cuid())
+  roleId             String
+  role               Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  moduleKey          String   // 'recruitment' | 'preboarding' | 'onboarding'
+  recordScope        String?  // all_records | own_records | reporting_team | department | assigned
+  scopeDepartmentId  String?  // when recordScope = department
+  sensitiveData      Boolean  @default(false)
+  downloadDocuments  Boolean  @default(false)
+
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@unique([roleId, moduleKey])
+  @@index([roleId])
+}
+
+// Audit trail for every save on the Role & Permission Settings screen.
+model RolePermissionAuditLog {
+  id         String   @id @default(cuid())
+  roleId     String
+  moduleKey  String
+  actorId    String?  // userId of the admin who saved
+  actorEmail String?
+  summary    String   // one-line human summary of what changed
+  snapshot   String   @default("{}") // JSON snapshot of the saved state
+  createdAt  DateTime @default(now())
+
+  @@index([roleId])
+  @@index([createdAt])
 }
 
 model UserRoleAssignment {

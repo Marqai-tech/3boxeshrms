@@ -1020,6 +1020,7 @@ export const navSections: NavSection[] = [
       // ── Settings ──
       { label: 'Settings', href: '#settings-divider', icon: <FiSettings className="w-3.5 h-3.5" />, moduleKey: 'settings', isDivider: true },
       { label: 'Settings & Configuration', href: '/settings', icon: <FiSettings className="w-4 h-4" />, moduleKey: 'settings' },
+      { label: 'Role & Permission Settings', href: '/settings/role-permissions', icon: <FiLock className="w-4 h-4" />, moduleKey: 'settings', isNew: true, roles: ['super_admin', 'tenant_admin', 'admin'] },
 
       // ── Reports ──
       { label: 'Reports', href: '#reports-divider', icon: <FiFileText className="w-3.5 h-3.5" />, moduleKey: 'governance', isDivider: true },

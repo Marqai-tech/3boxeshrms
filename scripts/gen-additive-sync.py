@@ -16,7 +16,7 @@ import psycopg2
 HOST = "ep-blue-fire-aqk8jxd2.c-8.us-east-1.aws.neon.tech"
 USER = "neondb_owner"
 PASS = "npg_pxZd8woKe4WB"
-PROJECT = "/home/z/my-project"
+PROJECT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # ONLY truly data-destructive statements are skipped. Constraint relaxations
 # (DROP NOT NULL / DROP DEFAULT / DROP CONSTRAINT / DROP INDEX) are SAFE —
@@ -66,6 +66,7 @@ def main(dbname):
     full_sql = None
     for attempt_cs in candidates + [candidates[0]] * 2:  # 2 extra retries
         env["POSTGRES_PRISMA_URL"] = attempt_cs
+        env["DATABASE_URL"] = attempt_cs
         try:
             result = subprocess.run(
                 [
