@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'react';
 import {
   Icon, Avatar, Badge, Btn, PageHeader, Card, Field, Input, Select, Textarea, Grid,
-  Section, Radio, Check, Timeline, toast, getAuthHeaders,
+  Section, Radio, Check, Timeline, toast, getAuthHeaders, apiUrl,
 } from '@/components/emp-ui';
 import '../emp-styles.css';
 
@@ -19,10 +19,10 @@ export default function TransferPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch('/api/employees/transfer?limit=50', { headers: getAuthHeaders() })
+    fetch(apiUrl('/api/employees/transfer?limit=50'), { headers: getAuthHeaders() })
       .then(r => r.json())
       .then(d => {
-        const list = d.data || d.transfers || d.items || [];
+        const list = d.transfers || d.data || d.items || [];
         setTransfers(list);
         setLoading(false);
       })

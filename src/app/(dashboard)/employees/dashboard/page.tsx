@@ -30,7 +30,7 @@ import {
   Crumb,
   Configuring,
   toast,
-  getAuthHeaders,
+  getAuthHeaders, apiUrl,
   SECTION_NAMES,
 } from '@/components/emp-dashboard-ui';
 
@@ -1307,9 +1307,9 @@ export default function EmployeeDashboardPage() {
       try {
         const headers = getAuthHeaders();
         const [empRes, reqRes, logRes] = await Promise.all([
-          fetch('/api/employees?limit=100', { headers }),
-          fetch('/api/employees/update-requests?scope=all&limit=8', { headers }),
-          fetch('/api/super-admin/audit-logs?module=employees&limit=8', { headers }).catch(() => null),
+          fetch(apiUrl('/api/employees?limit=100'), { headers }),
+          fetch(apiUrl('/api/employees/update-requests?scope=all&limit=8'), { headers }),
+          fetch(apiUrl('/api/super-admin/audit-logs?module=employees&limit=8'), { headers }).catch(() => null),
         ]);
 
         const empJson = empRes.ok ? await empRes.json().catch(() => ({})) : {};

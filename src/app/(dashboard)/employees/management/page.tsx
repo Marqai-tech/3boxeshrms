@@ -1,7 +1,7 @@
 'use client';
 import { useState, useEffect, useMemo } from 'react';
 import {
-  Icon, Avatar, Badge, Status, Btn, PageHeader, Card, Select, Table, EmpCell, SearchBox, toast, getAuthHeaders,
+  Icon, Avatar, Badge, Status, Btn, PageHeader, Card, Select, Table, EmpCell, SearchBox, toast, getAuthHeaders, apiUrl,
 } from '@/components/emp-ui';
 import '../emp-styles.css';
 
@@ -23,7 +23,7 @@ export default function ManagementListPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch('/api/employees?limit=200', { headers: getAuthHeaders() })
+    fetch(apiUrl('/api/employees?limit=200'), { headers: getAuthHeaders() })
       .then(r => r.json())
       .then(d => {
         const list = d.employees || d.data || d.items || [];

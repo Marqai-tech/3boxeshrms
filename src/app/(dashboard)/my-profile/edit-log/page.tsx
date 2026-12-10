@@ -16,7 +16,7 @@
 import { useEffect, useState } from 'react';
 import {
   PageHeader, Card, Btn, Avatar, Badge, SearchBox, Input, Table,
-  Icon, getAuthHeaders, toast,
+  Icon, getAuthHeaders, apiUrl, toast,
 } from '@/components/emp-ui';
 
 import '../../employees/emp-styles.css';
@@ -106,7 +106,7 @@ export default function MyEditLogPage() {
       try {
         const headers = getAuthHeaders();
         // 1) Resolve own employeeId.
-        const empRes = await fetch('/api/employees?own=1&limit=1', { headers });
+        const empRes = await fetch(apiUrl('/api/employees?own=1&limit=1'), { headers });
         const empJson = await empRes.json().catch(() => ({}));
         if (cancelled) return;
         const emp = (empJson.employees || empJson.data || [])[0] || null;
@@ -115,7 +115,7 @@ export default function MyEditLogPage() {
         setMe({ id: empId, name: empName });
 
         // 2) Fetch audit logs for the employees module.
-        const logRes = await fetch('/api/super-admin/audit-logs?module=employees&limit=100', { headers });
+        const logRes = await fetch(apiUrl('/api/super-admin/audit-logs?module=employees&limit=100'), { headers });
         const logJson = logRes.ok ? await logRes.json().catch(() => ({})) : {};
         const allLogs = logJson.logs || logJson.data || [];
 

@@ -1,7 +1,7 @@
 'use client';
 import { useState, useEffect, useMemo } from 'react';
 import {
-  Icon, Btn, PageHeader, Card, Select, Grid, Stat, Table, toast, getAuthHeaders,
+  Icon, Btn, PageHeader, Card, Select, Grid, Stat, Table, toast, getAuthHeaders, apiUrl,
 } from '@/components/emp-ui';
 import '../emp-styles.css';
 
@@ -32,7 +32,7 @@ export default function ReportsPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch('/api/employees?limit=100', { headers: getAuthHeaders() })
+    fetch(apiUrl('/api/employees?limit=100'), { headers: getAuthHeaders() })
       .then(res => res.json())
       .then(d => {
         setEmps(d.employees || d.data || d.items || []);

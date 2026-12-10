@@ -2,7 +2,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import {
   Icon, Status, Btn, PageHeader, Card, Field, Input, Select, Textarea, Grid,
-  Section, Radio, Tabs, Stat, Table, EmpCell, FormFooter, toast, getAuthHeaders,
+  Section, Radio, Tabs, Stat, Table, EmpCell, FormFooter, toast, getAuthHeaders, apiUrl,
 } from '@/components/emp-ui';
 import '../emp-styles.css';
 
@@ -28,10 +28,10 @@ export default function ProbationPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch('/api/employees/probation?limit=50', { headers: getAuthHeaders() })
+    fetch(apiUrl('/api/employees/probation?limit=50'), { headers: getAuthHeaders() })
       .then(r => r.json())
       .then(d => {
-        const list = d.data || d.probation || d.items || [];
+        const list = d.probations || d.data || d.probation || d.items || [];
         setItems(list);
         setLoading(false);
       })

@@ -2,7 +2,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import {
   Icon, Avatar, Badge, Status, Btn, PageHeader, Card, Field, Input, Select, Grid,
-  Tabs, Table, EmpCell, SearchBox, toast, getAuthHeaders,
+  Tabs, Table, EmpCell, SearchBox, toast, getAuthHeaders, apiUrl,
 } from '@/components/emp-ui';
 import './emp-styles.css';
 
@@ -33,7 +33,7 @@ export default function EmployeeListPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch('/api/employees?limit=100', { headers: getAuthHeaders() })
+    fetch(apiUrl('/api/employees?limit=100'), { headers: getAuthHeaders() })
       .then(r => r.json())
       .then(d => {
         const list = d.employees || d.data || d.items || [];

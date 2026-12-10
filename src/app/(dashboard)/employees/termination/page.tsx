@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'react';
 import {
   Icon, Badge, Btn, PageHeader, Card, Field, Input, Select, Textarea, Grid,
-  Section, Radio, Check, Dropzone, FormFooter, Timeline, toast, getAuthHeaders,
+  Section, Radio, Check, Dropzone, FormFooter, Timeline, toast, getAuthHeaders, apiUrl,
 } from '@/components/emp-ui';
 import '../emp-styles.css';
 
@@ -14,10 +14,10 @@ export default function TerminationPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch('/api/employees/termination?limit=50', { headers: getAuthHeaders() })
+    fetch(apiUrl('/api/employees/termination?limit=50'), { headers: getAuthHeaders() })
       .then(r => r.json())
       .then(d => {
-        const list = d.data || d.terminations || d.items || [];
+        const list = d.terminations || d.data || d.items || [];
         setItems(list);
         setLoading(false);
       })

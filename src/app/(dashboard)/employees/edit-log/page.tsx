@@ -1,7 +1,7 @@
 'use client';
 import { useState, useEffect, useMemo } from 'react';
 import {
-  Icon, Avatar, Badge, Btn, PageHeader, Card, Input, Select, Table, SearchBox, toast, getAuthHeaders,
+  Icon, Avatar, Badge, Btn, PageHeader, Card, Input, Select, Table, SearchBox, toast, getAuthHeaders, apiUrl,
 } from '@/components/emp-ui';
 import '../emp-styles.css';
 
@@ -21,7 +21,7 @@ export default function EditLogPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch('/api/super-admin/audit-logs?module=employees&limit=50', { headers: getAuthHeaders() })
+    fetch(apiUrl('/api/super-admin/audit-logs?module=employees&limit=50'), { headers: getAuthHeaders() })
       .then(r => r.json())
       .then(d => {
         const list = d.logs || d.data || d.auditLogs || d.items || [];

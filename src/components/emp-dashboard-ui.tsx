@@ -4,6 +4,25 @@ export function getAuthHeaders(): Record<string, string> {
   const t = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
   return { 'Content-Type': 'application/json', ...(t ? { Authorization: `Bearer ${t}` } : {}) };
 }
+export function scopeQuery(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    const raw = localStorage.getItem('tb_company_ctx_v3');
+    if (!raw) return '';
+    const st = JSON.parse(raw)?.state; if (!st) return '';
+    const r = (st.role || 'employee').toLowerCase(); const p = new URLSearchParams();
+    if (r === 'super_admin' || r === 'tenant_admin' || r === 'ceo') {
+      if (st.selectedTenantId) p.set('tenantId', st.selectedTenantId);
+      if (st.selectedCompanyId) p.set('companyId', st.selectedCompanyId);
+    } else { if (st.selectedCompanyId) p.set('companyId', st.selectedCompanyId); }
+    return p.toString();
+  } catch { return ''; }
+}
+export function apiUrl(path: string): string {
+  const sq = scopeQuery();
+  if (!sq) return path;
+  return path + (path.includes('?') ? '&' : '?') + sq;
+}
 export function toast(msg: string) { if (typeof window !== 'undefined') { import('react-hot-toast').then(t => t.default.success(msg)); } }
 const IC: Record<string, React.ReactNode> = {
   grid: <><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></>,

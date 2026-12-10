@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'react';
 import {
   Icon, Badge, Btn, PageHeader, Card, Field, Input, Select, Grid, Section,
-  Toggle, FormFooter, toast, getAuthHeaders,
+  Toggle, FormFooter, toast, getAuthHeaders, apiUrl,
 } from '@/components/emp-ui';
 import '../emp-styles.css';
 
@@ -26,10 +26,10 @@ export default function WorkflowsPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch('/api/employees/workflow-config', { headers: getAuthHeaders() })
+    fetch(apiUrl('/api/employees/workflow-config'), { headers: getAuthHeaders() })
       .then(r => r.json())
       .then(d => {
-        const list = d.workflows || d.data || d.items || [];
+        const list = d.configs || d.workflows || d.data || d.items || [];
         if (list.length > 0) {
           setWfs(list.map((w: any) => [w.name || w.workflowName, w.module || w.category || 'Lifecycle', w.levelCount || w.levels?.length || 2, w.status || 'Active']));
         } else {

@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'react';
 import {
   Icon, Avatar, Badge, Btn, PageHeader, Card, Field, Input, Select, Grid,
-  Section, LockedInput, Table, SearchBox, toast, getAuthHeaders,
+  Section, LockedInput, Table, SearchBox, toast, getAuthHeaders, apiUrl,
 } from '@/components/emp-ui';
 import '../emp-styles.css';
 
@@ -25,10 +25,10 @@ export default function RejoinPage() {
   const [filled, setFilled] = useState(0);
 
   useEffect(() => {
-    fetch('/api/employees/rejoin?limit=50', { headers: getAuthHeaders() })
+    fetch(apiUrl('/api/employees/rejoin?limit=50'), { headers: getAuthHeaders() })
       .then(r => r.json())
       .then(d => {
-        const list = d.data || d.rejoiners || d.items || [];
+        const list = d.rejoins || d.rejoiners || d.data || d.items || [];
         const norm = list.length > 0 ? list.map((r: any) => {
           const emp = r.employee || r;
           const nm = emp.name || `${emp.firstName || ''} ${emp.lastName || ''}`.trim() || r.name || 'Former Employee';

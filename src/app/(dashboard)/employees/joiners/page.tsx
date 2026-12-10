@@ -1,7 +1,7 @@
 'use client';
 import { useState, useEffect, useMemo } from 'react';
 import {
-  Icon, Avatar, Badge, Btn, PageHeader, Card, Modal, Stat, toast, getAuthHeaders,
+  Icon, Avatar, Badge, Btn, PageHeader, Card, Modal, Stat, toast, getAuthHeaders, apiUrl,
 } from '@/components/emp-ui';
 import '../emp-styles.css';
 
@@ -37,7 +37,7 @@ export default function JoinersPage() {
   const [sent, setSent] = useState<any>({});
 
   useEffect(() => {
-    fetch('/api/employees?limit=100', { headers: getAuthHeaders() })
+    fetch(apiUrl('/api/employees?limit=100'), { headers: getAuthHeaders() })
       .then(r => r.json())
       .then(d => {
         const list = d.employees || d.data || d.items || [];

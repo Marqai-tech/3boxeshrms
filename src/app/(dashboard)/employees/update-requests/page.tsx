@@ -2,7 +2,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import {
   Icon, Avatar, Badge, Status, Btn, PageHeader, Card, Field, Input, Select, Textarea,
-  Grid, Section, Radio, Check, Tabs, SearchBox, toast, getAuthHeaders,
+  Grid, Section, Radio, Check, Tabs, SearchBox, toast, getAuthHeaders, apiUrl,
 } from '@/components/emp-ui';
 import '../emp-styles.css';
 
@@ -26,7 +26,7 @@ export default function UpdateRequestsPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch('/api/employees/update-requests?limit=50', { headers: getAuthHeaders() })
+    fetch(apiUrl('/api/employees/update-requests?limit=50'), { headers: getAuthHeaders() })
       .then(r => r.json())
       .then(d => {
         const list = d.data || d.requests || d.items || [];

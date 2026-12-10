@@ -21,7 +21,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import {
   Icon, Avatar, Btn, Card, PageHeader, Tabs, Status, Section,
-  Textarea, Dropzone, Timeline, getAuthHeaders, toast,
+  Textarea, Dropzone, Timeline, getAuthHeaders, apiUrl, toast,
 } from '@/components/emp-ui';
 
 import '../../employees/emp-styles.css';
@@ -310,7 +310,7 @@ export default function MyUpdateRequestsPage() {
     (async () => {
       setLoading(true);
       try {
-        const res = await fetch('/api/employees/update-requests?scope=mine', { headers: getAuthHeaders() });
+        const res = await fetch(apiUrl('/api/employees/update-requests?scope=mine'), { headers: getAuthHeaders() });
         const json = await res.json().catch(() => ({}));
         if (cancelled) return;
         const list = (json.requests || json.data || []).map(normReq);
@@ -334,7 +334,7 @@ export default function MyUpdateRequestsPage() {
 
   const refresh = useCallback(async () => {
     try {
-      const res = await fetch('/api/employees/update-requests?scope=mine', { headers: getAuthHeaders() });
+      const res = await fetch(apiUrl('/api/employees/update-requests?scope=mine'), { headers: getAuthHeaders() });
       const json = await res.json().catch(() => ({}));
       const list = (json.requests || json.data || []).map(normReq);
       setReqs(list);

@@ -2,7 +2,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import {
   Icon, Avatar, Badge, Btn, PageHeader, Card, Tabs, Stat, Timeline, Check,
-  CountUp, toast, getAuthHeaders,
+  CountUp, toast, getAuthHeaders, apiUrl,
 } from '@/components/emp-ui';
 import '../emp-styles.css';
 
@@ -54,10 +54,10 @@ export default function NoticePage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch('/api/employees/resignation?limit=50', { headers: getAuthHeaders() })
+    fetch(apiUrl('/api/employees/resignation?limit=50'), { headers: getAuthHeaders() })
       .then(r => r.json())
       .then(d => {
-        const list = d.data || d.resignations || d.items || [];
+        const list = d.resignations || d.data || d.items || [];
         setItems(list);
         setLoading(false);
       })

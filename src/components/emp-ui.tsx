@@ -4,6 +4,36 @@ export function getAuthHeaders(): Record<string, string> {
   const t = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
   return { 'Content-Type': 'application/json', ...(t ? { Authorization: `Bearer ${t}` } : {}) };
 }
+// Returns the company-switcher scope query string (e.g. "tenantId=xxx&companyId=yyy")
+// for the current role. Append to API URLs so pages respect the selected company.
+export function scopeQuery(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    const raw = localStorage.getItem('tb_company_ctx_v3');
+    if (!raw) return '';
+    const parsed = JSON.parse(raw);
+    const st = parsed?.state;
+    if (!st) return '';
+    const r = (st.role || 'employee').toLowerCase();
+    const p = new URLSearchParams();
+    if (r === 'super_admin') {
+      if (st.selectedTenantId) p.set('tenantId', st.selectedTenantId);
+      if (st.selectedCompanyId) p.set('companyId', st.selectedCompanyId);
+    } else if (r === 'tenant_admin' || r === 'ceo') {
+      if (st.selectedTenantId) p.set('tenantId', st.selectedTenantId);
+      if (st.selectedCompanyId) p.set('companyId', st.selectedCompanyId);
+    } else {
+      if (st.selectedCompanyId) p.set('companyId', st.selectedCompanyId);
+    }
+    return p.toString();
+  } catch { return ''; }
+}
+// Builds a scoped API URL: appends the company-switcher params to the path.
+export function apiUrl(path: string): string {
+  const sq = scopeQuery();
+  if (!sq) return path;
+  return path + (path.includes('?') ? '&' : '?') + sq;
+}
 export function toast(msg: string, tone: 'green' | 'red' | 'blue' = 'green') {
   if (typeof window !== 'undefined') { import('react-hot-toast').then(t => { if (tone === 'red') t.default.error(msg); else if (tone === 'blue') t.default(msg, { icon: 'ℹ' }); else t.default.success(msg); }); }
 }

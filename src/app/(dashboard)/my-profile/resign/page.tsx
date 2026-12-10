@@ -16,7 +16,7 @@
 import { useEffect, useState } from 'react';
 import {
   Icon, PageHeader, Card, Btn, Status, Section, Grid, Field,
-  Input, Textarea, LockedInput, Select, Dropzone, Timeline, getAuthHeaders, toast,
+  Input, Textarea, LockedInput, Select, Dropzone, Timeline, getAuthHeaders, apiUrl, toast,
 } from '@/components/emp-ui';
 
 import '../../employees/emp-styles.css';
@@ -103,7 +103,7 @@ export default function MyResignPage() {
     (async () => {
       setLoading(true);
       try {
-        const res = await fetch('/api/employees?own=1&limit=1', { headers: getAuthHeaders() });
+        const res = await fetch(apiUrl('/api/employees?own=1&limit=1'), { headers: getAuthHeaders() });
         const json = await res.json().catch(() => ({}));
         if (cancelled) return;
         const emp = (json.employees || json.data || [])[0] || null;

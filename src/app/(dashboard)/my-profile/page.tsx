@@ -17,7 +17,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  Icon, Avatar, Btn, Card, PageHeader, Status, getAuthHeaders,
+  Icon, Avatar, Btn, Card, PageHeader, Status, getAuthHeaders, apiUrl,
 } from '@/components/emp-ui';
 
 import '../employees/emp-styles.css';
@@ -173,8 +173,8 @@ export default function MyProfilePage() {
       try {
         const headers = getAuthHeaders();
         const [empRes, reqRes] = await Promise.all([
-          fetch('/api/employees?own=1&limit=1', { headers }),
-          fetch('/api/employees/update-requests?scope=mine&status=Pending', { headers }),
+          fetch(apiUrl('/api/employees?own=1&limit=1'), { headers }),
+          fetch(apiUrl('/api/employees/update-requests?scope=mine&status=Pending'), { headers }),
         ]);
         const empJson = await empRes.json().catch(() => ({}));
         const reqJson = await reqRes.json().catch(() => ({}));

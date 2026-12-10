@@ -17,7 +17,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Icon, Btn, Card, PageHeader, Stat, Status, Table,
-  getAuthHeaders,
+  getAuthHeaders, apiUrl,
 } from '@/components/emp-ui';
 
 import '../../employees/emp-styles.css';
@@ -243,9 +243,9 @@ export default function EmployeeDashboardPage() {
       try {
         const headers = getAuthHeaders();
         const [empRes, reqRes, logRes] = await Promise.all([
-          fetch('/api/employees?own=1&limit=1', { headers }),
-          fetch('/api/employees/update-requests?scope=mine&limit=10', { headers }),
-          fetch('/api/super-admin/audit-logs?module=employees&limit=8', { headers }),
+          fetch(apiUrl('/api/employees?own=1&limit=1'), { headers }),
+          fetch(apiUrl('/api/employees/update-requests?scope=mine&limit=10'), { headers }),
+          fetch(apiUrl('/api/super-admin/audit-logs?module=employees&limit=8'), { headers }),
         ]);
         const empJson = await empRes.json().catch(() => ({}));
         const reqJson = await reqRes.json().catch(() => ({}));
