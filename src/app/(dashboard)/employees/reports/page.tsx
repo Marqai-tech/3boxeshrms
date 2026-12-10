@@ -1,7 +1,7 @@
 'use client';
 import { useState, useEffect, useMemo } from 'react';
 import {
-  Icon, Btn, PageHeader, Card, Select, Grid, Stat, Table, toast, getAuthHeaders, apiUrl,
+  Icon, Btn, PageHeader, Card, Select, Grid, Stat, Table, toast, getAuthHeaders, apiUrl, useCompanyOptions,
 } from '@/components/emp-ui';
 import '../emp-styles.css';
 
@@ -15,8 +15,6 @@ const REPORT_TYPES = [
   ['Probation Report', 'Employees on probation, completion dates, and performance tracking', 'clock'],
   ['Login Activity', 'Employee login activity, last access times, and account security status', 'shield'],
 ];
-const DEPARTMENTS = ['Management', 'Operations', 'Quality Assurance', 'Software Development', 'Human Resources', 'Finance'];
-const BRANCHES = ['Hyderabad HQ', 'Bengaluru', 'Pune', 'Chennai', 'Remote'];
 
 function statusLabel(s: string): string {
   const v = (s || '').toLowerCase();
@@ -30,6 +28,7 @@ export default function ReportsPage() {
   const [r, setR] = useState(0);
   const [emps, setEmps] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const { departments, branches } = useCompanyOptions();
 
   useEffect(() => {
     fetch(apiUrl('/api/employees?limit=100'), { headers: getAuthHeaders() })
@@ -76,7 +75,7 @@ export default function ReportsPage() {
         ))}
       </div>
       <Card title={<>{REPORT_TYPES[r][0]} <small className="muted">(this month)</small></>}
-        actions={<><Select options={DEPARTMENTS} placeholder="All departments" /><Select options={BRANCHES} placeholder="All branches" /></>}>
+        actions={<><Select options={departments} placeholder="All departments" /><Select options={branches} placeholder="All branches" /></>}>
         {loading ? (
           <div className="p4 center muted" style={{ padding: '40px', textAlign: 'center' }}>
             <span className="spin" style={{ display: 'inline-block', marginRight: 8 }} />Loading report…

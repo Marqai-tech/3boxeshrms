@@ -2,13 +2,10 @@
 import { useState, useEffect } from 'react';
 import {
   Icon, Avatar, Badge, Btn, PageHeader, Card, Field, Input, Select, Grid,
-  Section, LockedInput, Table, SearchBox, toast, getAuthHeaders, apiUrl,
+  Section, LockedInput, Table, SearchBox, toast, getAuthHeaders, apiUrl, useCompanyOptions,
 } from '@/components/emp-ui';
 import '../emp-styles.css';
 
-const DEPARTMENTS = ['Management', 'Operations', 'Quality Assurance', 'Software Development', 'Human Resources', 'Finance'];
-const BRANCHES = ['Hyderabad HQ', 'Bengaluru', 'Pune', 'Chennai', 'Remote'];
-const DESIGNATIONS = ['Engineering Manager', 'Operations Manager', 'QA Lead', 'Senior Developer', 'Frontend Developer', 'Backend Developer', 'QA Analyst', 'Automation Engineer', 'Operations Executive'];
 const MANAGERS = ['Madhuri N', 'Rohan Kulkarni', 'Priya Sharma', 'Aarav Mehta'];
 
 const EX_SEED = [
@@ -23,6 +20,7 @@ export default function RejoinPage() {
   const [search, setSearch] = useState('');
   const [pick, setPick] = useState<any>(null);
   const [filled, setFilled] = useState(0);
+  const { departments, branches, designations } = useCompanyOptions();
 
   useEffect(() => {
     fetch(apiUrl('/api/employees/rejoin?limit=50'), { headers: getAuthHeaders() })
@@ -91,7 +89,7 @@ export default function RejoinPage() {
       <Card title="1. Find former employee" sub="Search by name, old ID, PAN or Aadhaar" pad={false}>
         <div className="toolbar">
           <SearchBox placeholder="Search ex-employees by name, ID, PAN, Aadhaar…" w={340} value={search} onChange={(e: any) => setSearch(e.target.value)} />
-          <Select options={DEPARTMENTS} placeholder="Department" />
+          <Select options={departments} placeholder="Department" />
           <Select options={['Yes', 'No']} placeholder="Rehire eligible" />
         </div>
         {loading ? (
@@ -158,10 +156,10 @@ export default function RejoinPage() {
               <Field label="Official Email" hint="Re-activated · not editable"><LockedInput value="rahul.v@marqaitech.com" /></Field>
               <Field label="Rejoining Date" req><Input type="date" defaultValue="2026-12-15" /></Field>
               <Field label="Employment Type" req><Select options={['Full-time', 'Part-time', 'Contract']} defaultValue="Full-time" /></Field>
-              <Field label="Department" req><Select options={DEPARTMENTS} defaultValue="Quality Assurance" /></Field>
-              <Field label="Designation" req><Select options={DESIGNATIONS} defaultValue="QA Lead" /></Field>
+              <Field label="Department" req><Select options={departments} defaultValue="Quality Assurance" /></Field>
+              <Field label="Designation" req><Select options={designations} defaultValue="QA Lead" /></Field>
               <Field label="Reporting Manager" req><Select options={MANAGERS} defaultValue="Priya Sharma" /></Field>
-              <Field label="Branch" req><Select options={BRANCHES} defaultValue="Bengaluru" /></Field>
+              <Field label="Branch" req><Select options={branches} defaultValue="Bengaluru" /></Field>
               <Field label="Annual CTC" req><Input defaultValue="12,00,000" /></Field>
               <Field label="Probation"><Select options={['Waive', '3 months', '6 months']} defaultValue="3 months" /></Field>
               <Field label="Previous Service"><Select options={['Continue (bridge service)', 'Treat as fresh']} defaultValue="Treat as fresh" /></Field>

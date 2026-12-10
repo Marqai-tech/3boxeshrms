@@ -2,14 +2,11 @@
 import { useState } from 'react';
 import {
   Icon, Btn, PageHeader, Card, Field, Input, Select, Grid, Section,
-  Radio, Check, Dropzone, LockedInput, toast, getAuthHeaders,
+  Radio, Check, Dropzone, LockedInput, toast, getAuthHeaders, useCompanyOptions,
 } from '@/components/emp-ui';
 import '../emp-styles.css';
 
 const ADD_STEPS = ['Personal', 'Contact & Address', 'Job Details', 'Compensation', 'Bank & Statutory', 'Education & Experience', 'Documents', 'Review'];
-const DEPARTMENTS = ['Management', 'Operations', 'Quality Assurance', 'Software Development', 'Human Resources', 'Finance'];
-const BRANCHES = ['Hyderabad HQ', 'Bengaluru', 'Pune', 'Chennai', 'Remote'];
-const DESIGNATIONS = ['Chief People Officer', 'Engineering Manager', 'Operations Manager', 'QA Lead', 'Senior Developer', 'Frontend Developer', 'Backend Developer', 'QA Analyst', 'Automation Engineer', 'Operations Executive', 'Logistics Coordinator'];
 const MANAGERS = ['Madhuri N', 'Rohan Kulkarni', 'Priya Sharma', 'Aarav Mehta'];
 
 function AddPersonal() {
@@ -102,6 +99,7 @@ function AddContact() {
 }
 
 function AddJob() {
+  const { departments, branches, designations } = useCompanyOptions();
   return (<>
     <Section title="Employment"><Grid cols={3}>
       <Field label="Employee ID" req hint="Auto-generated per series · not editable"><LockedInput value="MQ-0049" /></Field>
@@ -116,10 +114,10 @@ function AddJob() {
     </Grid></Section>
     <Section title="Position"><Grid cols={3}>
       <Field label="Legal Entity" req><Select options={['Marqaitech Pvt Ltd', 'Acme Global Inc.']} /></Field>
-      <Field label="Branch / Location" req><Select options={BRANCHES} /></Field>
-      <Field label="Department" req><Select options={DEPARTMENTS} /></Field>
+      <Field label="Branch / Location" req><Select options={branches} /></Field>
+      <Field label="Department" req><Select options={departments} /></Field>
       <Field label="Sub-department / Team"><Input /></Field>
-      <Field label="Designation" req><Select options={DESIGNATIONS} /></Field>
+      <Field label="Designation" req><Select options={designations} /></Field>
       <Field label="Grade / Level" req><Select options={['L1', 'L2', 'L3', 'L4', 'L5']} /></Field>
       <Field label="Reporting Manager" req><Select options={MANAGERS} /></Field>
       <Field label="Functional Manager"><Select options={MANAGERS} /></Field>

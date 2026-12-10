@@ -1,12 +1,9 @@
 'use client';
 import { useState, useEffect, useMemo } from 'react';
 import {
-  Icon, Avatar, Btn, PageHeader, Card, Select, SearchBox, toast, getAuthHeaders, apiUrl,
+  Icon, Avatar, Btn, PageHeader, Card, Select, SearchBox, toast, getAuthHeaders, apiUrl, useCompanyOptions,
 } from '@/components/emp-ui';
 import '../emp-styles.css';
-
-const DEPARTMENTS = ['Management', 'Operations', 'Quality Assurance', 'Software Development', 'Human Resources', 'Finance'];
-const BRANCHES = ['Hyderabad HQ', 'Bengaluru', 'Pune', 'Chennai', 'Remote'];
 
 function fmtName(e: any): string {
   return e.name || `${e.firstName || ''} ${e.lastName || ''}`.trim() || '—';
@@ -35,6 +32,7 @@ export default function OrgChartPage() {
   const [mode, setMode] = useState<'Hierarchy' | 'Department'>('Hierarchy');
   const [emps, setEmps] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const { departments, branches } = useCompanyOptions();
 
   useEffect(() => {
     fetch(apiUrl('/api/employees?limit=100'), { headers: getAuthHeaders() })
@@ -93,8 +91,8 @@ export default function OrgChartPage() {
       <Card pad={false}>
         <div className="toolbar">
           <SearchBox placeholder="Find a person…" />
-          <Select options={DEPARTMENTS} placeholder="All departments" />
-          <Select options={BRANCHES} placeholder="All branches" />
+          <Select options={departments} placeholder="All departments" />
+          <Select options={branches} placeholder="All branches" />
           <div className="f1" />
           <Btn small icon="zoomOut" onClick={() => setZoom(Math.max(.6, zoom - .1))} />
           <span className="xs muted mono">{Math.round(zoom * 100)}%</span>

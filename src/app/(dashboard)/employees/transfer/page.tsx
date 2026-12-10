@@ -2,13 +2,10 @@
 import { useState, useEffect } from 'react';
 import {
   Icon, Avatar, Badge, Btn, PageHeader, Card, Field, Input, Select, Textarea, Grid,
-  Section, Radio, Check, Timeline, toast, getAuthHeaders, apiUrl,
+  Section, Radio, Check, Timeline, toast, getAuthHeaders, apiUrl, useCompanyOptions,
 } from '@/components/emp-ui';
 import '../emp-styles.css';
 
-const DEPARTMENTS = ['Management', 'Operations', 'Quality Assurance', 'Software Development', 'Human Resources', 'Finance'];
-const BRANCHES = ['Hyderabad HQ', 'Bengaluru', 'Pune', 'Chennai', 'Remote'];
-const DESIGNATIONS = ['Engineering Manager', 'Operations Manager', 'QA Lead', 'Senior Developer', 'Frontend Developer', 'Backend Developer', 'QA Analyst', 'Automation Engineer', 'Operations Executive', 'Logistics Coordinator'];
 const MANAGERS = ['Madhuri N', 'Rohan Kulkarni', 'Priya Sharma', 'Aarav Mehta'];
 
 export default function TransferPage() {
@@ -17,6 +14,7 @@ export default function TransferPage() {
   const [rp, setRp] = useState<any>({ 'Sneha Reddy': 'Imran Shaikh', 'Vikram Iyer': 'Kavya Joshi' });
   const [transfers, setTransfers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const { departments, branches, designations } = useCompanyOptions();
 
   useEffect(() => {
     fetch(apiUrl('/api/employees/transfer?limit=50'), { headers: getAuthHeaders() })
@@ -74,9 +72,9 @@ export default function TransferPage() {
               <div className="xf-h"><span /><b>Current</b><span /><b>New</b></div>
               {[
                 ['Legal Entity', 'Marqaitech Pvt Ltd', ['Marqaitech Pvt Ltd', 'Acme Global Inc.']],
-                ['Branch', 'Pune', BRANCHES],
-                ['Department', 'Operations', DEPARTMENTS],
-                ['Designation', 'Operations Manager', DESIGNATIONS],
+                ['Branch', 'Pune', branches],
+                ['Department', 'Operations', departments],
+                ['Designation', 'Operations Manager', designations],
                 ['Reporting Manager', 'Madhuri N', MANAGERS],
                 ['Cost Center', 'CC-300 Ops', ['CC-100 Corporate', 'CC-200 Engineering', 'CC-300 Ops']],
               ].map(([l, c, opts]: any) => (

@@ -2,12 +2,11 @@
 import { useState } from 'react';
 import {
   Btn, PageHeader, Card, Field, Input, Select, Textarea, Grid,
-  Radio, Status, Table, SearchBox, FormFooter, toast,
+  Radio, Status, Table, SearchBox, FormFooter, toast, useCompanyOptions,
 } from '@/components/emp-ui';
 import '../emp-styles.css';
 
 const MANAGERS = ['Madhuri N', 'Rohan Kulkarni', 'Priya Sharma', 'Aarav Mehta'];
-const DEPARTMENTS = ['Management', 'Operations', 'Quality Assurance', 'Software Development', 'Human Resources', 'Finance'];
 
 const MASTERS: any = {
   Departments: [['Software Development', 'SD', 'Aarav Mehta', 4], ['Operations', 'OPS', 'Rohan Kulkarni', 3], ['Quality Assurance', 'QA', 'Priya Sharma', 2], ['Management', 'MGT', 'Madhuri N', 1]],
@@ -31,6 +30,7 @@ const HEADS: any = {
 export default function ConfigPage() {
   const [m, setM] = useState('Departments');
   const [form, setForm] = useState(true);
+  const { departments } = useCompanyOptions();
 
   return (
     <div className="content-in">
@@ -88,7 +88,7 @@ export default function ConfigPage() {
                   <Field label={m === 'Departments' ? 'Department Head' : m === 'Designations' ? 'Grade' : m === 'Branches' ? 'State' : 'Category'}>
                     <Select options={m === 'Departments' ? MANAGERS : ['—']} />
                   </Field>
-                  {m === 'Departments' && <Field label="Parent Department"><Select options={DEPARTMENTS} placeholder="None (top level)" /></Field>}
+                  {m === 'Departments' && <Field label="Parent Department"><Select options={departments} placeholder="None (top level)" /></Field>}
                   {m === 'Branches' && <Field label="Address" span={2}><Input /></Field>}
                   <Field label="Cost Center"><Select options={['CC-100 Corporate', 'CC-200 Engineering', 'CC-300 Ops']} /></Field>
                   <Field label="Status"><Radio options={['Active', 'Inactive']} /></Field>

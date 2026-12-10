@@ -2,12 +2,9 @@
 import { useState, useEffect, useMemo } from 'react';
 import {
   Icon, Avatar, Badge, Status, Btn, PageHeader, Card, Field, Input, Select, Grid,
-  Tabs, Table, EmpCell, SearchBox, toast, getAuthHeaders, apiUrl,
+  Tabs, Table, EmpCell, SearchBox, toast, getAuthHeaders, apiUrl, useCompanyOptions,
 } from '@/components/emp-ui';
 import './emp-styles.css';
-
-const DEPARTMENTS = ['Management', 'Operations', 'Quality Assurance', 'Software Development', 'Human Resources', 'Finance'];
-const BRANCHES = ['Hyderabad HQ', 'Bengaluru', 'Pune', 'Chennai', 'Remote'];
 
 function statusLabel(s: string): string {
   const v = (s || '').toLowerCase();
@@ -31,6 +28,7 @@ export default function EmployeeListPage() {
   const [search, setSearch] = useState('');
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const { departments, branches } = useCompanyOptions();
 
   useEffect(() => {
     fetch(apiUrl('/api/employees?limit=100'), { headers: getAuthHeaders() })
@@ -95,8 +93,8 @@ export default function EmployeeListPage() {
       <Card pad={false}>
         <div className="toolbar">
           <SearchBox placeholder="Search by name, ID, email…" value={search} onChange={(e: any) => setSearch(e.target.value)} />
-          <Select options={DEPARTMENTS} placeholder="Department" />
-          <Select options={BRANCHES} placeholder="Branch" />
+          <Select options={departments} placeholder="Department" />
+          <Select options={branches} placeholder="Branch" />
           <Select options={['Full-time', 'Part-time', 'Contract', 'Intern']} placeholder="Employment type" />
           <div className="f1" />
           <div className="seg">

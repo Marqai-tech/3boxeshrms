@@ -1,12 +1,10 @@
 'use client';
 import { useState, useEffect, useMemo } from 'react';
 import {
-  Icon, Avatar, Badge, Status, Btn, PageHeader, Card, Select, Table, EmpCell, SearchBox, toast, getAuthHeaders, apiUrl,
+  Icon, Avatar, Badge, Status, Btn, PageHeader, Card, Select, Table, EmpCell, SearchBox, toast, getAuthHeaders, apiUrl, useCompanyOptions,
 } from '@/components/emp-ui';
 import '../emp-styles.css';
 
-const DEPARTMENTS = ['Management', 'Operations', 'Quality Assurance', 'Software Development', 'Human Resources', 'Finance'];
-const BRANCHES = ['Hyderabad HQ', 'Bengaluru', 'Pune', 'Chennai', 'Remote'];
 const ROLE_LABEL: Record<string, string> = {
   super_admin: 'Super Admin', tenant_admin: 'Tenant Admin', admin: 'Admin', ceo: 'CEO',
   hr_admin: 'HR Admin', company_hr_admin: 'Company HR Admin', manager: 'Manager',
@@ -21,6 +19,7 @@ export default function ManagementListPage() {
   const [search, setSearch] = useState('');
   const [all, setAll] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const { departments, branches } = useCompanyOptions();
 
   useEffect(() => {
     fetch(apiUrl('/api/employees?limit=200'), { headers: getAuthHeaders() })
@@ -77,8 +76,8 @@ export default function ManagementListPage() {
       <Card pad={false}>
         <div className="toolbar">
           <SearchBox placeholder="Search by name, ID, email…" value={search} onChange={(e: any) => setSearch(e.target.value)} />
-          <Select options={DEPARTMENTS} placeholder="Department" />
-          <Select options={BRANCHES} placeholder="Branch" />
+          <Select options={departments} placeholder="Department" />
+          <Select options={branches} placeholder="Branch" />
           <Select options={['L1', 'L2', 'L3']} placeholder="Level" />
           <div className="f1" />
         </div>

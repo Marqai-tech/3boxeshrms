@@ -37,6 +37,46 @@ export function apiUrl(path: string): string {
 export function toast(msg: string, tone: 'green' | 'red' | 'blue' = 'green') {
   if (typeof window !== 'undefined') { import('react-hot-toast').then(t => { if (tone === 'red') t.default.error(msg); else if (tone === 'blue') t.default(msg, { icon: 'ℹ' }); else t.default.success(msg); }); }
 }
+
+// ─── Company options hook ───
+// Fetches departments, branches, designations from their APIs.
+// Used by employee module pages to populate dropdowns dynamically
+// instead of using hardcoded arrays.
+export function useCompanyOptions() {
+  const [departments, setDepartments] = useState<string[]>([]);
+  const [branches, setBranches] = useState<string[]>([]);
+  const [designations, setDesignations] = useState<string[]>([]);
+  const [grades, setGrades] = useState<string[]>([]);
+
+  useEffect(() => {
+    const h = getAuthHeaders();
+    // Departments
+    fetch(apiUrl('/api/departments?limit=200'), { headers: h })
+      .then(r => r.json()).then(d => {
+        const list = d.data || d.departments || [];
+        setDepartments(list.map((x: any) => x.name || x.title || '').filter(Boolean));
+      }).catch(() => {});
+    // Branches
+    fetch(apiUrl('/api/branches?limit=200'), { headers: h })
+      .then(r => r.json()).then(d => {
+        const list = d.data || d.branches || [];
+        setBranches(list.map((x: any) => x.name || x.title || '').filter(Boolean));
+      }).catch(() => {});
+    // Designations
+    fetch(apiUrl('/api/designations?limit=500'), { headers: h })
+      .then(r => r.json()).then(d => {
+        const list = d.data || d.designations || [];
+        const titles = list.map((x: any) => x.title || x.name || '').filter(Boolean);
+        setDesignations(titles);
+        // Grades are derived from designation.grade field
+        const gradeSet = new Set<string>();
+        list.forEach((x: any) => { if (x.grade) gradeSet.add(x.grade); });
+        setGrades(Array.from(gradeSet));
+      }).catch(() => {});
+  }, []);
+
+  return { departments, branches, designations, grades };
+}
 const IP: Record<string, string> = {
   users: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2|M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z|M22 21v-2a4 4 0 0 0-3-3.87|M16 3.13a4 4 0 0 1 0 7.75',
   user: 'M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2|M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z',
