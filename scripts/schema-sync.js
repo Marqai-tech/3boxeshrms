@@ -1856,6 +1856,40 @@ async function main() {
     // Employee onboarding convenience fields.
     `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "buddyEmployeeId" TEXT`,
     `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "onboardingStatus" TEXT NOT NULL DEFAULT 'not_started'`,
+
+    // ─── Add Employee form fields that are in the UI but were missing from DB ───
+    // Personal section
+    `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "middleName" TEXT`,
+    `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "displayName" TEXT`,
+    `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "salutation" TEXT`,
+    `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "marriageAnniversary" DATE`,
+    `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "religion" TEXT`,
+    `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "fatherName" TEXT`,
+    `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "motherName" TEXT`,
+    `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "spouseName" TEXT`,
+    `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "childrenCount" INTEGER DEFAULT 0`,
+    `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "physicallyChallenged" TEXT`,
+    `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "languagesKnown" TEXT`,
+    `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "hobbies" TEXT`,
+    // Contact section
+    `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "alternatePhone" TEXT`,
+    `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "workPhone" TEXT`,
+    `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "linkedinUrl" TEXT`,
+    // Job section
+    `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "costCenter" TEXT`,
+    `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "shift" TEXT`,
+    `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "noticePeriodDays" INTEGER`,
+    `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "sourceOfHire" TEXT`,
+    // Bank section
+    `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "accountHolderName" TEXT`,
+    `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "accountType" TEXT`,
+    `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "upiId" TEXT`,
+    `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "drivingLicense" TEXT`,
+    `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "taxRegime" TEXT`,
+    // Compensation section
+    `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "joiningBonus" DOUBLE PRECISION`,
+    `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "retentionBonus" DOUBLE PRECISION`,
+    `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "variablePayPercentage" DOUBLE PRECISION`,
   ];
 
   // ─── Append auto-generated CREATE TABLE / INDEX statements ───

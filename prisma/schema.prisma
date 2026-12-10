@@ -481,6 +481,35 @@ model Employee {
   passportNumber String?
   passportExpiry DateTime?
 
+  // ─── Add Employee form fields (mirrored from schema-sync.js) ───
+  middleName        String?
+  displayName       String?
+  salutation        String?
+  marriageAnniversary DateTime?
+  religion          String?
+  fatherName        String?
+  motherName        String?
+  spouseName        String?
+  childrenCount     Int?
+  physicallyChallenged String?
+  languagesKnown    String?
+  hobbies           String?
+  alternatePhone    String?
+  workPhone         String?
+  linkedinUrl       String?
+  costCenter        String?
+  shift             String?
+  noticePeriodDays  Int?
+  sourceOfHire      String?
+  accountHolderName String?
+  accountType       String?
+  upiId             String?
+  drivingLicense    String?
+  taxRegime         String?
+  joiningBonus      Float?
+  retentionBonus    Float?
+  variablePayPercentage Float?
+
   status         String @default("active") // active, on_leave, terminated, resigned
 
   // ─── Login Credentials Status (REQ-EMP-LOGIN) ───
