@@ -1,36 +1,43 @@
 'use client';
 
 /**
- * TASK 2-d2 (H) — ONBOARDING COMPLETION REVIEW (BRD 4.15). HR only.
+ * TASK 4-e (3) — ONBOARDING COMPLETION REVIEW (BRD §8.11). HR only.
  *
- * Default queue (?scope=all): employees with progress, blocker count and
- * closure status chips. Selecting an employee (picker or ?employeeId=) opens
- * the completion review: gates checklist (label, passed chip, source, detail —
- * failed gates show the exact blockers inside detail), progress %, waivers
- * (task, reason, approver, date), final checklist mapping and actions:
+ * Default queue (?scope=all, ?status= preselects the closure filter):
+ * employees with progress, blocker count and closure status chips
+ * (Open amber / Review Requested violet pulse / Closed green).
+ * Selecting an employee (picker or ?employeeId=) opens the completion review:
+ * gates checklist (label, passed chip, source, detail — failed gates show the
+ * exact blockers inside detail; includes buddyAssigned + initialFollowUp),
+ * progress %, waivers (task, reason, approver, date), final checklist mapping
+ * and the three-step final actions state machine:
  *
- *   Waive task       → dialog: select an open task + reason >= 5 chars
- *                      (POST /api/onboarding/completion action:'waive-task').
- *   Close onboarding → button disabled unless all gates pass; a 409 BLOCKED
- *                      response renders the blocker list VERBATIM
- *                      (POST action:'close'). Closed onboarding is immutable —
- *                      reopen is refused by the API (409 CLOSURE_IMMUTABLE).
+ *   open            → [Submit for Completion Review] (optional note → POST
+ *                      action:'submit-review', status → review_requested) +
+ *                      [Waive Task] + [Close Onboarding].
+ *   review_requested → [Approve & Close] (POST action:'close') +
+ *                      [Return for Correction] (mandatory note ≥ 5 chars →
+ *                      POST action:'return-correction', status → open).
+ *   closed          → read-only: "Onboarding closed <date> by <name> —
+ *                      closure records are immutable"; reopen is refused by
+ *                      the API (409 CLOSURE_IMMUTABLE).
+ *
+ * Close onboarding is disabled unless all gates pass; a 409 BLOCKED response
+ * renders the blocker list VERBATIM. Waive task → dialog: select an open task
+ * + reason >= 5 chars (POST action:'waive-task').
  *
  * Immutable notice: "Closed onboarding is read-only (authorized correction
  * only)". Banner: "Onboarding completion is not probation confirmation or
  * termination."
  */
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import toast from 'react-hot-toast';
 import {
-  ArrowLeft, CheckCircle2, CircleSlash, ExternalLink, FileWarning,
-  Loader2, Lock, RefreshCw, Search, ShieldAlert, XCircle,
-} from 'lucide-react';
-import {
-  Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle,
-} from '@/components/ui/dialog';
+  FiAlertTriangle, FiArrowLeft, FiCheckCircle, FiCornerUpLeft, FiExternalLink,
+  FiFileText, FiFlag, FiLoader, FiLock, FiRefreshCw, FiSearch, FiSend, FiSlash, FiXCircle,
+} from 'react-icons/fi';
 import { useAuthStore } from '@/store/authStore';
 import { EmployeePicker, getAuthHeaders, fmtDate } from '@/components/onboarding/employee-picker';
 
@@ -82,6 +89,7 @@ interface OpenTask { id: string; task: string; status: string; dueDate: string |
 
 function closureChip(status: string) {
   if (status === 'closed') return { label: 'Closed', cls: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200' };
+  if (status === 'review_requested') return { label: 'Review Requested', cls: 'bg-violet-50 text-violet-700 ring-1 ring-violet-300 animate-pulse' };
   return { label: 'Open', cls: 'bg-amber-50 text-amber-700 ring-1 ring-amber-200' };
 }
 
@@ -109,6 +117,11 @@ function finalChecklist(gates: Gate[]) {
       gateKeys: ['itSetup', 'training'],
       note: 'IT provisioning tasks + training tasks resolved',
     },
+    {
+      label: 'Buddy & day-1 follow-up',
+      gateKeys: ['buddyAssigned', 'initialFollowUp'],
+      note: 'Buddy assigned (or buddy tasks resolved) + initial follow-up completed',
+    },
   ];
   return items.map(it => ({
     label: it.label,
@@ -116,6 +129,31 @@ function finalChecklist(gates: Gate[]) {
     gates: it.gateKeys.map(byKey).filter(Boolean) as Gate[],
     passed: it.gateKeys.map(byKey).filter(Boolean).every(g => g?.passed),
   }));
+}
+
+/* ── Hand-rolled dialog shell (house style — no UI-kit dependency) ── */
+function DialogShell({ title, onClose, children, footer, width = 'max-w-lg' }: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+  footer: ReactNode;
+  width?: string;
+}) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true" onMouseDown={onClose}>
+      <div className={`w-full ${width} overflow-hidden rounded-xl bg-white shadow-2xl`} onMouseDown={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-2.5">
+          <h2 className="text-sm font-bold text-slate-800">{title}</h2>
+          <button type="button" onClick={onClose} aria-label="Close dialog"
+            className="flex h-11 w-11 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600">
+            <FiXCircle className="h-4 w-4" />
+          </button>
+        </div>
+        <div className="space-y-3 px-5 py-4 text-sm text-slate-600">{children}</div>
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 bg-slate-50 px-5 py-3">{footer}</div>
+      </div>
+    </div>
+  );
 }
 
 function CompletionInner() {
@@ -144,10 +182,20 @@ function CompletionInner() {
   const [waiveReason, setWaiveReason] = useState('');
   const [waiveBusy, setWaiveBusy] = useState(false);
 
+  /* submit-review / return-correction dialog ('submit' | 'return' | null) */
+  const [reviewDlg, setReviewDlg] = useState<'submit' | 'return' | null>(null);
+  const [reviewNote, setReviewNote] = useState('');
+  const [reviewBusy, setReviewBusy] = useState(false);
+
+  /* queue closure-status filter (?status= preselect) */
+  const [fClosure, setFClosure] = useState<'' | 'open' | 'review_requested' | 'closed'>('');
+
   useEffect(() => {
     const t = setTimeout(() => {
       const fromUrl = searchParams.get('employeeId');
       if (fromUrl) setEmployeeId(fromUrl);
+      const status = searchParams.get('status');
+      if (status === 'open' || status === 'review_requested' || status === 'closed') setFClosure(status);
     }, 0); // deferred — avoids sync setState in effect
     return () => clearTimeout(t);
   }, [searchParams]);
@@ -226,10 +274,12 @@ function CompletionInner() {
   }, [loadOpenTasks]);
 
   const filteredQueue = useMemo(() => {
+    let out = queue;
+    if (fClosure) out = out.filter(r => r.closureStatus === fClosure);
     const s = search.trim().toLowerCase();
-    if (!s) return queue;
-    return queue.filter(r => [r.name, r.employeeId, r.department].some(v => String(v || '').toLowerCase().includes(s)));
-  }, [queue, search]);
+    if (!s) return out;
+    return out.filter(r => [r.name, r.employeeId, r.department].some(v => String(v || '').toLowerCase().includes(s)));
+  }, [queue, fClosure, search]);
 
   /* ── Actions ── */
   const postAction = async (body: Record<string, unknown>, okMsg: string) => {
@@ -281,6 +331,27 @@ function CompletionInner() {
     if (ok) { loadDetail(); loadQueue(); }
   };
 
+  /* submit-review (open → review_requested) / return-correction (review_requested → open) */
+  const submitReviewAction = async () => {
+    if (!reviewDlg) return;
+    const note = reviewNote.trim();
+    if (reviewDlg === 'return' && note.length < 5) {
+      toast.error('A meaningful correction note (min 5 characters) is required');
+      return;
+    }
+    setReviewBusy(true);
+    const ok = reviewDlg === 'submit'
+      ? await postAction({ action: 'submit-review', note: note || undefined }, 'Submitted for completion review — HR Admin approval required to close')
+      : await postAction({ action: 'return-correction', note }, 'Returned for correction — resolve the items and resubmit');
+    setReviewBusy(false);
+    if (ok) {
+      setReviewDlg(null);
+      setReviewNote('');
+      loadDetail();
+      loadQueue();
+    }
+  };
+
   const reopenAttempt = async () => {
     // Explicitly demonstrate the immutability rule — the API answers 409.
     const res = await fetch('/api/onboarding/completion', {
@@ -301,13 +372,13 @@ function CompletionInner() {
           <p className="mt-0.5 text-sm text-slate-200">Closure gates, waivers and authorized closure — HR only</p>
         </div>
         <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-12 text-center">
-          <Lock className="mx-auto mb-3 h-10 w-10 text-rose-400" />
+          <FiLock className="mx-auto mb-3 h-10 w-10 text-rose-400" />
           <p className="text-base font-semibold text-rose-800">Permission denied</p>
           <p className="mx-auto mt-1 max-w-md text-sm text-rose-700">
             Closing onboarding is an HR decision with an immutable audit trail. Ask an HR administrator for access.
           </p>
           <Link href="/onboarding" className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700">
-            <ArrowLeft className="h-3.5 w-3.5" /> Back to Onboarding
+            <FiArrowLeft className="h-3.5 w-3.5" /> Back to Onboarding
           </Link>
         </div>
       </div>
@@ -321,7 +392,7 @@ function CompletionInner() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <Link href="/onboarding" className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-2 text-xs font-semibold hover:bg-white/25">
-              <ArrowLeft className="h-3.5 w-3.5" /> Dashboard
+              <FiArrowLeft className="h-3.5 w-3.5" /> Dashboard
             </Link>
             <div>
               <h1 className="text-lg font-bold tracking-tight">Onboarding Completion Review</h1>
@@ -330,7 +401,7 @@ function CompletionInner() {
           </div>
           <button onClick={employeeId ? loadDetail : loadQueue}
             className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-2 text-xs font-semibold hover:bg-white/25">
-            <RefreshCw className={`h-3.5 w-3.5 ${refreshing || queueLoading ? 'animate-spin' : ''}`} /> Refresh
+            <FiRefreshCw className={`h-3.5 w-3.5 ${refreshing || queueLoading ? 'animate-spin' : ''}`} /> Refresh
           </button>
         </div>
       </div>
@@ -338,11 +409,11 @@ function CompletionInner() {
       {/* Banner + immutable notice */}
       <div className="flex flex-col gap-2 sm:flex-row">
         <div className="flex flex-1 items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
-          <ShieldAlert className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-600" />
+          <FiAlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-600" />
           <p className="text-sm font-medium text-amber-800">Onboarding completion is not probation confirmation or termination.</p>
         </div>
         <div className="flex flex-1 items-start gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3">
-          <Lock className="mt-0.5 h-4 w-4 flex-shrink-0 text-slate-500" />
+          <FiLock className="mt-0.5 h-4 w-4 flex-shrink-0 text-slate-500" />
           <p className="text-sm font-medium text-slate-600">Closed onboarding is read-only (authorized correction only) — reopen is refused and the audit trail carries corrections.</p>
         </div>
       </div>
@@ -353,7 +424,7 @@ function CompletionInner() {
         <EmployeePicker value={employeeId} onPick={e => setEmployeeId(e ? e.id : '')} />
         {employeeId && detail && (
           <Link href={`/onboarding/employees/${employeeId}`} className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:underline">
-            <ExternalLink className="h-3 w-3" /> Profile
+            <FiExternalLink className="h-3 w-3" /> Profile
           </Link>
         )}
         {employeeId && (
@@ -411,7 +482,7 @@ function CompletionInner() {
             {/* 409 BLOCKED blockers — verbatim */}
             {closeBlockers && closeBlockers.length > 0 && (
               <div className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-3">
-                <p className="flex items-center gap-1.5 text-sm font-bold text-rose-800"><XCircle className="h-4 w-4" /> Onboarding cannot be closed — the server returned these blockers verbatim:</p>
+                <p className="flex items-center gap-1.5 text-sm font-bold text-rose-800"><FiXCircle className="h-4 w-4" /> Onboarding cannot be closed — the server returned these blockers verbatim:</p>
                 <ul className="mt-2 space-y-1.5">
                   {closeBlockers.map((b, i) => (
                     <li key={`${b.key}-${i}`} className="rounded-lg bg-white px-3 py-2 text-sm shadow-sm">
@@ -420,6 +491,16 @@ function CompletionInner() {
                     </li>
                   ))}
                 </ul>
+              </div>
+            )}
+
+            {/* Closed — read-only banner (closure records are immutable) */}
+            {detail.closure?.status === 'closed' && (
+              <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+                <FiLock className="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-600" />
+                <p className="text-sm font-medium text-emerald-800">
+                  Onboarding closed {detail.closure.closedAt ? fmtDate(detail.closure.closedAt) : ''} by {detail.closure.closedByName || '—'} — closure records are immutable.
+                </p>
               </div>
             )}
 
@@ -433,9 +514,9 @@ function CompletionInner() {
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-sm font-semibold text-slate-700">{g.label}</span>
                         {g.passed ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200"><CheckCircle2 className="h-3 w-3" /> Passed</span>
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200"><FiCheckCircle className="h-3 w-3" /> Passed</span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700 ring-1 ring-rose-200"><XCircle className="h-3 w-3" /> Failed</span>
+                          <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700 ring-1 ring-rose-200"><FiXCircle className="h-3 w-3" /> Failed</span>
                         )}
                       </div>
                       <p className="mt-1 text-xs text-slate-500"><span className="font-medium text-slate-600">Source:</span> {g.source}</p>
@@ -456,33 +537,53 @@ function CompletionInner() {
                           <p className="text-xs font-semibold text-slate-700">{item.label}</p>
                           <p className="mt-0.5 text-[10px] text-slate-400">{item.note}</p>
                         </div>
-                        {item.passed ? <CheckCircle2 className="h-4 w-4 flex-shrink-0 text-emerald-600" /> : <CircleSlash className="h-4 w-4 flex-shrink-0 text-rose-400" />}
+                        {item.passed ? <FiCheckCircle className="h-4 w-4 flex-shrink-0 text-emerald-600" /> : <FiSlash className="h-4 w-4 flex-shrink-0 text-rose-400" />}
                       </li>
                     ))}
                   </ul>
                 </div>
 
-                {/* Actions */}
+                {/* Actions — three-step closure state machine (BRD §8.11) */}
                 <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
                   <p className="text-sm font-semibold text-slate-700">Actions</p>
-                  <div className="mt-3 space-y-2">
-                    <button onClick={() => { setWaiveOpen(true); setWaivePick(''); setWaiveReason(''); }}
-                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-700 hover:bg-amber-100">
-                      <FileWarning className="h-3.5 w-3.5" /> Waive a task
-                    </button>
-                    <button onClick={closeOnboarding} disabled={!detail.allGatesPassed || closing || detail.closure?.status === 'closed'}
-                      title={detail.allGatesPassed ? 'Close onboarding (immutable afterwards)' : 'Disabled — all gates must pass before closure'}
-                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50">
-                      {closing ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-                      {detail.closure?.status === 'closed' ? 'Onboarding closed' : 'Close onboarding'}
-                    </button>
-                    {detail.closure?.status === 'closed' && (
+                  {detail.closure?.status === 'closed' ? (
+                    <div className="mt-3 space-y-2">
+                      <p className="text-xs font-medium text-emerald-700">Closure record is read-only — no further actions.</p>
                       <button onClick={reopenAttempt}
-                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-500 hover:bg-slate-50">
+                        className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2.5 text-xs font-semibold text-slate-500 hover:bg-slate-50">
                         Attempt reopen (shows the immutability 409)
                       </button>
-                    )}
-                  </div>
+                    </div>
+                  ) : detail.closure?.status === 'review_requested' ? (
+                    <div className="mt-3 space-y-2">
+                      <p className="text-xs font-medium text-violet-700">Completion review submitted — HR Admin decides below. Returning sends it back to Open.</p>
+                      <button onClick={closeOnboarding} disabled={!detail.allGatesPassed || closing}
+                        title={detail.allGatesPassed ? 'Approve and close onboarding (immutable afterwards)' : 'Disabled — all gates must pass before closure'}
+                        className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50">
+                        {closing ? <FiLoader className="h-4 w-4 animate-spin" /> : <FiFlag className="h-4 w-4" />} Approve &amp; Close
+                      </button>
+                      <button onClick={() => { setReviewDlg('return'); setReviewNote(''); }}
+                        className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs font-semibold text-amber-700 hover:bg-amber-100">
+                        <FiCornerUpLeft className="h-3.5 w-3.5" /> Return for Correction
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="mt-3 space-y-2">
+                      <button onClick={() => { setReviewDlg('submit'); setReviewNote(''); }}
+                        className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg bg-violet-600 px-3 py-2.5 text-sm font-semibold text-white hover:bg-violet-700">
+                        <FiSend className="h-4 w-4" /> Submit for Completion Review
+                      </button>
+                      <button onClick={() => { setWaiveOpen(true); setWaivePick(''); setWaiveReason(''); }}
+                        className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs font-semibold text-amber-700 hover:bg-amber-100">
+                        <FiFileText className="h-3.5 w-3.5" /> Waive a task
+                      </button>
+                      <button onClick={closeOnboarding} disabled={!detail.allGatesPassed || closing}
+                        title={detail.allGatesPassed ? 'Close onboarding (immutable afterwards)' : 'Disabled — all gates must pass before closure'}
+                        className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50">
+                        {closing ? <FiLoader className="h-4 w-4 animate-spin" /> : <FiCheckCircle className="h-4 w-4" />} Close onboarding
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {/* Waivers */}
@@ -518,10 +619,19 @@ function CompletionInner() {
               <p className="text-sm font-semibold text-slate-700">Completion queue <span className="text-xs font-normal text-slate-400">({queue.length} employees)</span></p>
               <p className="text-xs text-slate-400">Employees with onboarding tasks, a preboarding link or a closure record.</p>
             </div>
-            <div className="relative">
-              <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-              <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search name, ID, department…"
-                className="w-56 rounded-lg border border-slate-200 py-2 pl-8 pr-3 text-sm focus:border-emerald-400 focus:outline-none" />
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <FiSearch className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search name, ID, department…"
+                  className="w-56 rounded-lg border border-slate-200 py-2.5 pl-8 pr-3 text-sm focus:border-emerald-400 focus:outline-none" />
+              </div>
+              <select value={fClosure} onChange={e => setFClosure(e.target.value as '' | 'open' | 'review_requested' | 'closed')}
+                className="rounded-lg border border-slate-200 px-2.5 py-2.5 text-xs" title="Closure status">
+                <option value="">All closures</option>
+                <option value="open">Open</option>
+                <option value="review_requested">Review requested</option>
+                <option value="closed">Closed</option>
+              </select>
             </div>
           </div>
           <table className="min-w-full divide-y divide-slate-100 text-sm">
@@ -550,7 +660,7 @@ function CompletionInner() {
               ) : !filteredQueue.length ? (
                 <tr>
                   <td colSpan={6} className="px-4 py-10 text-center">
-                    <CheckCircle2 className="mx-auto mb-2 h-8 w-8 text-slate-300" />
+                    <FiCheckCircle className="mx-auto mb-2 h-8 w-8 text-slate-300" />
                     <p className="text-sm font-medium text-slate-600">No employees in the completion queue</p>
                     <p className="mt-1 text-xs text-slate-400">Employees appear here once they have onboarding tasks, a preboarding link or a closure record.</p>
                   </td>
@@ -593,31 +703,64 @@ function CompletionInner() {
       )}
 
       {/* Waive dialog */}
-      <Dialog open={waiveOpen} onOpenChange={o => { if (!o) setWaiveOpen(false); }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Waive a pending task</DialogTitle>
-          </DialogHeader>
-          <p className="text-sm text-slate-500">
+      {waiveOpen && (
+        <DialogShell title="Waive a pending task" onClose={() => setWaiveOpen(false)}
+          footer={
+            <>
+              <button type="button" onClick={() => setWaiveOpen(false)} className="min-h-[44px] rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50">Cancel</button>
+              <button type="button" onClick={submitWaive} disabled={waiveBusy || !waivePick || waiveReason.trim().length < 5}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-amber-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-50">
+                {waiveBusy ? <FiLoader className="h-4 w-4 animate-spin" /> : <FiFileText className="h-4 w-4" />} Waive task
+              </button>
+            </>
+          }>
+          <p>
             Waivers need a meaningful reason (min 5 characters). The waiver records you (the deciding actor) and is listed under Waivers after the reload.
           </p>
-          <select value={waivePick} onChange={e => setWaivePick(e.target.value)} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm">
+          <select value={waivePick} onChange={e => setWaivePick(e.target.value)} className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm">
             <option value="">Select an open task…</option>
             {openTasks.map(t => (
               <option key={t.id} value={t.id}>{t.task} [{t.category} · {t.status}]</option>
             ))}
           </select>
           <textarea value={waiveReason} onChange={e => setWaiveReason(e.target.value)} rows={3} placeholder="e.g. Statutory document waived — joining via transfer with equivalent checks"
-            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-emerald-400 focus:outline-none" />
-          <DialogFooter>
-            <button onClick={() => setWaiveOpen(false)} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50">Cancel</button>
-            <button onClick={submitWaive} disabled={waiveBusy || !waivePick || waiveReason.trim().length < 5}
-              className="inline-flex items-center gap-2 rounded-lg bg-amber-600 px-5 py-2 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-50">
-              {waiveBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileWarning className="h-4 w-4" />} Waive task
-            </button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+            className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm focus:border-emerald-400 focus:outline-none" />
+        </DialogShell>
+      )}
+
+      {/* Submit for review / Return for correction dialog */}
+      {reviewDlg && (
+        <DialogShell
+          title={reviewDlg === 'submit' ? 'Submit for Completion Review' : 'Return for Correction'}
+          onClose={() => setReviewDlg(null)}
+          footer={
+            <>
+              <button type="button" onClick={() => setReviewDlg(null)} className="min-h-[44px] rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50">Cancel</button>
+              <button type="button" onClick={submitReviewAction}
+                disabled={reviewBusy || (reviewDlg === 'return' && reviewNote.trim().length < 5)}
+                className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50 ${reviewDlg === 'submit' ? 'bg-violet-600 hover:bg-violet-700' : 'bg-amber-600 hover:bg-amber-700'}`}>
+                {reviewBusy ? <FiLoader className="h-4 w-4 animate-spin" /> : reviewDlg === 'submit' ? <FiSend className="h-4 w-4" /> : <FiCornerUpLeft className="h-4 w-4" />}
+                {reviewDlg === 'submit' ? 'Submit for review' : 'Return for correction'}
+              </button>
+            </>
+          }>
+          {reviewDlg === 'submit' ? (
+            <p>
+              Sends this onboarding to the HR Admin queue (<span className="font-semibold text-violet-700">Review Requested</span>) with the current progress snapshot.
+              The admin approves (&quot;Approve &amp; Close&quot;) or returns it for correction. Closing still requires every gate to pass.
+            </p>
+          ) : (
+            <p>
+              Moves the closure back to <span className="font-semibold text-amber-700">Open</span> so the pending items can be resolved and the review resubmitted.
+              The note is recorded on the closure audit trail.
+            </p>
+          )}
+          <textarea value={reviewNote} onChange={e => setReviewNote(e.target.value)} rows={3}
+            placeholder={reviewDlg === 'submit' ? 'Note (optional) — context for the reviewing admin' : 'Correction note (required, min 5 characters) — what must be resolved before resubmission'}
+            className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm focus:border-emerald-400 focus:outline-none" />
+          {reviewDlg === 'return' && <p className="text-[11px] text-slate-400">Minimum 5 characters — the API rejects shorter notes.</p>}
+        </DialogShell>
+      )}
     </div>
   );
 }

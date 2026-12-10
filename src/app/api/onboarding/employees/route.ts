@@ -53,19 +53,43 @@ function accessTier(row: any): 'full_employee' | 'pending_joining_gate' | 'onboa
 }
 
 /**
- * Derived onboarding state:
+ * Derived onboarding state (BRD §8.2 statuses):
  *   closure closed                              → 'completed'
+ *   closure review_requested                    → 'review_requested'
+ *   explicit on_hold / cancelled                → stored value
  *   preboarding-linked && joining not finalized → 'provisional'
- *   Employee.onboardingStatus set (explicit)    → its value
- *   otherwise: tasks exist                      → 'in_progress'
- *   otherwise                                   → 'not_started'
+ *   explicit in_progress etc                    → its value
+ *   tasks exist, none completed, none started   → 'initiated'
+ *   all open tasks owned by one role            → 'awaiting_<role>'
+ *   otherwise                                   → 'in_progress' / 'not_started'
  */
 function derivedStatus(row: any): string {
   if (String(row.closureStatus || '') === 'closed') return 'completed';
+  if (String(row.closureStatus || '') === 'review_requested') return 'review_requested';
+  const explicitRaw = String(row.onboardingStatus || '').trim();
+  if (explicitRaw === 'on_hold' || explicitRaw === 'cancelled') return explicitRaw;
   if (row.pbcEmployeeId && !row.joinedFinalizedAt) return 'provisional';
-  const explicit = String(row.onboardingStatus || '').trim();
+  const explicit = explicitRaw;
+  const total = Number(row.tasksTotal || 0);
+  const completed = Number(row.tasksCompleted || 0);
+  const open = Number(row.tasksOpen || 0);
+  const started = Number(row.tasksStarted || 0);
   if (explicit && explicit !== 'not_started') return explicit;
-  return Number(row.tasksTotal || 0) > 0 ? 'in_progress' : 'not_started';
+  if (total === 0) return 'not_started';
+  if (open === 0) return 'in_progress';
+  if (completed === 0 && started === 0) return 'initiated';
+  // Awaiting derivation — every open task owned by the same role.
+  const awaiting: Array<[string, number]> = [
+    ['it', Number(row.openIt || 0)],
+    ['finance', Number(row.openFinance || 0)],
+    ['manager', Number(row.openManager || 0)],
+    ['employee', Number(row.openEmployee || 0)],
+    ['hr', Number(row.openHr || 0)],
+  ];
+  for (const [roleName, cnt] of awaiting) {
+    if (cnt > 0 && cnt === open) return `awaiting_${roleName}`;
+  }
+  return 'in_progress';
 }
 
 export async function GET(request: NextRequest) {
@@ -152,6 +176,26 @@ export async function GET(request: NextRequest) {
              (SELECT COUNT(*)::int FROM "OnboardingTask" t
                 WHERE t."employeeId" = e."id" AND t."dueDate" < NOW()
                   AND t."status" NOT IN ('completed','waived','skipped')) AS "tasksOverdue",
+             (SELECT COUNT(*)::int FROM "OnboardingTask" t
+                WHERE t."employeeId" = e."id"
+                  AND t."status" NOT IN ('completed','waived','skipped')) AS "tasksOpen",
+             (SELECT COUNT(*)::int FROM "OnboardingTask" t
+                WHERE t."employeeId" = e."id" AND t."status" NOT IN ('pending','completed','waived','skipped')) AS "tasksStarted",
+             (SELECT COUNT(*)::int FROM "OnboardingTask" t
+                WHERE t."employeeId" = e."id" AND t."ownerRole" = 'it' AND t."category" = 'it_setup'
+                  AND t."status" NOT IN ('completed','waived','skipped')) AS "openIt",
+             (SELECT COUNT(*)::int FROM "OnboardingTask" t
+                WHERE t."employeeId" = e."id" AND (t."ownerRole" = 'finance' OR t."category" = 'payroll_setup')
+                  AND t."status" NOT IN ('completed','waived','skipped')) AS "openFinance",
+             (SELECT COUNT(*)::int FROM "OnboardingTask" t
+                WHERE t."employeeId" = e."id" AND t."ownerRole" = 'manager'
+                  AND t."status" NOT IN ('completed','waived','skipped')) AS "openManager",
+             (SELECT COUNT(*)::int FROM "OnboardingTask" t
+                WHERE t."employeeId" = e."id" AND t."ownerRole" = 'employee'
+                  AND t."status" NOT IN ('completed','waived','skipped')) AS "openEmployee",
+             (SELECT COUNT(*)::int FROM "OnboardingTask" t
+                WHERE t."employeeId" = e."id" AND (t."ownerRole" = 'hr' OR (t."ownerRole" IS NULL AND t."category" = 'hr_docs'))
+                  AND t."status" NOT IN ('completed','waived','skipped')) AS "openHr",
              (SELECT tt."name" FROM "OnboardingTask" t2
                 LEFT JOIN "OnboardingTaskTemplate" tt ON tt."id" = t2."templateId"
                 WHERE t2."employeeId" = e."id" AND t2."templateId" IS NOT NULL
@@ -200,6 +244,10 @@ export async function GET(request: NextRequest) {
           tasksTotal: Number(r.tasksTotal || 0),
           tasksCompleted: Number(r.tasksCompleted || 0),
           tasksOverdue: Number(r.tasksOverdue || 0),
+          tasksPending: Number(r.tasksOpen || 0),
+          targetCompletionDate: r.dateOfJoining
+            ? new Date(new Date(r.dateOfJoining).getTime() + 14 * 86400000).toISOString()
+            : null,
           closureStatus: r.closureStatus ? String(r.closureStatus) : null,
           closureProgress: r.closureProgress === null || r.closureProgress === undefined ? null : Number(r.closureProgress),
           templateVersion: r.templateVersion || null,
@@ -214,8 +262,8 @@ export async function GET(request: NextRequest) {
     const base = rows.map((r) => ({ ...r, derived: derivedStatus(r) }));
     const counts = {
       total: base.length,
-      inProgress: base.filter((r) => r.derived === 'in_progress' || r.derived === 'provisional').length,
-      pending: base.filter((r) => r.derived === 'not_started').length,
+      inProgress: base.filter((r) => r.derived === 'in_progress' || r.derived === 'provisional' || String(r.derived).startsWith('awaiting_')).length,
+      pending: base.filter((r) => r.derived === 'not_started' || r.derived === 'initiated').length,
       overdue: base.filter((r) => Number(r.tasksOverdue || 0) > 0).length,
       completed: base.filter((r) => r.derived === 'completed').length,
       bgvPending: base.filter((r) => r.bgvStatus && !isBgvCleared(r.bgvStatus)).length,

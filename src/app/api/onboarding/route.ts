@@ -42,11 +42,31 @@ export async function GET(request: Request) {
     if (category) where.category = category;
     if (status) where.status = status;
 
+    // ─── Role scoping (BRD §3.2 / ONB-012): employees, managers, IT and finance
+    // only see the tasks they are responsible for — never the full tenant list.
+    const role = (decoded.role as string) || '';
+    if (!['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin'].includes(role)) {
+      const callerEmp = await db.employee.findFirst({ where: { userId: decoded.userId as string }, select: { id: true } });
+      if (role === 'manager' && callerEmp) {
+        where.employee = { reportingManagerId: callerEmp.id };
+      } else if (role === 'it_admin') {
+        where.OR = [{ category: 'it_setup' }, { ownerRole: 'it' }];
+      } else if (role === 'finance') {
+        where.OR = [{ category: 'payroll_setup' }, { ownerRole: 'finance' }];
+      } else if (callerEmp) {
+        where.employeeId = callerEmp.id;
+      } else {
+        return NextResponse.json({ tasks: [], pagination: { page, limit, total: 0, totalPages: 0 } }, { headers: corsHeaders() });
+      }
+    }
+
     const [tasks, total] = await Promise.all([
       db.onboardingTask.findMany({
         where,
         include: {
-          employee: { select: { id: true, firstName: true, lastName: true, employeeId: true, avatar: true } },
+          employee: {
+            select: { id: true, firstName: true, lastName: true, employeeId: true, avatar: true, department: { select: { name: true } } },
+          },
         },
         orderBy: { createdAt: 'desc' },
         skip: (page - 1) * limit,
@@ -126,8 +146,46 @@ export async function POST(request: Request) {
         trainingModule: trainingModule || null,
         mentorEmployeeId: mentorEmployeeId || null,
       },
-      include: { employee: { select: { firstName: true, lastName: true, employeeId: true } } },
+      include: { employee: { select: { firstName: true, lastName: true, employeeId: true, userId: true } } },
     });
+
+    // ─── BRD §11.2: Task assigned → assignee notified ───
+    try {
+      const { createNotification } = await import('@/lib/notifications');
+      const tenantId = decoded.tenantId as string;
+      const cat = onboardingTask.category;
+      const link = cat === 'it_setup' ? '/it-admin/provisioning' : cat === 'payroll_setup' ? '/onboarding/finance' : '/onboarding/my';
+      const empName = `${onboardingTask.employee?.firstName ?? ''} ${onboardingTask.employee?.lastName ?? ''}`.trim() || onboardingTask.employee?.employeeId || 'new hire';
+      if (onboardingTask.employee?.userId) {
+        await createNotification({
+          tenantId,
+          userId: onboardingTask.employee.userId,
+          title: 'New onboarding task assigned',
+          message: `"${onboardingTask.task}" has been added to your onboarding checklist${onboardingTask.dueDate ? ` — due ${new Date(onboardingTask.dueDate).toLocaleDateString('en-IN')}` : ''}.`,
+          type: 'info',
+          category: 'onboarding',
+          link,
+        });
+      }
+      // IT setup requested → IT Admin (ONB-004); payroll → Finance
+      const targetRoles = cat === 'it_setup' ? ['it_admin'] : cat === 'payroll_setup' ? ['finance'] : [];
+      if (targetRoles.length > 0) {
+        const users = await db.user.findMany({ where: { role: { in: targetRoles }, tenantId }, select: { id: true } });
+        for (const u of users) {
+          await createNotification({
+            tenantId,
+            userId: u.id,
+            title: cat === 'it_setup' ? 'IT provisioning requested' : 'Payroll setup requested',
+            message: `${empName} needs "${onboardingTask.task}" completed before joining.`,
+            type: 'info',
+            category: 'onboarding',
+            link,
+          });
+        }
+      }
+    } catch (e) {
+      console.error('Task-assigned notification failed (non-fatal):', e);
+    }
 
     return NextResponse.json({ task: onboardingTask }, { status: 201, headers: corsHeaders() });
   } catch (error) {

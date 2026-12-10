@@ -45,6 +45,15 @@ export async function GET(request: Request) {
       where.isActive = isActive === 'true';
     }
 
+    // BRD §10.3: seed the default template set (incl. basic induction &
+    // training modules) the first time a tenant opens the templates screen.
+    if (decoded.role !== 'super_admin' && Object.keys(where).length <= 2) {
+      try {
+        const { ensureDefaultOnboardingTemplates } = await import('@/lib/onboarding-default-templates');
+        await ensureDefaultOnboardingTemplates(db, decoded.tenantId as string);
+      } catch { /* non-fatal */ }
+    }
+
     const templates = await withSchemaSync(() =>
       db.onboardingTaskTemplate.findMany({
         where,
@@ -76,6 +85,12 @@ export async function POST(request: Request) {
     const decoded = await verifyToken(token);
     if (!decoded) {
       return NextResponse.json({ error: 'Invalid or expired token' }, { status: 401, headers: corsHeaders() });
+    }
+
+    // BRD ONB-012: only HR/Admin roles manage onboarding templates
+    const HR_ROLES = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin'];
+    if (!HR_ROLES.includes((decoded.role as string) || '')) {
+      return NextResponse.json({ error: 'Only HR/Admin roles can manage onboarding templates' }, { status: 403, headers: corsHeaders() });
     }
 
     const body = await request.json();

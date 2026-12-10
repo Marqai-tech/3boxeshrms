@@ -58,7 +58,11 @@ export const MODULE_ACCESS: Record<string, string[]> = {
   employees: ['super_admin', 'tenant_admin', 'ceo', 'admin', 'manager', 'employee'],
   company: ['super_admin', 'tenant_admin', 'ceo', 'admin'],
   recruitment: ['super_admin', 'tenant_admin', 'ceo', 'admin', 'manager', 'finance_admin', 'recruiter', 'recruiter_admin'],
-  onboarding: ['super_admin', 'tenant_admin', 'ceo', 'admin', 'manager'],
+  // BRD §3.1: IT Admin (IT provisioning / asset allocation) and Finance
+  // (payroll setup) are onboarding stakeholders. Their in-module visibility is
+  // still narrowed by per-item roles + the self-service path allowlist, and
+  // every API scopes rows server-side.
+  onboarding: ['super_admin', 'tenant_admin', 'ceo', 'admin', 'manager', 'it_admin', 'finance'],
   attendance: ['super_admin', 'tenant_admin', 'ceo', 'admin', 'manager', 'employee'],
   leave: ['super_admin', 'tenant_admin', 'ceo', 'admin', 'manager', 'employee'],
   payroll: ['super_admin', 'tenant_admin', 'ceo', 'admin', 'manager', 'employee'],
@@ -530,6 +534,13 @@ export function isSelfServicePathAllowed(pathname: string, search = ''): boolean
   if (path === '/employees/dashboard') return true;
   if (path === '/dashboards/employee' || path.startsWith('/dashboards/employee/')) return true;
   if (path === '/my-profile' || path.startsWith('/my-profile/')) return true;
+  // BRD §9.6 — employee self-service onboarding (own checklist only; the API
+  // scopes rows server-side to the caller's own employee record).
+  if (path === '/onboarding/my') return true;
+  // BRD §9.4 — IT Admin onboarding provisioning queue (role-scoped server-side).
+  if (path === '/it-admin/provisioning') return true;
+  // BRD §9.3 — Finance payroll setup queue (the page itself gates HR/finance).
+  if (path === '/onboarding/finance') return true;
   if (
     path === '/employees/update-requests' ||
     path.startsWith('/employees/update-requests/') ||

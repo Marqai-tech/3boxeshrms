@@ -31,6 +31,12 @@ export async function PATCH(
       return NextResponse.json({ error: 'Invalid or expired token' }, { status: 401, headers: corsHeaders() });
     }
 
+    // BRD ONB-012: only HR/Admin roles manage onboarding templates
+    const HR_ROLES = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin'];
+    if (!HR_ROLES.includes((decoded.role as string) || '')) {
+      return NextResponse.json({ error: 'Only HR/Admin roles can manage onboarding templates' }, { status: 403, headers: corsHeaders() });
+    }
+
     const { id } = await params;
     const body = await request.json();
     const { name, task, category, dueOffsetDays, appliesToRole, appliesToDepartment, isActive } = body;
@@ -86,6 +92,12 @@ export async function DELETE(
     const decoded = await verifyToken(token);
     if (!decoded) {
       return NextResponse.json({ error: 'Invalid or expired token' }, { status: 401, headers: corsHeaders() });
+    }
+
+    // BRD ONB-012: only HR/Admin roles manage onboarding templates
+    const HR_ROLES = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin'];
+    if (!HR_ROLES.includes((decoded.role as string) || '')) {
+      return NextResponse.json({ error: 'Only HR/Admin roles can manage onboarding templates' }, { status: 403, headers: corsHeaders() });
     }
 
     const { id } = await params;

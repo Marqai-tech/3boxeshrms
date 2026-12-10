@@ -27,6 +27,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/tenant-db';
 import { verifyToken, getTokenFromHeaders } from '@/lib/auth';
+import { ensureOnboardingSchema } from '@/lib/onboarding-schema-guard';
 
 function corsHeaders() {
   return {
@@ -146,6 +147,45 @@ async function computeCompletion(db: any, employee: any) {
   gates.push(categoryGate('itSetup', 'IT setup completed', 'it_setup'));
   gates.push(categoryGate('policy', 'Policy acknowledgements completed', 'compliance'));
   gates.push(categoryGate('training', 'Training completed', 'training'));
+
+  // 6b. Buddy assigned (BRD §8.11 completion checklist).
+  const buddyRows = (await db.$queryRawUnsafe(
+    `SELECT e."buddyEmployeeId",
+            (SELECT COUNT(*)::int FROM "OnboardingTask" t
+              WHERE t."employeeId" = e."id" AND t."category" = 'buddy_setup') AS "buddyTasks",
+            (SELECT COUNT(*)::int FROM "OnboardingTask" t
+              WHERE t."employeeId" = e."id" AND t."category" = 'buddy_setup'
+                AND t."status" IN ('completed','waived','skipped')) AS "buddyDone"
+       FROM "Employee" e WHERE e."id" = $1 LIMIT 1`,
+    employee.id,
+  ).catch(() => [])) as any[];
+  const buddy = buddyRows[0] || {};
+  const buddyAssigned = Boolean(buddy.buddyEmployeeId) || (Number(buddy.buddyTasks || 0) > 0 && Number(buddy.buddyTasks) === Number(buddy.buddyDone || 0));
+  gates.push({
+    key: 'buddyAssigned',
+    label: 'Buddy assigned',
+    passed: buddyAssigned,
+    source: 'Employee.buddyEmployeeId / buddy_setup tasks',
+    detail: buddy.buddyEmployeeId ? 'Buddy assigned' : Number(buddy.buddyTasks || 0) > 0 ? 'Buddy setup task present but not resolved' : 'No buddy assigned — assign via Manager & Buddy screen',
+  });
+
+  // 6c. Initial follow-up (Day 1 check-in) — vacuously passed when the org
+  //     does not schedule follow-ups.
+  const followRows = (await db.$queryRawUnsafe(
+    `SELECT COUNT(*)::int AS "total",
+            COUNT(*) FILTER (WHERE "status" IN ('completed','waived','skipped'))::int AS "done"
+       FROM "OnboardingTask" WHERE "employeeId" = $1 AND "category" IN ('follow_up','checkin')`,
+    employee.id,
+  ).catch(() => [])) as any[];
+  const fTotal = Number(followRows[0]?.total || 0);
+  const fDone = Number(followRows[0]?.done || 0);
+  gates.push({
+    key: 'initialFollowUp',
+    label: 'Initial follow-up completed',
+    passed: fTotal === 0 || fDone > 0,
+    source: 'OnboardingTask.category=follow_up',
+    detail: fTotal === 0 ? 'No follow-ups scheduled' : fDone > 0 ? `${fDone}/${fTotal} follow-ups resolved` : 'Follow-ups scheduled but none completed',
+  });
 
   // 7. joiningFinalized — preboarding joining finalized. Vacuously passed for
   //    hires without a preboarding link (regular hires).
@@ -292,6 +332,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const db = await getDb(request);
   try {
+    await ensureOnboardingSchema(db);
     const token = getTokenFromHeaders(request);
     if (!token) return NextResponse.json({ error: 'No token provided' }, { status: 401, headers: corsHeaders() });
     const decoded = await verifyToken(token).catch(() => null);
@@ -348,6 +389,56 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ message: `Task waived: ${taskRows[0].task}` }, { headers: corsHeaders() });
     }
 
+    if (action === 'submit-review') {
+      // BRD §8.11 final actions — "Submit for Completion Review": HR Executive
+      // submits; HR Admin authorizes closure. Closure status → review_requested.
+      const result = await computeCompletion(db, employee);
+      const closure = result.closure;
+      if (closure && String(closure.status) === 'closed') {
+        return NextResponse.json({ error: 'Onboarding is already closed', code: 'ALREADY_CLOSED' }, { status: 409, headers: corsHeaders() });
+      }
+      const note = String(body.note || '').trim() || 'Submitted for completion review';
+      if (closure) {
+        await db.$executeRawUnsafe(
+          `UPDATE "OnboardingClosure" SET "status" = 'review_requested', "note" = $2, "updatedAt" = NOW() WHERE "id" = $1`,
+          closure.id, note,
+        );
+      } else {
+        await db.$executeRawUnsafe(
+          `INSERT INTO "OnboardingClosure"
+             ("id","tenantId","employeeId","status","progressPercent","note","createdById","createdAt","updatedAt")
+           VALUES ($1,$2,$3,'review_requested',$4,$5,$6,NOW(),NOW())`,
+          `onbc-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          String((decoded as any).tenantId || '') || null,
+          employeeId, result.progress, note, userId,
+        );
+      }
+      try {
+        await db.auditLog.create({ data: { userId, action: 'ONBOARDING_COMPLETION_SUBMITTED', module: 'onboarding', details: `${employee.employeeId}: completion review submitted at ${result.progress}% (by ${who})` } });
+      } catch { /* best-effort */ }
+      return NextResponse.json({ message: 'Completion review submitted — HR Admin approval required to close.', progress: result.progress }, { headers: corsHeaders() });
+    }
+
+    if (action === 'return-correction') {
+      // BRD §8.11 — "Return for Correction": review_requested → open.
+      const result = await computeCompletion(db, employee);
+      const closure = result.closure;
+      if (!closure) return NextResponse.json({ error: 'No closure record for this employee' }, { status: 404, headers: corsHeaders() });
+      if (String(closure.status) === 'closed') {
+        return NextResponse.json({ error: 'Closed onboarding is immutable', code: 'CLOSURE_IMMUTABLE' }, { status: 409, headers: corsHeaders() });
+      }
+      const note = String(body.note || '').trim();
+      if (note.length < 5) return NextResponse.json({ error: 'A meaningful correction note (min 5 chars) is required' }, { status: 400, headers: corsHeaders() });
+      await db.$executeRawUnsafe(
+        `UPDATE "OnboardingClosure" SET "status" = 'open', "note" = $2, "updatedAt" = NOW() WHERE "id" = $1`,
+        closure.id, note,
+      );
+      try {
+        await db.auditLog.create({ data: { userId, action: 'ONBOARDING_COMPLETION_RETURNED', module: 'onboarding', details: `${employee.employeeId}: completion returned for correction — ${note} (by ${who})` } });
+      } catch { /* best-effort */ }
+      return NextResponse.json({ message: 'Returned for correction. Resolve the items and resubmit.' }, { headers: corsHeaders() });
+    }
+
     if (action === 'close') {
       const result = await computeCompletion(db, employee);
       const closure = result.closure;
@@ -402,7 +493,7 @@ export async function POST(request: NextRequest) {
       }, { headers: corsHeaders() });
     }
 
-    return NextResponse.json({ error: `Unknown action '${action}'. Valid: waive-task, close, reopen` }, { status: 400, headers: corsHeaders() });
+    return NextResponse.json({ error: `Unknown action '${action}'. Valid: waive-task, submit-review, return-correction, close, reopen` }, { status: 400, headers: corsHeaders() });
   } catch (error) {
     console.error('[onboarding/completion] POST failed:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500, headers: corsHeaders() });

@@ -506,6 +506,11 @@ export const navSections: NavSection[] = [
     items: [
       { label: 'Onboarding Dashboard', href: '/onboarding', icon: <FiGrid className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
 
+      // ── Self-service (BRD §9.4 / §9.6) — no moduleKey so the module gate
+      // doesn't hide them for self-service roles; APIs scope rows server-side.
+      { label: 'My Onboarding', href: '/onboarding/my', icon: <FiUserCheck className="w-4 h-4" />, roles: ['employee', 'finance', 'it_admin'], isNew: true },
+      { label: 'New Hire IT Provisioning', href: '/it-admin/provisioning', icon: <FiMonitor className="w-4 h-4" />, roles: ['it_admin'], isNew: true },
+
       // ── Candidate Onboarding ──
       { label: 'Candidate Onboarding', href: '#candidate-onboarding-divider', icon: <FiUserPlus className="w-3.5 h-3.5" />, moduleKey: 'onboarding', isDivider: true },
       { label: 'Employee Onboarding List', href: '/onboarding/list', icon: <FiUsers className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },

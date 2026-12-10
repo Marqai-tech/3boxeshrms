@@ -1,85 +1,315 @@
 'use client';
 
 /**
- * TASK 2-d2 (E) — INDUCTION & TRAINING (BRD 4.10).
+ * TASK 4-b — INDUCTION & TRAINING (BRD §8.7) — full rebuild per mock screen.
  *
- * Employee picker (or ?employeeId=). Training tasks table (task,
- * trainingModule, category, status, due) with task-engine actions:
- *   Start (PATCH in_progress) · Record attendance/assessment (PATCH submitted
- *   with a score note as evidenceNote) · Complete (PATCH completed).
+ * HR overview:
+ *   • Header banner + quick actions (Assign / Schedule / Track attendance / Report)
+ *   • 4 StatCards (catalog aggregates from GET /api/onboarding/trainings)
+ *   • "Training Categories" grid — the 12 BRD categories with live counts;
+ *     clicking a category filters the management table.
+ *   • "Training Management" table — id/name/category/trainer/assigned/date/
+ *     time/mode/status with search + filters; Assign + Schedule actions.
+ *   • "Upcoming Sessions" side panel (next 5 upcoming catalog sessions).
  *
- * Content-not-configured rule (BRD): a training task with an EMPTY
- * trainingModule cannot be completed — the row shows a "Content not
- * configured" chip and the Complete action is disabled with a tooltip.
+ * Employee panel:
+ *   • EmployeePicker (or ?employeeId= deep link; employees see their own plan
+ *     resolved via GET /api/employees?own=1, same pattern as /onboarding/my).
+ *   • SVG progress donut (completed / enrolled / failed / pending tasks).
+ *   • Enrollments table with Complete (score 0–100 + feedback), Drop (HR) and
+ *     Schedule (HR — reschedules the underlying session via the enrollment).
+ *   • Pending training-tasks strip with due dates.
  *
- * Enrollment link "Open Learning catalog" → /learning.
- * Summary: completed / pending / failed-retry counts (a task counts as
- * failed-retry when it is blocked or its notes/evidence mention a retry).
+ * API (all with getAuthHeaders()):
+ *   GET  /api/onboarding/trainings[?employeeId=]   → catalog / employee slice
+ *   POST /api/onboarding/trainings                 → assign (enrollment + task)
+ *   PATCH /api/onboarding/trainings                → complete | drop | schedule
+ *     (action=schedule needs enrollmentId — the API resolves the training
+ *      from it, so the dialog always resolves an enrollment first).
  */
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import type { ComponentType } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import toast from 'react-hot-toast';
 import {
-  ArrowLeft, BookOpen, CheckCircle2, ExternalLink, GraduationCap,
-  Loader2, PlayCircle, RefreshCw, RotateCcw,
-} from 'lucide-react';
-import {
-  Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle,
-} from '@/components/ui/dialog';
+  FiArrowLeft, FiBarChart2, FiBookOpen, FiCalendar, FiCheckCircle, FiCheckSquare,
+  FiClipboard, FiClock, FiCpu, FiDollarSign, FiExternalLink, FiEyeOff, FiFileText,
+  FiGrid, FiHome, FiLifeBuoy, FiLink2, FiLoader, FiLock, FiMapPin, FiMonitor,
+  FiPlus, FiRefreshCw, FiSearch, FiShield, FiUserCheck, FiUserPlus, FiUsers,
+  FiWifi, FiX,
+} from 'react-icons/fi';
+import { Panel, StatCard } from '@/components/dashboard/smarthr-widgets';
 import { EmployeePicker, getAuthHeaders, fmtDate } from '@/components/onboarding/employee-picker';
+import { useAuthStore } from '@/store/authStore';
 
-const DONE_SET = ['completed', 'waived', 'skipped'];
+const HR_ROLES = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin', 'hrhead'];
 
-interface Task {
+/* ── the 12 BRD training categories ── */
+const TRAINING_CATEGORIES = [
+  'company_introduction', 'hr_policies', 'attendance_leave', 'payroll_overview',
+  'code_of_conduct', 'information_security', 'data_privacy', 'workplace_guidelines',
+  'department_introduction', 'role_technical', 'tools_applications', 'safety',
+];
+const CATEGORY_SET = new Set(TRAINING_CATEGORIES);
+const CATEGORY_META: Record<string, { label: string; icon: ComponentType<{ className?: string }> }> = {
+  company_introduction: { label: 'Company Introduction', icon: FiHome },
+  hr_policies: { label: 'HR Policies', icon: FiFileText },
+  attendance_leave: { label: 'Attendance & Leave', icon: FiCalendar },
+  payroll_overview: { label: 'Payroll Overview', icon: FiDollarSign },
+  code_of_conduct: { label: 'Code of Conduct', icon: FiShield },
+  information_security: { label: 'Information Security', icon: FiLock },
+  data_privacy: { label: 'Data Privacy', icon: FiEyeOff },
+  workplace_guidelines: { label: 'Workplace Guidelines', icon: FiClipboard },
+  department_introduction: { label: 'Department Introduction', icon: FiUsers },
+  role_technical: { label: 'Role-specific Technical Training', icon: FiCpu },
+  tools_applications: { label: 'Tools & Applications', icon: FiMonitor },
+  safety: { label: 'Safety Training', icon: FiLifeBuoy },
+};
+
+/* ── types (mirroring /api/onboarding/trainings) ── */
+interface CatalogTraining {
   id: string;
-  employeeId: string;
-  task: string;
-  category: string;
+  title: string;
+  description?: string | null;
+  category?: string | null;
+  trainer?: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
+  mode?: string | null;
+  status?: string | null;
+  location?: string | null;
+  assigned?: number;
+  completed?: number;
+  inProgress?: number;
+  failed?: number;
+}
+interface Enrollment {
+  id: string;
+  trainingId: string;
   status: string;
-  dueDate: string | null;
-  notes?: string | null;
-  priority?: string | null;
-  ownerRole?: string | null;
-  evidenceNote?: string | null;
-  trainingModule?: string | null;
-  kra?: string | null;
+  score?: number | null;
+  feedback?: string | null;
   completedDate?: string | null;
+  training?: {
+    title?: string | null;
+    category?: string | null;
+    trainer?: string | null;
+    mode?: string | null;
+    startDate?: string | null;
+    location?: string | null;
+  } | null;
+}
+interface EmployeeTask {
+  id: string;
+  task: string;
+  status: string;
+  dueDate?: string | null;
+  trainingModule?: string | null;
+}
+interface EmployeeSummary {
+  total: number;
+  completed: number;
+  enrolled: number;
+  failed: number;
+  tasksPending: number;
+}
+interface EmployeeViewData {
+  empId: string;
+  enrollments: Enrollment[];
+  tasks: EmployeeTask[];
+  summary: EmployeeSummary;
+  enrolledTitles: string[];
+}
+interface OwnEmployeeRow { id?: string; firstName?: string; lastName?: string; employeeId?: string }
+
+/* ── helpers ── */
+function prettify(s?: string | null) {
+  if (!s) return 'General';
+  return String(s).replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 }
 
-function statusChip(status: string) {
-  const map: Record<string, { label: string; cls: string }> = {
-    pending: { label: 'Pending', cls: 'bg-amber-50 text-amber-700 ring-1 ring-amber-200' },
-    in_progress: { label: 'In Progress', cls: 'bg-cyan-50 text-cyan-700 ring-1 ring-cyan-200' },
-    submitted: { label: 'Submitted', cls: 'bg-violet-50 text-violet-700 ring-1 ring-violet-200' },
-    completed: { label: 'Completed', cls: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200' },
-    blocked: { label: 'Blocked', cls: 'bg-rose-50 text-rose-700 ring-1 ring-rose-200' },
-    waived: { label: 'Waived', cls: 'bg-slate-100 text-slate-500 ring-1 ring-slate-200' },
-    skipped: { label: 'Skipped', cls: 'bg-slate-100 text-slate-600 ring-1 ring-slate-200' },
+function trainStatusChip(status?: string | null) {
+  const s = String(status || '').toLowerCase();
+  const map: Record<string, string> = {
+    upcoming: 'bg-teal-50 text-teal-700 ring-teal-200',
+    ongoing: 'bg-green-50 text-green-700 ring-green-200',
+    completed: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+    cancelled: 'bg-rose-50 text-rose-700 ring-rose-200',
   };
-  return map[status] || { label: status, cls: 'bg-slate-100 text-slate-600 ring-1 ring-slate-200' };
+  return {
+    label: s ? prettify(s) : '—',
+    cls: map[s] || 'bg-slate-100 text-slate-600 ring-slate-200',
+  };
 }
 
-function isFailedRetry(t: Task): boolean {
-  if (t.status === 'blocked') return true;
-  const text = `${t.notes || ''} ${t.evidenceNote || ''}`.toLowerCase();
-  return /retry|re-?attempt|failed/.test(text);
+function enrollChip(status: string) {
+  const s = String(status || '').toLowerCase();
+  if (s === 'enrolled') return { label: 'Enrolled', cls: 'bg-emerald-50 text-emerald-700 ring-emerald-200', pulse: true };
+  if (s === 'completed') return { label: 'Completed', cls: 'bg-green-50 text-green-700 ring-green-200', pulse: false };
+  if (s === 'failed') return { label: 'Failed', cls: 'bg-rose-50 text-rose-700 ring-rose-200', pulse: false };
+  if (s === 'dropped') return { label: 'Dropped', cls: 'bg-slate-100 text-slate-500 ring-slate-200', pulse: false };
+  return { label: prettify(status), cls: 'bg-slate-100 text-slate-600 ring-slate-200', pulse: false };
 }
 
+function modeChip(mode?: string | null) {
+  const m = String(mode || '').toLowerCase();
+  if (m === 'online') return { label: 'Online', cls: 'bg-sky-50 text-sky-700 ring-sky-200', Icon: FiWifi as ComponentType<{ className?: string }> | null };
+  if (m === 'offline') return { label: 'Offline', cls: 'bg-violet-50 text-violet-700 ring-violet-200', Icon: FiMapPin as ComponentType<{ className?: string }> | null };
+  if (m === 'hybrid') return { label: 'Hybrid', cls: 'bg-amber-50 text-amber-700 ring-amber-200', Icon: FiLink2 as ComponentType<{ className?: string }> | null };
+  return { label: mode ? prettify(mode) : '—', cls: 'bg-slate-100 text-slate-600 ring-slate-200', Icon: null };
+}
+
+function hasTime(d?: string | null) {
+  if (!d) return false;
+  const t = new Date(d);
+  return !Number.isNaN(t.getTime()) && (t.getHours() !== 0 || t.getMinutes() !== 0);
+}
+
+function fmtTime(d?: string | null) {
+  if (!d) return '';
+  const t = new Date(d);
+  if (Number.isNaN(t.getTime())) return '';
+  return t.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
+}
+
+function toDateInput(d?: string | null) {
+  if (!d) return '';
+  const t = new Date(d);
+  if (Number.isNaN(t.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`;
+}
+
+/* ── SVG progress donut ── */
+function ProgressDonut({ completed, enrolled, failed, pending }: { completed: number; enrolled: number; failed: number; pending: number }) {
+  const R = 38;
+  const C = 2 * Math.PI * R;
+  const total = completed + enrolled + failed + pending;
+  const segs: { v: number; color: string }[] = [
+    { v: completed, color: '#10b981' },
+    { v: enrolled, color: '#06b6d4' },
+    { v: failed, color: '#f43f5e' },
+    { v: pending, color: '#f59e0b' },
+  ];
+  let acc = 0;
+  const arcs = segs.map(s => {
+    const len = total > 0 ? (s.v / total) * C : 0;
+    const arc = { ...s, dash: `${len} ${Math.max(0, C - len)}`, offset: -acc };
+    acc += len;
+    return arc;
+  });
+  const pct = total > 0 ? Math.round((completed / total) * 100) : 0;
+  return (
+    <div className="relative h-28 w-28 flex-shrink-0">
+      <svg viewBox="0 0 100 100" className="h-28 w-28 -rotate-90">
+        <circle cx="50" cy="50" r={R} fill="none" stroke="#f1f5f9" strokeWidth="12" />
+        {total > 0 && arcs.filter(a => a.v > 0).map((a, i) => (
+          <circle key={i} cx="50" cy="50" r={R} fill="none" stroke={a.color} strokeWidth="12" strokeDasharray={a.dash} strokeDashoffset={a.offset} />
+        ))}
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center">
+        <p className="text-xl font-bold text-slate-900">{pct}%</p>
+        <p className="text-[10px] font-medium text-slate-400">complete</p>
+      </div>
+    </div>
+  );
+}
+
+/* ── screen ── */
 function TrainingInner() {
   const searchParams = useSearchParams();
+  const { user } = useAuthStore();
+  const role = String(user?.role || '');
+  const isHr = HR_ROLES.includes(role);
+  const isManager = role === 'manager';
+  const isEmployeeOnly = !isHr && !isManager;
+
   const [employeeId, setEmployeeId] = useState('');
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [selectedEmpName, setSelectedEmpName] = useState('');
 
-  /* assessment/attendance dialog (score note) */
-  const [scoreTask, setScoreTask] = useState<Task | null>(null);
+  const [catalog, setCatalog] = useState<CatalogTraining[]>([]);
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [catalogErr, setCatalogErr] = useState<string | null>(null);
+
+  const [empView, setEmpView] = useState<EmployeeViewData | null>(null);
+  const [empLoading, setEmpLoading] = useState(false);
+
+  /* filters */
+  const [search, setSearch] = useState('');
+  const [catFilter, setCatFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
+
+  /* assign dialog */
+  const [assignOpen, setAssignOpen] = useState(false);
+  const [assignTrainingId, setAssignTrainingId] = useState('');
+  const [assignDue, setAssignDue] = useState('');
+  const [assignBusy, setAssignBusy] = useState(false);
+
+  /* schedule dialog */
+  const [sched, setSched] = useState<null | { enrollmentId?: string; trainingId?: string; title?: string; employeeId?: string }>(null);
+  const [schedForm, setSchedForm] = useState({ startDate: '', endDate: '', mode: 'online', location: '', trainer: '' });
+  const [schedChoices, setSchedChoices] = useState<Enrollment[]>([]);
+  const [schedChoicesLoading, setSchedChoicesLoading] = useState(false);
+  const [schedBusy, setSchedBusy] = useState(false);
+
+  /* complete dialog */
+  const [completeCtx, setCompleteCtx] = useState<Enrollment | null>(null);
   const [score, setScore] = useState('');
-  const [scoreBusy, setScoreBusy] = useState(false);
+  const [feedback, setFeedback] = useState('');
+  const [completeBusy, setCompleteBusy] = useState(false);
 
+  /* ── data loads ── */
+  const loadCatalog = useCallback(async () => {
+    setCatalogLoading(true);
+    try {
+      const res = await fetch('/api/onboarding/trainings', { headers: getAuthHeaders() });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to load training catalog');
+      setCatalog((json.catalog || []) as CatalogTraining[]);
+      setCatalogErr(null);
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'Failed to load training catalog';
+      setCatalogErr(msg);
+      if (isHr) toast.error(msg);
+    } finally {
+      setCatalogLoading(false);
+    }
+  }, [isHr]);
+
+  const loadEmployeeView = useCallback(async (id: string) => {
+    setEmpLoading(true);
+    try {
+      const res = await fetch(`/api/onboarding/trainings?employeeId=${encodeURIComponent(id)}`, { headers: getAuthHeaders() });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to load training status');
+      setEmpView({
+        empId: id,
+        enrollments: (json.enrollments || []) as Enrollment[],
+        tasks: (json.tasks || []) as EmployeeTask[],
+        summary: { total: 0, completed: 0, enrolled: 0, failed: 0, tasksPending: 0, ...(json.summary || {}) },
+        enrolledTitles: (json.enrolledTitles || []) as string[],
+      });
+      /* Managers (and HR before the overview loads) get the catalog through
+         the employee-scoped GET — fill an empty catalog from it. */
+      if (Array.isArray(json.catalog)) setCatalog(prev => (prev.length ? prev : (json.catalog as CatalogTraining[])));
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'Failed to load training status';
+      toast.error(msg);
+      setEmpView(null);
+    } finally {
+      setEmpLoading(false);
+    }
+  }, []);
+
+  const refreshAll = useCallback(async () => {
+    const jobs: Promise<void>[] = [];
+    if (employeeId) jobs.push(loadEmployeeView(employeeId));
+    if (!isEmployeeOnly) jobs.push(loadCatalog());
+    await Promise.all(jobs);
+  }, [employeeId, loadEmployeeView, loadCatalog, isEmployeeOnly]);
+
+  /* deep link ?employeeId= */
   useEffect(() => {
     const t = setTimeout(() => {
       const fromUrl = searchParams.get('employeeId');
@@ -88,258 +318,1039 @@ function TrainingInner() {
     return () => clearTimeout(t);
   }, [searchParams]);
 
-  const load = useCallback(async () => {
-    if (!employeeId) { setTasks([]); setLoading(false); return; }
-    setRefreshing(true);
-    setError(null);
-    try {
-      const res = await fetch(`/api/onboarding?employeeId=${encodeURIComponent(employeeId)}&limit=200`, { headers: getAuthHeaders() });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Failed to load onboarding tasks');
-      const all: Task[] = (json.tasks || []) as Task[];
-      setTasks(all.filter(t => t.category === 'training'));
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : 'Failed to load onboarding tasks';
-      setError(msg);
-      toast.error(msg);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [employeeId]);
+  /* HR/manager: load the catalog overview */
+  useEffect(() => {
+    if (isEmployeeOnly) return;
+    const t = setTimeout(() => { void loadCatalog(); }, 0); // deferred
+    return () => clearTimeout(t);
+  }, [loadCatalog, isEmployeeOnly]);
 
+  /* Employee role: resolve own employee record (same pattern as /onboarding/my) */
+  useEffect(() => {
+    if (!isEmployeeOnly) return;
+    let cancelled = false;
+    const run = async () => {
+      try {
+        const res = await fetch('/api/employees?own=1&limit=1', { headers: getAuthHeaders() });
+        const json = await res.json();
+        const row = ((json?.employees || json?.rows || []) as OwnEmployeeRow[])[0];
+        if (!cancelled && row?.id) setEmployeeId(row.id);
+      } catch { /* restricted notice is rendered instead */ }
+    };
+    const t = setTimeout(run, 0); // deferred
+    return () => { cancelled = true; clearTimeout(t); };
+  }, [isEmployeeOnly]);
+
+  /* employee selection → load that employee's slice */
   useEffect(() => {
     const t = setTimeout(() => {
-      setLoading(true);
-      load();
+      if (!employeeId) { setEmpView(null); return; }
+      void loadEmployeeView(employeeId);
     }, 0); // deferred — avoids sync setState in effect
     return () => clearTimeout(t);
-  }, [load]);
+  }, [employeeId, loadEmployeeView]);
 
-  const summary = useMemo(() => {
-    const completed = tasks.filter(t => t.status === 'completed').length;
-    const pending = tasks.filter(t => !DONE_SET.includes(t.status) && !isFailedRetry(t)).length;
-    const failedRetry = tasks.filter(t => !DONE_SET.includes(t.status) && isFailedRetry(t)).length;
-    return { completed, pending, failedRetry };
-  }, [tasks]);
+  /* ── derived ── */
+  const agg = useMemo(() => {
+    let done = 0, inProg = 0, pending = 0;
+    for (const t of catalog) {
+      const c = Number(t.completed || 0);
+      const ip = Number(t.inProgress || 0);
+      const f = Number(t.failed || 0);
+      const a = Number(t.assigned || 0);
+      done += c;
+      inProg += ip;
+      pending += Math.max(0, a - c - ip - f);
+    }
+    const denom = done + inProg + pending;
+    return { done, inProg, pending, rate: denom > 0 ? Math.round((done / denom) * 100) : 0 };
+  }, [catalog]);
 
-  const patchTask = async (t: Task, body: Record<string, unknown>, msg: string) => {
-    try {
-      setBusyId(t.id);
-      const res = await fetch(`/api/onboarding/${t.id}`, { method: 'PATCH', headers: getAuthHeaders(), body: JSON.stringify(body) });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Action failed');
-      toast.success(msg);
-      load();
-    } catch (e: unknown) {
-      toast.error(e instanceof Error ? e.message : 'Action failed');
-    } finally {
-      setBusyId(null);
+  const catCounts = useMemo(() => {
+    const m: Record<string, number> = {};
+    for (const t of catalog) {
+      const key = String(t.category || 'general').toLowerCase();
+      m[key] = (m[key] || 0) + 1;
+    }
+    return m;
+  }, [catalog]);
+  const extraCats = useMemo(() => Object.keys(catCounts).filter(c => !CATEGORY_SET.has(c)), [catCounts]);
+  const allCats = [...TRAINING_CATEGORIES, ...extraCats];
+
+  const filteredCatalog = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return catalog.filter(t => {
+      if (catFilter !== 'all' && String(t.category || '').toLowerCase() !== catFilter) return false;
+      if (statusFilter !== 'all' && String(t.status || '').toLowerCase() !== statusFilter) return false;
+      if (!q) return true;
+      return [t.title, t.trainer, t.location, t.description].some(v => String(v || '').toLowerCase().includes(q));
+    });
+  }, [catalog, search, catFilter, statusFilter]);
+
+  const upcoming = useMemo(
+    () => catalog
+      .filter(t => String(t.status || '').toLowerCase() === 'upcoming')
+      .sort((a, b) => new Date(a.startDate || 0).getTime() - new Date(b.startDate || 0).getTime())
+      .slice(0, 5),
+    [catalog],
+  );
+
+  const pendingTasks = useMemo(
+    () => (empView?.tasks || []).filter(t => !['completed', 'waived', 'skipped'].includes(String(t.status))),
+    [empView],
+  );
+
+  /* assign options exclude trainings the selected employee already holds */
+  const assignOptions = useMemo(() => {
+    if (empView && empView.empId === employeeId) {
+      return catalog.filter(t => !empView.enrolledTitles.includes(t.title));
+    }
+    return catalog;
+  }, [catalog, empView, employeeId]);
+
+  const schedTrainingId = sched ? sched.trainingId : undefined;
+  const schedEnrollOptions = schedTrainingId
+    ? schedChoices.filter(e => e.trainingId === schedTrainingId)
+    : schedChoices;
+
+  /* ── dialog openers ── */
+  const openAssign = (trainingId?: string) => {
+    if (!employeeId) { toast.error('Select an employee first'); return; }
+    setAssignTrainingId(trainingId || '');
+    setAssignDue('');
+    setAssignOpen(true);
+  };
+
+  const openScheduleForTraining = (t: CatalogTraining) => {
+    setSchedForm({
+      startDate: toDateInput(t.startDate),
+      endDate: toDateInput(t.endDate),
+      mode: String(t.mode || 'online').toLowerCase(),
+      location: t.location || '',
+      trainer: t.trainer || '',
+    });
+    /* If the currently selected employee already holds an enrollment for this
+       training we can schedule right away; otherwise the dialog resolves one. */
+    const mine = empView && employeeId && empView.empId === employeeId
+      ? empView.enrollments.find(e => e.trainingId === t.id)
+      : undefined;
+    if (mine) {
+      setSched({ enrollmentId: mine.id, trainingId: t.id, title: t.title });
+    } else {
+      setSched({ trainingId: t.id, title: t.title, employeeId: employeeId || '' });
+      setSchedChoices([]);
+      if (employeeId) void resolveSchedEnrollments(employeeId);
     }
   };
 
-  const submitScore = async () => {
-    if (!scoreTask) return;
-    if (!score.trim()) { toast.error('Record the attendance / assessment score as evidence'); return; }
-    await patchTask(scoreTask, { status: 'submitted', evidenceNote: score.trim() }, 'Attendance / assessment recorded — submitted for approval');
-    setScoreTask(null);
-    setScore('');
+  const openScheduleForEnrollment = (enr: Enrollment) => {
+    setSchedForm({
+      startDate: toDateInput(enr.training?.startDate),
+      endDate: toDateInput(enr.training?.endDate),
+      mode: String(enr.training?.mode || 'online').toLowerCase(),
+      location: enr.training?.location || '',
+      trainer: enr.training?.trainer || '',
+    });
+    setSched({ enrollmentId: enr.id, trainingId: enr.trainingId, title: enr.training?.title || 'Training' });
   };
+
+  const openScheduleQuick = () => {
+    if (!employeeId) { toast.error('Select an employee first'); return; }
+    setSchedForm({ startDate: '', endDate: '', mode: 'online', location: '', trainer: '' });
+    setSched({ employeeId });
+    void resolveSchedEnrollments(employeeId);
+  };
+
+  const resolveSchedEnrollments = useCallback(async (empId: string) => {
+    if (!empId) { setSchedChoices([]); return; }
+    if (empView && empView.empId === empId) { setSchedChoices(empView.enrollments); return; }
+    setSchedChoicesLoading(true);
+    try {
+      const res = await fetch(`/api/onboarding/trainings?employeeId=${encodeURIComponent(empId)}`, { headers: getAuthHeaders() });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to load enrollments');
+      setSchedChoices((json.enrollments || []) as Enrollment[]);
+    } catch (e: unknown) {
+      setSchedChoices([]);
+      toast.error(e instanceof Error ? e.message : 'Failed to load enrollments');
+    } finally {
+      setSchedChoicesLoading(false);
+    }
+  }, [empView]);
+
+  /* ── actions ── */
+  const saveAssign = async () => {
+    if (!employeeId) { toast.error('Select an employee first'); return; }
+    if (!assignTrainingId) { toast.error('Choose a training from the catalog'); return; }
+    setAssignBusy(true);
+    try {
+      const res = await fetch('/api/onboarding/trainings', {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ employeeId, trainingId: assignTrainingId, dueDate: assignDue || undefined }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to assign training');
+      if (json.alreadyAssigned) {
+        toast('Already assigned to this employee', { icon: 'ℹ️' });
+      } else {
+        toast.success('Training assigned — enrollment + task created');
+      }
+      setAssignOpen(false);
+      void refreshAll();
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : 'Failed to assign training');
+    } finally {
+      setAssignBusy(false);
+    }
+  };
+
+  const saveSchedule = async () => {
+    if (!sched?.enrollmentId) { toast.error('Choose the enrollment whose session to reschedule'); return; }
+    if (!schedForm.startDate) { toast.error('Start date is required'); return; }
+    setSchedBusy(true);
+    try {
+      const res = await fetch('/api/onboarding/trainings', {
+        method: 'PATCH',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          enrollmentId: sched.enrollmentId,
+          action: 'schedule',
+          startDate: schedForm.startDate,
+          endDate: schedForm.endDate || undefined,
+          mode: schedForm.mode,
+          location: schedForm.location || undefined,
+          trainer: schedForm.trainer || undefined,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to schedule session');
+      toast.success('Training session scheduled');
+      setSched(null);
+      void refreshAll();
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : 'Failed to schedule session');
+    } finally {
+      setSchedBusy(false);
+    }
+  };
+
+  const saveComplete = async () => {
+    if (!completeCtx) return;
+    const trimmed = score.trim();
+    let scoreVal: number | undefined;
+    if (trimmed) {
+      const n = Number(trimmed);
+      if (Number.isNaN(n) || n < 0 || n > 100) { toast.error('Score must be between 0 and 100'); return; }
+      scoreVal = n;
+    }
+    setCompleteBusy(true);
+    try {
+      const res = await fetch('/api/onboarding/trainings', {
+        method: 'PATCH',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          enrollmentId: completeCtx.id,
+          action: 'complete',
+          score: scoreVal,
+          feedback: feedback.trim() || undefined,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to complete training');
+      toast.success('Training marked completed — linked task completed too');
+      setCompleteCtx(null);
+      setScore('');
+      setFeedback('');
+      void refreshAll();
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : 'Failed to complete training');
+    } finally {
+      setCompleteBusy(false);
+    }
+  };
+
+  const dropEnrollment = async (enr: Enrollment) => {
+    try {
+      const res = await fetch('/api/onboarding/trainings', {
+        method: 'PATCH',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ enrollmentId: enr.id, action: 'drop' }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to drop enrollment');
+      toast.success('Enrollment dropped');
+      void refreshAll();
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : 'Failed to drop enrollment');
+    }
+  };
+
+  const summary = empView?.summary || { total: 0, completed: 0, enrolled: 0, failed: 0, tasksPending: 0 };
 
   return (
     <div className="space-y-4">
-      {/* Header */}
+      {/* ── header banner ── */}
       <div className="rounded-xl bg-gradient-to-r from-emerald-600 via-emerald-600 to-teal-500 px-5 py-4 text-white shadow">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <Link href="/onboarding" className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-2 text-xs font-semibold hover:bg-white/25">
-              <ArrowLeft className="h-3.5 w-3.5" /> Dashboard
+              <FiArrowLeft className="h-3.5 w-3.5" /> Dashboard
             </Link>
             <div>
               <h1 className="text-lg font-bold tracking-tight">Induction &amp; Training</h1>
-              <p className="mt-0.5 text-sm text-emerald-100">Training modules, attendance, assessments and enrollment</p>
+              <p className="mt-0.5 text-sm text-emerald-100">Onboard employees with company knowledge and skills</p>
             </div>
           </div>
-          <Link href="/learning" className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-2 text-xs font-semibold hover:bg-white/25">
-            <BookOpen className="h-3.5 w-3.5" /> Open Learning catalog
-          </Link>
+          <button
+            onClick={() => void loadCatalog()}
+            disabled={isEmployeeOnly}
+            className="inline-flex h-11 items-center gap-1.5 rounded-lg bg-white/15 px-3 text-xs font-semibold hover:bg-white/25 disabled:opacity-50 md:h-9"
+          >
+            <FiRefreshCw className={`h-3.5 w-3.5 ${catalogLoading ? 'animate-spin' : ''}`} /> Refresh
+          </button>
         </div>
       </div>
 
-      {/* Employee picker */}
-      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-        <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Employee</span>
-        <EmployeePicker value={employeeId} onPick={e => setEmployeeId(e ? e.id : '')} />
-        {employeeId && <Link href={`/onboarding/employees/${employeeId}?tab=training`} className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:underline"><ExternalLink className="h-3 w-3" /> Profile</Link>}
-        <button onClick={load} disabled={!employeeId} className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50">
-          <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} /> Refresh
-        </button>
-      </div>
-
-      {/* Error banner */}
-      {error && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3">
-          <span className="text-sm font-medium text-rose-700">{error}</span>
-          <button onClick={load} className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700">Retry</button>
+      {/* employee-role notice (their own plan, resolved via /api/employees?own=1) */}
+      {isEmployeeOnly && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+          <p className="flex items-center gap-2 text-sm font-medium text-emerald-800">
+            <FiUserCheck className="h-4 w-4 flex-shrink-0" /> Showing your own training plan (employee view).
+          </p>
+          <Link href="/onboarding/my" className="inline-flex h-11 items-center gap-1 text-xs font-semibold text-emerald-700 hover:underline md:h-auto">
+            <FiExternalLink className="h-3 w-3" /> Open My Onboarding
+          </Link>
         </div>
       )}
 
-      {!employeeId && !loading ? (
-        <div className="rounded-xl border border-slate-200 bg-white px-4 py-14 text-center shadow-sm">
-          <GraduationCap className="mx-auto mb-2 h-8 w-8 text-slate-300" />
-          <p className="text-sm font-medium text-slate-600">Select an employee</p>
-          <p className="mt-1 text-xs text-slate-400">Pick a new hire to review their induction and training tasks.</p>
+      {/* ── quick actions ── */}
+      {!isEmployeeOnly && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+          <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Quick actions</span>
+          <button onClick={() => openAssign()} className="inline-flex h-11 items-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-xs font-semibold text-white hover:bg-emerald-700">
+            <FiPlus className="h-3.5 w-3.5" /> Assign Training
+          </button>
+          {isHr && (
+            <button onClick={openScheduleQuick} className="inline-flex h-11 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-4 text-xs font-semibold text-emerald-700 hover:bg-emerald-100">
+              <FiCalendar className="h-3.5 w-3.5" /> Schedule Session
+            </button>
+          )}
+          <Link href="/onboarding/tasks?category=training" className="inline-flex h-11 items-center gap-1.5 rounded-lg border border-slate-200 px-4 text-xs font-semibold text-slate-600 hover:bg-slate-50">
+            <FiCheckSquare className="h-3.5 w-3.5" /> Track Attendance
+          </Link>
+          <Link href="/onboarding/reports" className="inline-flex h-11 items-center gap-1.5 rounded-lg border border-slate-200 px-4 text-xs font-semibold text-slate-600 hover:bg-slate-50">
+            <FiBarChart2 className="h-3.5 w-3.5" /> Completion Report
+          </Link>
         </div>
-      ) : (
-        <>
-          {/* Summary cards */}
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-            <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-              <div className="flex items-center justify-between">
-                <p className="text-xs font-medium text-slate-500">Completed</p>
-                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+      )}
+
+      {/* ── stat cards ── */}
+      {!isEmployeeOnly && (
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <StatCard
+            label="Total Trainings"
+            value={catalog.length}
+            sub="Sessions in the catalog"
+            icon={<FiBookOpen className="h-5 w-5 text-emerald-600" />}
+            bg="bg-emerald-100"
+            ring="ring-emerald-200"
+          />
+          <StatCard
+            label="Employees Trained"
+            value={agg.done}
+            sub="Completed enrollments"
+            icon={<FiUsers className="h-5 w-5 text-teal-600" />}
+            bg="bg-teal-100"
+            ring="ring-teal-200"
+          />
+          <StatCard
+            label="Completion Rate"
+            value={`${agg.rate}%`}
+            sub="Completed of in-flight"
+            icon={<FiCheckCircle className="h-5 w-5 text-emerald-500" />}
+            bg="bg-emerald-100"
+            ring="ring-emerald-200"
+          />
+          <StatCard
+            label="Pending Trainings"
+            value={agg.pending + agg.inProg}
+            sub="In progress + not started"
+            icon={<FiClock className="h-5 w-5 text-amber-500" />}
+            bg="bg-amber-100"
+            ring="ring-amber-200"
+          />
+        </div>
+      )}
+
+      {/* ── training categories ── */}
+      {!isEmployeeOnly && (
+        <Panel
+          title="Training Categories"
+          icon={<FiGrid className="h-4 w-4" />}
+          accent="text-teal-500"
+          action={catFilter !== 'all'
+            ? <button onClick={() => setCatFilter('all')} className="text-xs font-semibold text-emerald-600 hover:underline">Clear filter</button>
+            : <span className="text-xs text-slate-400">{catalog.length} trainings</span>}
+        >
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+            {allCats.map(cat => {
+              const meta = CATEGORY_META[cat] || { label: prettify(cat), icon: FiBookOpen };
+              const Icon = meta.icon;
+              const count = catCounts[cat] || 0;
+              const active = catFilter === cat;
+              return (
+                <button
+                  key={cat}
+                  onClick={() => setCatFilter(active ? 'all' : cat)}
+                  className={`flex flex-col items-start gap-1.5 rounded-xl border p-3 text-left transition-colors ${active ? 'border-emerald-400 bg-emerald-50 ring-1 ring-emerald-300' : 'border-slate-100 bg-white hover:border-emerald-200 hover:bg-emerald-50/40'}`}
+                >
+                  <span className="flex items-center gap-2">
+                    <span className={`flex h-7 w-7 items-center justify-center rounded-full ${active ? 'bg-emerald-100 text-emerald-700' : 'bg-teal-50 text-teal-600'}`}>
+                      <Icon className="h-3.5 w-3.5" />
+                    </span>
+                    <span className="text-sm font-bold text-slate-900">{count}</span>
+                  </span>
+                  <span className="text-[11px] font-medium leading-tight text-slate-600">{meta.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </Panel>
+      )}
+
+      {/* ── management table + upcoming sessions ── */}
+      {!isEmployeeOnly && (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          <div className="lg:col-span-2">
+            <Panel
+              title="Training Management"
+              icon={<FiBookOpen className="h-4 w-4" />}
+              accent="text-emerald-500"
+              action={<span className="text-xs text-slate-400">{filteredCatalog.length} of {catalog.length}</span>}
+            >
+              {/* filters */}
+              <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+                <div className="relative flex-1">
+                  <FiSearch className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <input
+                    value={search}
+                    onChange={e => setSearch(e.target.value)}
+                    placeholder="Search training, trainer, location…"
+                    className="h-11 w-full rounded-lg border border-slate-200 pl-9 pr-3 text-sm focus:border-emerald-400 focus:outline-none"
+                  />
+                </div>
+                <select
+                  value={catFilter}
+                  onChange={e => setCatFilter(e.target.value)}
+                  className="h-11 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700 focus:border-emerald-400 focus:outline-none"
+                >
+                  <option value="all">All categories</option>
+                  {allCats.map(c => (
+                    <option key={c} value={c}>{(CATEGORY_META[c] && CATEGORY_META[c].label) || prettify(c)}</option>
+                  ))}
+                </select>
+                <select
+                  value={statusFilter}
+                  onChange={e => setStatusFilter(e.target.value)}
+                  className="h-11 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700 focus:border-emerald-400 focus:outline-none"
+                >
+                  <option value="all">All statuses</option>
+                  <option value="upcoming">Upcoming</option>
+                  <option value="ongoing">Ongoing</option>
+                  <option value="completed">Completed</option>
+                  <option value="cancelled">Cancelled</option>
+                </select>
               </div>
-              <p className="mt-1 text-2xl font-bold text-emerald-700">{summary.completed}</p>
-            </div>
-            <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-              <div className="flex items-center justify-between">
-                <p className="text-xs font-medium text-slate-500">Pending</p>
-                <GraduationCap className="h-4 w-4 text-amber-600" />
+
+              {/* table */}
+              <div className="max-h-96 overflow-auto rounded-xl border border-slate-100">
+                <table className="min-w-full divide-y divide-slate-100 text-sm">
+                  <thead className="sticky top-0 z-10 bg-slate-50 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    <tr>
+                      <th className="px-3 py-2.5">ID</th>
+                      <th className="px-3 py-2.5">Training Name</th>
+                      <th className="px-3 py-2.5">Category</th>
+                      <th className="px-3 py-2.5">Trainer</th>
+                      <th className="px-3 py-2.5 text-center">Assigned</th>
+                      <th className="px-3 py-2.5">Date</th>
+                      <th className="px-3 py-2.5">Time</th>
+                      <th className="px-3 py-2.5">Mode</th>
+                      <th className="px-3 py-2.5">Status</th>
+                      <th className="px-3 py-2.5 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {catalogLoading ? (
+                      Array.from({ length: 4 }).map((_, i) => (
+                        <tr key={`sk-${i}`} className="animate-pulse">
+                          <td className="px-3 py-3"><div className="h-3 w-12 rounded bg-slate-100" /></td>
+                          <td className="px-3 py-3"><div className="h-3 w-40 rounded bg-slate-100" /></td>
+                          <td className="px-3 py-3"><div className="h-3 w-16 rounded bg-slate-100" /></td>
+                          <td className="px-3 py-3"><div className="h-3 w-20 rounded bg-slate-100" /></td>
+                          <td className="px-3 py-3"><div className="h-3 w-8 rounded bg-slate-100" /></td>
+                          <td className="px-3 py-3"><div className="h-3 w-16 rounded bg-slate-100" /></td>
+                          <td className="px-3 py-3"><div className="h-3 w-14 rounded bg-slate-100" /></td>
+                          <td className="px-3 py-3"><div className="h-3 w-12 rounded bg-slate-100" /></td>
+                          <td className="px-3 py-3"><div className="h-3 w-16 rounded bg-slate-100" /></td>
+                          <td className="px-3 py-3"><div className="h-3 w-24 rounded bg-slate-100" /></td>
+                        </tr>
+                      ))
+                    ) : filteredCatalog.length === 0 ? (
+                      <tr>
+                        <td colSpan={10} className="px-4 py-10 text-center">
+                          <FiBookOpen className="mx-auto mb-2 h-8 w-8 text-slate-300" />
+                          <p className="text-sm font-medium text-slate-600">No trainings match</p>
+                          <p className="mt-1 text-xs text-slate-400">
+                            {catalog.length === 0 && !isHr
+                              ? 'Manager view — the catalog appears once you select a report in the employee panel below.'
+                              : 'Adjust the search or filters, or add sessions to the training catalog.'}
+                          </p>
+                        </td>
+                      </tr>
+                    ) : filteredCatalog.map(t => {
+                      const st = trainStatusChip(t.status);
+                      const md = modeChip(t.mode);
+                      const MdIcon = md.Icon;
+                      return (
+                        <tr key={t.id} className="hover:bg-emerald-50/40">
+                          <td className="px-3 py-2.5 font-mono text-[11px] text-slate-400">{t.id.slice(0, 8)}</td>
+                          <td className="px-3 py-2.5">
+                            <div className="font-semibold text-slate-800">{t.title}</div>
+                            {t.location && (
+                              <div className="mt-0.5 flex items-center gap-1 text-[11px] text-slate-400">
+                                <FiMapPin className="h-2.5 w-2.5" /> {t.location}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <span className="inline-block rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200">
+                              {prettify(t.category)}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2.5 text-xs text-slate-600">{t.trainer || '—'}</td>
+                          <td className="px-3 py-2.5 text-center text-xs font-semibold text-slate-700">{Number(t.assigned || 0)}</td>
+                          <td className="px-3 py-2.5 text-xs text-slate-600">{fmtDate(t.startDate)}</td>
+                          <td className="px-3 py-2.5 text-xs text-slate-600">
+                            {hasTime(t.startDate) && hasTime(t.endDate)
+                              ? `${fmtTime(t.startDate)} – ${fmtTime(t.endDate)}`
+                              : fmtDate(t.startDate)}
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ${md.cls}`}>
+                              {MdIcon && <MdIcon className="h-2.5 w-2.5" />} {md.label}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ${st.cls}`}>{st.label}</span>
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <div className="flex flex-wrap items-center justify-end gap-1">
+                              <button
+                                onClick={() => openAssign(t.id)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                              >
+                                <FiUserPlus className="h-3 w-3" /> Assign
+                              </button>
+                              {isHr && (
+                                <button
+                                  onClick={() => openScheduleForTraining(t)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
+                                >
+                                  <FiCalendar className="h-3 w-3" /> Schedule
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
-              <p className="mt-1 text-2xl font-bold text-amber-700">{summary.pending}</p>
-            </div>
-            <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-              <div className="flex items-center justify-between">
-                <p className="text-xs font-medium text-slate-500">Failed / retry</p>
-                <RotateCcw className="h-4 w-4 text-rose-600" />
-              </div>
-              <p className="mt-1 text-2xl font-bold text-rose-700">{summary.failedRetry}</p>
-              <p className="text-[11px] text-slate-400">blocked or notes record a retry</p>
-            </div>
+              {isHr && catalogErr && <p className="mt-2 text-xs text-rose-600">{catalogErr}</p>}
+            </Panel>
           </div>
 
-          {/* Training tasks table */}
-          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
-            <table className="min-w-full divide-y divide-slate-100 text-sm">
-              <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-                <tr>
-                  <th className="px-3 py-3">Training task</th>
-                  <th className="px-3 py-3">Module</th>
-                  <th className="px-3 py-3">Category</th>
-                  <th className="px-3 py-3">Status</th>
-                  <th className="px-3 py-3">Due</th>
-                  <th className="px-3 py-3">Evidence</th>
-                  <th className="px-3 py-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {loading ? (
-                  Array.from({ length: 4 }).map((_, i) => (
-                    <tr key={`sk-${i}`} className="animate-pulse">
-                      <td className="px-3 py-3"><div className="h-4 w-44 rounded bg-slate-100" /></td>
-                      <td className="px-3 py-3"><div className="h-4 w-24 rounded bg-slate-100" /></td>
-                      <td className="px-3 py-3"><div className="h-4 w-16 rounded bg-slate-100" /></td>
-                      <td className="px-3 py-3"><div className="h-4 w-20 rounded bg-slate-100" /></td>
-                      <td className="px-3 py-3"><div className="h-4 w-16 rounded bg-slate-100" /></td>
-                      <td className="px-3 py-3"><div className="h-4 w-28 rounded bg-slate-100" /></td>
-                      <td className="px-3 py-3"><div className="h-4 w-32 rounded bg-slate-100" /></td>
-                    </tr>
-                  ))
-                ) : error && !tasks.length ? (
-                  <tr><td colSpan={7} className="px-4 py-10 text-center text-sm text-slate-400">Could not load training tasks — retry above.</td></tr>
-                ) : !tasks.length ? (
-                  <tr>
-                    <td colSpan={7} className="px-4 py-10 text-center">
-                      <GraduationCap className="mx-auto mb-2 h-8 w-8 text-slate-300" />
-                      <p className="text-sm font-medium text-slate-600">No training tasks</p>
-                      <p className="mt-1 text-xs text-slate-400">Induction modules appear here once an onboarding template with training is applied.</p>
-                    </td>
-                  </tr>
-                ) : tasks.map(t => {
-                  const st = statusChip(t.status);
-                  const notConfigured = !String(t.trainingModule || '').trim();
-                  const failed = !DONE_SET.includes(t.status) && isFailedRetry(t);
+          {/* upcoming sessions */}
+          <Panel
+            title="Upcoming Sessions"
+            icon={<FiCalendar className="h-4 w-4" />}
+            accent="text-teal-500"
+            action={<span className="text-xs text-slate-400">Next {upcoming.length}</span>}
+          >
+            {upcoming.length === 0 ? (
+              <div className="py-8 text-center">
+                <FiCalendar className="mx-auto mb-2 h-7 w-7 text-slate-300" />
+                <p className="text-sm font-medium text-slate-600">No upcoming sessions</p>
+                <p className="mt-1 text-xs text-slate-400">Sessions marked Upcoming in the catalog appear here.</p>
+              </div>
+            ) : (
+              <ul className="space-y-2">
+                {upcoming.map(t => {
+                  const md = modeChip(t.mode);
+                  const MdIcon = md.Icon;
                   return (
-                    <tr key={t.id} className="hover:bg-emerald-50/30">
-                      <td className="px-3 py-3">
-                        <div className="font-semibold text-slate-800">{t.task}</div>
-                        {failed && <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 ring-1 ring-rose-200"><RotateCcw className="h-2.5 w-2.5" /> Failed — retry</span>}
-                      </td>
-                      <td className="px-3 py-3">
-                        {notConfigured ? (
-                          <span className="inline-block rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500 ring-1 ring-slate-200" title="No learning module linked — assign one in Learning or edit the task">
-                            Content not configured
-                          </span>
-                        ) : (
-                          <span className="text-xs font-medium text-slate-600">{t.trainingModule}</span>
-                        )}
-                      </td>
-                      <td className="px-3 py-3 text-xs text-slate-500">{t.category}</td>
-                      <td className="px-3 py-3"><span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold ${st.cls}`}>{st.label}</span></td>
-                      <td className="px-3 py-3 text-xs text-slate-600">{fmtDate(t.dueDate)}</td>
-                      <td className="px-3 py-3 max-w-[180px] truncate text-xs text-slate-500" title={t.evidenceNote || ''}>{t.evidenceNote || <span className="text-slate-300">—</span>}</td>
-                      <td className="px-3 py-3">
-                        <div className="flex flex-wrap items-center justify-end gap-1">
-                          {DONE_SET.includes(t.status) ? (
-                            <span className="text-[11px] text-slate-400">Done</span>
-                          ) : notConfigured ? (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400" title="Content not configured — an empty course cannot be completed">
-                              Complete disabled
-                            </span>
-                          ) : (
-                            <>
-                              {t.status === 'pending' && (
-                                <button onClick={() => patchTask(t, { status: 'in_progress' }, 'Training started')} disabled={busyId === t.id}
-                                  className="inline-flex items-center gap-1 rounded-lg bg-cyan-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-cyan-700 disabled:opacity-50">
-                                  <PlayCircle className="h-3 w-3" /> Start
-                                </button>
-                              )}
-                              <button onClick={() => { setScoreTask(t); setScore(''); }} disabled={busyId === t.id}
-                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50">
-                                Record score
-                              </button>
-                              {t.status !== 'pending' && (
-                                <button onClick={() => patchTask(t, { status: 'completed' }, 'Training completed')} disabled={busyId === t.id}
-                                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
-                                  <CheckCircle2 className="h-3 w-3" /> Complete
-                                </button>
-                              )}
-                            </>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
+                    <li key={t.id} className="rounded-xl border border-slate-100 p-3 hover:border-emerald-200">
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="text-sm font-semibold text-slate-800">{t.title}</p>
+                        <span className={`inline-flex flex-shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ${md.cls}`}>
+                          {MdIcon && <MdIcon className="h-2.5 w-2.5" />} {md.label}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+                        <span className="flex items-center gap-1"><FiCalendar className="h-3 w-3 text-emerald-500" /> {fmtDate(t.startDate)}</span>
+                        {t.location && <span className="flex items-center gap-1"><FiMapPin className="h-3 w-3 text-teal-500" /> {t.location}</span>}
+                        {t.trainer && <span className="flex items-center gap-1"><FiUserCheck className="h-3 w-3 text-slate-400" /> {t.trainer}</span>}
+                      </div>
+                    </li>
                   );
                 })}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Learning catalog link */}
-          <Link href="/learning" className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:underline">
-            <BookOpen className="h-3.5 w-3.5" /> Open Learning catalog — enroll the employee in modules
-          </Link>
-        </>
+              </ul>
+            )}
+          </Panel>
+        </div>
       )}
 
-      {/* Attendance / assessment dialog */}
-      <Dialog open={!!scoreTask} onOpenChange={o => { if (!o) setScoreTask(null); }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Record attendance / assessment — {scoreTask?.task}</DialogTitle>
-          </DialogHeader>
-          <p className="text-sm text-slate-500">Record the attendance and assessment score as the evidence note (e.g. &quot;Attended full session — assessment 82/100&quot;). The task is submitted for approval.</p>
-          <textarea value={score} onChange={e => setScore(e.target.value)} rows={3} placeholder="e.g. Attended day-1 induction — assessment score 85/100"
-            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-emerald-400 focus:outline-none" />
-          <DialogFooter>
-            <button onClick={() => setScoreTask(null)} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50">Cancel</button>
-            <button onClick={submitScore} disabled={scoreBusy || !score.trim()}
-              className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
-              {scoreBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />} Record &amp; submit
+      {/* ── employee training status ── */}
+      <Panel
+        title="Employee Training Status"
+        icon={<FiUserCheck className="h-4 w-4" />}
+        accent="text-teal-500"
+        action={employeeId
+          ? <button onClick={() => void loadEmployeeView(employeeId)} className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 hover:underline">
+              <FiRefreshCw className={`h-3 w-3 ${empLoading ? 'animate-spin' : ''}`} /> Refresh
             </button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          : null}
+      >
+        <div className="mb-4 flex flex-wrap items-center gap-3">
+          {!isEmployeeOnly && (
+            <EmployeePicker
+              value={employeeId}
+              onPick={emp => {
+                setEmployeeId(emp ? emp.id : '');
+                setSelectedEmpName(emp ? emp.name : '');
+              }}
+            />
+          )}
+          {isEmployeeOnly && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200">
+              <FiUserCheck className="h-3 w-3" /> Your training plan
+            </span>
+          )}
+          {employeeId && !isEmployeeOnly && (
+            <Link href={`/onboarding/employees/${employeeId}?tab=training`} className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:underline">
+              <FiExternalLink className="h-3 w-3" /> Profile
+            </Link>
+          )}
+          {!isEmployeeOnly && (
+            <button
+              onClick={() => openAssign()}
+              disabled={!employeeId}
+              className="ml-auto inline-flex h-11 items-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 md:h-9"
+            >
+              <FiPlus className="h-3.5 w-3.5" /> Assign Training
+            </button>
+          )}
+        </div>
+
+        {!employeeId ? (
+          <div className="px-4 py-12 text-center">
+            <FiBookOpen className="mx-auto mb-2 h-8 w-8 text-slate-300" />
+            <p className="text-sm font-medium text-slate-600">Select an employee</p>
+            <p className="mt-1 text-xs text-slate-400">Pick a new hire to review their induction and training status.</p>
+          </div>
+        ) : empLoading && !empView ? (
+          <div className="space-y-3">
+            <div className="flex items-center gap-4">
+              <div className="h-28 w-28 animate-pulse rounded-full bg-slate-100" />
+              <div className="flex-1 space-y-2">
+                <div className="h-4 w-40 animate-pulse rounded bg-slate-100" />
+                <div className="h-4 w-56 animate-pulse rounded bg-slate-100" />
+                <div className="h-4 w-32 animate-pulse rounded bg-slate-100" />
+              </div>
+            </div>
+            <div className="h-40 animate-pulse rounded-xl bg-slate-100" />
+          </div>
+        ) : empView && empView.empId === employeeId ? (
+          <>
+            {/* donut + summary chips */}
+            <div className="mb-4 flex flex-col items-center gap-4 rounded-xl border border-slate-100 bg-slate-50/60 p-4 sm:flex-row">
+              <ProgressDonut completed={summary.completed} enrolled={summary.enrolled} failed={summary.failed} pending={summary.tasksPending} />
+              <div className="grid flex-1 grid-cols-2 gap-2 sm:grid-cols-5">
+                {[
+                  { label: 'Assigned', value: summary.total, dot: 'bg-slate-400' },
+                  { label: 'Completed', value: summary.completed, dot: 'bg-emerald-500' },
+                  { label: 'Enrolled', value: summary.enrolled, dot: 'bg-cyan-500' },
+                  { label: 'Failed', value: summary.failed, dot: 'bg-rose-500' },
+                  { label: 'Tasks pending', value: summary.tasksPending, dot: 'bg-amber-500' },
+                ].map(chip => (
+                  <div key={chip.label} className="rounded-lg bg-white px-3 py-2 ring-1 ring-slate-100">
+                    <p className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wide text-slate-500">
+                      <span className={`h-1.5 w-1.5 rounded-full ${chip.dot}`} /> {chip.label}
+                    </p>
+                    <p className="mt-0.5 text-lg font-bold text-slate-900">{chip.value}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* enrollments table */}
+            <div className="max-h-96 overflow-y-auto rounded-xl border border-slate-100">
+              <table className="min-w-full divide-y divide-slate-100 text-sm">
+                <thead className="sticky top-0 z-10 bg-slate-50 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                  <tr>
+                    <th className="px-3 py-2.5">Training</th>
+                    <th className="px-3 py-2.5">Category</th>
+                    <th className="px-3 py-2.5">Status</th>
+                    <th className="px-3 py-2.5">Score</th>
+                    <th className="px-3 py-2.5">Completed</th>
+                    <th className="px-3 py-2.5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {empView.enrollments.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-10 text-center">
+                        <FiBookOpen className="mx-auto mb-2 h-8 w-8 text-slate-300" />
+                        <p className="text-sm font-medium text-slate-600">No trainings assigned yet — pick from the catalog and assign.</p>
+                        {!isEmployeeOnly && (
+                          <button
+                            onClick={() => openAssign()}
+                            className="mt-3 inline-flex h-11 items-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-xs font-semibold text-white hover:bg-emerald-700 md:h-9"
+                          >
+                            <FiPlus className="h-3.5 w-3.5" /> Assign from catalog
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ) : empView.enrollments.map(enr => {
+                    const chip = enrollChip(enr.status);
+                    const md = modeChip(enr.training?.mode);
+                    return (
+                      <tr key={enr.id} className="hover:bg-emerald-50/40">
+                        <td className="px-3 py-2.5">
+                          <div className="font-semibold text-slate-800">{enr.training?.title || 'Training'}</div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-slate-400">
+                            {enr.training?.trainer && <span>{enr.training.trainer}</span>}
+                            {enr.training?.startDate && <span>· {fmtDate(enr.training.startDate)}</span>}
+                            {enr.training?.location && (
+                              <span className="flex items-center gap-0.5"><FiMapPin className="h-2.5 w-2.5" /> {enr.training.location}</span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <span className="inline-block rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200">
+                            {prettify(enr.training?.category)}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ${chip.cls}`}>
+                            {chip.pulse && (
+                              <span className="relative flex h-1.5 w-1.5">
+                                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                              </span>
+                            )}
+                            {chip.label}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5 text-xs font-semibold text-slate-700">
+                          {enr.score !== null && enr.score !== undefined ? `${enr.score}/100` : <span className="text-slate-300">—</span>}
+                        </td>
+                        <td className="px-3 py-2.5 text-xs text-slate-600">
+                          {enr.completedDate ? fmtDate(enr.completedDate) : <span className="text-slate-300">—</span>}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <div className="flex flex-wrap items-center justify-end gap-1">
+                            {String(enr.status).toLowerCase() === 'enrolled' && (
+                              <>
+                                <button
+                                  onClick={() => { setCompleteCtx(enr); setScore(enr.score !== null && enr.score !== undefined ? String(enr.score) : ''); setFeedback(enr.feedback || ''); }}
+                                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                                >
+                                  <FiCheckCircle className="h-3 w-3" /> Complete
+                                </button>
+                                {isHr && (
+                                  <button
+                                    onClick={() => openScheduleForEnrollment(enr)}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
+                                  >
+                                    <FiCalendar className="h-3 w-3" /> Schedule
+                                  </button>
+                                )}
+                                {isHr && (
+                                  <button
+                                    onClick={() => void dropEnrollment(enr)}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1.5 text-[11px] font-semibold text-rose-600 hover:bg-rose-50"
+                                  >
+                                    <FiX className="h-3 w-3" /> Drop
+                                  </button>
+                                )}
+                              </>
+                            )}
+                            {String(enr.status).toLowerCase() === 'completed' && (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600">
+                                <FiCheckCircle className="h-3 w-3" /> Done{md.label !== '—' ? ` · ${md.label}` : ''}
+                              </span>
+                            )}
+                            {!['enrolled', 'completed'].includes(String(enr.status).toLowerCase()) && (
+                              <span className="text-[11px] text-slate-400">—</span>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* linked tasks strip */}
+            <div className="mt-4 rounded-xl border border-slate-100 bg-white p-3">
+              <div className="mb-2 flex items-center justify-between">
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Pending training tasks</p>
+                <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700 ring-1 ring-amber-200">{pendingTasks.length}</span>
+              </div>
+              {pendingTasks.length === 0 ? (
+                <p className="text-xs text-slate-400">No pending training tasks — all caught up.</p>
+              ) : (
+                <div className="flex max-h-40 flex-wrap gap-2 overflow-y-auto">
+                  {pendingTasks.map(t => (
+                    <span key={t.id} className="inline-flex items-center gap-1.5 rounded-full bg-slate-50 px-2.5 py-1 text-[11px] text-slate-600 ring-1 ring-slate-200">
+                      <FiClock className="h-3 w-3 flex-shrink-0 text-amber-500" /> {t.task}
+                      <span className="text-slate-400">· due {fmtDate(t.dueDate)}</span>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
+        ) : (
+          <div className="px-4 py-10 text-center">
+            <FiRefreshCw className={`mx-auto mb-2 h-7 w-7 animate-spin text-slate-300 ${empLoading ? '' : 'hidden'}`} />
+            <p className="text-sm text-slate-400">Could not load the training status for this employee.</p>
+          </div>
+        )}
+      </Panel>
+
+      {/* ── assign dialog ── */}
+      {assignOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true" onClick={() => { if (!assignBusy) setAssignOpen(false); }}>
+          <div className="w-full max-w-md rounded-xl bg-white p-5 shadow-2xl" onClick={e => e.stopPropagation()}>
+            <div className="mb-1 flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900">Assign training</h3>
+              <button onClick={() => setAssignOpen(false)} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600" aria-label="Close">
+                <FiX className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="mb-4 text-xs text-slate-500">
+              {selectedEmpName ? `Assigning to ${selectedEmpName}` : `Employee: ${employeeId}`} — creates the enrollment and a linked onboarding task.
+            </p>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">Training</label>
+            <select
+              value={assignTrainingId}
+              onChange={e => setAssignTrainingId(e.target.value)}
+              className="mb-1 h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm focus:border-emerald-400 focus:outline-none"
+            >
+              <option value="">Select a training…</option>
+              {assignOptions.map(t => (
+                <option key={t.id} value={t.id}>{t.title} ({prettify(t.category)})</option>
+              ))}
+            </select>
+            <p className="mb-3 text-[11px] text-slate-400">Already-assigned trainings are excluded.</p>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">Due date (optional)</label>
+            <input
+              type="date"
+              value={assignDue}
+              onChange={e => setAssignDue(e.target.value)}
+              className="h-11 w-full rounded-lg border border-slate-200 px-3 text-sm focus:border-emerald-400 focus:outline-none"
+            />
+            <div className="mt-5 flex justify-end gap-2">
+              <button onClick={() => setAssignOpen(false)} className="inline-flex h-11 items-center rounded-lg border border-slate-200 px-4 text-sm font-medium text-slate-600 hover:bg-slate-50">
+                Cancel
+              </button>
+              <button
+                onClick={() => void saveAssign()}
+                disabled={assignBusy || !assignTrainingId}
+                className="inline-flex h-11 items-center gap-2 rounded-lg bg-emerald-600 px-5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+              >
+                {assignBusy ? <FiLoader className="h-4 w-4 animate-spin" /> : <FiPlus className="h-4 w-4" />} Assign
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── schedule dialog ── */}
+      {sched && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true" onClick={() => { if (!schedBusy) setSched(null); }}>
+          <div className="w-full max-w-lg rounded-xl bg-white p-5 shadow-2xl" onClick={e => e.stopPropagation()}>
+            <div className="mb-1 flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900">Schedule session</h3>
+              <button onClick={() => setSched(null)} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600" aria-label="Close">
+                <FiX className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="mb-4 text-xs text-slate-500">Reschedules the underlying training session for the chosen enrollment.</p>
+
+            {sched.enrollmentId ? (
+              <div className="mb-4 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800 ring-1 ring-emerald-200">
+                Rescheduling session: {sched.title}
+              </div>
+            ) : (
+              <div className="mb-4 space-y-3">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-600">Employee</label>
+                  <EmployeePicker
+                    value={sched.employeeId || ''}
+                    onPick={emp => {
+                      const id = emp ? emp.id : '';
+                      setSched(s => (s ? { ...s, employeeId: id, enrollmentId: undefined } : s));
+                      if (id) void resolveSchedEnrollments(id); else setSchedChoices([]);
+                    }}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-600">Enrollment session</label>
+                  {schedChoicesLoading ? (
+                    <p className="flex items-center gap-2 text-xs text-slate-400"><FiLoader className="h-3.5 w-3.5 animate-spin" /> Loading enrollments…</p>
+                  ) : schedEnrollOptions.length === 0 ? (
+                    <p className="text-xs text-slate-400">
+                      {sched.trainingId
+                        ? `No enrollment for "${sched.title || 'this training'}" yet — assign the training first, then schedule.`
+                        : 'No enrollments yet — assign a training first, then schedule its session.'}
+                    </p>
+                  ) : (
+                    <select
+                      value={sched.enrollmentId || ''}
+                      onChange={e => setSched(s => (s ? { ...s, enrollmentId: e.target.value || undefined } : s))}
+                      className="h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm focus:border-emerald-400 focus:outline-none"
+                    >
+                      <option value="">Select a session…</option>
+                      {schedEnrollOptions.map(en => (
+                        <option key={en.id} value={en.id}>
+                          {en.training?.title || 'Training'} — {fmtDate(en.training?.startDate)}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-600">Start date *</label>
+                <input
+                  type="date"
+                  value={schedForm.startDate}
+                  onChange={e => setSchedForm(f => ({ ...f, startDate: e.target.value }))}
+                  className="h-11 w-full rounded-lg border border-slate-200 px-3 text-sm focus:border-emerald-400 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-600">End date</label>
+                <input
+                  type="date"
+                  value={schedForm.endDate}
+                  onChange={e => setSchedForm(f => ({ ...f, endDate: e.target.value }))}
+                  className="h-11 w-full rounded-lg border border-slate-200 px-3 text-sm focus:border-emerald-400 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-600">Mode</label>
+                <select
+                  value={schedForm.mode}
+                  onChange={e => setSchedForm(f => ({ ...f, mode: e.target.value }))}
+                  className="h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm focus:border-emerald-400 focus:outline-none"
+                >
+                  <option value="online">Online</option>
+                  <option value="offline">Offline</option>
+                  <option value="hybrid">Hybrid</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-600">Location</label>
+                <input
+                  value={schedForm.location}
+                  onChange={e => setSchedForm(f => ({ ...f, location: e.target.value }))}
+                  placeholder="Room / link"
+                  className="h-11 w-full rounded-lg border border-slate-200 px-3 text-sm focus:border-emerald-400 focus:outline-none"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-semibold text-slate-600">Trainer</label>
+                <input
+                  value={schedForm.trainer}
+                  onChange={e => setSchedForm(f => ({ ...f, trainer: e.target.value }))}
+                  placeholder="Trainer name"
+                  className="h-11 w-full rounded-lg border border-slate-200 px-3 text-sm focus:border-emerald-400 focus:outline-none"
+                />
+              </div>
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button onClick={() => setSched(null)} className="inline-flex h-11 items-center rounded-lg border border-slate-200 px-4 text-sm font-medium text-slate-600 hover:bg-slate-50">
+                Cancel
+              </button>
+              <button
+                onClick={() => void saveSchedule()}
+                disabled={schedBusy || !sched.enrollmentId}
+                className="inline-flex h-11 items-center gap-2 rounded-lg bg-emerald-600 px-5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+              >
+                {schedBusy ? <FiLoader className="h-4 w-4 animate-spin" /> : <FiCalendar className="h-4 w-4" />} Save schedule
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── complete dialog ── */}
+      {completeCtx && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true" onClick={() => { if (!completeBusy) setCompleteCtx(null); }}>
+          <div className="w-full max-w-md rounded-xl bg-white p-5 shadow-2xl" onClick={e => e.stopPropagation()}>
+            <div className="mb-1 flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900">Complete training</h3>
+              <button onClick={() => setCompleteCtx(null)} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600" aria-label="Close">
+                <FiX className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="mb-4 text-xs text-slate-500">
+              Marks <span className="font-semibold text-slate-700">{completeCtx.training?.title || 'this training'}</span> completed for the employee and completes the linked onboarding task.
+            </p>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">Score (0–100, optional)</label>
+            <input
+              type="number"
+              min={0}
+              max={100}
+              value={score}
+              onChange={e => setScore(e.target.value)}
+              placeholder="e.g. 85"
+              className="h-11 w-full rounded-lg border border-slate-200 px-3 text-sm focus:border-emerald-400 focus:outline-none"
+            />
+            <label className="mb-1 mt-3 block text-xs font-semibold text-slate-600">Feedback (optional)</label>
+            <textarea
+              rows={3}
+              value={feedback}
+              onChange={e => setFeedback(e.target.value)}
+              placeholder="Assessment notes, attendance, remarks…"
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-emerald-400 focus:outline-none"
+            />
+            <div className="mt-5 flex justify-end gap-2">
+              <button onClick={() => setCompleteCtx(null)} className="inline-flex h-11 items-center rounded-lg border border-slate-200 px-4 text-sm font-medium text-slate-600 hover:bg-slate-50">
+                Cancel
+              </button>
+              <button
+                onClick={() => void saveComplete()}
+                disabled={completeBusy}
+                className="inline-flex h-11 items-center gap-2 rounded-lg bg-emerald-600 px-5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+              >
+                {completeBusy ? <FiLoader className="h-4 w-4 animate-spin" /> : <FiCheckCircle className="h-4 w-4" />} Mark completed
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -166,6 +166,9 @@ export async function convertCandidateToEmployee(db: Record<string, any>, input:
           dueDate: due,
           assignedBy: 'System (auto-generated)',
           templateId: t.id || null,
+          // Training tasks carry their module name so the Induction & Training
+          // screen treats the content as configured (BRD §8.7).
+          trainingModule: (t.category || '') === 'training' ? (t.name || t.task || null) : null,
           preboardingCandidateId: result.preboardingCandidateId,
         });
       }
@@ -202,11 +205,14 @@ export async function convertCandidateToEmployee(db: Record<string, any>, input:
   }
 
   // ── 5. Cross-departmental notifications ──
-  const notifyRoles: Array<{ roles: string[]; title: string; message: string }> = [
+  const notifyRoles: Array<{ roles: string[]; title: string; message: string; link?: string }> = [
     {
       roles: ['it_admin', 'it', 'admin'],
       title: `IT Provisioning Needed — ${firstName} ${lastName}`,
       message: `New hire ${firstName} ${lastName} (${position}) joins on ${joiningDate.toLocaleDateString()}. Please set up system access, corporate email, and device allocation.`,
+      // it_admin cannot open /onboarding (self-service guard) — send them to
+      // their own provisioning queue instead (BRD §9.4).
+      link: '/it-admin/provisioning',
     },
     {
       roles: ['tenant_admin', 'ceo', 'admin'],

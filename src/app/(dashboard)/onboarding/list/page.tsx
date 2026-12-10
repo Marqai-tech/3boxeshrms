@@ -1,39 +1,43 @@
 'use client';
 
 /**
- * TASK 2-d1 (B) — EMPLOYEE ONBOARDING LIST (BRD 4.2).
+ * TASK 4-e (1) — EMPLOYEE ONBOARDING LIST (BRD §8.2).
  *
- * Full workforce table for onboarding: IDs, name, role, department, branch,
- * DOJ, manager, buddy, template version, completion %, pending/overdue counts,
- * BGV chip, access chip and onboarding state chip.
+ * Full workforce table for onboarding: IDs (HR code + ONB- onboarding ID),
+ * name, role, department, branch, DOJ, manager, buddy, template version,
+ * completion %, pending/overdue counts, pending-task and target-completion
+ * columns, BGV chip, access chip and the EXTENDED onboarding state chip
+ * (not_started / initiated / in_progress / awaiting_* / provisional /
+ * review_requested / on_hold / cancelled / completed).
  *
- * Filters (department, manager, buddy, work mode, DOJ range, BGV, access,
- * status) + search by name/employeeId, client-side pagination (25/page),
- * checkbox multi-select with bulk reminder, and per-row actions:
- *   View profile | Assign buddy | Assign manager | Send reminder | Open timeline.
+ * StatCard header row from API counts (total / inProgress / pending /
+ * overdue / completed / bgvPending). Filters (department, manager, buddy,
+ * work mode, DOJ range, BGV, access, status — ?status= preselects) + search
+ * by name/employeeId, client-side pagination (25/page), checkbox
+ * multi-select with bulk reminder.
+ *
+ * Per-row actions (icon buttons with tooltips):
+ *   Profile | Buddy | Manager | Remind | Assign Template | Extend Due Date |
+ *   On Hold / Resume | Close Onboarding (when nothing pending) | Timeline.
  *
  * Reminder dedupe: before posting, the employee's existing pending tasks are
  * fetched and an identical pending reminder is skipped (the create API does
- * not dedupe on its own). No manual status rollback anywhere on this screen.
+ * not dedupe on its own). Extend shifts the due date of up to 20 open tasks
+ * by 1-30 days (sequential PUT). On Hold/Resume uses the
+ * set-onboarding-status action. No manual status rollback anywhere.
  */
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import toast from 'react-hot-toast';
 import {
-  ArrowLeft, BellRing, CheckCircle2, ChevronLeft, ChevronRight, ExternalLink,
-  History, Loader2, RefreshCw, Search, UserCheck, UserPlus, Users, X,
-} from 'lucide-react';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-
-function getAuthHeaders() {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
-  return { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
-}
-
-function fmtDate(d: string | null | undefined) {
-  if (!d) return '—';
-  return new Date(d).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
-}
+  FiActivity, FiAlertTriangle, FiArrowLeft, FiBell, FiCalendar, FiCheckCircle, FiChevronLeft,
+  FiChevronRight, FiClipboard, FiClock, FiExternalLink, FiFlag, FiLoader,
+  FiPauseCircle, FiPlayCircle, FiRefreshCw, FiSearch, FiShield, FiUserCheck,
+  FiUserPlus, FiUsers, FiX,
+} from 'react-icons/fi';
+import { StatCard } from '@/components/dashboard/smarthr-widgets';
+import { getAuthHeaders, fmtDate } from '@/components/onboarding/employee-picker';
 
 /* ── Types ── */
 interface Row {
@@ -54,6 +58,8 @@ interface Row {
   tasksTotal: number;
   tasksCompleted: number;
   tasksOverdue: number;
+  tasksPending?: number;
+  targetCompletionDate?: string | null;
   closureStatus: string | null;
   closureProgress?: number | null;
   templateVersion: string | null;
@@ -61,19 +67,49 @@ interface Row {
   manager: string | null;
 }
 
+interface Counts {
+  total: number;
+  inProgress: number;
+  pending: number;
+  overdue: number;
+  completed: number;
+  bgvPending: number;
+}
+
 interface PickerEmployee { id: string; employeeId: string; firstName: string; lastName: string; }
+
+interface TplPackage {
+  id: string;
+  name: string;
+  description?: string | null;
+  targetDays?: number | null;
+  tasks?: Array<{ id: string }>;
+}
+
+interface OpenTaskRef { id: string; dueDate: string | null; }
 
 const PAGE_SIZE = 25;
 const REMINDER_TASK = 'Onboarding reminder — complete pending items';
 
-function onboardingStateChip(status: string) {
-  const map: Record<string, { label: string; cls: string }> = {
-    not_started: { label: 'Not Started', cls: 'bg-slate-100 text-slate-600 ring-1 ring-slate-200' },
-    in_progress: { label: 'In Progress', cls: 'bg-cyan-50 text-cyan-700 ring-1 ring-cyan-200' },
-    provisional: { label: 'Provisional', cls: 'bg-amber-50 text-amber-700 ring-1 ring-amber-200' },
-    completed: { label: 'Completed', cls: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200' },
-  };
-  return map[status] || { label: status, cls: 'bg-slate-100 text-slate-600 ring-1 ring-slate-200' };
+/* ── Extended onboarding status chips (BRD §8.2) ── */
+const STATUS_CHIPS: Record<string, { label: string; cls: string; dot: string }> = {
+  not_started: { label: 'Not Started', cls: 'bg-slate-100 text-slate-600 ring-1 ring-slate-200', dot: 'bg-slate-400' },
+  initiated: { label: 'Initiated', cls: 'bg-sky-50 text-sky-700 ring-1 ring-sky-200', dot: 'bg-sky-400' },
+  in_progress: { label: 'In Progress', cls: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200', dot: 'bg-emerald-500' },
+  awaiting_employee: { label: 'Awaiting Employee', cls: 'bg-amber-50 text-amber-700 ring-1 ring-amber-200', dot: 'bg-amber-400' },
+  awaiting_hr: { label: 'Awaiting HR', cls: 'bg-violet-50 text-violet-700 ring-1 ring-violet-200', dot: 'bg-violet-400' },
+  awaiting_manager: { label: 'Awaiting Manager', cls: 'bg-orange-50 text-orange-700 ring-1 ring-orange-200', dot: 'bg-orange-400' },
+  awaiting_it: { label: 'Awaiting IT', cls: 'bg-cyan-50 text-cyan-700 ring-1 ring-cyan-200', dot: 'bg-cyan-400' },
+  awaiting_finance: { label: 'Awaiting Finance', cls: 'bg-yellow-50 text-yellow-700 ring-1 ring-yellow-200', dot: 'bg-yellow-400' },
+  provisional: { label: 'Provisional', cls: 'bg-fuchsia-50 text-fuchsia-700 ring-1 ring-fuchsia-200', dot: 'bg-fuchsia-400' },
+  review_requested: { label: 'Review Requested', cls: 'bg-amber-50 text-amber-700 ring-1 ring-amber-300 animate-pulse', dot: 'bg-amber-500' },
+  on_hold: { label: 'On Hold', cls: 'bg-orange-50 text-orange-700 ring-1 ring-orange-300', dot: 'bg-orange-500' },
+  cancelled: { label: 'Cancelled', cls: 'bg-rose-50 text-rose-700 ring-1 ring-rose-200', dot: 'bg-rose-400' },
+  completed: { label: 'Completed', cls: 'bg-green-50 text-green-700 ring-1 ring-green-200', dot: 'bg-green-500' },
+};
+
+function statusChip(status: string) {
+  return STATUS_CHIPS[status] || { label: status.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()), cls: 'bg-slate-100 text-slate-600 ring-1 ring-slate-200', dot: 'bg-slate-400' };
 }
 
 function bgvChip(status: string | null) {
@@ -103,8 +139,35 @@ function classifyBgv(status: string | null): string {
 
 type AssignKind = 'buddy' | 'manager';
 
+/* ── Hand-rolled dialog shell (house style — no UI-kit dependency) ── */
+function DialogShell({ title, onClose, children, footer, width = 'max-w-lg' }: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+  footer: ReactNode;
+  width?: string;
+}) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true" onMouseDown={onClose}>
+      <div className={`w-full ${width} overflow-hidden rounded-xl bg-white shadow-2xl`} onMouseDown={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-2.5">
+          <h2 className="text-sm font-bold text-slate-800">{title}</h2>
+          <button type="button" onClick={onClose} aria-label="Close dialog"
+            className="flex h-11 w-11 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600">
+            <FiX className="h-4 w-4" />
+          </button>
+        </div>
+        <div className="space-y-3 px-5 py-4 text-sm text-slate-600">{children}</div>
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 bg-slate-50 px-5 py-3">{footer}</div>
+      </div>
+    </div>
+  );
+}
+
 function ListInner() {
+  const searchParams = useSearchParams();
   const [rows, setRows] = useState<Row[]>([]);
+  const [apiCounts, setApiCounts] = useState<Counts | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -127,7 +190,7 @@ function ListInner() {
   const [bulkResults, setBulkResults] = useState<Array<{ name: string; ok: boolean; msg: string }> | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
 
-  /* assign dialogs */
+  /* assign buddy/manager dialog */
   const [assignFor, setAssignFor] = useState<Row | null>(null);
   const [assignKind, setAssignKind] = useState<AssignKind>('buddy');
   const [pickerList, setPickerList] = useState<PickerEmployee[]>([]);
@@ -135,6 +198,29 @@ function ListInner() {
   const [pickerPick, setPickerPick] = useState('');
   const [pickerSearch, setPickerSearch] = useState('');
   const [assigning, setAssigning] = useState(false);
+
+  /* assign template dialog */
+  const [tplFor, setTplFor] = useState<Row | null>(null);
+  const [tplList, setTplList] = useState<TplPackage[]>([]);
+  const [tplLoading, setTplLoading] = useState(false);
+  const [tplPick, setTplPick] = useState('');
+  const [tplBusy, setTplBusy] = useState(false);
+
+  /* extend due date dialog */
+  const [extFor, setExtFor] = useState<Row | null>(null);
+  const [extTasks, setExtTasks] = useState<OpenTaskRef[]>([]);
+  const [extLoading, setExtLoading] = useState(false);
+  const [extDays, setExtDays] = useState('7');
+  const [extReason, setExtReason] = useState('');
+  const [extBusy, setExtBusy] = useState(false);
+
+  /* on hold dialog */
+  const [holdFor, setHoldFor] = useState<Row | null>(null);
+  const [holdReason, setHoldReason] = useState('');
+  const [holdBusy, setHoldBusy] = useState(false);
+
+  /* busy row for inline hold/resume */
+  const [statusBusyId, setStatusBusyId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setRefreshing(true);
@@ -144,6 +230,7 @@ function ListInner() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Failed to load onboarding employees');
       setRows((json.rows || json.employees || []) as Row[]);
+      setApiCounts((json.counts as Counts | undefined) || null);
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : 'Failed to load onboarding employees';
       setError(msg);
@@ -158,6 +245,15 @@ function ListInner() {
     const t = setTimeout(load, 0); // deferred — avoids sync setState in effect
     return () => clearTimeout(t);
   }, [load]);
+
+  /* ?status= preselect (link arrives with a status filter from other screens) */
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const s = searchParams.get('status');
+      if (s && STATUS_CHIPS[s]) setFStatus(s);
+    }, 0); // deferred — avoids sync setState in effect
+    return () => clearTimeout(t);
+  }, [searchParams]);
 
   /* ── Filter option pools ── */
   const deptOptions = useMemo(() => Array.from(new Set(rows.map(r => r.department).filter(Boolean) as string[])).sort(), [rows]);
@@ -180,6 +276,31 @@ function ListInner() {
     if (s) out = out.filter(r => [r.name, r.employeeId, r.email].some(v => String(v || '').toLowerCase().includes(s)));
     return out;
   }, [rows, fDept, fManager, fBuddy, fWorkMode, fBgv, fAccess, fStatus, fDojFrom, fDojTo, search]);
+
+  /* ── StatCard header row (API counts, client-side fallback) ── */
+  const counts = useMemo<Counts>(() => {
+    if (apiCounts) return apiCounts;
+    return {
+      total: rows.length,
+      inProgress: rows.filter(r => r.onboardingStatus === 'in_progress' || r.onboardingStatus === 'provisional' || r.onboardingStatus.startsWith('awaiting_')).length,
+      pending: rows.filter(r => r.onboardingStatus === 'not_started' || r.onboardingStatus === 'initiated').length,
+      overdue: rows.filter(r => r.tasksOverdue > 0).length,
+      completed: rows.filter(r => r.onboardingStatus === 'completed').length,
+      bgvPending: rows.filter(r => {
+        const s = String(r.bgvStatus || '').toLowerCase();
+        return Boolean(s) && !['cleared', 'approved', 'passed'].includes(s);
+      }).length,
+    };
+  }, [apiCounts, rows]);
+
+  const countCards = [
+    { label: 'Total', value: counts.total, sub: 'Onboarding employees', icon: FiUsers, bg: 'bg-slate-100 text-slate-600', ring: 'ring-slate-200' },
+    { label: 'In Progress', value: counts.inProgress, sub: 'Active checklists', icon: FiActivity, bg: 'bg-sky-100 text-sky-600', ring: 'ring-sky-200' },
+    { label: 'Pending / Initiated', value: counts.pending, sub: 'Not started yet', icon: FiClock, bg: 'bg-amber-100 text-amber-600', ring: 'ring-amber-200' },
+    { label: 'Overdue', value: counts.overdue, sub: 'Have overdue tasks', icon: FiAlertTriangle, bg: 'bg-rose-100 text-rose-600', ring: 'ring-rose-200' },
+    { label: 'Completed', value: counts.completed, sub: 'Onboarding closed', icon: FiCheckCircle, bg: 'bg-emerald-100 text-emerald-600', ring: 'ring-emerald-200' },
+    { label: 'BGV Pending', value: counts.bgvPending, sub: 'Background checks open', icon: FiShield, bg: 'bg-violet-100 text-violet-600', ring: 'ring-violet-200' },
+  ];
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const pageRows = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
@@ -300,7 +421,146 @@ function ListInner() {
     }
   };
 
+  /* ── Assign template (checklist package) ── */
+  const openTemplate = async (row: Row) => {
+    setTplFor(row);
+    setTplPick('');
+    setTplLoading(true);
+    try {
+      const res = await fetch('/api/onboarding/template-packages?status=active', { headers: getAuthHeaders() });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to load template packages');
+      setTplList((json.packages || []) as TplPackage[]);
+    } catch (e: unknown) {
+      setTplList([]);
+      toast.error(e instanceof Error ? e.message : 'Failed to load template packages');
+    } finally {
+      setTplLoading(false);
+    }
+  };
+
+  const submitTemplate = async () => {
+    if (!tplFor) return;
+    if (!tplPick) { toast.error('Select a template package to apply'); return; }
+    try {
+      setTplBusy(true);
+      const res = await fetch('/api/onboarding/apply-template', {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ employeeIds: [tplFor.id], packageId: tplPick }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to apply template');
+      const created = Number(json.results?.[0]?.created ?? 0);
+      const skipped = Number(json.results?.[0]?.skipped ?? 0);
+      toast.success(`Checklist assigned to ${tplFor.name} — ${created} task${created === 1 ? '' : 's'} created${skipped ? `, ${skipped} duplicate${skipped === 1 ? '' : 's'} skipped` : ''}`);
+      setTplFor(null);
+      load();
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : 'Failed to apply template');
+    } finally {
+      setTplBusy(false);
+    }
+  };
+
+  /* ── Extend due date (open tasks +1..30 days, max 20) ── */
+  const openExtend = async (row: Row) => {
+    setExtFor(row);
+    setExtDays('7');
+    setExtReason('');
+    setExtTasks([]);
+    setExtLoading(true);
+    try {
+      const res = await fetch(`/api/onboarding?employeeId=${encodeURIComponent(row.id)}&limit=100`, { headers: getAuthHeaders() });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to load open tasks');
+      const all = (Array.isArray(json?.tasks) ? json.tasks : []) as Array<{ id: string; dueDate: string | null; status: string }>;
+      setExtTasks(all.filter(t => !['completed', 'waived', 'skipped'].includes(String(t.status))).slice(0, 20));
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : 'Failed to load open tasks');
+    } finally {
+      setExtLoading(false);
+    }
+  };
+
+  const submitExtend = async () => {
+    if (!extFor) return;
+    const days = parseInt(extDays, 10);
+    if (!Number.isFinite(days) || days < 1 || days > 30) { toast.error('Days must be a number between 1 and 30'); return; }
+    if (!extReason.trim()) { toast.error('A short reason is required for the audit trail'); return; }
+    if (!extTasks.length) { toast.error('No open tasks to extend for this employee'); return; }
+    try {
+      setExtBusy(true);
+      let okCount = 0;
+      for (const t of extTasks) {
+        const base = t.dueDate ? new Date(t.dueDate) : new Date();
+        const next = new Date(base.getTime() + days * 24 * 60 * 60 * 1000);
+        const res = await fetch(`/api/onboarding/${t.id}`, {
+          method: 'PUT',
+          headers: getAuthHeaders(),
+          body: JSON.stringify({ dueDate: next.toISOString().slice(0, 10) }),
+        });
+        if (res.ok) okCount += 1;
+      }
+      if (okCount > 0) {
+        toast.success(`Extended ${okCount} task${okCount === 1 ? '' : 's'} by ${days} day${days === 1 ? '' : 's'}`);
+        setExtFor(null);
+        load();
+      } else {
+        toast.error('No tasks could be extended — try again');
+      }
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : 'Failed to extend due dates');
+    } finally {
+      setExtBusy(false);
+    }
+  };
+
+  /* ── On Hold / Resume ── */
+  const submitHold = async () => {
+    if (!holdFor) return;
+    try {
+      setHoldBusy(true);
+      const res = await fetch(`/api/onboarding/employees/${holdFor.id}`, {
+        method: 'PATCH',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ action: 'set-onboarding-status', status: 'on_hold', reason: holdReason.trim() }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to put onboarding on hold');
+      toast.success(json.message || 'Onboarding put on hold');
+      setHoldFor(null);
+      setHoldReason('');
+      load();
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : 'Failed to put onboarding on hold');
+    } finally {
+      setHoldBusy(false);
+    }
+  };
+
+  const resumeOnboarding = async (row: Row) => {
+    try {
+      setStatusBusyId(row.id);
+      const res = await fetch(`/api/onboarding/employees/${row.id}`, {
+        method: 'PATCH',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ action: 'set-onboarding-status', status: 'in_progress', reason: 'Resumed from Onboarding List' }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to resume onboarding');
+      toast.success(json.message || 'Onboarding resumed — status back to In Progress');
+      load();
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : 'Failed to resume onboarding');
+    } finally {
+      setStatusBusyId(null);
+    }
+  };
+
   const clearSelection = () => setSelected(new Set());
+
+  const iconBtn = 'flex h-11 w-11 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-emerald-700';
 
   return (
     <div className="space-y-4">
@@ -308,18 +568,26 @@ function ListInner() {
       <div className="rounded-xl bg-gradient-to-r from-emerald-600 via-emerald-600 to-teal-500 px-5 py-4 text-white shadow">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <Link href="/onboarding" className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-2 text-xs font-semibold hover:bg-white/25">
-              <ArrowLeft className="h-3.5 w-3.5" /> Dashboard
+            <Link href="/onboarding" className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-2.5 text-xs font-semibold hover:bg-white/25">
+              <FiArrowLeft className="h-3.5 w-3.5" /> Dashboard
             </Link>
             <div>
               <h1 className="text-lg font-bold tracking-tight">Employee Onboarding List</h1>
               <p className="mt-0.5 text-sm text-emerald-100">Every new hire, their checklist progress, BGV and access state</p>
             </div>
           </div>
-          <button onClick={load} className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-2 text-xs font-semibold hover:bg-white/25">
-            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} /> Refresh
+          <button onClick={load} className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-2.5 text-xs font-semibold hover:bg-white/25">
+            <FiRefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} /> Refresh
           </button>
         </div>
+      </div>
+
+      {/* StatCard header row */}
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        {countCards.map(c => (
+          <StatCard key={c.label} label={c.label} value={c.value} sub={c.sub}
+            icon={<c.icon className="h-5 w-5" />} bg={c.bg} ring={c.ring} />
+        ))}
       </div>
 
       {/* Bulk action bar */}
@@ -328,11 +596,11 @@ function ListInner() {
           <span className="text-sm font-semibold text-emerald-800">{selected.size} employee{selected.size === 1 ? '' : 's'} selected</span>
           <div className="flex items-center gap-2">
             <button onClick={handleBulkReminder} disabled={bulkBusy}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
-              {bulkBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <BellRing className="h-3.5 w-3.5" />} Send bulk reminder
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
+              {bulkBusy ? <FiLoader className="h-3.5 w-3.5 animate-spin" /> : <FiBell className="h-3.5 w-3.5" />} Send bulk reminder
             </button>
-            <button onClick={clearSelection} className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100">
-              <X className="h-3.5 w-3.5" /> Clear selection
+            <button onClick={clearSelection} className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-2.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100">
+              <FiX className="h-3.5 w-3.5" /> Clear selection
             </button>
           </div>
         </div>
@@ -343,11 +611,11 @@ function ListInner() {
         <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
           <div className="flex items-center justify-between">
             <p className="text-sm font-semibold text-slate-700">Bulk reminder results</p>
-            <button onClick={() => setBulkResults(null)} className="text-xs font-semibold text-slate-400 hover:text-slate-600"><X className="h-4 w-4" /></button>
+            <button onClick={() => setBulkResults(null)} className="flex h-11 w-11 items-center justify-center rounded-lg text-slate-400 hover:text-slate-600" aria-label="Dismiss results"><FiX className="h-4 w-4" /></button>
           </div>
           <ul className="mt-2 max-h-44 space-y-1 overflow-y-auto text-xs">
             {bulkResults.map(r => (
-              <li key={r.name} className="flex items-center justify-between gap-3 rounded-md bg-slate-50 px-2.5 py-1.5">
+              <li key={r.name} className="flex items-center justify-between gap-3 rounded-md bg-slate-50 px-2.5 py-2">
                 <span className="font-medium text-slate-700">{r.name}</span>
                 <span className={r.ok ? 'font-semibold text-emerald-600' : 'font-semibold text-amber-600'}>{r.ok ? 'Sent' : r.msg}</span>
               </li>
@@ -360,53 +628,50 @@ function ListInner() {
       <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
-            <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <FiSearch className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
             <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search name, employee ID, email…"
-              className="w-60 rounded-lg border border-slate-200 py-2 pl-8 pr-3 text-sm focus:border-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-100" />
+              className="w-60 rounded-lg border border-slate-200 py-2.5 pl-8 pr-3 text-sm focus:border-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-100" />
           </div>
-          <select value={fDept} onChange={e => setFDept(e.target.value)} className="rounded-lg border border-slate-200 px-2.5 py-2 text-xs" title="Department">
+          <select value={fDept} onChange={e => setFDept(e.target.value)} className="rounded-lg border border-slate-200 px-2.5 py-2.5 text-xs" title="Department">
             <option value="">All departments</option>
             {deptOptions.map(d => <option key={d} value={d}>{d}</option>)}
           </select>
-          <select value={fManager} onChange={e => setFManager(e.target.value)} className="rounded-lg border border-slate-200 px-2.5 py-2 text-xs" title="Manager">
+          <select value={fManager} onChange={e => setFManager(e.target.value)} className="rounded-lg border border-slate-200 px-2.5 py-2.5 text-xs" title="Manager">
             <option value="">All managers</option>
             {managerOptions.map(m => <option key={m} value={m}>{m}</option>)}
           </select>
-          <select value={fBuddy} onChange={e => setFBuddy(e.target.value)} className="rounded-lg border border-slate-200 px-2.5 py-2 text-xs" title="Buddy">
+          <select value={fBuddy} onChange={e => setFBuddy(e.target.value)} className="rounded-lg border border-slate-200 px-2.5 py-2.5 text-xs" title="Buddy">
             <option value="">All buddies</option>
             {buddyOptions.map(b => <option key={b} value={b}>{b}</option>)}
           </select>
-          <select value={fWorkMode} onChange={e => setFWorkMode(e.target.value)} className="rounded-lg border border-slate-200 px-2.5 py-2 text-xs" title="Work mode">
+          <select value={fWorkMode} onChange={e => setFWorkMode(e.target.value)} className="rounded-lg border border-slate-200 px-2.5 py-2.5 text-xs" title="Work mode">
             <option value="">All work modes</option>
             {workModeOptions.map(w => <option key={w} value={w}>{w}</option>)}
           </select>
-          <select value={fBgv} onChange={e => setFBgv(e.target.value)} className="rounded-lg border border-slate-200 px-2.5 py-2 text-xs" title="BGV state">
+          <select value={fBgv} onChange={e => setFBgv(e.target.value)} className="rounded-lg border border-slate-200 px-2.5 py-2.5 text-xs" title="BGV state">
             <option value="">All BGV</option>
             <option value="none">No BGV link</option>
             <option value="in_progress">BGV in progress</option>
             <option value="cleared">BGV cleared</option>
             <option value="failed">BGV failed</option>
           </select>
-          <select value={fAccess} onChange={e => setFAccess(e.target.value)} className="rounded-lg border border-slate-200 px-2.5 py-2 text-xs" title="Access tier">
+          <select value={fAccess} onChange={e => setFAccess(e.target.value)} className="rounded-lg border border-slate-200 px-2.5 py-2.5 text-xs" title="Access tier">
             <option value="">All access</option>
             <option value="full_employee">Full employee</option>
             <option value="pending_joining_gate">Joining gate pending</option>
             <option value="onboarding_only">Onboarding only</option>
             <option value="direct">Direct hire (no link)</option>
           </select>
-          <select value={fStatus} onChange={e => setFStatus(e.target.value)} className="rounded-lg border border-slate-200 px-2.5 py-2 text-xs" title="Onboarding status">
+          <select value={fStatus} onChange={e => setFStatus(e.target.value)} className="rounded-lg border border-slate-200 px-2.5 py-2.5 text-xs" title="Onboarding status">
             <option value="">All states</option>
-            <option value="not_started">Not Started</option>
-            <option value="in_progress">In Progress</option>
-            <option value="provisional">Provisional</option>
-            <option value="completed">Completed</option>
+            {Object.entries(STATUS_CHIPS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
           </select>
           <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">DOJ</span>
-          <input type="date" value={fDojFrom} onChange={e => setFDojFrom(e.target.value)} className="rounded-lg border border-slate-200 px-2 py-2 text-xs" title="Joining from" />
+          <input type="date" value={fDojFrom} onChange={e => setFDojFrom(e.target.value)} className="rounded-lg border border-slate-200 px-2 py-2.5 text-xs" title="Joining from" />
           <span className="text-[11px] text-slate-500">to</span>
-          <input type="date" value={fDojTo} onChange={e => setFDojTo(e.target.value)} className="rounded-lg border border-slate-200 px-2 py-2 text-xs" title="Joining to" />
+          <input type="date" value={fDojTo} onChange={e => setFDojTo(e.target.value)} className="rounded-lg border border-slate-200 px-2 py-2.5 text-xs" title="Joining to" />
           {hasFilters && (
-            <button onClick={resetFilters} className="rounded-lg border border-slate-200 px-2.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">Clear</button>
+            <button onClick={resetFilters} className="rounded-lg border border-slate-200 px-2.5 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">Clear</button>
           )}
           <span className="ml-auto text-xs font-medium text-slate-500">{filtered.length} of {rows.length}</span>
         </div>
@@ -416,7 +681,7 @@ function ListInner() {
       {error && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3">
           <span className="text-sm font-medium text-rose-700">{error}</span>
-          <button onClick={load} className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700">Retry</button>
+          <button onClick={load} className="rounded-lg bg-rose-600 px-3 py-2.5 text-xs font-semibold text-white hover:bg-rose-700">Retry</button>
         </div>
       )}
 
@@ -429,6 +694,7 @@ function ListInner() {
                 <input type="checkbox" checked={allPageSelected} onChange={togglePageSelection} aria-label="Select page" className="h-4 w-4 rounded border-slate-300" />
               </th>
               <th className="px-3 py-3">IDs</th>
+              <th className="px-3 py-3">Onboarding ID</th>
               <th className="px-3 py-3">Employee</th>
               <th className="px-3 py-3">Role / Dept</th>
               <th className="px-3 py-3">Branch</th>
@@ -438,6 +704,8 @@ function ListInner() {
               <th className="px-3 py-3">Template</th>
               <th className="px-3 py-3">Completion</th>
               <th className="px-3 py-3">Tasks</th>
+              <th className="px-3 py-3">Pending</th>
+              <th className="px-3 py-3">Target</th>
               <th className="px-3 py-3">BGV</th>
               <th className="px-3 py-3">Access</th>
               <th className="px-3 py-3">State</th>
@@ -448,39 +716,30 @@ function ListInner() {
             {loading ? (
               Array.from({ length: 8 }).map((_, i) => (
                 <tr key={`sk-${i}`} className="animate-pulse">
-                  <td className="px-3 py-3"><div className="h-4 w-4 rounded bg-slate-100" /></td>
-                  <td className="px-3 py-3"><div className="h-4 w-24 rounded bg-slate-100" /></td>
-                  <td className="px-3 py-3"><div className="h-4 w-36 rounded bg-slate-100" /></td>
-                  <td className="px-3 py-3"><div className="h-4 w-28 rounded bg-slate-100" /></td>
-                  <td className="px-3 py-3"><div className="h-4 w-16 rounded bg-slate-100" /></td>
-                  <td className="px-3 py-3"><div className="h-4 w-20 rounded bg-slate-100" /></td>
-                  <td className="px-3 py-3"><div className="h-4 w-24 rounded bg-slate-100" /></td>
-                  <td className="px-3 py-3"><div className="h-4 w-20 rounded bg-slate-100" /></td>
-                  <td className="px-3 py-3"><div className="h-4 w-16 rounded bg-slate-100" /></td>
-                  <td className="px-3 py-3"><div className="h-4 w-16 rounded bg-slate-100" /></td>
-                  <td className="px-3 py-3"><div className="h-4 w-14 rounded bg-slate-100" /></td>
-                  <td className="px-3 py-3"><div className="h-4 w-16 rounded bg-slate-100" /></td>
-                  <td className="px-3 py-3"><div className="h-4 w-20 rounded bg-slate-100" /></td>
-                  <td className="px-3 py-3"><div className="h-4 w-20 rounded bg-slate-100" /></td>
-                  <td className="px-3 py-3"><div className="h-4 w-24 rounded bg-slate-100" /></td>
+                  {Array.from({ length: 18 }).map((__, j) => (
+                    <td key={j} className="px-3 py-3"><div className="h-4 w-16 rounded bg-slate-100" /></td>
+                  ))}
                 </tr>
               ))
             ) : error && !rows.length ? (
-              <tr><td colSpan={15} className="px-4 py-10 text-center text-sm text-slate-400">Could not load onboarding employees — retry above.</td></tr>
+              <tr><td colSpan={18} className="px-4 py-10 text-center text-sm text-slate-400">Could not load onboarding employees — retry above.</td></tr>
             ) : !filtered.length ? (
               <tr>
-                <td colSpan={15} className="px-4 py-10 text-center">
-                  <Users className="mx-auto mb-2 h-8 w-8 text-slate-300" />
+                <td colSpan={18} className="px-4 py-10 text-center">
+                  <FiUsers className="mx-auto mb-2 h-8 w-8 text-slate-300" />
                   <p className="text-sm font-medium text-slate-600">No onboarding employees match</p>
                   <p className="mt-1 text-xs text-slate-400">{rows.length ? 'Try clearing a filter or changing the search text.' : 'New hires created from preboarding or Employees appear here automatically.'}</p>
                 </td>
               </tr>
             ) : pageRows.map(r => {
-              const st = onboardingStateChip(r.onboardingStatus);
+              const st = statusChip(r.onboardingStatus);
               const bg = bgvChip(r.bgvStatus);
               const ac = accessChip(r.accessTier);
               const pct = r.tasksTotal ? Math.round((r.tasksCompleted / r.tasksTotal) * 100) : 0;
-              const pending = Math.max(0, r.tasksTotal - r.tasksCompleted);
+              const pendingTasks = r.tasksPending ?? Math.max(0, r.tasksTotal - r.tasksCompleted);
+              const canClose = pendingTasks === 0 && r.closureStatus !== 'closed';
+              const isHold = r.onboardingStatus === 'on_hold';
+              const holdHidden = r.onboardingStatus === 'completed' || r.onboardingStatus === 'cancelled';
               return (
                 <tr key={r.id} className="hover:bg-emerald-50/30">
                   <td className="px-3 py-3">
@@ -491,6 +750,9 @@ function ListInner() {
                   <td className="px-3 py-3">
                     <div className="font-mono text-xs font-semibold text-slate-700">{r.employeeId || '—'}</div>
                     <div className="font-mono text-[10px] text-slate-400">{r.id.slice(0, 12)}…</div>
+                  </td>
+                  <td className="px-3 py-3">
+                    <span className="font-mono text-xs font-semibold text-emerald-700">{r.employeeId ? `ONB-${r.employeeId}` : '—'}</span>
                   </td>
                   <td className="px-3 py-3">
                     <Link href={`/onboarding/employees/${r.id}`} className="font-semibold text-slate-800 hover:text-emerald-700 hover:underline">{r.name}</Link>
@@ -516,33 +778,54 @@ function ListInner() {
                   <td className="px-3 py-3">
                     <div className="text-xs font-semibold text-slate-700">{r.tasksCompleted}/{r.tasksTotal} done</div>
                     <div className="text-[11px] text-slate-400">
-                      {pending} pending{r.tasksOverdue > 0 && <span className="font-semibold text-rose-600"> · {r.tasksOverdue} overdue</span>}
+                      {pendingTasks} pending{r.tasksOverdue > 0 && <span className="font-semibold text-rose-600"> · {r.tasksOverdue} overdue</span>}
                     </div>
                   </td>
+                  <td className="px-3 py-3">
+                    <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ${pendingTasks === 0 ? 'bg-emerald-50 text-emerald-700 ring-emerald-200' : 'bg-amber-50 text-amber-700 ring-amber-200'}`}>
+                      {pendingTasks}
+                    </span>
+                  </td>
+                  <td className="px-3 py-3 text-xs text-slate-600">{fmtDate(r.targetCompletionDate)}</td>
                   <td className="px-3 py-3"><span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold ${bg.cls}`}>{bg.label}</span></td>
                   <td className="px-3 py-3"><span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold ${ac.cls}`}>{ac.label}</span></td>
-                  <td className="px-3 py-3"><span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold ${st.cls}`}>{st.label}</span></td>
+                  <td className="px-3 py-3"><span className={`inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold ${st.cls}`}>{st.label}</span></td>
                   <td className="px-3 py-3">
                     <div className="flex flex-wrap items-center justify-end gap-1">
-                      <Link href={`/onboarding/employees/${r.id}`} title="View profile"
-                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-700">
-                        <ExternalLink className="h-3 w-3" /> Profile
+                      <Link href={`/onboarding/employees/${r.id}`} title="View profile" className={`${iconBtn} bg-emerald-600 text-white hover:bg-emerald-700 hover:text-white`}>
+                        <FiExternalLink className="h-4 w-4" />
                       </Link>
-                      <button onClick={() => openAssign(r, 'buddy')} title="Assign buddy"
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50">
-                        <UserCheck className="h-3 w-3" /> Buddy
+                      <button type="button" onClick={() => openAssign(r, 'buddy')} title="Assign buddy" className={iconBtn}>
+                        <FiUserCheck className="h-4 w-4" />
                       </button>
-                      <button onClick={() => openAssign(r, 'manager')} title="Assign manager"
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50">
-                        <UserPlus className="h-3 w-3" /> Manager
+                      <button type="button" onClick={() => openAssign(r, 'manager')} title="Assign manager" className={iconBtn}>
+                        <FiUserPlus className="h-4 w-4" />
                       </button>
-                      <button onClick={() => handleSendReminder(r)} title="Send reminder"
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50">
-                        <BellRing className="h-3 w-3" /> Remind
+                      <button type="button" onClick={() => handleSendReminder(r)} title="Send reminder" className={iconBtn}>
+                        <FiBell className="h-4 w-4" />
                       </button>
-                      <Link href={`/onboarding/employees/${r.id}?tab=activity`} title="Open timeline"
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50">
-                        <History className="h-3 w-3" /> Timeline
+                      <button type="button" onClick={() => openTemplate(r)} title="Assign onboarding template" className={iconBtn}>
+                        <FiClipboard className="h-4 w-4" />
+                      </button>
+                      <button type="button" onClick={() => openExtend(r)} title="Extend due dates" className={iconBtn}>
+                        <FiCalendar className="h-4 w-4" />
+                      </button>
+                      {!holdHidden && (isHold ? (
+                        <button type="button" onClick={() => resumeOnboarding(r)} disabled={statusBusyId === r.id} title="Resume onboarding" className={iconBtn}>
+                          {statusBusyId === r.id ? <FiLoader className="h-4 w-4 animate-spin" /> : <FiPlayCircle className="h-4 w-4" />}
+                        </button>
+                      ) : (
+                        <button type="button" onClick={() => { setHoldFor(r); setHoldReason(''); }} title="Put onboarding on hold" className={iconBtn}>
+                          <FiPauseCircle className="h-4 w-4" />
+                        </button>
+                      ))}
+                      {canClose && (
+                        <Link href={`/onboarding/completion?employeeId=${r.id}`} title="Close onboarding (completion review)" className={`${iconBtn} border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100`}>
+                          <FiFlag className="h-4 w-4" />
+                        </Link>
+                      )}
+                      <Link href={`/onboarding/employees/${r.id}?tab=activity`} title="Open timeline" className={iconBtn}>
+                        <FiClock className="h-4 w-4" />
                       </Link>
                     </div>
                   </td>
@@ -557,40 +840,56 @@ function ListInner() {
           <div className="flex items-center justify-between border-t border-slate-100 px-4 py-3">
             <p className="flex items-center gap-3 text-xs text-slate-500">
               {selected.size > 0 && (
-                <button onClick={handleBulkReminder} disabled={bulkBusy} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"><BellRing className="h-3 w-3" /> Bulk reminder ({selected.size})</button>
+                <button onClick={handleBulkReminder} disabled={bulkBusy} className="inline-flex min-h-[44px] items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-2.5 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"><FiBell className="h-3 w-3" /> Bulk reminder ({selected.size})</button>
               )}
               Page {page} of {totalPages} — {filtered.length} employee{filtered.length === 1 ? '' : 's'}
             </p>
             <div className="flex items-center gap-1.5">
               <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page <= 1}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-40">
-                <ChevronLeft className="h-3.5 w-3.5" /> Prev
+                className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-40">
+                <FiChevronLeft className="h-3.5 w-3.5" /> Prev
               </button>
               <button onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page >= totalPages}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-40">
-                Next <ChevronRight className="h-3.5 w-3.5" />
+                className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-40">
+                Next <FiChevronRight className="h-3.5 w-3.5" />
               </button>
             </div>
           </div>
         )}
       </div>
 
+      {/* Status legend strip */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+        <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Status legend</span>
+        {Object.entries(STATUS_CHIPS).map(([k, v]) => (
+          <span key={k} className="inline-flex items-center gap-1.5 text-xs text-slate-600">
+            <span className={`h-2.5 w-2.5 rounded-full ${v.dot}`} /> {v.label}
+          </span>
+        ))}
+      </div>
+
       {/* Assign buddy/manager dialog */}
-      <Dialog open={!!assignFor} onOpenChange={o => { if (!o) setAssignFor(null); }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Assign {assignKind === 'buddy' ? 'Buddy' : 'Reporting Manager'}</DialogTitle>
-          </DialogHeader>
-          <p className="text-sm text-slate-500">
+      {assignFor && (
+        <DialogShell title={`Assign ${assignKind === 'buddy' ? 'Buddy' : 'Reporting Manager'}`} onClose={() => setAssignFor(null)}
+          footer={
+            <>
+              <button type="button" onClick={() => setAssignFor(null)} className="min-h-[44px] rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50">Cancel</button>
+              <button type="button" onClick={submitAssign} disabled={assigning || !pickerPick}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
+                {assigning ? <FiLoader className="h-4 w-4 animate-spin" /> : <FiCheckCircle className="h-4 w-4" />} Assign
+              </button>
+            </>
+          }>
+          <p>
             {assignKind === 'buddy'
-              ? <>Pick a buddy for <span className="font-semibold text-slate-700">{assignFor?.name}</span>. Open day-1 buddy tasks stay in sync with the new assignment.</>
-              : <>Pick the reporting manager for <span className="font-semibold text-slate-700">{assignFor?.name}</span>.</>}
+              ? <>Pick a buddy for <span className="font-semibold text-slate-700">{assignFor.name}</span>. Open day-1 buddy tasks stay in sync with the new assignment.</>
+              : <>Pick the reporting manager for <span className="font-semibold text-slate-700">{assignFor.name}</span>.</>}
           </p>
           <input value={pickerSearch} onChange={e => setPickerSearch(e.target.value)} placeholder="Search employees…"
-            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-emerald-400 focus:outline-none" />
+            className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm focus:border-emerald-400 focus:outline-none" />
           <div className="max-h-56 overflow-y-auto rounded-lg border border-slate-200">
             {pickerLoading ? (
-              <div className="flex items-center justify-center gap-2 py-8 text-sm text-slate-400"><Loader2 className="h-4 w-4 animate-spin" /> Loading employees…</div>
+              <div className="flex items-center justify-center gap-2 py-8 text-sm text-slate-400"><FiLoader className="h-4 w-4 animate-spin" /> Loading employees…</div>
             ) : pickerList.filter(e => `${e.firstName} ${e.lastName} ${e.employeeId}`.toLowerCase().includes(pickerSearch.toLowerCase())).length === 0 ? (
               <p className="py-8 text-center text-sm text-slate-400">No employees found</p>
             ) : (
@@ -598,23 +897,96 @@ function ListInner() {
                 .filter(e => `${e.firstName} ${e.lastName} ${e.employeeId}`.toLowerCase().includes(pickerSearch.toLowerCase()))
                 .slice(0, 50)
                 .map(e => (
-                  <button key={e.id} onClick={() => setPickerPick(e.id)}
-                    className={`flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-emerald-50 ${pickerPick === e.id ? 'bg-emerald-50 font-semibold text-emerald-800' : 'text-slate-700'}`}>
+                  <button key={e.id} type="button" onClick={() => setPickerPick(e.id)}
+                    className={`flex min-h-[44px] w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-emerald-50 ${pickerPick === e.id ? 'bg-emerald-50 font-semibold text-emerald-800' : 'text-slate-700'}`}>
                     <span>{e.firstName} {e.lastName}</span>
                     <span className="font-mono text-[11px] text-slate-400">{e.employeeId}</span>
                   </button>
                 ))
             )}
           </div>
-          <DialogFooter>
-            <button onClick={() => setAssignFor(null)} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50">Cancel</button>
-            <button onClick={submitAssign} disabled={assigning || !pickerPick}
-              className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
-              {assigning ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />} Assign
-            </button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        </DialogShell>
+      )}
+
+      {/* Assign template dialog */}
+      {tplFor && (
+        <DialogShell title={`Assign Onboarding Template — ${tplFor.name}`} onClose={() => setTplFor(null)}
+          footer={
+            <>
+              <button type="button" onClick={() => setTplFor(null)} className="min-h-[44px] rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50">Cancel</button>
+              <button type="button" onClick={submitTemplate} disabled={tplBusy || !tplPick || tplLoading}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
+                {tplBusy ? <FiLoader className="h-4 w-4 animate-spin" /> : <FiClipboard className="h-4 w-4" />} Apply template
+              </button>
+            </>
+          }>
+          <p>Pick a checklist package for <span className="font-semibold text-slate-700">{tplFor.name}</span>. Tasks already on the checklist (same text) are skipped, not duplicated.</p>
+          <div className="max-h-72 overflow-y-auto rounded-lg border border-slate-200">
+            {tplLoading ? (
+              <div className="flex items-center justify-center gap-2 py-8 text-sm text-slate-400"><FiLoader className="h-4 w-4 animate-spin" /> Loading template packages…</div>
+            ) : tplList.length === 0 ? (
+              <p className="py-8 text-center text-sm text-slate-400">No template packages available</p>
+            ) : (
+              tplList.map(p => (
+                <button key={p.id} type="button" onClick={() => setTplPick(p.id)}
+                  className={`flex min-h-[44px] w-full flex-col gap-0.5 border-b border-slate-100 px-3 py-2.5 text-left last:border-b-0 hover:bg-emerald-50 ${tplPick === p.id ? 'bg-emerald-50' : ''}`}>
+                  <span className="flex items-center justify-between gap-2">
+                    <span className={`text-sm ${tplPick === p.id ? 'font-bold text-emerald-800' : 'font-semibold text-slate-700'}`}>{p.name}</span>
+                    <span className="flex-shrink-0 text-[11px] font-medium text-slate-500">{p.tasks?.length ?? 0} tasks · {p.targetDays ?? '—'} target days</span>
+                  </span>
+                  {p.description && <span className="text-[11px] leading-snug text-slate-400">{p.description}</span>}
+                </button>
+              ))
+            )}
+          </div>
+        </DialogShell>
+      )}
+
+      {/* Extend due date dialog */}
+      {extFor && (
+        <DialogShell title={`Extend Due Dates — ${extFor.name}`} onClose={() => setExtFor(null)}
+          footer={
+            <>
+              <button type="button" onClick={() => setExtFor(null)} className="min-h-[44px] rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50">Cancel</button>
+              <button type="button" onClick={submitExtend} disabled={extBusy || extLoading}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
+                {extBusy ? <FiLoader className="h-4 w-4 animate-spin" /> : <FiCalendar className="h-4 w-4" />} Extend {extTasks.length} task{extTasks.length === 1 ? '' : 's'}
+              </button>
+            </>
+          }>
+          <p>Shifts the due date of every open task (status not completed / waived / skipped — first 20) by the same number of days. Tasks without a due date are set from today.</p>
+          <div className="flex items-center gap-3">
+            <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+              Days
+              <input type="number" min={1} max={30} value={extDays} onChange={e => setExtDays(e.target.value)}
+                className="w-24 rounded-lg border border-slate-200 px-3 py-2.5 text-sm focus:border-emerald-400 focus:outline-none" />
+            </label>
+            <span className="text-xs text-slate-400">1–30 days</span>
+            {extLoading && <span className="inline-flex items-center gap-1.5 text-xs text-slate-400"><FiLoader className="h-3.5 w-3.5 animate-spin" /> counting open tasks…</span>}
+            {!extLoading && <span className="text-xs font-semibold text-emerald-700">{extTasks.length} open task{extTasks.length === 1 ? '' : 's'} in scope</span>}
+          </div>
+          <textarea value={extReason} onChange={e => setExtReason(e.target.value)} rows={2} placeholder="Reason (required) — e.g. joining date moved by two weeks"
+            className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm focus:border-emerald-400 focus:outline-none" />
+        </DialogShell>
+      )}
+
+      {/* On hold dialog */}
+      {holdFor && (
+        <DialogShell title={`Put Onboarding On Hold — ${holdFor.name}`} onClose={() => setHoldFor(null)}
+          footer={
+            <>
+              <button type="button" onClick={() => setHoldFor(null)} className="min-h-[44px] rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50">Cancel</button>
+              <button type="button" onClick={submitHold} disabled={holdBusy}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-orange-500 px-5 py-2.5 text-sm font-semibold text-white hover:bg-orange-600 disabled:opacity-50">
+                {holdBusy ? <FiLoader className="h-4 w-4 animate-spin" /> : <FiPauseCircle className="h-4 w-4" />} Set On Hold
+              </button>
+            </>
+          }>
+          <p>The employee&apos;s onboarding status becomes <span className="font-semibold text-orange-600">On Hold</span>. Use <span className="font-semibold">Resume</span> on the row to return it to <span className="font-semibold">In Progress</span> — the checklist is untouched.</p>
+          <textarea value={holdReason} onChange={e => setHoldReason(e.target.value)} rows={2} placeholder="Reason (optional) — e.g. DOJ postponed, awaiting document clearance"
+            className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm focus:border-emerald-400 focus:outline-none" />
+        </DialogShell>
+      )}
     </div>
   );
 }

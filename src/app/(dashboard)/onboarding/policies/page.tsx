@@ -1,38 +1,77 @@
 'use client';
 
 /**
- * TASK 2-d2 (F) — POLICY ACKNOWLEDGEMENT (BRD 4.11).
+ * TASK 4-e (2) — POLICY ACKNOWLEDGEMENT (BRD §8.9).
  *
- * Employee picker (or ?employeeId=). Compliance-category tasks table
- * (task, status, due, evidence/notes) with actions:
- *   Read          → link to /policies-handbook
- *   Acknowledge   → PATCH completed with evidenceNote
- *                   "Acknowledged policy version <version>" where the version
- *                   comes from the task's kra / trainingModule / notes (BRD:
- *                   acknowledge only the exact version the employee viewed).
- *   Clarification → notes append + task moved back to in_progress (PUT).
+ * Two view modes:
+ *   MODE A (default for HR) — "All Employees" monitoring table via
+ *     GET /api/onboarding/policy-assignments?scope=all: employee (name+code),
+ *     policy task, assigned due date, status chip (Acknowledged / Pending /
+ *     Overdue / Blocked), acknowledged-at and a "Mark Acknowledged" action
+ *     (confirm dialog → PATCH { taskId, action:'acknowledge' } as
+ *     admin_marked). Search + status filter, max-h-96 scroll.
  *
- * HR filter: pending / overdue. Banner: "Acknowledge only the exact policy
- * version the employee viewed; re-ack per policy rule." Summary cards:
- * assigned, acknowledged, pending, questions/open.
+ *   MODE B (EmployeePicker) — per-employee view via
+ *     GET /api/onboarding/policy-assignments?employeeId=: policies catalog +
+ *     compliance tasks + PolicyAcknowledgment records.
+ *       Assign Policy (HR)  → dialog: policy (title — version) + optional due
+ *                             date → POST { employeeId, policyId, dueDate }.
+ *       Acknowledge         → PATCH { taskId, action:'acknowledge' }
+ *                             (owner employee self_service / HR admin_marked).
+ *       Request Clarification → dialog question → PATCH { taskId,
+ *                             action:'clarify', comments } (task → in_progress).
+ *       Acknowledgment records: policy version, accepted/rejected chip,
+ *       method, date, comments.
+ *
+ * Version banner: acknowledgements are recorded against the EXACT policy
+ * version; re-acknowledge per policy rule when a new version is published.
+ * ?employeeId= preselects the employee view; ?status= preselects the
+ * monitoring filter.
  */
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import toast from 'react-hot-toast';
 import {
-  ArrowLeft, BookOpen, CheckCircle2, ExternalLink, Loader2, MessageSquare,
-  RefreshCw, ShieldCheck,
-} from 'lucide-react';
-import {
-  Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle,
-} from '@/components/ui/dialog';
+  FiAlertTriangle, FiArrowLeft, FiBookOpen, FiCheckCircle, FiClock, FiExternalLink,
+  FiLoader, FiMessageSquare, FiPlus, FiRefreshCw, FiSearch, FiShield, FiUsers, FiX,
+} from 'react-icons/fi';
+import { StatCard } from '@/components/dashboard/smarthr-widgets';
 import { EmployeePicker, getAuthHeaders, fmtDate } from '@/components/onboarding/employee-picker';
+import { useAuthStore } from '@/store/authStore';
 
+const HR_ROLES = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin', 'hrhead'];
 const DONE_SET = ['completed', 'waived', 'skipped'];
-const OPEN_STATUSES = ['pending', 'in_progress', 'submitted', 'blocked'];
 
-interface Task {
+type MonFilter = '' | 'acknowledged' | 'pending' | 'overdue' | 'blocked';
+
+interface PolicyDto { id: string; title: string; version?: string | null; effectiveDate?: string | null; }
+
+interface AssignmentRow {
+  id: string;
+  task: string;
+  status: string;
+  dueDate: string | null;
+  policyId: string | null;
+  employeeId: string | null;
+  employeeName: string | null;
+  employeeCode: string | null;
+  acknowledged: boolean;
+  acknowledgedAt: string | null;
+  overdue: boolean;
+}
+
+interface AckRecord {
+  id: string;
+  policyId: string;
+  policyVersion: string;
+  action: string;
+  method?: string | null;
+  acknowledgedAt?: string | null;
+  comments?: string | null;
+}
+
+interface PolicyTask {
   id: string;
   employeeId: string;
   task: string;
@@ -40,114 +79,221 @@ interface Task {
   status: string;
   dueDate: string | null;
   notes?: string | null;
-  priority?: string | null;
-  ownerRole?: string | null;
-  evidenceNote?: string | null;
-  kra?: string | null;
   trainingModule?: string | null;
+  kra?: string | null;
   completedDate?: string | null;
+  evidenceNote?: string | null;
 }
 
-function statusChip(status: string) {
+function taskStatusChip(status: string) {
   const map: Record<string, { label: string; cls: string }> = {
     pending: { label: 'Pending', cls: 'bg-amber-50 text-amber-700 ring-1 ring-amber-200' },
     in_progress: { label: 'In Progress', cls: 'bg-cyan-50 text-cyan-700 ring-1 ring-cyan-200' },
     submitted: { label: 'Submitted', cls: 'bg-violet-50 text-violet-700 ring-1 ring-violet-200' },
-    completed: { label: 'Completed', cls: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200' },
-    blocked: { label: 'Blocked', cls: 'bg-rose-50 text-rose-700 ring-1 ring-rose-200' },
+    completed: { label: 'Acknowledged', cls: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200' },
+    blocked: { label: 'Blocked', cls: 'bg-slate-100 text-slate-600 ring-1 ring-slate-200' },
     waived: { label: 'Waived', cls: 'bg-slate-100 text-slate-500 ring-1 ring-slate-200' },
     skipped: { label: 'Skipped', cls: 'bg-slate-100 text-slate-600 ring-1 ring-slate-200' },
   };
   return map[status] || { label: status, cls: 'bg-slate-100 text-slate-600 ring-1 ring-slate-200' };
 }
 
-function isOverdue(t: Task): boolean {
+/** Monitoring chip: Acknowledged green → Blocked slate → Overdue rose → Pending amber. */
+function monitorChip(a: AssignmentRow) {
+  if (a.acknowledged || a.status === 'completed') return { label: 'Acknowledged', cls: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200' };
+  if (a.status === 'blocked') return { label: 'Blocked', cls: 'bg-slate-100 text-slate-600 ring-1 ring-slate-200' };
+  if (a.status === 'waived') return { label: 'Waived', cls: 'bg-slate-100 text-slate-500 ring-1 ring-slate-200' };
+  if (a.overdue) return { label: 'Overdue', cls: 'bg-rose-50 text-rose-700 ring-1 ring-rose-200' };
+  return { label: 'Pending', cls: 'bg-amber-50 text-amber-700 ring-1 ring-amber-200' };
+}
+
+function isOverdueTask(t: PolicyTask): boolean {
   return Boolean(t.dueDate) && new Date(t.dueDate as string).getTime() < Date.now() && !DONE_SET.includes(t.status);
 }
 
-/** Extract a policy version hint from kra / trainingModule / notes. */
-function versionOf(t: Task): string {
-  const text = `${t.kra || ''} ${t.trainingModule || ''} ${t.notes || ''}`;
+/** Policy version: the task's trainingModule when present, else a vN.N hint in notes/kra. */
+function versionOf(t: PolicyTask): string {
+  if (t.trainingModule) return t.trainingModule;
+  const text = `${t.kra || ''} ${t.notes || ''}`;
   const m = text.match(/v\d+(\.\d+)*/i);
   return m ? m[0] : 'version unspecified';
 }
 
-type FilterKey = '' | 'pending' | 'overdue';
+/* ── Hand-rolled dialog shell (house style — no UI-kit dependency) ── */
+function DialogShell({ title, onClose, children, footer, width = 'max-w-lg' }: {
+  title: string;
+  onClose: () => void;
+  children: React.ReactNode;
+  footer: React.ReactNode;
+  width?: string;
+}) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true" onMouseDown={onClose}>
+      <div className={`w-full ${width} overflow-hidden rounded-xl bg-white shadow-2xl`} onMouseDown={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-2.5">
+          <h2 className="text-sm font-bold text-slate-800">{title}</h2>
+          <button type="button" onClick={onClose} aria-label="Close dialog"
+            className="flex h-11 w-11 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600">
+            <FiX className="h-4 w-4" />
+          </button>
+        </div>
+        <div className="space-y-3 px-5 py-4 text-sm text-slate-600">{children}</div>
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 bg-slate-50 px-5 py-3">{footer}</div>
+      </div>
+    </div>
+  );
+}
 
 function PoliciesInner() {
   const searchParams = useSearchParams();
+  const { user } = useAuthStore();
+  const isHr = HR_ROLES.includes(user?.role || '');
+
   const [employeeId, setEmployeeId] = useState('');
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+
+  /* MODE A — HR monitoring (scope=all) */
+  const [assignments, setAssignments] = useState<AssignmentRow[]>([]);
+  const [allSummary, setAllSummary] = useState<{ total: number; acknowledged: number; pending: number; overdue: number } | null>(null);
+  const [allLoading, setAllLoading] = useState(false);
+  const [allError, setAllError] = useState<string | null>(null);
+  const [monSearch, setMonSearch] = useState('');
+  const [monFilter, setMonFilter] = useState<MonFilter>('');
+
+  /* MODE B — per-employee */
+  const [policies, setPolicies] = useState<PolicyDto[]>([]);
+  const [tasks, setTasks] = useState<PolicyTask[]>([]);
+  const [acks, setAcks] = useState<AckRecord[]>([]);
+  const [empSummary, setEmpSummary] = useState<{ assigned: number; acknowledged: number; pending: number } | null>(null);
+  const [empLoading, setEmpLoading] = useState(false);
+  const [empError, setEmpError] = useState<string | null>(null);
+
   const [refreshing, setRefreshing] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [filter, setFilter] = useState<FilterKey>('');
 
-  /* clarification dialog */
-  const [clarTask, setClarTask] = useState<Task | null>(null);
+  /* assign policy dialog (MODE B) */
+  const [assignOpen, setAssignOpen] = useState(false);
+  const [assignPolicyId, setAssignPolicyId] = useState('');
+  const [assignDue, setAssignDue] = useState('');
+  const [assignBusy, setAssignBusy] = useState(false);
+
+  /* clarification dialog (MODE B) */
+  const [clarTask, setClarTask] = useState<PolicyTask | null>(null);
   const [clarQuestion, setClarQuestion] = useState('');
   const [clarBusy, setClarBusy] = useState(false);
+
+  /* mark acknowledged confirm (MODE A) */
+  const [ackRow, setAckRow] = useState<AssignmentRow | null>(null);
+  const [ackBusy, setAckBusy] = useState(false);
 
   useEffect(() => {
     const t = setTimeout(() => {
       const fromUrl = searchParams.get('employeeId');
       if (fromUrl) setEmployeeId(fromUrl);
+      const status = searchParams.get('status') as MonFilter | null;
+      if (status && ['acknowledged', 'pending', 'overdue', 'blocked'].includes(status)) setMonFilter(status);
     }, 0); // deferred — avoids sync setState in effect
     return () => clearTimeout(t);
   }, [searchParams]);
 
-  const load = useCallback(async () => {
-    if (!employeeId) { setTasks([]); setLoading(false); return; }
-    setRefreshing(true);
-    setError(null);
+  /* ── MODE A loader ── */
+  const loadAll = useCallback(async () => {
+    setAllLoading(true);
+    setAllError(null);
     try {
-      /* compliance tasks: the category filter + a client-side name guard */
-      const res = await fetch(`/api/onboarding?employeeId=${encodeURIComponent(employeeId)}&category=compliance&limit=200`, { headers: getAuthHeaders() });
+      const res = await fetch('/api/onboarding/policy-assignments?scope=all', { headers: getAuthHeaders() });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Failed to load policy tasks');
-      const all: Task[] = (json.tasks || []) as Task[];
-      setTasks(all.filter(t => t.category === 'compliance'));
+      if (!res.ok) throw new Error(json.error || 'Failed to load policy assignments');
+      setAssignments((json.assignments || []) as AssignmentRow[]);
+      setAllSummary(json.summary || { total: (json.assignments || []).length, acknowledged: 0, pending: 0, overdue: 0 });
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : 'Failed to load policy tasks';
-      setError(msg);
+      const msg = e instanceof Error ? e.message : 'Failed to load policy assignments';
+      setAllError(msg);
       toast.error(msg);
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      setAllLoading(false);
+    }
+  }, []);
+
+  /* ── MODE B loader ── */
+  const loadEmp = useCallback(async () => {
+    if (!employeeId) { setTasks([]); setAcks([]); setPolicies([]); setEmpSummary(null); setEmpLoading(false); return; }
+    setEmpLoading(true);
+    setEmpError(null);
+    try {
+      const res = await fetch(`/api/onboarding/policy-assignments?employeeId=${encodeURIComponent(employeeId)}`, { headers: getAuthHeaders() });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to load policy acknowledgements');
+      setPolicies((json.policies || []) as PolicyDto[]);
+      setTasks(((json.tasks || []) as PolicyTask[]).filter(t => t.category === 'compliance'));
+      setAcks((json.acknowledgments || []) as AckRecord[]);
+      setEmpSummary(json.summary || null);
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'Failed to load policy acknowledgements';
+      setEmpError(msg);
+      toast.error(msg);
+    } finally {
+      setEmpLoading(false);
     }
   }, [employeeId]);
 
   useEffect(() => {
     const t = setTimeout(() => {
-      setLoading(true);
-      load();
+      if (employeeId) { void loadEmp(); } else if (isHr) { void loadAll(); }
     }, 0); // deferred — avoids sync setState in effect
     return () => clearTimeout(t);
-  }, [load]);
+  }, [employeeId, isHr, loadAll, loadEmp]);
 
-  const summary = useMemo(() => {
-    const assigned = tasks.length;
-    const acknowledged = tasks.filter(t => t.status === 'completed').length;
-    const pending = tasks.filter(t => OPEN_STATUSES.includes(t.status) && !isOverdue(t)).length;
-    const open = tasks.filter(t => /question|clarif/i.test(`${t.notes || ''} ${t.evidenceNote || ''}`) || t.status === 'blocked').length;
-    return { assigned, acknowledged, pending, open };
-  }, [tasks]);
-
-  const filtered = useMemo(() => {
-    if (filter === 'pending') return tasks.filter(t => OPEN_STATUSES.includes(t.status));
-    if (filter === 'overdue') return tasks.filter(isOverdue);
-    return tasks;
-  }, [tasks, filter]);
-
-  const patchTask = async (t: Task, body: Record<string, unknown>, msg: string) => {
+  const refresh = useCallback(async () => {
+    setRefreshing(true);
     try {
-      setBusyId(t.id);
-      const res = await fetch(`/api/onboarding/${t.id}`, { method: 'PATCH', headers: getAuthHeaders(), body: JSON.stringify(body) });
+      if (employeeId) await loadEmp();
+      else if (isHr) await loadAll();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [employeeId, isHr, loadAll, loadEmp]);
+
+  /* ── Unified stat row ── */
+  const empOverdue = useMemo(() => tasks.filter(isOverdueTask).length, [tasks]);
+  const stats = employeeId
+    ? {
+        assigned: empSummary?.assigned ?? tasks.length,
+        acknowledged: empSummary?.acknowledged ?? tasks.filter(t => t.status === 'completed').length,
+        pending: empSummary?.pending ?? tasks.filter(t => !DONE_SET.includes(t.status)).length,
+        overdue: empOverdue,
+      }
+    : {
+        assigned: allSummary?.total ?? assignments.length,
+        acknowledged: allSummary?.acknowledged ?? 0,
+        pending: allSummary?.pending ?? 0,
+        overdue: allSummary?.overdue ?? 0,
+      };
+
+  /* ── MODE A filtering ── */
+  const monFiltered = useMemo(() => {
+    let out = assignments;
+    if (monFilter === 'acknowledged') out = out.filter(a => a.acknowledged || a.status === 'completed');
+    else if (monFilter === 'blocked') out = out.filter(a => a.status === 'blocked');
+    else if (monFilter === 'overdue') out = out.filter(a => a.overdue && !a.acknowledged && a.status !== 'completed' && a.status !== 'blocked');
+    else if (monFilter === 'pending') out = out.filter(a => !a.acknowledged && a.status !== 'completed' && a.status !== 'waived' && a.status !== 'blocked' && !a.overdue);
+    const s = monSearch.trim().toLowerCase();
+    if (s) out = out.filter(a => [a.employeeName, a.employeeCode, a.task].some(v => String(v || '').toLowerCase().includes(s)));
+    return out;
+  }, [assignments, monFilter, monSearch]);
+
+  /* ── Actions ── */
+  const patchPolicyTask = async (taskId: string, body: Record<string, unknown>, okMsg: string, reload: () => void) => {
+    try {
+      setBusyId(taskId);
+      const res = await fetch('/api/onboarding/policy-assignments', {
+        method: 'PATCH',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ taskId, ...body }),
+      });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Action failed');
-      toast.success(msg);
-      load();
+      toast.success(okMsg);
+      reload();
     } catch (e: unknown) {
       toast.error(e instanceof Error ? e.message : 'Action failed');
     } finally {
@@ -155,27 +301,68 @@ function PoliciesInner() {
     }
   };
 
-  const acknowledge = (t: Task) => {
-    patchTask(t, { status: 'completed', evidenceNote: `Acknowledged policy ${versionOf(t)}` }, 'Policy acknowledged — version recorded');
+  const submitAckMonitor = async () => {
+    if (!ackRow) return;
+    try {
+      setAckBusy(true);
+      const res = await fetch('/api/onboarding/policy-assignments', {
+        method: 'PATCH',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ taskId: ackRow.id, action: 'acknowledge' }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to mark acknowledged');
+      toast.success(`Acknowledged for ${ackRow.employeeName || 'employee'} — recorded as admin_marked`);
+      setAckRow(null);
+      loadAll();
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : 'Failed to mark acknowledged');
+    } finally {
+      setAckBusy(false);
+    }
+  };
+
+  const submitAssignPolicy = async () => {
+    if (!employeeId) return;
+    if (!assignPolicyId) { toast.error('Select a policy to assign'); return; }
+    try {
+      setAssignBusy(true);
+      const res = await fetch('/api/onboarding/policy-assignments', {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ employeeId, policyId: assignPolicyId, dueDate: assignDue || undefined }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to assign policy');
+      if (json.alreadyAssigned) toast.success('Policy already assigned — an open acknowledgement task exists');
+      else toast.success('Policy assigned — acknowledgement task created');
+      setAssignOpen(false);
+      setAssignPolicyId('');
+      setAssignDue('');
+      loadEmp();
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : 'Failed to assign policy');
+    } finally {
+      setAssignBusy(false);
+    }
   };
 
   const submitClarification = async () => {
     if (!clarTask) return;
-    if (!clarQuestion.trim()) { toast.error('Write the clarification question — it is appended to the task notes'); return; }
+    if (!clarQuestion.trim()) { toast.error('Write the clarification question — it is recorded on the task'); return; }
     try {
       setClarBusy(true);
-      const appended = `${clarTask.notes ? `${clarTask.notes} | ` : ''}[${new Date().toISOString().slice(0, 10)}] Question raised: ${clarQuestion.trim()}`;
-      const res = await fetch(`/api/onboarding/${clarTask.id}`, {
-        method: 'PUT',
+      const res = await fetch('/api/onboarding/policy-assignments', {
+        method: 'PATCH',
         headers: getAuthHeaders(),
-        body: JSON.stringify({ notes: appended, status: 'in_progress' }),
+        body: JSON.stringify({ taskId: clarTask.id, action: 'clarify', comments: clarQuestion.trim() }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Failed to record clarification');
       toast.success('Clarification recorded — task moved back to in progress');
       setClarTask(null);
       setClarQuestion('');
-      load();
+      loadEmp();
     } catch (e: unknown) {
       toast.error(e instanceof Error ? e.message : 'Failed to record clarification');
     } finally {
@@ -183,158 +370,174 @@ function PoliciesInner() {
     }
   };
 
+  const monFilterBtn = (key: MonFilter, label: string, activeCls = 'bg-emerald-600 text-white') => (
+    <button type="button" onClick={() => setMonFilter(key)}
+      className={`min-h-[44px] rounded-lg px-3 py-2 text-[11px] font-semibold ${monFilter === key ? activeCls : 'border border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
+      {label}
+    </button>
+  );
+
+  const statCards = [
+    { label: 'Assigned', value: stats.assigned, sub: employeeId ? 'Compliance tasks' : 'Acknowledgement tasks (all employees)', icon: FiShield, bg: 'bg-sky-100 text-sky-600', ring: 'ring-sky-200' },
+    { label: 'Acknowledged', value: stats.acknowledged, sub: 'Accepted acknowledgements', icon: FiCheckCircle, bg: 'bg-emerald-100 text-emerald-600', ring: 'ring-emerald-200' },
+    { label: 'Pending', value: stats.pending, sub: 'Awaiting acknowledgement', icon: FiClock, bg: 'bg-amber-100 text-amber-600', ring: 'ring-amber-200' },
+    { label: 'Overdue', value: stats.overdue, sub: 'Past due date', icon: FiAlertTriangle, bg: 'bg-rose-100 text-rose-600', ring: 'ring-rose-200' },
+  ];
+
   return (
     <div className="space-y-4">
-      {/* Header */}
+      {/* Header banner */}
       <div className="rounded-xl bg-gradient-to-r from-emerald-600 via-emerald-600 to-teal-500 px-5 py-4 text-white shadow">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <Link href="/onboarding" className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-2 text-xs font-semibold hover:bg-white/25">
-              <ArrowLeft className="h-3.5 w-3.5" /> Dashboard
+            <Link href="/onboarding" className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-2.5 text-xs font-semibold hover:bg-white/25">
+              <FiArrowLeft className="h-3.5 w-3.5" /> Dashboard
             </Link>
             <div>
               <h1 className="text-lg font-bold tracking-tight">Policy Acknowledgement</h1>
-              <p className="mt-0.5 text-sm text-emerald-100">Track compliance reads, questions and per-version acknowledgements</p>
+              <p className="mt-0.5 text-sm text-emerald-100">Assign mandatory policies and track acknowledgements</p>
             </div>
           </div>
-          <Link href="/policies-handbook" className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-2 text-xs font-semibold hover:bg-white/25">
-            <BookOpen className="h-3.5 w-3.5" /> Open policies handbook
+          <Link href="/policies-handbook" className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-2.5 text-xs font-semibold hover:bg-white/25">
+            <FiBookOpen className="h-3.5 w-3.5" /> Open policies handbook
           </Link>
         </div>
       </div>
 
       {/* Version banner */}
       <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
-        <ShieldCheck className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-600" />
+        <FiShield className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-600" />
         <p className="text-sm font-medium text-amber-800">
-          Acknowledge only the exact policy version the employee viewed; re-acknowledge per policy rule when a new version is published.
+          Acknowledgements are recorded against the exact policy version the employee viewed; re-acknowledge per policy rule when a new version is published.
         </p>
       </div>
 
-      {/* Employee picker + HR filters */}
+      {/* Toolbar — picker (MODE B) or monitoring controls (MODE A) */}
       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-        <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Employee</span>
+        <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">View</span>
         <EmployeePicker value={employeeId} onPick={e => setEmployeeId(e ? e.id : '')} />
-        {employeeId && <Link href={`/onboarding/employees/${employeeId}?tab=policies`} className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:underline"><ExternalLink className="h-3 w-3" /> Profile</Link>}
-        <div className="ml-auto flex items-center gap-1.5">
-          <button onClick={() => setFilter('')} className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold ${filter === '' ? 'bg-emerald-600 text-white' : 'border border-slate-200 text-slate-600 hover:bg-slate-50'}`}>All</button>
-          <button onClick={() => setFilter('pending')} className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold ${filter === 'pending' ? 'bg-emerald-600 text-white' : 'border border-slate-200 text-slate-600 hover:bg-slate-50'}`}>Pending</button>
-          <button onClick={() => setFilter('overdue')} className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold ${filter === 'overdue' ? 'bg-rose-600 text-white' : 'border border-rose-200 text-rose-600 hover:bg-rose-50'}`}>Overdue</button>
-          <button onClick={load} disabled={!employeeId} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50">
-            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} /> Refresh
+        {employeeId && <Link href={`/onboarding/employees/${employeeId}?tab=policies`} className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:underline"><FiExternalLink className="h-3 w-3" /> Profile</Link>}
+        <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-bold ring-1 ${employeeId ? 'bg-sky-50 text-sky-700 ring-sky-200' : 'bg-emerald-50 text-emerald-700 ring-emerald-200'}`}>
+          {employeeId ? 'EMPLOYEE VIEW' : 'HR MONITORING — ALL EMPLOYEES'}
+        </span>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {!employeeId && (
+            <>
+              <div className="relative">
+                <FiSearch className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input value={monSearch} onChange={e => setMonSearch(e.target.value)} placeholder="Search employee, policy…"
+                  className="w-56 rounded-lg border border-slate-200 py-2.5 pl-8 pr-3 text-sm focus:border-emerald-400 focus:outline-none" />
+              </div>
+              {monFilterBtn('', 'All')}
+              {monFilterBtn('pending', 'Pending', 'bg-amber-500 text-white')}
+              {monFilterBtn('overdue', 'Overdue', 'bg-rose-600 text-white')}
+              {monFilterBtn('blocked', 'Blocked', 'bg-slate-600 text-white')}
+              {monFilterBtn('acknowledged', 'Acknowledged')}
+            </>
+          )}
+          {employeeId && isHr && (
+            <button type="button" onClick={() => { setAssignOpen(true); setAssignPolicyId(''); setAssignDue(''); }}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700">
+              <FiPlus className="h-3.5 w-3.5" /> Assign Policy
+            </button>
+          )}
+          <button type="button" onClick={() => void refresh()}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">
+            <FiRefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} /> Refresh
           </button>
         </div>
       </div>
 
       {/* Error banner */}
-      {error && (
+      {(employeeId ? empError : allError) && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3">
-          <span className="text-sm font-medium text-rose-700">{error}</span>
-          <button onClick={load} className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700">Retry</button>
+          <span className="text-sm font-medium text-rose-700">{employeeId ? empError : allError}</span>
+          <button type="button" onClick={() => void refresh()} className="rounded-lg bg-rose-600 px-3 py-2.5 text-xs font-semibold text-white hover:bg-rose-700">Retry</button>
         </div>
       )}
 
-      {!employeeId && !loading ? (
-        <div className="rounded-xl border border-slate-200 bg-white px-4 py-14 text-center shadow-sm">
-          <ShieldCheck className="mx-auto mb-2 h-8 w-8 text-slate-300" />
-          <p className="text-sm font-medium text-slate-600">Select an employee</p>
-          <p className="mt-1 text-xs text-slate-400">Pick a new hire to track their policy acknowledgements.</p>
-        </div>
-      ) : (
-        <>
-          {/* Summary cards */}
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            {[
-              { label: 'Assigned', value: summary.assigned, cls: 'text-slate-700', icon: ShieldCheck },
-              { label: 'Acknowledged', value: summary.acknowledged, cls: 'text-emerald-700', icon: CheckCircle2 },
-              { label: 'Pending', value: summary.pending, cls: 'text-amber-700', icon: RefreshCw },
-              { label: 'Questions / open', value: summary.open, cls: 'text-sky-700', icon: MessageSquare },
-            ].map(c => (
-              <div key={c.label} className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-                <div className="flex items-center justify-between">
-                  <p className="text-xs font-medium text-slate-500">{c.label}</p>
-                  <c.icon className={`h-4 w-4 ${c.cls}`} />
-                </div>
-                <p className={`mt-1 text-2xl font-bold ${c.cls}`}>{c.value}</p>
-              </div>
-            ))}
-          </div>
+      {/* StatCards */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {statCards.map(c => (
+          <StatCard key={c.label} label={c.label} value={c.value} sub={c.sub}
+            icon={<c.icon className="h-5 w-5" />} bg={c.bg} ring={c.ring} />
+        ))}
+      </div>
 
-          {/* Compliance tasks table */}
-          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+      {!employeeId && !isHr ? (
+        /* Non-HR without an employee selected — monitoring is HR/Admin only */
+        <div className="rounded-xl border border-slate-200 bg-white px-4 py-14 text-center shadow-sm">
+          <FiUsers className="mx-auto mb-2 h-8 w-8 text-slate-300" />
+          <p className="text-sm font-medium text-slate-600">HR monitoring is HR/Admin only</p>
+          <p className="mt-1 text-xs text-slate-400">Pick an employee above to view their policy acknowledgements.</p>
+        </div>
+      ) : !employeeId ? (
+        /* ───────────────── MODE A — HR monitoring table ───────────────── */
+        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+          <div className="max-h-96 overflow-y-auto">
             <table className="min-w-full divide-y divide-slate-100 text-sm">
-              <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <thead className="sticky top-0 z-10 bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                 <tr>
-                  <th className="px-3 py-3">Policy task</th>
-                  <th className="px-3 py-3">Version</th>
+                  <th className="px-3 py-3">Employee</th>
+                  <th className="px-3 py-3">Policy</th>
+                  <th className="px-3 py-3">Assigned</th>
                   <th className="px-3 py-3">Status</th>
-                  <th className="px-3 py-3">Due</th>
-                  <th className="px-3 py-3">Evidence / notes</th>
+                  <th className="px-3 py-3">Acknowledged At</th>
                   <th className="px-3 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {loading ? (
-                  Array.from({ length: 4 }).map((_, i) => (
+                {allLoading ? (
+                  Array.from({ length: 5 }).map((_, i) => (
                     <tr key={`sk-${i}`} className="animate-pulse">
-                      <td className="px-3 py-3"><div className="h-4 w-44 rounded bg-slate-100" /></td>
-                      <td className="px-3 py-3"><div className="h-4 w-14 rounded bg-slate-100" /></td>
-                      <td className="px-3 py-3"><div className="h-4 w-20 rounded bg-slate-100" /></td>
+                      <td className="px-3 py-3"><div className="h-4 w-36 rounded bg-slate-100" /></td>
+                      <td className="px-3 py-3"><div className="h-4 w-52 rounded bg-slate-100" /></td>
                       <td className="px-3 py-3"><div className="h-4 w-16 rounded bg-slate-100" /></td>
-                      <td className="px-3 py-3"><div className="h-4 w-32 rounded bg-slate-100" /></td>
-                      <td className="px-3 py-3"><div className="h-4 w-40 rounded bg-slate-100" /></td>
+                      <td className="px-3 py-3"><div className="h-4 w-20 rounded bg-slate-100" /></td>
+                      <td className="px-3 py-3"><div className="h-4 w-20 rounded bg-slate-100" /></td>
+                      <td className="px-3 py-3"><div className="h-4 w-28 rounded bg-slate-100" /></td>
                     </tr>
                   ))
-                ) : error && !tasks.length ? (
-                  <tr><td colSpan={6} className="px-4 py-10 text-center text-sm text-slate-400">Could not load policy tasks — retry above.</td></tr>
-                ) : !tasks.length ? (
+                ) : allError && !assignments.length ? (
+                  <tr><td colSpan={6} className="px-4 py-10 text-center text-sm text-slate-400">Could not load policy assignments — retry above.</td></tr>
+                ) : !monFiltered.length ? (
                   <tr>
                     <td colSpan={6} className="px-4 py-10 text-center">
-                      <ShieldCheck className="mx-auto mb-2 h-8 w-8 text-slate-300" />
-                      <p className="text-sm font-medium text-slate-600">No compliance tasks</p>
-                      <p className="mt-1 text-xs text-slate-400">Policy acknowledgement tasks appear once an onboarding template with compliance items is applied.</p>
+                      <FiShield className="mx-auto mb-2 h-8 w-8 text-slate-300" />
+                      <p className="text-sm font-medium text-slate-600">No policy assignments match</p>
+                      <p className="mt-1 text-xs text-slate-400">Compliance tasks appear here once a template with policy acknowledgements is applied or a policy is assigned from an employee view.</p>
                     </td>
                   </tr>
-                ) : !filtered.length ? (
-                  <tr><td colSpan={6} className="px-4 py-10 text-center text-sm text-slate-400">No tasks match the current filter.</td></tr>
-                ) : filtered.map(t => {
-                  const st = statusChip(t.status);
-                  const overdue = isOverdue(t);
+                ) : monFiltered.map(a => {
+                  const st = monitorChip(a);
+                  const actionable = !a.acknowledged && a.status !== 'completed' && a.status !== 'waived';
                   return (
-                    <tr key={t.id} className="hover:bg-emerald-50/30">
+                    <tr key={a.id} className="hover:bg-emerald-50/30">
                       <td className="px-3 py-3">
-                        <div className="font-semibold text-slate-800">{t.task}</div>
-                        {t.notes && <div className="mt-0.5 max-w-[240px] truncate text-xs text-slate-400" title={t.notes}>{t.notes}</div>}
+                        {a.employeeId ? (
+                          <Link href={`/onboarding/employees/${a.employeeId}`} className="font-semibold text-slate-800 hover:text-emerald-700 hover:underline">{a.employeeName || '—'}</Link>
+                        ) : (
+                          <span className="font-semibold text-slate-800">{a.employeeName || '—'}</span>
+                        )}
+                        <div className="font-mono text-[11px] text-slate-400">{a.employeeCode || '—'}</div>
                       </td>
-                      <td className="px-3 py-3 font-mono text-xs text-slate-600">{versionOf(t)}</td>
                       <td className="px-3 py-3">
-                        <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold ${st.cls}`}>{st.label}</span>
-                        {overdue && <span className="ml-1 rounded-full bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 ring-1 ring-rose-200">Overdue</span>}
+                        <div className="max-w-[280px] truncate font-medium text-slate-700" title={a.task}>{a.task}</div>
                       </td>
-                      <td className="px-3 py-3 text-xs text-slate-600">{fmtDate(t.dueDate)}</td>
-                      <td className="px-3 py-3 max-w-[200px] truncate text-xs text-slate-500" title={t.evidenceNote || t.notes || ''}>{t.evidenceNote || t.notes || <span className="text-slate-300">—</span>}</td>
+                      <td className="px-3 py-3 text-xs text-slate-600">{fmtDate(a.dueDate)}</td>
                       <td className="px-3 py-3">
-                        <div className="flex flex-wrap items-center justify-end gap-1">
-                          <Link href="/policies-handbook" title="Read the policy in the handbook"
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50">
-                            <BookOpen className="h-3 w-3" /> Read
-                          </Link>
-                          {!DONE_SET.includes(t.status) && (
-                            <>
-                              <button onClick={() => acknowledge(t)} disabled={busyId === t.id}
-                                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
-                                <CheckCircle2 className="h-3 w-3" /> Acknowledge
-                              </button>
-                              {t.status !== 'in_progress' && (
-                                <button onClick={() => { setClarTask(t); setClarQuestion(''); }} disabled={busyId === t.id}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2 py-1 text-[11px] font-semibold text-sky-700 hover:bg-sky-100 disabled:opacity-50">
-                                  <MessageSquare className="h-3 w-3" /> Clarification
-                                </button>
-                              )}
-                            </>
-                          )}
-                          {DONE_SET.includes(t.status) && <span className="text-[11px] text-slate-400">Acknowledged</span>}
-                        </div>
+                        <span className={`inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold ${st.cls}`}>{st.label}</span>
+                      </td>
+                      <td className="px-3 py-3 text-xs text-slate-600">{a.acknowledgedAt ? fmtDate(a.acknowledgedAt) : <span className="text-slate-300">—</span>}</td>
+                      <td className="px-3 py-3 text-right">
+                        {actionable ? (
+                          <button type="button" onClick={() => setAckRow(a)} disabled={busyId === a.id}
+                            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2.5 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
+                            <FiCheckCircle className="h-3.5 w-3.5" /> Mark Acknowledged
+                          </button>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">Acknowledged</span>
+                        )}
                       </td>
                     </tr>
                   );
@@ -342,29 +545,200 @@ function PoliciesInner() {
               </tbody>
             </table>
           </div>
+        </div>
+      ) : (
+        /* ───────────────── MODE B — per-employee view ───────────────── */
+        <>
+          {/* Assignments table (compliance tasks) */}
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+            <div className="max-h-96 overflow-y-auto">
+              <table className="min-w-full divide-y divide-slate-100 text-sm">
+                <thead className="sticky top-0 z-10 bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <tr>
+                    <th className="px-3 py-3">Policy</th>
+                    <th className="px-3 py-3">Version</th>
+                    <th className="px-3 py-3">Due</th>
+                    <th className="px-3 py-3">Status</th>
+                    <th className="px-3 py-3">Acknowledged</th>
+                    <th className="px-3 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {empLoading ? (
+                    Array.from({ length: 4 }).map((_, i) => (
+                      <tr key={`sk-${i}`} className="animate-pulse">
+                        <td className="px-3 py-3"><div className="h-4 w-52 rounded bg-slate-100" /></td>
+                        <td className="px-3 py-3"><div className="h-4 w-14 rounded bg-slate-100" /></td>
+                        <td className="px-3 py-3"><div className="h-4 w-16 rounded bg-slate-100" /></td>
+                        <td className="px-3 py-3"><div className="h-4 w-20 rounded bg-slate-100" /></td>
+                        <td className="px-3 py-3"><div className="h-4 w-20 rounded bg-slate-100" /></td>
+                        <td className="px-3 py-3"><div className="h-4 w-40 rounded bg-slate-100" /></td>
+                      </tr>
+                    ))
+                  ) : empError && !tasks.length ? (
+                    <tr><td colSpan={6} className="px-4 py-10 text-center text-sm text-slate-400">Could not load policy acknowledgements — retry above.</td></tr>
+                  ) : !tasks.length ? (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-10 text-center">
+                        <FiShield className="mx-auto mb-2 h-8 w-8 text-slate-300" />
+                        <p className="text-sm font-medium text-slate-600">No policies assigned</p>
+                        <p className="mt-1 text-xs text-slate-400">Use “Assign Policy” to create an acknowledgement task for a mandatory policy.</p>
+                      </td>
+                    </tr>
+                  ) : tasks.map(t => {
+                    const st = taskStatusChip(t.status);
+                    const overdue = isOverdueTask(t);
+                    const done = DONE_SET.includes(t.status);
+                    return (
+                      <tr key={t.id} className="hover:bg-emerald-50/30">
+                        <td className="px-3 py-3">
+                          <div className="max-w-[280px] truncate font-semibold text-slate-800" title={t.task}>{t.task}</div>
+                          {t.notes && <div className="mt-0.5 max-w-[240px] truncate text-xs text-slate-400" title={t.notes}>{t.notes}</div>}
+                        </td>
+                        <td className="px-3 py-3 font-mono text-xs text-slate-600">{versionOf(t)}</td>
+                        <td className="px-3 py-3 text-xs text-slate-600">{fmtDate(t.dueDate)}</td>
+                        <td className="px-3 py-3">
+                          <span className={`inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold ${st.cls}`}>{st.label}</span>
+                          {overdue && <span className="ml-1 rounded-full bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 ring-1 ring-rose-200">Overdue</span>}
+                        </td>
+                        <td className="px-3 py-3 text-xs text-slate-600">{t.completedDate ? fmtDate(t.completedDate) : <span className="text-slate-300">—</span>}</td>
+                        <td className="px-3 py-3">
+                          <div className="flex flex-wrap items-center justify-end gap-1">
+                            <Link href="/policies-handbook" title="Read the policy in the handbook"
+                              className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-2.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50">
+                              <FiBookOpen className="h-3 w-3" /> Read
+                            </Link>
+                            {!done ? (
+                              <>
+                                <button type="button" onClick={() => void patchPolicyTask(t.id, { action: 'acknowledge' }, 'Policy acknowledged — version recorded', loadEmp)}
+                                  disabled={busyId === t.id}
+                                  className="inline-flex min-h-[44px] items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-2.5 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
+                                  <FiCheckCircle className="h-3 w-3" /> Acknowledge
+                                </button>
+                                <button type="button" onClick={() => { setClarTask(t); setClarQuestion(''); }} disabled={busyId === t.id}
+                                  className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-2.5 text-[11px] font-semibold text-sky-700 hover:bg-sky-100 disabled:opacity-50">
+                                  <FiMessageSquare className="h-3 w-3" /> Request Clarification
+                                </button>
+                              </>
+                            ) : (
+                              <span className="text-[11px] text-slate-400">Recorded</span>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Acknowledgment records */}
+          <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+            <p className="text-sm font-semibold text-slate-700">Acknowledgment records <span className="text-xs font-normal text-slate-400">({acks.length})</span></p>
+            {acks.length === 0 ? (
+              <p className="mt-2 text-xs text-slate-400">No acknowledgements recorded yet — records appear once policies are accepted or rejected.</p>
+            ) : (
+              <ul className="mt-2 max-h-96 space-y-1.5 overflow-y-auto">
+                {acks.map(a => {
+                  const policy = policies.find(p => p.id === a.policyId);
+                  const accepted = a.action === 'accepted';
+                  return (
+                    <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2.5">
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-semibold text-slate-700">
+                          {policy?.title || 'Policy'} <span className="ml-1 font-mono font-normal text-slate-400">{a.policyVersion}</span>
+                        </p>
+                        {a.comments && <p className="mt-0.5 max-w-[420px] truncate text-[11px] text-slate-500" title={a.comments || ''}>{a.comments}</p>}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ${accepted ? 'bg-emerald-50 text-emerald-700 ring-emerald-200' : 'bg-rose-50 text-rose-700 ring-rose-200'}`}>
+                          {accepted ? 'Accepted' : 'Rejected'}
+                        </span>
+                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ${a.method === 'admin_marked' ? 'bg-sky-50 text-sky-700 ring-sky-200' : 'bg-slate-100 text-slate-600 ring-slate-200'}`}>
+                          {a.method === 'admin_marked' ? 'admin_marked' : 'self_service'}
+                        </span>
+                        <span className="text-[11px] text-slate-400">{fmtDate(a.acknowledgedAt || null)}</span>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
         </>
       )}
 
-      {/* Clarification dialog */}
-      <Dialog open={!!clarTask} onOpenChange={o => { if (!o) setClarTask(null); }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Record clarification question — {clarTask?.task}</DialogTitle>
-          </DialogHeader>
-          <p className="text-sm text-slate-500">
-            The question is appended to the task notes (attributed and dated) and the task moves back to <span className="font-semibold">in_progress</span> so HR can answer before acknowledgement.
-          </p>
+      {/* Assign policy dialog (MODE B, HR) */}
+      {assignOpen && (
+        <DialogShell title="Assign Policy Acknowledgement" onClose={() => setAssignOpen(false)}
+          footer={
+            <>
+              <button type="button" onClick={() => setAssignOpen(false)} className="min-h-[44px] rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50">Cancel</button>
+              <button type="button" onClick={submitAssignPolicy} disabled={assignBusy || !assignPolicyId}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
+                {assignBusy ? <FiLoader className="h-4 w-4 animate-spin" /> : <FiPlus className="h-4 w-4" />} Assign policy
+              </button>
+            </>
+          }>
+          <p>Creates a compliance task “Acknowledge &lt;policy&gt; policy &lt;version&gt;” for the selected employee. Duplicate open acknowledgements are skipped by the API.</p>
+          <label className="block text-xs font-semibold text-slate-500">
+            Policy
+            <select value={assignPolicyId} onChange={e => setAssignPolicyId(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm focus:border-emerald-400 focus:outline-none">
+              <option value="">Select a policy…</option>
+              {policies.map(p => (
+                <option key={p.id} value={p.id}>{p.title} — {p.version || 'v1.0'}</option>
+              ))}
+            </select>
+          </label>
+          <label className="block text-xs font-semibold text-slate-500">
+            Due date (optional — defaults to 7 days)
+            <input type="date" value={assignDue} onChange={e => setAssignDue(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm focus:border-emerald-400 focus:outline-none" />
+          </label>
+        </DialogShell>
+      )}
+
+      {/* Request clarification dialog (MODE B) */}
+      {clarTask && (
+        <DialogShell title={`Request clarification — ${clarTask.task}`} onClose={() => { setClarTask(null); setClarQuestion(''); }}
+          footer={
+            <>
+              <button type="button" onClick={() => { setClarTask(null); setClarQuestion(''); }} className="min-h-[44px] rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50">Cancel</button>
+              <button type="button" onClick={submitClarification} disabled={clarBusy || !clarQuestion.trim()}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-sky-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-sky-700 disabled:opacity-50">
+                {clarBusy ? <FiLoader className="h-4 w-4 animate-spin" /> : <FiMessageSquare className="h-4 w-4" />} Record question
+              </button>
+            </>
+          }>
+          <p>The question is recorded on the task and it moves back to <span className="font-semibold">in_progress</span> so HR can answer before the acknowledgement is completed.</p>
           <textarea value={clarQuestion} onChange={e => setClarQuestion(e.target.value)} rows={3} placeholder="e.g. Does the hybrid policy apply during the notice period?"
-            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-emerald-400 focus:outline-none" />
-          <DialogFooter>
-            <button onClick={() => setClarTask(null)} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50">Cancel</button>
-            <button onClick={submitClarification} disabled={clarBusy || !clarQuestion.trim()}
-              className="inline-flex items-center gap-2 rounded-lg bg-sky-600 px-5 py-2 text-sm font-semibold text-white hover:bg-sky-700 disabled:opacity-50">
-              {clarBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <MessageSquare className="h-4 w-4" />} Record &amp; reopen
-            </button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+            className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm focus:border-emerald-400 focus:outline-none" />
+        </DialogShell>
+      )}
+
+      {/* Mark acknowledged confirm (MODE A, HR admin_marked) */}
+      {ackRow && (
+        <DialogShell title="Mark policy acknowledged (HR)" onClose={() => setAckRow(null)}
+          footer={
+            <>
+              <button type="button" onClick={() => setAckRow(null)} className="min-h-[44px] rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50">Cancel</button>
+              <button type="button" onClick={submitAckMonitor} disabled={ackBusy}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
+                {ackBusy ? <FiLoader className="h-4 w-4 animate-spin" /> : <FiCheckCircle className="h-4 w-4" />} Confirm acknowledgement
+              </button>
+            </>
+          }>
+          <p>
+            Confirm that <span className="font-semibold text-slate-700">{ackRow.employeeName || 'the employee'}</span> ({ackRow.employeeCode || '—'}) has acknowledged
+            <span className="font-semibold text-slate-700"> “{ackRow.task}”</span>.
+          </p>
+          <p className="text-xs text-slate-500">
+            Recorded as <span className="font-mono font-semibold">admin_marked</span> against the exact policy version, with the employee&apos;s acknowledgement task completed.
+          </p>
+        </DialogShell>
+      )}
     </div>
   );
 }

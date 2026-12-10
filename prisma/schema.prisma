@@ -567,6 +567,7 @@ model Employee {
   grievances        Grievance[]
   separations       Separation[]
   onboardingTasks   OnboardingTask[]
+  itProvisioning    ItProvisioning?
   reimbursements    Reimbursement[]
   projectAllocations ProjectAllocation[]
   projectMembers     ProjectMember[]
@@ -993,11 +994,79 @@ model OnboardingAgreement {
 }
 
 // 4.15 Onboarding Completion Review — authorized closure (immutable once closed).
+// BRD §8.6B — IT account provisioning structured record (per employee).
+model ItProvisioning {
+  id               String   @id @default(cuid())
+  tenantId         String?
+  employeeId       String   @unique
+  employee         Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  emailId          String?  // corporate email address
+  loginUsername    String?  // HRMS/system login username
+  applicationAccess String? // comma-separated applications granted
+  roleProfile      String?  // role/permission profile
+  vpnAccess        String?  // required / granted / not_required
+  softwareAccess   String?  // comma-separated software licenses
+  accessStartDate  DateTime?
+  provisionedByName String?
+  provisionedById  String?
+  status           String   @default("pending") // pending | in_progress | completed | failed
+  notes            String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([employeeId])
+}
+
+// BRD §10.3 — named onboarding template package (multi-task checklist).
+model OnboardingTemplatePackage {
+  id             String   @id @default(cuid())
+  tenantId       String?
+  name           String
+  description    String?
+  department     String?  // department name filter (null = all)
+  designation    String?  // designation filter (null = all)
+  employmentType String?  // employment type filter (null = all)
+  workMode       String?  // work mode filter (null = all)
+  targetDays     Int      @default(14) // expected completion window from DOJ
+  requiredPolicies  Json? // [{policyId,title,version}]
+  requiredTrainings Json? // [{title,category}]
+  followUpSchedule  Json? // [7,15,30,60,90]
+  status         String   @default("active") // active | inactive
+  createdById    String?
+  createdByName  String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  tasks          OnboardingTemplatePackageTask[]
+
+  @@index([tenantId])
+}
+
+// Task row inside an onboarding template package.
+model OnboardingTemplatePackageTask {
+  id            String   @id @default(cuid())
+  packageId     String
+  package       OnboardingTemplatePackage @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  task          String
+  description   String?
+  category      String   @default("general")
+  ownerRole     String?  // hr | manager | buddy | it | finance | trainer | employee
+  dueOffsetDays Int      @default(0) // days after joining date
+  priority      String   @default("medium") // low | medium | high
+  mandatory     Boolean  @default(true)
+  kra           String?
+  sortOrder     Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([packageId])
+}
+
 model OnboardingClosure {
   id              String   @id @default(cuid())
   tenantId        String?
   employeeId      String   @unique
-  status          String   @default("open") // open | closed
+  status          String   @default("open") // open | review_requested | closed
   progressPercent Int      @default(0)
   waivers         Json?
   note            String?
@@ -1518,6 +1587,10 @@ model AssetAssignment {
   returnDate    DateTime?
   expectedReturn DateTime?
   condition     String @default("good")
+  accessories   String?   // BRD §8.6A — accessories issued with the asset (comma-separated)
+  issuedByName  String?   // BRD §8.6A — who issued the asset
+  acknowledgedAt  DateTime? // BRD §8.6A — employee acknowledgement of receipt
+  acknowledgedByName String?
   notes         String?
   status        String @default("assigned") // assigned, returned, lost
 
@@ -3144,6 +3217,8 @@ model PreboardingCandidate {
   buddyEmployeeId    String?
   // Welcome series tracking
   welcomeSeriesInitiated Boolean @default(false)
+  // Onboarding-module status mirror (used by the onboarding workforce list SQL)
+  onboardingStatus   String?
 
   // ─── BRD Preboarding Portal Wizard (9-step candidate journey) ───
   // portalDetails: JSON of section data — personal, address, family,

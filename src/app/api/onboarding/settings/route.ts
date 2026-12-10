@@ -32,7 +32,7 @@ const CATEGORY = 'onboarding';
 const HR_ROLES = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin', 'hrhead'];
 
 /** key → dataType mapping (drives serialization + type coercion on read). */
-const SETTING_KEYS: Record<string, 'boolean' | 'number' | 'string'> = {
+const SETTING_KEYS: Record<string, 'boolean' | 'number' | 'string' | 'json'> = {
   autoAssignBuddy: 'boolean',
   itProvisioning: 'boolean',
   welcomeEmail: 'boolean',
@@ -43,6 +43,17 @@ const SETTING_KEYS: Record<string, 'boolean' | 'number' | 'string'> = {
   accessTierPolicy: 'string',
   retentionMonths: 'number',
   requireEvidenceForCompletion: 'boolean',
+  // ─── BRD §10.2 onboarding settings rework (2025-12) ───
+  autoGenerateFromTemplates: 'boolean',
+  waiverRequiresAdmin: 'boolean',
+  autoAllocateLaptop: 'boolean',
+  defaultAssetCategory: 'string',
+  emailPattern: 'string',
+  autoAssignBasicTrainings: 'boolean',
+  buddyDurationDays: 'number',
+  followUpDays: 'json',
+  taskReminders: 'boolean',
+  escalationReminders: 'boolean',
 };
 
 // Defaults when no Setting row exists for a key.
@@ -57,12 +68,23 @@ const DEFAULTS: Record<string, unknown> = {
   accessTierPolicy: 'bgv_and_joining_gate',
   retentionMonths: 36,
   requireEvidenceForCompletion: false,
+  autoGenerateFromTemplates: true,
+  waiverRequiresAdmin: true,
+  autoAllocateLaptop: false,
+  defaultAssetCategory: 'laptop',
+  emailPattern: '',
+  autoAssignBasicTrainings: true,
+  buddyDurationDays: 30,
+  followUpDays: [1, 7, 15, 30, 60, 90],
+  taskReminders: true,
+  escalationReminders: true,
 };
 
 function coerce(dataType: string, raw: string): unknown {
   try {
     if (dataType === 'boolean') return raw === 'true';
     if (dataType === 'number') { const n = Number(raw); return Number.isFinite(n) ? n : raw; }
+    if (dataType === 'json') { try { return JSON.parse(raw); } catch { return raw; } }
     return raw;
   } catch { return raw; }
 }
@@ -169,6 +191,9 @@ export async function PUT(request: NextRequest) {
           return NextResponse.json({ error: `'${key}' must be a non-negative number` }, { status: 400, headers: corsHeaders() });
         }
         value = Math.round(n);
+      } else if (dataType === 'json') {
+        // followUpDays etc. — persist as JSON text.
+        value = Array.isArray(raw) ? raw : (typeof raw === 'string' ? (() => { try { return JSON.parse(raw); } catch { return DEFAULTS[key]; } })() : raw);
       } else {
         value = String(raw || '').trim();
         if (key === 'bgvMode' && !['parallel', 'strict'].includes(value as string)) {
@@ -178,7 +203,7 @@ export async function PUT(request: NextRequest) {
         if (key === 'accessTierPolicy' && !(value as string)) value = 'bgv_and_joining_gate';
       }
 
-      const serialized = String(value);
+      const serialized = dataType === 'json' ? JSON.stringify(value) : String(value);
       try {
         // Find-then-update/create (Prisma 7 chokes on NULL inside compound
         // unique wheres — same workaround as preboarding-settings).

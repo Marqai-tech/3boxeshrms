@@ -22,6 +22,18 @@
  *   /api/onboarding (+ [id] PATCH/PUT)       — checklist task actions:
  *          start, submit (evidence), complete, waive (reason >= 5), edit (PUT),
  *          create (POST).
+ *
+ * Task 4-f — Profile 360° upgrades (BRD §8.3 / §8.6A / §8.6B):
+ *   GET/PATCH /api/onboarding/asset-allocations?employeeId= — allocations sub-panel
+ *          (HR/IT acknowledge / return) + summary chips, 403 hides the panel.
+ *   GET /api/onboarding/it-provisioning?employeeId= — provisioning info card.
+ *   GET/PATCH /api/onboarding/trainings?employeeId= — training sessions sub-panel
+ *          (HR complete action with score + feedback dialog).
+ *   GET/PATCH /api/onboarding/policy-assignments?employeeId= — acknowledgment records
+ *          sub-list + acknowledge action on pending compliance tasks (HR/self).
+ *   Manager Review Form dialog on feedback tasks — PUT { notes: manager_review JSON }
+ *          + PATCH { status:'completed', evidenceNote }; completed reviews render as
+ *          structured read-only cards (stars + sections).
  */
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
@@ -30,7 +42,7 @@ import toast from 'react-hot-toast';
 import {
   AlertTriangle, ArrowLeft, BellRing, Check, CheckCircle2, ClipboardList, ExternalLink,
   FileCheck2, GraduationCap, History, Loader2, MonitorSmartphone, Pencil,
-  MoreHorizontal, Plus, RefreshCw, ShieldCheck, UserCheck, Users, X,
+  MoreHorizontal, Plus, RefreshCw, ShieldCheck, Star, UserCheck, Users, X,
 } from 'lucide-react';
 import {
   Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle,
@@ -135,6 +147,61 @@ interface Profile360 {
 interface PickerEmployee { id: string; employeeId: string; firstName: string; lastName: string; }
 interface FollowUp { id: string; task: string; status: string; dueDate: string | null; completedDate?: string | null; notes?: string | null; ownerRole?: string | null; }
 
+/* Task 4-f — supplementary sub-panel shapes */
+interface AssetAllocRow {
+  id: string;
+  asset: { name: string; assetTag: string; category: string; serialNumber?: string | null } | null;
+  assignedDate?: string | null;
+  expectedReturn?: string | null;
+  condition?: string | null;
+  accessories?: string | null;
+  issuedByName?: string | null;
+  acknowledgedAt?: string | null;
+  acknowledgedByName?: string | null;
+  status: string;
+  notes?: string | null;
+}
+interface AssetAllocSummary { allocated: number; acknowledged: number; returned?: number; tasksOpen?: number; }
+interface ItProvisioningRecord {
+  id: string;
+  emailId?: string | null;
+  loginUsername?: string | null;
+  applicationAccess?: string | null;
+  roleProfile?: string | null;
+  vpnAccess?: string | null;
+  softwareAccess?: string | null;
+  accessStartDate?: string | null;
+  provisionedByName?: string | null;
+  status?: string | null;
+  notes?: string | null;
+}
+interface TrainEnrollmentRow {
+  id: string;
+  status: string;
+  score?: number | null;
+  feedback?: string | null;
+  completedDate?: string | null;
+  training: { title: string; category?: string | null; trainer?: string | null; mode?: string | null } | null;
+}
+interface TrainSummary { total: number; completed: number; enrolled: number; failed: number; tasksPending: number; }
+interface PolicyAckRow {
+  id: string;
+  policyId: string;
+  policyVersion?: string | null;
+  action: string;
+  method?: string | null;
+  acknowledgedAt: string;
+  comments?: string | null;
+}
+interface ManagerReviewNotes {
+  type: 'manager_review';
+  ratings: { workUnderstanding: number; trainingProgress: number; teamIntegration: number; taskCompletion: number; communication: number };
+  strengths?: string;
+  improvements?: string;
+  remarks?: string;
+  recommendedActions?: string;
+}
+
 type TabKey = 'overview' | 'details' | 'documents' | 'checklist' | 'assets' | 'training' | 'policies' | 'feedback' | 'activity';
 
 const TABS: Array<{ key: TabKey; label: string; icon: React.ComponentType<{ className?: string }> }> = [
@@ -169,6 +236,14 @@ function statusChip(status: string) {
     rejected: { label: 'Rejected', cls: 'bg-rose-50 text-rose-700 ring-1 ring-rose-200' },
     /* document review */
     approved: { label: 'Approved', cls: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200' },
+    /* Task 4-f — training enrollments */
+    enrolled: { label: 'Enrolled', cls: 'bg-sky-50 text-sky-700 ring-1 ring-sky-200' },
+    failed: { label: 'Failed', cls: 'bg-rose-50 text-rose-700 ring-1 ring-rose-200' },
+    dropped: { label: 'Dropped', cls: 'bg-slate-100 text-slate-600 ring-1 ring-slate-200' },
+    /* Task 4-f — asset assignment lifecycle */
+    assigned: { label: 'Assigned', cls: 'bg-sky-50 text-sky-700 ring-1 ring-sky-200' },
+    returned: { label: 'Returned', cls: 'bg-slate-100 text-slate-600 ring-1 ring-slate-200' },
+    lost: { label: 'Lost', cls: 'bg-rose-50 text-rose-700 ring-1 ring-rose-200' },
   };
   return map[status] || { label: status, cls: 'bg-slate-100 text-slate-600 ring-1 ring-slate-200' };
 }
@@ -200,6 +275,38 @@ function accessChip(tier: string | null | undefined) {
     onboarding_only: { label: 'Onboarding Only', cls: 'bg-amber-50 text-amber-700 ring-1 ring-amber-200' },
   };
   return (tier && map[tier]) || { label: 'Direct Hire', cls: 'bg-slate-100 text-slate-600 ring-1 ring-slate-200' };
+}
+
+/* Task 4-f — parse a task's notes as a structured manager review (defensive). */
+function parseManagerReview(notes?: string | null): ManagerReviewNotes | null {
+  if (!notes) return null;
+  try {
+    const parsed = JSON.parse(notes) as ManagerReviewNotes;
+    if (parsed && parsed.type === 'manager_review' && parsed.ratings && typeof parsed.ratings === 'object') return parsed;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+const RATING_FIELDS: Array<{ key: 'workUnderstanding' | 'trainingProgress' | 'teamIntegration' | 'taskCompletion' | 'communication'; label: string }> = [
+  { key: 'workUnderstanding', label: 'Work Understanding' },
+  { key: 'trainingProgress', label: 'Training Progress' },
+  { key: 'teamIntegration', label: 'Team Integration' },
+  { key: 'taskCompletion', label: 'Task Completion' },
+  { key: 'communication', label: 'Communication' },
+];
+
+function ReviewStars({ value }: { value: number }) {
+  const v = Math.min(5, Math.max(0, Math.round(value)));
+  return (
+    <span className="inline-flex items-center gap-0.5">
+      {[1, 2, 3, 4, 5].map(i => (
+        <Star key={i} className={`h-3.5 w-3.5 ${i <= v ? 'fill-amber-400 text-amber-400' : 'text-slate-200'}`} />
+      ))}
+      <span className="ml-1 text-[11px] font-semibold text-slate-500">{v}/5</span>
+    </span>
+  );
 }
 
 function CompletionRing({ pct }: { pct: number }) {
@@ -308,6 +415,34 @@ function ProfileInner() {
 
   const [checklistCat, setChecklistCat] = useState('');
 
+  /* Task 4-f — sub-panel data (assets / IT provisioning / trainings / policy acks) */
+  const [assetAllocs, setAssetAllocs] = useState<AssetAllocRow[]>([]);
+  const [assetAllocSummary, setAssetAllocSummary] = useState<AssetAllocSummary | null>(null);
+  const [assetAllocHidden, setAssetAllocHidden] = useState(false);
+  const [itProv, setItProv] = useState<ItProvisioningRecord | null>(null);
+  const [itProvHidden, setItProvHidden] = useState(false);
+  const [trainEnrollments, setTrainEnrollments] = useState<TrainEnrollmentRow[]>([]);
+  const [trainSummary, setTrainSummary] = useState<TrainSummary | null>(null);
+  const [trainHidden, setTrainHidden] = useState(false);
+  const [policyAcks, setPolicyAcks] = useState<PolicyAckRow[]>([]);
+  const [policyAckHidden, setPolicyAckHidden] = useState(false);
+
+  /* Task 4-f — HR training-complete dialog */
+  const [completeEnroll, setCompleteEnroll] = useState<TrainEnrollmentRow | null>(null);
+  const [completeScore, setCompleteScore] = useState('');
+  const [completeFeedback, setCompleteFeedback] = useState('');
+  const [completeBusy, setCompleteBusy] = useState(false);
+
+  /* Task 4-f — policy acknowledge (HR/self) confirm dialog */
+  const [policyAckTask, setPolicyAckTask] = useState<ProfileTask | null>(null);
+  const [policyAckComments, setPolicyAckComments] = useState('');
+  const [policyAckBusy, setPolicyAckBusy] = useState(false);
+
+  /* Task 4-f — structured Manager Review Form dialog */
+  const [reviewTask, setReviewTask] = useState<ProfileTask | null>(null);
+  const [reviewForm, setReviewForm] = useState({ workUnderstanding: 4, trainingProgress: 4, teamIntegration: 4, taskCompletion: 4, communication: 4, strengths: '', improvements: '', remarks: '', recommendedActions: '' });
+  const [reviewBusy, setReviewBusy] = useState(false);
+
   /* ── Loaders ── */
   const loadProfile = useCallback(async () => {
     if (!employeePkId) return;
@@ -361,14 +496,64 @@ function ProfileInner() {
     } catch { /* follow-ups are supplementary */ }
   }, [employeePkId]);
 
+  /* Task 4-f — asset allocations (BRD §8.6A); 403 (non-HR/IT/non-self) hides the panel */
+  const loadAssetAllocs = useCallback(async () => {
+    if (!employeePkId) return;
+    try {
+      const res = await fetch(`/api/onboarding/asset-allocations?employeeId=${encodeURIComponent(employeePkId)}`, { headers: getAuthHeaders() });
+      if (res.status === 403) { setAssetAllocHidden(true); return; }
+      const json = await res.json();
+      if (res.ok) {
+        setAssetAllocs((json.assignments || []) as AssetAllocRow[]);
+        setAssetAllocSummary(json.summary || null);
+      }
+    } catch { /* supplementary panel */ }
+  }, [employeePkId]);
+
+  /* Task 4-f — IT provisioning record (BRD §8.6B); 403 hides the card */
+  const loadItProv = useCallback(async () => {
+    if (!employeePkId) return;
+    try {
+      const res = await fetch(`/api/onboarding/it-provisioning?employeeId=${encodeURIComponent(employeePkId)}`, { headers: getAuthHeaders() });
+      if (res.status === 403) { setItProvHidden(true); return; }
+      const json = await res.json();
+      if (res.ok) setItProv(json.record || null);
+    } catch { /* supplementary panel */ }
+  }, [employeePkId]);
+
+  /* Task 4-f — training enrollments; 403 hides the panel */
+  const loadTrainings = useCallback(async () => {
+    if (!employeePkId) return;
+    try {
+      const res = await fetch(`/api/onboarding/trainings?employeeId=${encodeURIComponent(employeePkId)}`, { headers: getAuthHeaders() });
+      if (res.status === 403) { setTrainHidden(true); return; }
+      const json = await res.json();
+      if (res.ok) {
+        setTrainEnrollments((json.enrollments || []) as TrainEnrollmentRow[]);
+        setTrainSummary(json.summary || null);
+      }
+    } catch { /* supplementary panel */ }
+  }, [employeePkId]);
+
+  /* Task 4-f — policy acknowledgment records; 403 hides the panel */
+  const loadPolicyAcks = useCallback(async () => {
+    if (!employeePkId) return;
+    try {
+      const res = await fetch(`/api/onboarding/policy-assignments?employeeId=${encodeURIComponent(employeePkId)}`, { headers: getAuthHeaders() });
+      if (res.status === 403) { setPolicyAckHidden(true); return; }
+      const json = await res.json();
+      if (res.ok) setPolicyAcks((json.acknowledgments || []) as PolicyAckRow[]);
+    } catch { /* supplementary panel */ }
+  }, [employeePkId]);
+
   useEffect(() => {
     const t = setTimeout(loadProfile, 0); // deferred — avoids sync setState in effect
     return () => clearTimeout(t);
   }, [loadProfile]);
   useEffect(() => {
-    const t = setTimeout(() => { loadDocs(); loadChecklist(); loadFollowUps(); }, 0);
+    const t = setTimeout(() => { loadDocs(); loadChecklist(); loadFollowUps(); loadAssetAllocs(); loadItProv(); loadTrainings(); loadPolicyAcks(); }, 0);
     return () => clearTimeout(t);
-  }, [loadDocs, loadChecklist, loadFollowUps]);
+  }, [loadDocs, loadChecklist, loadFollowUps, loadAssetAllocs, loadItProv, loadTrainings, loadPolicyAcks]);
 
   /* ── Derived data ── */
   const emp = data?.employee;
@@ -391,7 +576,7 @@ function ProfileInner() {
   );
   const pendingCount = data?.tasks?.pending ?? allTasks.filter(t => OPEN_STATUSES.includes(t.status)).length;
   const overdueCount = data?.tasks?.overdue ?? allTasks.filter(t =>
-    t.dueDate && new Date(t.dueDate).getTime() < Date.now() && !['completed', 'waived', 'skipped'].includes(t.status)).length;
+    t.dueDate && new Date(t.dueDate).getTime() < new Date().getTime() && !['completed', 'waived', 'skipped'].includes(t.status)).length;
 
   const audit = data?.auditTimeline || data?.audit || [];
 
@@ -421,8 +606,13 @@ function ProfileInner() {
   const checklistTasks = checklistCat ? allTasks.filter(t => t.category === checklistCat) : allTasks;
   const checklistCats = useMemo(() => Array.from(new Set(allTasks.map(t => t.category || 'general'))).sort(), [allTasks]);
 
+  /* Task 4-f — role gates + parsed manager reviews */
+  const canManagerReview = isHr || (user?.role === 'manager' && (!emp?.reportingManagerId || emp.reportingManagerId === ownEmployeeId));
+  const canManageAssets = isHr || user?.role === 'it_admin';
+  const managerReviews = feedbackTasks.filter(t => t.status === 'completed' && parseManagerReview(t.notes));
+
   const isTaskOverdue = (t: ProfileTask) =>
-    Boolean(t.dueDate) && new Date(t.dueDate as string).getTime() < Date.now() && !['completed', 'waived', 'skipped'].includes(t.status);
+    Boolean(t.dueDate) && new Date(t.dueDate as string).getTime() < new Date().getTime() && !['completed', 'waived', 'skipped'].includes(t.status);
 
   /* ── Actions ── */
   const openPicker = async (kind: 'buddy' | 'manager') => {
@@ -702,6 +892,96 @@ function ProfileInner() {
     }
   };
 
+  /* ── Task 4-f actions ── */
+
+  /* Asset allocation acknowledge (HR/IT on behalf) / return (HR/IT) — BRD §8.6A */
+  const patchAssetAlloc = async (assignmentId: string, action: 'acknowledge' | 'return', successMsg: string) => {
+    try {
+      const res = await fetch('/api/onboarding/asset-allocations', {
+        method: 'PATCH', headers: getAuthHeaders(),
+        body: JSON.stringify({ assignmentId, action }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed');
+      toast.success(successMsg);
+      loadAssetAllocs();
+      loadProfile();
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : 'Failed');
+    }
+  };
+
+  /* HR completes a training enrollment (score 0-100 optional + feedback) */
+  const submitCompleteEnrollment = async () => {
+    if (!completeEnroll) return;
+    let score: number | undefined;
+    if (completeScore.trim() !== '') {
+      score = Number(completeScore);
+      if (Number.isNaN(score) || score < 0 || score > 100) {
+        toast.error('Score must be between 0 and 100');
+        return;
+      }
+    }
+    setCompleteBusy(true);
+    try {
+      const res = await fetch('/api/onboarding/trainings', {
+        method: 'PATCH', headers: getAuthHeaders(),
+        body: JSON.stringify({ enrollmentId: completeEnroll.id, action: 'complete', score, feedback: completeFeedback.trim() || undefined }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to complete training');
+      toast.success(json.message || 'Training completed');
+      setCompleteEnroll(null);
+      setCompleteScore('');
+      setCompleteFeedback('');
+      loadTrainings();
+      loadChecklist();
+      loadProfile();
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : 'Failed to complete training');
+    } finally {
+      setCompleteBusy(false);
+    }
+  };
+
+  /* HR/self acknowledges a pending compliance task (versioned record) */
+  const submitPolicyAck = async () => {
+    if (!policyAckTask) return;
+    setPolicyAckBusy(true);
+    try {
+      const res = await fetch('/api/onboarding/policy-assignments', {
+        method: 'PATCH', headers: getAuthHeaders(),
+        body: JSON.stringify({ taskId: policyAckTask.id, action: 'acknowledge', comments: policyAckComments.trim() || undefined }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to acknowledge');
+      toast.success(json.message || 'Policy acknowledged');
+      setPolicyAckTask(null);
+      setPolicyAckComments('');
+      loadPolicyAcks();
+      loadChecklist();
+      loadProfile();
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : 'Failed to acknowledge');
+    } finally {
+      setPolicyAckBusy(false);
+    }
+  };
+
+  /* Structured Manager Review — PUT manager_review JSON into notes, then PATCH completed */
+  const submitManagerReview = async () => {
+    if (!reviewTask) return;
+    setReviewBusy(true);
+    const { workUnderstanding, trainingProgress, teamIntegration, taskCompletion, communication, strengths, improvements, remarks, recommendedActions } = reviewForm;
+    const ratings = { workUnderstanding, trainingProgress, teamIntegration, taskCompletion, communication };
+    const notes = JSON.stringify({ type: 'manager_review', ratings, strengths: strengths.trim(), improvements: improvements.trim(), remarks: remarks.trim(), recommendedActions: recommendedActions.trim() });
+    await putTask(reviewTask.id, { notes }, 'Manager review recorded');
+    const evidenceNote = `Manager review submitted (Work ${workUnderstanding}/5, Training ${trainingProgress}/5, Team ${teamIntegration}/5, Tasks ${taskCompletion}/5, Communication ${communication}/5)`;
+    await patchTask(reviewTask, { status: 'completed', evidenceNote }, 'Manager review completed');
+    setReviewBusy(false);
+    setReviewTask(null);
+  };
+
   /* ── Loading / error screens ── */
   if (loading && !data) {
     return (
@@ -730,7 +1010,7 @@ function ProfileInner() {
   const bg = bgvChip(pbc?.backgroundCheckStatus);
   const ac = accessChip(data?.accessTier);
 
-  const renderTaskRow = (t: ProfileTask, opts?: { hideComplete?: boolean }) => {
+  const renderTaskRow = (t: ProfileTask, opts?: { hideComplete?: boolean; showManagerReview?: boolean; showPolicyAck?: boolean }) => {
     const chip = statusChip(t.status);
     const overdue = isTaskOverdue(t);
     const canStart = ['pending'].includes(t.status) && (isManagerial || isOwner);
@@ -743,7 +1023,7 @@ function ProfileInner() {
           <p className="text-sm font-medium text-slate-800">{t.task}</p>
           {t.evidenceNote && <p className="mt-0.5 text-[11px] text-violet-600">Evidence: {t.evidenceNote}</p>}
           {t.waivedReason && <p className="mt-0.5 text-[11px] text-slate-400">Waived by {t.waivedByName || 'HR'} — {t.waivedReason}</p>}
-          {t.notes && <p className="mt-0.5 text-[11px] text-slate-400">{t.notes}</p>}
+          {t.notes && !parseManagerReview(t.notes) && <p className="mt-0.5 text-[11px] text-slate-400">{t.notes}</p>}
         </td>
         <td className="px-3 py-2.5 text-xs text-slate-600">{t.category || 'general'}</td>
         <td className="px-3 py-2.5 text-xs">
@@ -770,6 +1050,14 @@ function ProfileInner() {
               {canWaive && (
                 <button onClick={() => { setWaiveTask(t); setWaiveReason(''); }}
                   className="rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-500 hover:bg-slate-50">Waive</button>
+              )}
+              {opts?.showPolicyAck && (isHr || isOwner) && !['completed', 'waived', 'skipped'].includes(t.status) && (
+                <button onClick={() => { setPolicyAckTask(t); setPolicyAckComments(''); }}
+                  className="rounded-lg border border-teal-300 bg-teal-50 px-2 py-1 text-[11px] font-semibold text-teal-700 hover:bg-teal-100">Acknowledge</button>
+              )}
+              {opts?.showManagerReview && canManagerReview && !['completed', 'waived', 'skipped'].includes(t.status) && (
+                <button onClick={() => { setReviewTask(t); setReviewForm({ workUnderstanding: 4, trainingProgress: 4, teamIntegration: 4, taskCompletion: 4, communication: 4, strengths: '', improvements: '', remarks: '', recommendedActions: '' }); }}
+                  className="rounded-lg border border-teal-300 bg-teal-50 px-2 py-1 text-[11px] font-semibold text-teal-700 hover:bg-teal-100">Manager Review</button>
               )}
               {isManagerial && (
                 <button onClick={() => { setEditTask(t); setEditForm({ task: t.task, category: t.category || 'general', status: t.status, dueDate: t.dueDate ? new Date(t.dueDate).toISOString().slice(0, 10) : '', notes: t.notes || '', priority: t.priority || 'medium', trainingModule: t.trainingModule || '' }); }}
@@ -816,7 +1104,7 @@ function ProfileInner() {
         <span className="text-slate-300">/</span>
         <span className="text-sm text-slate-500">Employee Onboarding Profile</span>
         <div className="ml-auto flex items-center gap-2">
-          <button onClick={() => { loadProfile(); loadDocs(); loadChecklist(); loadFollowUps(); }}
+          <button onClick={() => { loadProfile(); loadDocs(); loadChecklist(); loadFollowUps(); loadAssetAllocs(); loadItProv(); loadTrainings(); loadPolicyAcks(); }}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">
             <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} /> Refresh
           </button>
@@ -1208,6 +1496,117 @@ function ProfileInner() {
       {/* ── ASSETS & IT ── */}
       {tab === 'assets' && (
         <div className="space-y-4">
+          {/* Task 4-f — Asset Allocations (BRD §8.6A); hidden on 403 */}
+          {!assetAllocHidden && (
+            <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
+                <div className="flex items-center gap-2 text-sm">
+                  <MonitorSmartphone className="h-4 w-4 text-teal-600" />
+                  <span className="font-bold text-slate-700">Asset Allocations</span>
+                  {assetAllocSummary && (
+                    <span className="text-xs text-slate-400">{assetAllocSummary.allocated} allocated · {assetAllocSummary.acknowledged} acknowledged</span>
+                  )}
+                </div>
+                <Link href={`/onboarding/assets?employeeId=${employeePkId}`} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">
+                  Open asset queue <ExternalLink className="h-3 w-3" />
+                </Link>
+              </div>
+              <div className="max-h-96 overflow-y-auto">
+                <table className="min-w-full divide-y divide-slate-100 text-sm">
+                  <thead className="bg-slate-50 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    <tr>
+                      <th className="px-4 py-2.5">Asset</th>
+                      <th className="px-4 py-2.5">Category</th>
+                      <th className="px-4 py-2.5">Tag</th>
+                      <th className="px-4 py-2.5">Serial</th>
+                      <th className="px-4 py-2.5">Issued</th>
+                      <th className="px-4 py-2.5">Issued By</th>
+                      <th className="px-4 py-2.5">Condition</th>
+                      <th className="px-4 py-2.5">Acknowledgement</th>
+                      {canManageAssets && <th className="px-4 py-2.5 text-right">Actions</th>}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {assetAllocs.length === 0 ? (
+                      <tr><td colSpan={canManageAssets ? 9 : 8} className="px-4 py-6 text-center text-sm text-slate-400">No assets allocated to this employee yet.</td></tr>
+                    ) : assetAllocs.map(al => {
+                      const ackChip = al.acknowledgedAt
+                        ? { label: 'Acknowledged', cls: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200' }
+                        : { label: 'Pending Ack', cls: 'bg-amber-50 text-amber-700 ring-1 ring-amber-200' };
+                      return (
+                        <tr key={al.id} className="hover:bg-slate-50/60">
+                          <td className="px-4 py-2.5">
+                            <p className="font-medium text-slate-800">{al.asset?.name || 'Asset'}</p>
+                            {al.accessories && <p className="text-[11px] text-slate-400">accessories: {al.accessories}</p>}
+                          </td>
+                          <td className="px-4 py-2.5 text-xs capitalize text-slate-600">{al.asset?.category || '—'}</td>
+                          <td className="px-4 py-2.5 font-mono text-xs text-slate-600">{al.asset?.assetTag || '—'}</td>
+                          <td className="px-4 py-2.5 text-xs text-slate-600">{al.asset?.serialNumber || '—'}</td>
+                          <td className="px-4 py-2.5 text-xs text-slate-600">{fmtDate(al.assignedDate)}</td>
+                          <td className="px-4 py-2.5 text-xs text-slate-600">{al.issuedByName || '—'}</td>
+                          <td className="px-4 py-2.5 text-xs capitalize text-slate-600">{al.condition || '—'}</td>
+                          <td className="px-4 py-2.5">
+                            <Chip cls={ackChip.cls}>{ackChip.label}</Chip>
+                            {al.acknowledgedAt && <p className="mt-1 text-[10px] text-slate-400">{al.acknowledgedByName || '—'} · {fmtDate(al.acknowledgedAt)}</p>}
+                          </td>
+                          {canManageAssets && (
+                            <td className="px-4 py-2.5">
+                              <div className="flex flex-wrap items-center justify-end gap-1">
+                                {al.status === 'assigned' && !al.acknowledgedAt && (
+                                  <button onClick={() => patchAssetAlloc(al.id, 'acknowledge', 'Asset receipt acknowledged')}
+                                    className="rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700">Acknowledge</button>
+                                )}
+                                {al.status === 'assigned' && (
+                                  <button onClick={() => patchAssetAlloc(al.id, 'return', 'Asset return recorded')}
+                                    className="rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50">Return</button>
+                                )}
+                                {al.status !== 'assigned' && <span className="text-[11px] text-slate-300">—</span>}
+                              </div>
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* Task 4-f — IT Provisioning record (BRD §8.6B); hidden on 403 */}
+          {!itProvHidden && (
+            <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
+                <div className="flex items-center gap-2 text-sm">
+                  <MonitorSmartphone className="h-4 w-4 text-sky-600" />
+                  <span className="font-bold text-slate-700">IT Provisioning</span>
+                </div>
+                {itProv && <Chip cls={statusChip(String(itProv.status || 'pending')).cls}>{statusChip(String(itProv.status || 'pending')).label}</Chip>}
+              </div>
+              {itProv ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 px-4 py-3">
+                  <Field label="Corporate Email" value={itProv.emailId || '—'} />
+                  <Field label="Login Username" value={itProv.loginUsername || '—'} />
+                  <Field label="Application Access" value={itProv.applicationAccess || '—'} />
+                  <Field label="Role Profile" value={itProv.roleProfile || '—'} />
+                  <Field label="VPN Access" value={itProv.vpnAccess || '—'} />
+                  <Field label="Software Access" value={itProv.softwareAccess || '—'} />
+                  <Field label="Access Start Date" value={fmtDate(itProv.accessStartDate)} />
+                  <Field label="Provisioned By" value={itProv.provisionedByName || '—'} />
+                </div>
+              ) : (
+                <div className="px-4 py-6 text-center">
+                  <p className="text-sm font-medium text-slate-600">No provisioning record yet</p>
+                  <p className="mt-1 text-xs text-slate-400">Corporate email, login username and application access will appear here once IT provisions the accounts.</p>
+                  {canManageAssets && (
+                    <Link href={`/onboarding/assets?employeeId=${employeePkId}`} className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 hover:underline">
+                      Record provisioning from the asset queue <ExternalLink className="h-3 w-3" />
+                    </Link>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm">
               <MonitorSmartphone className="h-4 w-4 text-teal-600" />
@@ -1232,6 +1631,69 @@ function ProfileInner() {
       {/* ── ORIENTATION & TRAINING ── */}
       {tab === 'training' && (
         <div className="space-y-4">
+          {/* Task 4-f — Training Sessions (enrollments); hidden on 403 */}
+          {!trainHidden && (
+            <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
+                <div className="flex items-center gap-2 text-sm">
+                  <GraduationCap className="h-4 w-4 text-emerald-600" />
+                  <span className="font-bold text-slate-700">Training Sessions</span>
+                  {trainSummary && (
+                    <span className="text-xs text-slate-400">{trainSummary.completed} completed · {trainSummary.enrolled} enrolled · {trainSummary.tasksPending} linked task{trainSummary.tasksPending === 1 ? '' : 's'} pending</span>
+                  )}
+                </div>
+              </div>
+              <div className="max-h-96 overflow-y-auto">
+                <table className="min-w-full divide-y divide-slate-100 text-sm">
+                  <thead className="bg-slate-50 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    <tr>
+                      <th className="px-4 py-2.5">Training</th>
+                      <th className="px-4 py-2.5">Category</th>
+                      <th className="px-4 py-2.5">Trainer</th>
+                      <th className="px-4 py-2.5">Mode</th>
+                      <th className="px-4 py-2.5">Status</th>
+                      <th className="px-4 py-2.5">Score</th>
+                      <th className="px-4 py-2.5">Completed</th>
+                      {isHr && <th className="px-4 py-2.5 text-right">Actions</th>}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {trainEnrollments.length === 0 ? (
+                      <tr><td colSpan={isHr ? 8 : 7} className="px-4 py-6 text-center text-sm text-slate-400">No training sessions assigned to this employee yet.</td></tr>
+                    ) : trainEnrollments.map(e => {
+                      const chip = statusChip(e.status);
+                      return (
+                        <tr key={e.id} className="hover:bg-slate-50/60">
+                          <td className="px-4 py-2.5">
+                            <p className="font-medium text-slate-800">{e.training?.title || 'Training'}</p>
+                            {e.feedback && <p className="text-[11px] text-slate-400">feedback: {e.feedback}</p>}
+                          </td>
+                          <td className="px-4 py-2.5 text-xs capitalize text-slate-600">{e.training?.category || '—'}</td>
+                          <td className="px-4 py-2.5 text-xs text-slate-600">{e.training?.trainer || '—'}</td>
+                          <td className="px-4 py-2.5 text-xs capitalize text-slate-600">{e.training?.mode || '—'}</td>
+                          <td className="px-4 py-2.5"><Chip cls={chip.cls}>{chip.label}</Chip></td>
+                          <td className="px-4 py-2.5 text-xs text-slate-600">{e.score !== null && e.score !== undefined ? `${e.score}/100` : '—'}</td>
+                          <td className="px-4 py-2.5 text-xs text-slate-600">{e.completedDate ? fmtDate(e.completedDate) : '—'}</td>
+                          {isHr && (
+                            <td className="px-4 py-2.5">
+                              <div className="flex justify-end">
+                                {e.status === 'enrolled' ? (
+                                  <button onClick={() => { setCompleteEnroll(e); setCompleteScore(''); setCompleteFeedback(''); }}
+                                    className="rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700">Complete</button>
+                                ) : (
+                                  <span className="text-[11px] text-slate-300">—</span>
+                                )}
+                              </div>
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm">
               <GraduationCap className="h-4 w-4 text-amber-600" />
@@ -1270,10 +1732,50 @@ function ProfileInner() {
             <table className="min-w-full divide-y divide-slate-100 text-sm">
               {taskTableHeader(isManagerial || isOwner)}
               <tbody className="divide-y divide-slate-100">
-                {policyTasks.length === 0 ? emptyTasks('No policy acknowledgement tasks for this employee.') : policyTasks.map(t => renderTaskRow(t))}
+                {policyTasks.length === 0 ? emptyTasks('No policy acknowledgement tasks for this employee.') : policyTasks.map(t => renderTaskRow(t, { showPolicyAck: true }))}
               </tbody>
             </table>
           </div>
+
+          {/* Task 4-f — versioned acknowledgment records; hidden on 403 */}
+          {!policyAckHidden && (
+            <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
+              <div className="border-b border-slate-100 px-4 py-3">
+                <h2 className="text-sm font-bold text-slate-700">Acknowledgment Records ({policyAcks.length})</h2>
+                <p className="text-[11px] text-slate-400">Versioned acknowledgements recorded from Policies &amp; Handbook or onboarding compliance tasks.</p>
+              </div>
+              <div className="max-h-96 overflow-y-auto">
+                <table className="min-w-full divide-y divide-slate-100 text-sm">
+                  <thead className="bg-slate-50 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    <tr>
+                      <th className="px-4 py-2.5">Version</th>
+                      <th className="px-4 py-2.5">Action</th>
+                      <th className="px-4 py-2.5">Method</th>
+                      <th className="px-4 py-2.5">Date</th>
+                      <th className="px-4 py-2.5">Comments</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {policyAcks.length === 0 ? (
+                      <tr><td colSpan={5} className="px-4 py-6 text-center text-sm text-slate-400">No acknowledgements recorded yet.</td></tr>
+                    ) : policyAcks.map(a => (
+                      <tr key={a.id} className="hover:bg-slate-50/60">
+                        <td className="px-4 py-2.5 text-xs text-slate-600">{a.policyVersion ? `v${a.policyVersion}` : '—'}</td>
+                        <td className="px-4 py-2.5">
+                          <Chip cls={a.action === 'rejected' ? 'bg-rose-50 text-rose-700 ring-1 ring-rose-200' : 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'}>
+                            {a.action === 'rejected' ? 'Rejected' : 'Accepted'}
+                          </Chip>
+                        </td>
+                        <td className="px-4 py-2.5 text-xs text-slate-600">{String(a.method || 'self_service').replace(/_/g, ' ')}</td>
+                        <td className="px-4 py-2.5 text-xs text-slate-600">{fmtDate(a.acknowledgedAt)}</td>
+                        <td className="px-4 py-2.5 max-w-[240px] truncate text-xs text-slate-500">{a.comments || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1288,11 +1790,57 @@ function ProfileInner() {
               <table className="min-w-full divide-y divide-slate-100 text-sm">
                 {taskTableHeader(isManagerial || isOwner)}
                 <tbody className="divide-y divide-slate-100">
-                  {feedbackTasks.length === 0 ? emptyTasks('No introduction or buddy setup tasks for this employee.') : feedbackTasks.map(t => renderTaskRow(t))}
+                  {feedbackTasks.length === 0 ? emptyTasks('No introduction or buddy setup tasks for this employee.') : feedbackTasks.map(t => renderTaskRow(t, { showManagerReview: true }))}
                 </tbody>
               </table>
             </div>
           </div>
+
+          {/* Task 4-f — structured manager reviews (read-only cards parsed from task notes) */}
+          {managerReviews.length > 0 && (
+            <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
+              <div className="border-b border-slate-100 px-4 py-3">
+                <h2 className="text-sm font-bold text-slate-700">Manager Reviews ({managerReviews.length})</h2>
+                <p className="text-[11px] text-slate-400">Structured reviews recorded by HR or the reporting manager on introduction tasks.</p>
+              </div>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 p-4">
+                {managerReviews.map(t => {
+                  const review = parseManagerReview(t.notes);
+                  if (!review) return null;
+                  return (
+                    <div key={t.id} className="rounded-lg border border-slate-100 p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-sm font-semibold text-slate-800">{t.task}</p>
+                        <Chip cls={statusChip(t.status).cls}>{statusChip(t.status).label}</Chip>
+                      </div>
+                      {t.completedDate && <p className="text-[11px] text-slate-400">Completed {fmtDate(t.completedDate)}</p>}
+                      <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
+                        {RATING_FIELDS.map(f => (
+                          <div key={f.key} className="flex items-center justify-between gap-2 text-xs">
+                            <span className="text-slate-500">{f.label}</span>
+                            <ReviewStars value={Number(review.ratings?.[f.key] ?? 0)} />
+                          </div>
+                        ))}
+                      </div>
+                      <div className="mt-2 space-y-1.5 border-t border-slate-100 pt-2">
+                        {[
+                          { label: 'Strengths', text: review.strengths },
+                          { label: 'Improvement Areas', text: review.improvements },
+                          { label: 'Manager Remarks', text: review.remarks },
+                          { label: 'Recommended Actions', text: review.recommendedActions },
+                        ].map(sec => (
+                          <div key={sec.label}>
+                            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{sec.label}</p>
+                            <p className="whitespace-pre-wrap text-xs text-slate-700">{sec.text?.trim() || '—'}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
@@ -1329,7 +1877,7 @@ function ProfileInner() {
                   <tbody className="divide-y divide-slate-100">
                     {followUps.map(f => {
                       const chip = statusChip(f.status);
-                      const overdue = f.dueDate && new Date(f.dueDate).getTime() < Date.now() && !['completed', 'waived', 'skipped'].includes(f.status);
+                      const overdue = f.dueDate && new Date(f.dueDate).getTime() < new Date().getTime() && !['completed', 'waived', 'skipped'].includes(f.status);
                       return (
                         <tr key={f.id} className="hover:bg-slate-50/60">
                           <td className="px-4 py-2.5 font-medium text-slate-700">{f.task}</td>
@@ -1632,6 +2180,92 @@ function ProfileInner() {
             <button onClick={submitAddAgreement} disabled={addAgreementBusy}
               className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
               {addAgreementBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />} Create
+            </button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Task 4-f — structured Manager Review Form (HR or reporting manager) */}
+      <Dialog open={!!reviewTask} onOpenChange={o => { if (!o) setReviewTask(null); }}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Manager Review — &quot;{reviewTask?.task}&quot;</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-slate-500">
+            Structured review for <span className="font-semibold text-slate-700">{emp?.name || 'the employee'}</span>. Ratings use a 1–5 scale; the outcome is stored on the task and rendered as a structured review card.
+          </p>
+          <div className="space-y-2 rounded-lg border border-slate-100 p-3">
+            {RATING_FIELDS.map(f => (
+              <div key={f.key} className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-500">{f.label}</span>
+                <div className="flex items-center gap-0.5">
+                  {[1, 2, 3, 4, 5].map(v => (
+                    <button key={v} type="button" onClick={() => setReviewForm(p => ({ ...p, [f.key]: v }))} aria-label={`${f.label}: ${v} of 5`}
+                      className="rounded-md p-1 transition hover:scale-110">
+                      <Star className={`h-5 w-5 ${reviewForm[f.key] >= v ? 'fill-amber-400 text-amber-400' : 'text-slate-200'}`} />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="grid grid-cols-1 gap-3">
+            {([
+              { key: 'strengths' as const, label: 'Strengths', ph: 'e.g. Quick learner, proactive communication' },
+              { key: 'improvements' as const, label: 'Improvement Areas', ph: 'e.g. Needs deeper domain context' },
+              { key: 'remarks' as const, label: 'Manager Remarks', ph: 'Overall remarks on the onboarding period' },
+              { key: 'recommendedActions' as const, label: 'Recommended Actions', ph: 'e.g. Pair with a senior engineer for the next sprint' },
+            ]).map(f => (
+              <div key={f.key}>
+                <label className="text-xs font-medium text-slate-500">{f.label}</label>
+                <textarea value={reviewForm[f.key]} onChange={e => setReviewForm(p => ({ ...p, [f.key]: e.target.value }))} rows={2} placeholder={f.ph} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
+              </div>
+            ))}
+          </div>
+          <DialogFooter>
+            <button onClick={() => setReviewTask(null)} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50">Cancel</button>
+            <button onClick={submitManagerReview} disabled={reviewBusy}
+              className="inline-flex items-center gap-2 rounded-lg bg-teal-600 px-5 py-2 text-sm font-semibold text-white hover:bg-teal-700 disabled:opacity-50">
+              {reviewBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />} Submit Review
+            </button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Task 4-f — HR completes a training enrollment */}
+      <Dialog open={!!completeEnroll} onOpenChange={o => { if (!o) setCompleteEnroll(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Complete Training — &quot;{completeEnroll?.training?.title || 'Training'}&quot;</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-slate-500">Records the completion for this enrollment (and evidences the linked training task). Score is optional (0–100); feedback is stored with the enrollment.</p>
+          <label className="text-xs font-medium text-slate-500">Assessment score (optional, 0–100)</label>
+          <input type="number" min={0} max={100} value={completeScore} onChange={e => setCompleteScore(e.target.value)} placeholder="e.g. 85" className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
+          <label className="text-xs font-medium text-slate-500">Feedback (optional)</label>
+          <textarea value={completeFeedback} onChange={e => setCompleteFeedback(e.target.value)} rows={3} placeholder="e.g. Completed the security awareness module" className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
+          <DialogFooter>
+            <button onClick={() => setCompleteEnroll(null)} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50">Cancel</button>
+            <button onClick={submitCompleteEnrollment} disabled={completeBusy}
+              className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
+              {completeBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />} Complete
+            </button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Task 4-f — acknowledge compliance task (HR/self) */}
+      <Dialog open={!!policyAckTask} onOpenChange={o => { if (!o) setPolicyAckTask(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Acknowledge &quot;{policyAckTask?.task}&quot;</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-slate-500">Records a versioned acknowledgement for this employee — confirming the policy has been read and understood. An optional comment is stored with the record.</p>
+          <textarea value={policyAckComments} onChange={e => setPolicyAckComments(e.target.value)} rows={2} placeholder="Optional comment (e.g. Walked through the policy on call)" className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
+          <DialogFooter>
+            <button onClick={() => setPolicyAckTask(null)} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50">Cancel</button>
+            <button onClick={submitPolicyAck} disabled={policyAckBusy}
+              className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
+              {policyAckBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />} Acknowledge
             </button>
           </DialogFooter>
         </DialogContent>

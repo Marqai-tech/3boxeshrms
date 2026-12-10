@@ -428,7 +428,22 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       return NextResponse.json({ message: 'Onboarding closure opened', closureId, progressPercent }, { headers: corsHeaders() });
     }
 
-    return NextResponse.json({ error: `Unknown action '${action}'. Valid: assign-buddy, assign-manager, update-joining-date, generate-agreements, open-closure` }, { status: 400, headers: corsHeaders() });
+    if (action === 'set-onboarding-status') {
+      // BRD §8.2 statuses — On Hold / Cancelled / resume (In Progress).
+      const status = String(body.status || '').trim();
+      if (!['on_hold', 'cancelled', 'in_progress', 'not_started'].includes(status)) {
+        return NextResponse.json({ error: 'status must be one of on_hold | cancelled | in_progress | not_started' }, { status: 400, headers: corsHeaders() });
+      }
+      const reason = String(body.reason || '').trim();
+      await db.$executeRawUnsafe(
+        `UPDATE "Employee" SET "onboardingStatus" = $2, "updatedAt" = NOW() WHERE "id" = $1`,
+        id, status,
+      );
+      await audit('ONBOARDING_STATUS_SET', `${employee.employeeId} ${employee.firstName} ${employee.lastName}: onboarding status set to ${status}${reason ? ` — ${reason}` : ''} (by ${who})`);
+      return NextResponse.json({ message: `Onboarding status set to ${status}` }, { headers: corsHeaders() });
+    }
+
+    return NextResponse.json({ error: `Unknown action '${action}'. Valid: assign-buddy, assign-manager, update-joining-date, generate-agreements, open-closure, set-onboarding-status` }, { status: 400, headers: corsHeaders() });
   } catch (error) {
     console.error('[onboarding/employees/[id]] PATCH failed:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500, headers: corsHeaders() });

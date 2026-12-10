@@ -1,7 +1,31 @@
 'use client';
 
-import { useEffect, useState, useCallback, Suspense } from 'react';
+/* eslint-disable react/no-children-prop -- ModuleDashboardShell's API takes
+   `children` as a Record<tabKey, ReactNode> (keyed tab map), not nested JSX. */
+
+/**
+ * Task 4-a — Onboarding Dashboard rebuilt to BRD §8.1.
+ *
+ * Overview (top → bottom):
+ *   1. Filters row (BRD C) — Department / Onboarding Status / Task Status /
+ *      Employee Type. Applies to the Task Management table below (client-side).
+ *   2. 10 clickable metric cards (BRD A) → navigate to their module screens.
+ *   3. Quick Actions row (BRD D) — emerald outline buttons.
+ *   4. Widgets grid (BRD B) — pipeline stepper, department bars, progress /
+ *      policy / training / asset donuts, overdue tasks, new joiners, and
+ *      Day 7/30/60/90 follow-ups.
+ *   5. Existing "Task Management" CRUD panel (search/filter/add/edit/delete).
+ *   6. Existing per-employee "Onboarding Progress" panel.
+ *   7. ModuleTips + ModuleWorkflow.
+ *
+ * Data: single GET /api/onboarding/dashboard aggregate (+ the existing
+ * /api/onboarding, /api/onboarding/progress, /api/employees and
+ * /api/onboarding/templates feeds). Non-HR roles get a friendly restricted card.
+ */
+
+import { useEffect, useState, useCallback, useMemo, Suspense, type ReactNode } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   FiUserPlus,
   FiPlus,
@@ -15,6 +39,11 @@ import {
   FiUserCheck,
   FiLink,
   FiGrid, FiFileText, FiSettings, FiBarChart2,
+  FiUsers, FiActivity, FiCalendar, FiAlertTriangle,
+  FiMonitor, FiBookOpen, FiShield, FiCheckCircle,
+  FiList, FiBell, FiFlag, FiPlay, FiChevronRight,
+  FiLock, FiAlertCircle, FiRefreshCw, FiPackage,
+  FiPieChart, FiBriefcase,
 } from 'react-icons/fi';
 import ModuleDashboardShell, { DashboardTabConfig } from '@/components/ModuleDashboardShell';
 import toast from 'react-hot-toast';
@@ -60,7 +89,58 @@ interface Employee {
   employeeId: string;
   firstName: string;
   lastName: string;
+  employeeType?: string | null;
+  onboardingStatus?: string | null;
+  department?: { id: string; name: string } | null;
 }
+
+/* ─── BRD §8.1 dashboard aggregate (GET /api/onboarding/dashboard) ─── */
+interface DashboardData {
+  cards: {
+    totalOnboardings: number;
+    inProgress: number;
+    startedThisMonth: number;
+    tasksPending: number;
+    tasksOverdue: number;
+    documentsPending: number;
+    itSetupPending: number;
+    trainingPending: number;
+    policyPending: number;
+    onboardingCompleted: number;
+  };
+  pipeline: { assigned: number; started: number; verificationPending: number; readyToJoin: number; joined: number };
+  statuses: Record<string, number>;
+  progress: { completed: number; inProgress: number; pending: number };
+  byDepartment: Array<{ department: string; total: number; completed: number }>;
+  pendingByDept: Array<{ department: string; count: number }>;
+  overdueTasks: Array<{ id: string; task: string; category: string; employeeName: string; employeeId: string | null; dueDate: string | null; daysOverdue: number }>;
+  upcomingFollowUps: Array<{ id: string; task: string; employeeName: string; employeeId: string | null; dueDate: string | null }>;
+  newJoiners: Array<{ id: string; name: string; code: string; department: string; dateOfJoining: string | null; progress: number }>;
+  newJoinersCount: number;
+  assetStatus: { allocated: number; pending: number; acknowledged: number };
+  policyStatus: { acknowledged: number; pending: number; rate: number };
+  trainingStatus: { completed: number; inProgress: number; pending: number; rate: number };
+}
+
+const EMPTY_DASH: DashboardData = {
+  cards: {
+    totalOnboardings: 0, inProgress: 0, startedThisMonth: 0, tasksPending: 0,
+    tasksOverdue: 0, documentsPending: 0, itSetupPending: 0, trainingPending: 0,
+    policyPending: 0, onboardingCompleted: 0,
+  },
+  pipeline: { assigned: 0, started: 0, verificationPending: 0, readyToJoin: 0, joined: 0 },
+  statuses: {},
+  progress: { completed: 0, inProgress: 0, pending: 0 },
+  byDepartment: [],
+  pendingByDept: [],
+  overdueTasks: [],
+  upcomingFollowUps: [],
+  newJoiners: [],
+  newJoinersCount: 0,
+  assetStatus: { allocated: 0, pending: 0, acknowledged: 0 },
+  policyStatus: { acknowledged: 0, pending: 0, rate: 0 },
+  trainingStatus: { completed: 0, inProgress: 0, pending: 0, rate: 0 },
+};
 
 /* ── Helpers ── */
 function getAuthHeaders() {
@@ -116,6 +196,57 @@ function getCategoryBadge(category: string) {
   };
   return { className: map[category] || 'thb-badge thb-badge-info', label: labels[category] || category };
 }
+
+/* Employee Type filter normaliser — "Full-time" / "full_time" / "FULLTIME" → fulltime */
+function normEmpType(v: string | null | undefined): string {
+  const s = String(v || '').toLowerCase().replace(/[^a-z]/g, '');
+  if (s.includes('full')) return 'fulltime';
+  if (s.includes('part')) return 'parttime';
+  if (s.includes('contract')) return 'contract';
+  if (s.includes('intern') || s.includes('trainee') || s.includes('apprentice')) return 'intern';
+  return s;
+}
+
+function getInitials(name: string): string {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return '?';
+  return parts.slice(0, 2).map(p => p[0]?.toUpperCase() || '').join('');
+}
+
+/* ── BRD A — 10 clickable metric cards ── */
+interface MetricCardConfig {
+  key: keyof DashboardData['cards'];
+  label: string;
+  sub: string;
+  icon: ReactNode;
+  bg: string;
+  ring: string;
+  href: string;
+}
+
+const METRIC_CARDS: MetricCardConfig[] = [
+  { key: 'totalOnboardings', label: 'Total Onboardings', sub: 'All active onboarding records', icon: <FiUsers className="w-5 h-5" />, bg: 'bg-emerald-50 text-emerald-600', ring: 'ring-emerald-500/20', href: '/onboarding/list' },
+  { key: 'inProgress', label: 'Onboarding In Progress', sub: 'Currently being onboarded', icon: <FiActivity className="w-5 h-5" />, bg: 'bg-amber-50 text-amber-600', ring: 'ring-amber-500/20', href: '/onboarding/list?status=in_progress' },
+  { key: 'startedThisMonth', label: 'Started This Month', sub: 'New hires joined this month', icon: <FiCalendar className="w-5 h-5" />, bg: 'bg-violet-50 text-violet-600', ring: 'ring-violet-500/20', href: '/onboarding/list' },
+  { key: 'tasksPending', label: 'Tasks Pending', sub: 'Open tasks across new hires', icon: <FiClock className="w-5 h-5" />, bg: 'bg-teal-50 text-teal-700', ring: 'ring-teal-500/20', href: '/onboarding/tasks' },
+  { key: 'tasksOverdue', label: 'Tasks Overdue', sub: 'Past due — needs attention', icon: <FiAlertTriangle className="w-5 h-5" />, bg: 'bg-rose-50 text-rose-600', ring: 'ring-rose-500/20', href: '/onboarding/tasks' },
+  { key: 'documentsPending', label: 'Documents Pending', sub: 'HR docs & verification open', icon: <FiFileText className="w-5 h-5" />, bg: 'bg-emerald-50 text-emerald-600', ring: 'ring-emerald-500/20', href: '/onboarding/joining-documents' },
+  { key: 'itSetupPending', label: 'IT Setup Pending', sub: 'Accounts & hardware setup', icon: <FiMonitor className="w-5 h-5" />, bg: 'bg-amber-50 text-amber-600', ring: 'ring-amber-500/20', href: '/it-admin/provisioning' },
+  { key: 'trainingPending', label: 'Training Pending', sub: 'Mandatory trainings open', icon: <FiBookOpen className="w-5 h-5" />, bg: 'bg-violet-50 text-violet-600', ring: 'ring-violet-500/20', href: '/onboarding/training' },
+  { key: 'policyPending', label: 'Policy Ack Pending', sub: 'Policies awaiting sign-off', icon: <FiShield className="w-5 h-5" />, bg: 'bg-rose-50 text-rose-600', ring: 'ring-rose-500/20', href: '/onboarding/policies' },
+  { key: 'onboardingCompleted', label: 'Onboarding Completed', sub: 'Fully onboarded employees', icon: <FiCheckCircle className="w-5 h-5" />, bg: 'bg-emerald-50 text-emerald-600', ring: 'ring-emerald-500/20', href: '/onboarding/completion' },
+];
+
+/* ── BRD D — quick actions ── */
+const QUICK_ACTIONS: Array<{ label: string; href: string; icon: ReactNode }> = [
+  { label: 'View Employees', href: '/onboarding/list', icon: <FiUsers className="w-4 h-4" /> },
+  { label: 'Assign Onboarding Checklist', href: '/onboarding/templates', icon: <FiList className="w-4 h-4" /> },
+  { label: 'Assign Buddy', href: '/onboarding/manager-buddy', icon: <FiUserCheck className="w-4 h-4" /> },
+  { label: 'Schedule Induction', href: '/onboarding/training', icon: <FiCalendar className="w-4 h-4" /> },
+  { label: 'Allocate Assets', href: '/onboarding/assets', icon: <FiMonitor className="w-4 h-4" /> },
+  { label: 'Send Reminder', href: '/onboarding/tasks', icon: <FiBell className="w-4 h-4" /> },
+  { label: 'Review Completion', href: '/onboarding/completion', icon: <FiCheckCircle className="w-4 h-4" /> },
+];
 
 const onboardingTips = [
   { title: 'Create Task Templates', description: 'Set up onboarding task templates for common roles to speed up new hire setup' },
@@ -191,6 +322,125 @@ function OnboardingSettingsPlaceholder() {
   );
 }
 
+/* ── BRD B widget primitives ── */
+
+/* Small inline SVG donut (stroke-dasharray circles) — reused by the progress,
+   asset, policy and training widgets. */
+function Donut({ segments, size = 140, strokeWidth = 16, centerValue, centerLabel }: {
+  segments: Array<{ value: number; color: string }>;
+  size?: number;
+  strokeWidth?: number;
+  centerValue: string;
+  centerLabel: string;
+}) {
+  const radius = (size - strokeWidth) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const total = segments.reduce((s, seg) => s + Math.max(0, seg.value), 0);
+  let acc = 0;
+  return (
+    <div className="relative flex-shrink-0" style={{ width: size, height: size }}>
+      <svg width={size} height={size} className="-rotate-90">
+        <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="#F1F5F9" strokeWidth={strokeWidth} />
+        {total > 0 && segments.filter(seg => seg.value > 0).map((seg, i) => {
+          const len = (seg.value / total) * circumference;
+          const offset = acc;
+          acc += len;
+          return (
+            <circle
+              key={i}
+              cx={size / 2}
+              cy={size / 2}
+              r={radius}
+              fill="none"
+              stroke={seg.color}
+              strokeWidth={strokeWidth}
+              strokeDasharray={`${len} ${circumference - len}`}
+              strokeDashoffset={-offset}
+            />
+          );
+        })}
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+        <p className="text-2xl font-bold text-slate-900">{centerValue}</p>
+        <p className="text-[10px] font-medium text-slate-500 text-center px-3">{centerLabel}</p>
+      </div>
+    </div>
+  );
+}
+
+function LegendRow({ color, label, value }: { color: string; label: string; value: number }) {
+  return (
+    <div className="flex items-center justify-between gap-4 text-xs">
+      <span className="flex items-center gap-2 text-slate-600">
+        <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: color }} />
+        {label}
+      </span>
+      <span className="font-bold text-slate-900">{value}</span>
+    </div>
+  );
+}
+
+function WidgetEmpty({ message }: { message: string }) {
+  return <p className="text-xs text-slate-400 text-center py-6">{message}</p>;
+}
+
+function DashboardSkeleton() {
+  return (
+    <div className="space-y-4 animate-pulse" aria-label="Loading onboarding dashboard">
+      <div className="bg-white rounded-xl border border-slate-100 p-4 h-[68px]" />
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+        {Array.from({ length: 10 }).map((_, i) => (
+          <div key={i} className="bg-white rounded-2xl border border-slate-100 p-5 h-[124px]" />
+        ))}
+      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="bg-white rounded-2xl border border-slate-100 p-6 h-[210px] lg:col-span-2" />
+        <div className="bg-white rounded-2xl border border-slate-100 p-6 h-[210px]" />
+      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <div key={i} className="bg-white rounded-2xl border border-slate-100 p-6 h-[190px]" />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function RestrictedNotice() {
+  return (
+    <div className="bg-white rounded-xl border border-slate-200 p-8 text-center shadow-sm">
+      <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shadow-lg mx-auto mb-4">
+        <FiLock className="w-7 h-7 text-white" />
+      </div>
+      <h3 className="text-lg font-bold text-slate-900 mb-1">Restricted Dashboard</h3>
+      <p className="text-sm text-slate-500 max-w-md mx-auto">
+        The onboarding dashboard is available to HR, Admin and Manager roles only. If you believe you
+        should have access, please contact your HR administrator.
+      </p>
+    </div>
+  );
+}
+
+function DashErrorNotice({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div className="bg-white rounded-xl border border-slate-200 p-8 text-center shadow-sm">
+      <div className="w-14 h-14 rounded-2xl bg-rose-50 border border-rose-100 flex items-center justify-center mx-auto mb-4">
+        <FiAlertCircle className="w-7 h-7 text-rose-500" />
+      </div>
+      <h3 className="text-lg font-bold text-slate-900 mb-1">Couldn&apos;t load the dashboard</h3>
+      <p className="text-sm text-slate-500 max-w-md mx-auto mb-4">
+        Something went wrong while fetching onboarding metrics. Please try again.
+      </p>
+      <button
+        onClick={onRetry}
+        className="inline-flex items-center gap-2 px-5 min-h-[44px] rounded-lg bg-gradient-to-r from-emerald-500 to-teal-600 text-white text-sm font-semibold shadow-sm hover:opacity-90 transition-all"
+      >
+        <FiRefreshCw className="w-4 h-4" /> Retry
+      </button>
+    </div>
+  );
+}
+
 function OnboardingPageContent() {
   return (
     <ModuleDashboardShell
@@ -221,6 +471,7 @@ export default function OnboardingPage() {
 /* ── Component ── */
 function OnboardingContent() {
   const { user } = useAuthStore();
+  const router = useRouter();
   const isAdmin = ['super_admin', 'tenant_admin', 'ceo', 'admin'].includes(user?.role || '');
 
   const [tasks, setTasks] = useState<OnboardingTask[]>([]);
@@ -241,10 +492,72 @@ function OnboardingContent() {
   const [completingId, setCompletingId] = useState<string | null>(null);
   const [templates, setTemplates] = useState<OnboardingTaskTemplate[]>([]);
 
+  /* Captured when the task feed loads (not synchronously in an effect, to
+     keep render pure) — a stable "now" for client-side overdue detection. */
+  const [nowMs, setNowMs] = useState<number | null>(null);
+
+  /* ── BRD §8.1 dashboard aggregate (single call) ── */
+  const [dash, setDash] = useState<DashboardData>(EMPTY_DASH);
+  const [dashLoading, setDashLoading] = useState(true);
+  const [dashError, setDashError] = useState<null | 'restricted' | 'error'>(null);
+
+  /* ── BRD C filters (apply to the Task Management table below) ── */
+  const [filterDept, setFilterDept] = useState('');
+  const [filterOnbStatus, setFilterOnbStatus] = useState('');
+  const [filterTaskStatus, setFilterTaskStatus] = useState('');
+  const [filterEmpType, setFilterEmpType] = useState('');
+
+  /* Fetch dashboard data */
+  const fetchDash = useCallback(async () => {
+    setDashLoading(true);
+    setDashError(null);
+    try {
+      const res = await fetch('/api/onboarding/dashboard', { headers: getAuthHeaders() });
+      if (!res.ok) {
+        let msg = '';
+        try { const d = await res.json(); msg = String(d?.error || ''); } catch { /* body optional */ }
+        if (res.status === 403 || msg.toLowerCase().includes('forbidden')) {
+          setDashError('restricted');
+        } else {
+          setDashError('error');
+        }
+        return;
+      }
+      const data = await res.json();
+      /* Merge over EMPTY_DASH so a sparse response (e.g. manager with no
+         reports → { empty: true }) never produces undefined fields. */
+      setDash({
+        ...EMPTY_DASH,
+        ...data,
+        cards: { ...EMPTY_DASH.cards, ...(data.cards || {}) },
+        pipeline: { ...EMPTY_DASH.pipeline, ...(data.pipeline || {}) },
+        progress: { ...EMPTY_DASH.progress, ...(data.progress || {}) },
+        assetStatus: { ...EMPTY_DASH.assetStatus, ...(data.assetStatus || {}) },
+        policyStatus: { ...EMPTY_DASH.policyStatus, ...(data.policyStatus || {}) },
+        trainingStatus: { ...EMPTY_DASH.trainingStatus, ...(data.trainingStatus || {}) },
+        statuses: data.statuses || {},
+        byDepartment: Array.isArray(data.byDepartment) ? data.byDepartment : [],
+        pendingByDept: Array.isArray(data.pendingByDept) ? data.pendingByDept : [],
+        overdueTasks: Array.isArray(data.overdueTasks) ? data.overdueTasks : [],
+        upcomingFollowUps: Array.isArray(data.upcomingFollowUps) ? data.upcomingFollowUps : [],
+        newJoiners: Array.isArray(data.newJoiners) ? data.newJoiners : [],
+        newJoinersCount: Number(data.newJoinersCount || 0),
+      });
+    } catch {
+      setDashError('error');
+      toast.error('Failed to load onboarding dashboard');
+    } finally {
+      setDashLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { queueMicrotask(() => fetchDash()); }, [fetchDash]);
+
   /* Fetch data */
   const fetchData = useCallback(async () => {
     try {
       setLoading(true);
+      setNowMs(Date.now());
       const headers = getAuthHeaders();
 
       const [tasksRes, empRes, tplRes] = await Promise.allSettled([
@@ -297,6 +610,58 @@ function OnboardingContent() {
   }, []);
   useEffect(() => { queueMicrotask(() => fetchProgress()); }, [fetchProgress]);
 
+  /* ── Derived dashboard figures (BRD B widgets) ── */
+  const dprog = dash.progress;
+  const ast = dash.assetStatus;
+  const pol = dash.policyStatus;
+  const trn = dash.trainingStatus;
+  const assetAckRate = ast.allocated > 0 ? Math.round((ast.acknowledged / ast.allocated) * 100) : 0;
+  const progressTotal = dprog.completed + dprog.inProgress + dprog.pending;
+  const progressPct = progressTotal > 0 ? Math.round((dprog.completed / progressTotal) * 100) : 0;
+  const maxPendingCount = Math.max(1, ...dash.pendingByDept.map(d => d.count));
+
+  const pipelineSteps = [
+    { label: 'Onboarding Assigned', count: dash.pipeline.assigned, icon: <FiUserPlus className="w-4 h-4" /> },
+    { label: 'Onboarding Started', count: dash.pipeline.started, icon: <FiPlay className="w-4 h-4" /> },
+    { label: 'Verification Pending', count: dash.pipeline.verificationPending, icon: <FiShield className="w-4 h-4" /> },
+    { label: 'Ready to Join', count: dash.pipeline.readyToJoin, icon: <FiUserCheck className="w-4 h-4" /> },
+    { label: 'Joined', count: dash.pipeline.joined, icon: <FiFlag className="w-4 h-4" /> },
+  ];
+
+  /* ── Filter helpers ── */
+  const hasDashFilters = !!(filterDept || filterOnbStatus || filterTaskStatus || filterEmpType);
+  const resetDashFilters = () => {
+    setFilterDept('');
+    setFilterOnbStatus('');
+    setFilterTaskStatus('');
+    setFilterEmpType('');
+  };
+
+  /* employeeId → { dept, empType, onboardingStatus } for the BRD-C filters */
+  const empMetaById = useMemo(() => {
+    const m = new Map<string, { dept: string; empType: string; onboardingStatus: string }>();
+    for (const e of employees) {
+      m.set(e.id, {
+        dept: String(e.department?.name || 'Unassigned'),
+        empType: normEmpType(e.employeeType),
+        onboardingStatus: String(e.onboardingStatus || '').trim(),
+      });
+    }
+    return m;
+  }, [employees]);
+
+  /* Employees whose onboarding is fully complete (from the progress feed) */
+  const completedEmpIds = useMemo(
+    () => new Set(progress.rows.filter(r => r.onboardingCompleted).map(r => r.employeeId)),
+    [progress],
+  );
+
+  const isTaskOverdue = (t: OnboardingTask) => {
+    if (!t.dueDate || nowMs === null) return false;
+    if (['completed', 'skipped', 'waived'].includes(t.status)) return false;
+    return new Date(t.dueDate).getTime() < nowMs;
+  };
+
   /* Filtered tasks */
   const filteredTasks = tasks.filter(t => {
     const matchSearch = !search ||
@@ -306,14 +671,47 @@ function OnboardingContent() {
       t.category.toLowerCase().includes(search.toLowerCase());
     const matchCategory = !filterCategory || t.category === filterCategory;
     const matchStatus = !filterStatus || t.status === filterStatus;
-    return matchSearch && matchCategory && matchStatus;
+    const matchDashboardFilters = (() => {
+      const meta = t.employeeId ? empMetaById.get(t.employeeId) : undefined;
+
+      /* Department */
+      if (filterDept) {
+        const dept = meta?.dept || 'Unassigned';
+        if (dept !== filterDept) return false;
+      }
+
+      /* Onboarding status — exact match when the employees feed exposes it,
+         sensible fallbacks derived from the progress feed otherwise. */
+      if (filterOnbStatus) {
+        const explicit = meta?.onboardingStatus;
+        if (explicit) {
+          if (explicit !== filterOnbStatus) return false;
+        } else if (filterOnbStatus === 'completed') {
+          if (!t.employeeId || !completedEmpIds.has(t.employeeId)) return false;
+        } else if (filterOnbStatus === 'in_progress') {
+          if (t.employeeId && completedEmpIds.has(t.employeeId)) return false;
+        } else {
+          /* initiated / awaiting_* / on_hold / not_started need the explicit
+             onboarding status which the employees feed may not expose. */
+          return false;
+        }
+      }
+
+      /* Task status (incl. derived overdue) */
+      if (filterTaskStatus === 'pending' && t.status !== 'pending') return false;
+      if (filterTaskStatus === 'overdue' && !isTaskOverdue(t)) return false;
+      if (filterTaskStatus === 'completed' && t.status !== 'completed') return false;
+
+      /* Employee type (client-side only) */
+      if (filterEmpType && meta?.empType !== filterEmpType) return false;
+
+      return true;
+    })();
+    return matchSearch && matchCategory && matchStatus && matchDashboardFilters;
   });
 
   /* Summary stats */
   const totalTasks = tasks.length;
-  const pendingCount = tasks.filter(t => t.status === 'pending').length;
-  const inProgressCount = tasks.filter(t => t.status === 'in_progress').length;
-  const completedCount = tasks.filter(t => t.status === 'completed').length;
 
   /* Show Add Form */
   const handleShowAddForm = () => {
@@ -458,82 +856,425 @@ function OnboardingContent() {
 
   return (
     <div className="space-y-6">
-      {/* Task 156 — header actions (moved from the old in-content banner; the shell now renders the SmartHR banner) */}
-      {isAdmin && (
-        <div className="flex items-center justify-between gap-2 flex-wrap -mt-1">
-          <div className="flex items-center gap-2 flex-wrap">
-            <Link
-              href="/onboarding/templates"
-              className="inline-flex items-center gap-1.5 bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 shadow-sm text-xs font-semibold rounded-lg px-3 py-2 transition-colors"
-            >
-              Templates
-            </Link>
+      {/* ═══════════ BRD §8.1 — Onboarding Dashboard overview ═══════════ */}
+      {dashLoading ? (
+        <DashboardSkeleton />
+      ) : dashError === 'restricted' ? (
+        <RestrictedNotice />
+      ) : dashError === 'error' ? (
+        <DashErrorNotice onRetry={() => { fetchDash(); }} />
+      ) : (
+        <>
+          {/* 1 — Filters row (BRD C): applies to the Task Management table below */}
+          <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 uppercase tracking-wide mr-1">
+                <FiFilter className="w-4 h-4 text-emerald-600" /> Filters
+              </span>
+              <select
+                value={filterDept}
+                onChange={e => setFilterDept(e.target.value)}
+                aria-label="Filter by department"
+                className="px-3 py-2.5 rounded-lg border border-slate-200 text-sm text-slate-700 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400"
+              >
+                <option value="">All Departments</option>
+                {dash.byDepartment.map(d => (
+                  <option key={d.department} value={d.department}>{d.department}</option>
+                ))}
+              </select>
+              <select
+                value={filterOnbStatus}
+                onChange={e => setFilterOnbStatus(e.target.value)}
+                aria-label="Filter by onboarding status"
+                className="px-3 py-2.5 rounded-lg border border-slate-200 text-sm text-slate-700 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400"
+              >
+                <option value="">All Onboarding Status</option>
+                <option value="in_progress">In Progress</option>
+                <option value="initiated">Initiated</option>
+                <option value="awaiting_employee">Awaiting Employee</option>
+                <option value="awaiting_hr">Awaiting HR</option>
+                <option value="awaiting_manager">Awaiting Manager</option>
+                <option value="awaiting_it">Awaiting IT</option>
+                <option value="awaiting_finance">Awaiting Finance</option>
+                <option value="on_hold">On Hold</option>
+                <option value="completed">Completed</option>
+                <option value="not_started">Not Started</option>
+              </select>
+              <select
+                value={filterTaskStatus}
+                onChange={e => setFilterTaskStatus(e.target.value)}
+                aria-label="Filter by task status"
+                className="px-3 py-2.5 rounded-lg border border-slate-200 text-sm text-slate-700 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400"
+              >
+                <option value="">All Task Status</option>
+                <option value="pending">Pending</option>
+                <option value="overdue">Overdue</option>
+                <option value="completed">Completed</option>
+              </select>
+              <select
+                value={filterEmpType}
+                onChange={e => setFilterEmpType(e.target.value)}
+                aria-label="Filter by employee type"
+                className="px-3 py-2.5 rounded-lg border border-slate-200 text-sm text-slate-700 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400"
+              >
+                <option value="">All Employee Types</option>
+                <option value="fulltime">Full-time</option>
+                <option value="parttime">Part-time</option>
+                <option value="contract">Contract</option>
+                <option value="intern">Intern</option>
+              </select>
+              {hasDashFilters && (
+                <button
+                  onClick={resetDashFilters}
+                  className="inline-flex items-center gap-1.5 px-3 min-h-[44px] rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition-colors"
+                >
+                  <FiX className="w-3.5 h-3.5" /> Clear
+                </button>
+              )}
+              <span className="ml-auto text-xs font-medium text-slate-500">
+                {filteredTasks.length} of {totalTasks} tasks shown below
+              </span>
+            </div>
           </div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <button
-              onClick={handleShowAddForm}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-gradient-to-r from-[#FF9B44] to-[#FFC107] text-white text-sm font-semibold shadow-sm hover:opacity-90 transition-all"
-            >
-              <FiPlus className="w-4 h-4" />
-              Add Task
-            </button>
+
+          {/* 2 — 10 metric cards (BRD A): click → navigate */}
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+            {METRIC_CARDS.map(c => (
+              <StatCard
+                key={c.label}
+                label={c.label}
+                value={dash.cards[c.key]}
+                sub={c.sub}
+                icon={c.icon}
+                bg={c.bg}
+                ring={c.ring}
+                onClick={() => router.push(c.href)}
+              />
+            ))}
           </div>
-        </div>
+
+          {/* 3 — Quick actions (BRD D) */}
+          <div className="flex items-center gap-2.5 flex-wrap">
+            {QUICK_ACTIONS.map(a => (
+              <Link
+                key={a.label}
+                href={a.href}
+                className="inline-flex items-center gap-2 px-4 min-h-[44px] rounded-xl border border-emerald-200 bg-emerald-50/60 hover:bg-emerald-100 text-emerald-700 text-sm font-semibold shadow-sm transition-colors"
+              >
+                {a.icon} {a.label}
+              </Link>
+            ))}
+          </div>
+
+          {/* 4 — Widgets grid (BRD B): pipeline + progress donut prominent */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div className="lg:col-span-2">
+              <Panel
+                title="Onboarding Pipeline"
+                icon={<FiActivity className="w-4 h-4" />}
+                accent="text-emerald-500"
+                action={(
+                  <span className="text-[10px] px-2 py-1 rounded-full bg-emerald-50 text-emerald-700 font-medium">
+                    {dash.pipeline.joined}/{dash.pipeline.assigned} joined
+                  </span>
+                )}
+              >
+                <div className="overflow-x-auto pb-1">
+                  <div className="flex items-center gap-1.5 min-w-[640px]">
+                    {pipelineSteps.map((s, i) => (
+                      <div key={s.label} className="flex items-center gap-1.5 flex-1 min-w-0">
+                        <div className={`flex-1 min-w-0 rounded-xl px-2.5 py-4 flex flex-col items-center justify-center gap-1.5 text-center ${s.count > 0 ? 'bg-gradient-to-br from-emerald-500 to-teal-600 shadow-md shadow-emerald-500/20' : 'bg-slate-50 border border-slate-100'}`}>
+                          <span className={s.count > 0 ? 'text-white' : 'text-slate-400'}>{s.icon}</span>
+                          <p className={`text-xl font-bold leading-none ${s.count > 0 ? 'text-white' : 'text-slate-400'}`}>{s.count}</p>
+                          <p className={`text-[10px] font-semibold leading-tight ${s.count > 0 ? 'text-emerald-50' : 'text-slate-500'}`}>{s.label}</p>
+                        </div>
+                        {i < pipelineSteps.length - 1 && <FiChevronRight className="w-5 h-5 text-slate-300 flex-shrink-0" />}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </Panel>
+            </div>
+            <Panel
+              title="Employee Onboarding Progress"
+              icon={<FiPieChart className="w-4 h-4" />}
+              accent="text-emerald-500"
+              action={(
+                <span className="text-[10px] px-2 py-1 rounded-full bg-emerald-50 text-emerald-700 font-medium">
+                  {progressPct}% complete
+                </span>
+              )}
+            >
+              <div className="flex items-center gap-6 flex-wrap justify-center">
+                <Donut
+                  size={148}
+                  strokeWidth={17}
+                  centerValue={`${progressPct}%`}
+                  centerLabel="completed"
+                  segments={[
+                    { value: dprog.completed, color: '#10B981' },
+                    { value: dprog.inProgress, color: '#F59E0B' },
+                    { value: dprog.pending, color: '#CBD5E1' },
+                  ]}
+                />
+                <div className="space-y-2.5 min-w-[130px] flex-1">
+                  <LegendRow color="#10B981" label="Completed" value={dprog.completed} />
+                  <LegendRow color="#F59E0B" label="In Progress" value={dprog.inProgress} />
+                  <LegendRow color="#CBD5E1" label="Pending" value={dprog.pending} />
+                </div>
+              </div>
+            </Panel>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* Department-wise Onboarding */}
+            <Panel
+              title="Department-wise Onboarding"
+              icon={<FiBriefcase className="w-4 h-4" />}
+              accent="text-emerald-500"
+              href="/onboarding/list"
+            >
+              <div className="max-h-96 overflow-y-auto pr-1">
+                {dash.byDepartment.length === 0 ? (
+                  <WidgetEmpty message="No onboarding data by department yet" />
+                ) : (
+                  dash.byDepartment.map(d => {
+                    const pct = d.total > 0 ? Math.round((d.completed / d.total) * 100) : 0;
+                    return (
+                      <div key={d.department} className="mb-3 last:mb-0">
+                        <div className="flex items-center justify-between gap-2 text-xs mb-1.5">
+                          <span className="font-semibold text-slate-700 truncate">{d.department}</span>
+                          <span className="text-slate-500 flex-shrink-0">
+                            <span className="font-bold text-emerald-600">{d.completed}</span>/{d.total} completed
+                          </span>
+                        </div>
+                        <div className="h-2.5 rounded-full bg-slate-100 overflow-hidden">
+                          <div className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 transition-all" style={{ width: `${pct}%` }} />
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </Panel>
+
+            {/* Pending Tasks by Department */}
+            <Panel
+              title="Pending Tasks by Department"
+              icon={<FiBarChart2 className="w-4 h-4" />}
+              accent="text-emerald-500"
+            >
+              <div className="max-h-96 overflow-y-auto pr-1">
+                {dash.pendingByDept.length === 0 ? (
+                  <WidgetEmpty message="No open tasks — all clear!" />
+                ) : (
+                  dash.pendingByDept.map(d => (
+                    <div key={d.department} className="mb-3 last:mb-0">
+                      <div className="flex items-center justify-between gap-2 text-xs mb-1.5">
+                        <span className="font-semibold text-slate-700 truncate">{d.department}</span>
+                        <span className="text-slate-500 flex-shrink-0"><span className="font-bold text-emerald-600">{d.count}</span> open</span>
+                      </div>
+                      <div className="h-2.5 rounded-full bg-slate-100 overflow-hidden">
+                        <div className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-teal-500" style={{ width: `${Math.round((d.count / maxPendingCount) * 100)}%` }} />
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </Panel>
+
+            {/* Overdue Tasks */}
+            <Panel
+              title="Overdue Tasks"
+              icon={<FiAlertTriangle className="w-4 h-4" />}
+              accent="text-rose-500"
+              href="/onboarding/tasks"
+            >
+              <div className="max-h-96 overflow-y-auto space-y-2 pr-1">
+                {dash.overdueTasks.length === 0 ? (
+                  <WidgetEmpty message="Nothing overdue — great job!" />
+                ) : (
+                  dash.overdueTasks.map(o => (
+                    <div key={o.id} className="flex items-center justify-between gap-3 rounded-lg border border-slate-100 bg-slate-50/50 px-3 py-2.5">
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-slate-900 truncate">{o.employeeName}</p>
+                        <p className="text-[11px] text-slate-500 truncate">{o.task}</p>
+                      </div>
+                      <div className="flex items-center gap-2 flex-shrink-0">
+                        <span className="hidden sm:inline text-[10px] text-slate-400">{formatDate(o.dueDate)}</span>
+                        <span className="text-[10px] font-bold px-2 py-1 rounded-full bg-rose-50 text-rose-600 border border-rose-100 whitespace-nowrap">
+                          {o.daysOverdue}d overdue
+                        </span>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </Panel>
+
+            {/* New Joiners This Month */}
+            <Panel
+              title="New Joiners This Month"
+              icon={<FiUserPlus className="w-4 h-4" />}
+              accent="text-emerald-500"
+              action={(
+                <span className="text-[10px] px-2 py-1 rounded-full bg-emerald-50 text-emerald-700 font-medium">
+                  {dash.newJoinersCount} joined
+                </span>
+              )}
+            >
+              <div className="max-h-96 overflow-y-auto space-y-2 pr-1">
+                {dash.newJoiners.length === 0 ? (
+                  <WidgetEmpty message="No new joiners this month yet" />
+                ) : (
+                  dash.newJoiners.map(n => (
+                    <div key={n.id} className="flex items-center gap-3 rounded-lg border border-slate-100 px-3 py-2.5">
+                      <div className="w-9 h-9 rounded-full bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white text-xs font-bold flex-shrink-0">
+                        {getInitials(n.name)}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs font-semibold text-slate-900 truncate">{n.name}</p>
+                          <span className={`text-xs font-bold flex-shrink-0 ${n.progress === 100 ? 'text-emerald-600' : n.progress >= 50 ? 'text-amber-600' : 'text-slate-500'}`}>
+                            {n.progress}%
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 truncate">{n.department} · DOJ {formatDate(n.dateOfJoining)}</p>
+                        <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden mt-1.5">
+                          <div
+                            className={`h-full rounded-full ${n.progress === 100 ? 'bg-emerald-500' : n.progress >= 50 ? 'bg-amber-400' : 'bg-teal-400'}`}
+                            style={{ width: `${n.progress}%` }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </Panel>
+
+            {/* Asset Allocation Status */}
+            <Panel
+              title="Asset Allocation Status"
+              icon={<FiPackage className="w-4 h-4" />}
+              accent="text-teal-500"
+              href="/onboarding/assets"
+            >
+              <div className="flex items-center gap-5 flex-wrap justify-center">
+                <Donut
+                  size={120}
+                  strokeWidth={14}
+                  centerValue={`${assetAckRate}%`}
+                  centerLabel="ack rate"
+                  segments={[
+                    { value: ast.allocated, color: '#10B981' },
+                    { value: ast.pending, color: '#F59E0B' },
+                    { value: ast.acknowledged, color: '#7C3AED' },
+                  ]}
+                />
+                <div className="space-y-2.5 min-w-[120px] flex-1">
+                  <LegendRow color="#10B981" label="Allocated" value={ast.allocated} />
+                  <LegendRow color="#F59E0B" label="Pending" value={ast.pending} />
+                  <LegendRow color="#7C3AED" label="Acknowledged" value={ast.acknowledged} />
+                </div>
+              </div>
+              <p className="text-[11px] text-slate-500 mt-3 text-center">
+                {ast.allocated > 0
+                  ? `${ast.acknowledged} of ${ast.allocated} allocated assets acknowledged by employees`
+                  : 'No assets allocated yet'}
+              </p>
+            </Panel>
+
+            {/* Policy Acknowledgement Status */}
+            <Panel
+              title="Policy Acknowledgement Status"
+              icon={<FiShield className="w-4 h-4" />}
+              accent="text-emerald-500"
+              href="/onboarding/policies"
+            >
+              <div className="flex items-center gap-5 flex-wrap justify-center">
+                <Donut
+                  size={130}
+                  strokeWidth={15}
+                  centerValue={`${pol.rate}%`}
+                  centerLabel="acknowledged"
+                  segments={[
+                    { value: pol.acknowledged, color: '#10B981' },
+                    { value: pol.pending, color: '#F43F5E' },
+                  ]}
+                />
+                <div className="space-y-2.5 min-w-[120px] flex-1">
+                  <LegendRow color="#10B981" label="Acknowledged" value={pol.acknowledged} />
+                  <LegendRow color="#F43F5E" label="Pending" value={pol.pending} />
+                </div>
+              </div>
+              <p className="text-[11px] text-slate-500 mt-3 text-center">
+                {pol.pending > 0 ? `${pol.pending} policy acknowledgement(s) pending` : 'All policies acknowledged'}
+              </p>
+            </Panel>
+
+            {/* Training Completion Status */}
+            <Panel
+              title="Training Completion Status"
+              icon={<FiBookOpen className="w-4 h-4" />}
+              accent="text-emerald-500"
+              href="/onboarding/training"
+            >
+              <div className="flex items-center gap-5 flex-wrap justify-center">
+                <Donut
+                  size={130}
+                  strokeWidth={15}
+                  centerValue={`${trn.rate}%`}
+                  centerLabel="completed"
+                  segments={[
+                    { value: trn.completed, color: '#10B981' },
+                    { value: trn.inProgress, color: '#F59E0B' },
+                    { value: trn.pending, color: '#CBD5E1' },
+                  ]}
+                />
+                <div className="space-y-2.5 min-w-[120px] flex-1">
+                  <LegendRow color="#10B981" label="Completed" value={trn.completed} />
+                  <LegendRow color="#F59E0B" label="In Progress" value={trn.inProgress} />
+                  <LegendRow color="#CBD5E1" label="Pending" value={trn.pending} />
+                </div>
+              </div>
+              <p className="text-[11px] text-slate-500 mt-3 text-center">
+                {trn.completed + trn.inProgress + trn.pending > 0
+                  ? `${trn.completed} of ${trn.completed + trn.inProgress + trn.pending} trainings completed`
+                  : 'No training enrollments yet'}
+              </p>
+            </Panel>
+
+            {/* Upcoming Day 7/30/60/90 Follow-ups */}
+            <Panel
+              title="Upcoming Day 7/30/60/90 Follow-ups"
+              icon={<FiClock className="w-4 h-4" />}
+              accent="text-violet-500"
+              href="/onboarding/tasks"
+            >
+              <div className="max-h-96 overflow-y-auto space-y-2 pr-1">
+                {dash.upcomingFollowUps.length === 0 ? (
+                  <WidgetEmpty message="No follow-ups due in the next 14 days" />
+                ) : (
+                  dash.upcomingFollowUps.map(f => (
+                    <div key={f.id} className="flex items-center justify-between gap-3 rounded-lg border border-slate-100 bg-slate-50/50 px-3 py-2.5">
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-slate-900 truncate">{f.employeeName}</p>
+                        <p className="text-[11px] text-slate-500 truncate">{f.task}</p>
+                      </div>
+                      <span className="flex-shrink-0 text-[10px] font-semibold px-2 py-1 rounded-full bg-violet-50 text-violet-700 border border-violet-100 whitespace-nowrap">
+                        due {formatDate(f.dueDate)}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </Panel>
+          </div>
+        </>
       )}
 
-      {/* Module Tips */}
-      <ModuleTips
-        moduleKey="onboarding"
-        title="Onboarding Tips"
-        tips={onboardingTips}
-        userRole={user?.role}
-      />
-
-      {/* Module Workflow */}
-      <ModuleWorkflow
-        moduleKey="onboarding"
-        title="How to Onboard a New Employee"
-        subtitle="Follow this workflow to set up a new hire for success"
-        steps={onboardingWorkflowSteps}
-        accentColor="emerald"
-        userRole={user?.role}
-      />
-
-      {/* Summary Cards — shared SmartHR StatCard (Task 156-b) */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <StatCard
-          label="Total Tasks"
-          value={totalTasks}
-          sub="All onboarding tasks"
-          icon={<FiGrid className="w-5 h-5" />}
-          bg="bg-[#3A57C4]/10 text-[#3A57C4]"
-          ring="ring-[#3A57C4]/20"
-        />
-        <StatCard
-          label="Pending"
-          value={pendingCount}
-          sub="Awaiting completion"
-          icon={<FiClock className="w-5 h-5" />}
-          bg="bg-[#FF9B44]/15 text-[#FF9B44]"
-          ring="ring-[#FF9B44]/20"
-        />
-        <StatCard
-          label="In Progress"
-          value={inProgressCount}
-          sub="Currently being worked on"
-          icon={<FiEdit2 className="w-5 h-5" />}
-          bg="bg-[#009EFB]/10 text-[#009EFB]"
-          ring="ring-[#009EFB]/20"
-        />
-        <StatCard
-          label="Completed"
-          value={completedCount}
-          sub="Marked as done"
-          icon={<FiCheck className="w-5 h-5" />}
-          bg="bg-[#10B981]/10 text-[#10B981]"
-          ring="ring-[#10B981]/20"
-        />
-      </div>
+      {/* ═══════════ Task Management (existing CRUD, now BRD-filtered) ═══════════ */}
 
       {/* Search & Filters */}
       <div className="flex flex-col sm:flex-row gap-3">
@@ -721,50 +1462,20 @@ function OnboardingContent() {
         </div>
       )}
 
-      {/* Onboarding Progress Dashboard — SmartHR Panel (Task 156-b) */}
-      {progress.rows.length > 0 && (
-        <Panel
-          title="Onboarding Progress"
-          icon={<FiBarChart2 className="w-4 h-4" />}
-          accent="text-[#10B981]"
-          action={
-            <span className="text-[10px] px-2 py-1 rounded-full bg-[#10B981]/10 text-[#10B981] font-medium">
-              {progress.summary.fullyComplete}/{progress.summary.newHires} fully onboarded
-            </span>
-          }
-        >
-          <p className="text-xs text-slate-400 -mt-2 mb-4">
-            Real-time completion for every new hire — {progress.summary.avgCompletion}% average, {progress.summary.overdueTasks} overdue task(s)
-          </p>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {progress.rows.slice(0, 8).map((r) => (
-              <div key={r.employeeId} className="rounded-lg border border-thb-border p-3">
-                <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <p className="text-xs font-semibold text-thb-text-primary truncate">{r.name} <span className="text-thb-text-muted font-normal">· {r.code}</span></p>
-                  <span className={`text-xs font-bold ${r.completionPct === 100 ? 'text-emerald-600' : r.completionPct >= 50 ? 'text-amber-600' : 'text-slate-500'}`}>{r.completionPct}%</span>
-                </div>
-                <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
-                  <div className={`h-full rounded-full ${r.completionPct === 100 ? 'bg-emerald-500' : r.completionPct >= 50 ? 'bg-amber-400' : 'bg-teal-400'}`} style={{ width: `${r.completionPct}%` }} />
-                </div>
-                <p className="text-[10px] text-thb-text-muted mt-1.5">
-                  {r.completed}/{r.total} done{r.overdue ? ` · ${r.overdue} overdue` : ''}{r.nextDue ? ` · next: ${r.nextDue.task.slice(0, 40)}${r.nextDue.task.length > 40 ? '…' : ''}` : ''}
-                </p>
-                {r.onboardingCompleted ? (
-                  <p className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-full px-2 py-0.5 mt-1.5 w-max" title={r.onboardingCompletedAt ? `All tasks completed ${new Date(r.onboardingCompletedAt).toLocaleDateString('en-IN')}` : 'All tasks completed'}>
-                    ✓ Onboarding completed{r.onboardingCompletedAt ? ` · ${new Date(r.onboardingCompletedAt).toLocaleDateString('en-IN')}` : ''}
-                  </p>
-                ) : null}
-              </div>
-            ))}
-          </div>
-        </Panel>
-      )}
-
-      {/* Tasks Table — SmartHR Panel (Task 156-b) */}
+      {/* Tasks Table — SmartHR Panel (Task 156-b / Task 4-a) */}
       <Panel
-        title="Onboarding Tasks"
+        title="Task Management"
         icon={<FiFileText className="w-4 h-4" />}
-        accent="text-[#3A57C4]"
+        accent="text-emerald-500"
+        action={isAdmin ? (
+          <button
+            onClick={handleShowAddForm}
+            className="inline-flex items-center gap-2 px-4 min-h-[44px] rounded-lg bg-gradient-to-r from-emerald-500 to-teal-600 text-white text-sm font-semibold shadow-sm hover:opacity-90 transition-all"
+          >
+            <FiPlus className="w-4 h-4" />
+            Add Task
+          </button>
+        ) : undefined}
       >
         <div className="overflow-x-auto">
           <table className="w-full">
@@ -885,6 +1596,63 @@ function OnboardingContent() {
           </table>
         </div>
       </Panel>
+
+      {/* Onboarding Progress Dashboard — per-employee (GET /api/onboarding/progress) */}
+      {progress.rows.length > 0 && (
+        <Panel
+          title="Onboarding Progress"
+          icon={<FiBarChart2 className="w-4 h-4" />}
+          accent="text-emerald-500"
+          action={
+            <span className="text-[10px] px-2 py-1 rounded-full bg-emerald-50 text-emerald-700 font-medium">
+              {progress.summary.fullyComplete}/{progress.summary.newHires} fully onboarded
+            </span>
+          }
+        >
+          <p className="text-xs text-slate-400 -mt-2 mb-4">
+            Real-time completion for every new hire — {progress.summary.avgCompletion}% average, {progress.summary.overdueTasks} overdue task(s)
+          </p>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {progress.rows.slice(0, 8).map((r) => (
+              <div key={r.employeeId} className="rounded-lg border border-thb-border p-3">
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <p className="text-xs font-semibold text-thb-text-primary truncate">{r.name} <span className="text-thb-text-muted font-normal">· {r.code}</span></p>
+                  <span className={`text-xs font-bold ${r.completionPct === 100 ? 'text-emerald-600' : r.completionPct >= 50 ? 'text-amber-600' : 'text-slate-500'}`}>{r.completionPct}%</span>
+                </div>
+                <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                  <div className={`h-full rounded-full ${r.completionPct === 100 ? 'bg-emerald-500' : r.completionPct >= 50 ? 'bg-amber-400' : 'bg-teal-400'}`} style={{ width: `${r.completionPct}%` }} />
+                </div>
+                <p className="text-[10px] text-thb-text-muted mt-1.5">
+                  {r.completed}/{r.total} done{r.overdue ? ` · ${r.overdue} overdue` : ''}{r.nextDue ? ` · next: ${r.nextDue.task.slice(0, 40)}${r.nextDue.task.length > 40 ? '…' : ''}` : ''}
+                </p>
+                {r.onboardingCompleted ? (
+                  <p className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-full px-2 py-0.5 mt-1.5 w-max" title={r.onboardingCompletedAt ? `All tasks completed ${new Date(r.onboardingCompletedAt).toLocaleDateString('en-IN')}` : 'All tasks completed'}>
+                    ✓ Onboarding completed{r.onboardingCompletedAt ? ` · ${new Date(r.onboardingCompletedAt).toLocaleDateString('en-IN')}` : ''}
+                  </p>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </Panel>
+      )}
+
+      {/* Module Tips */}
+      <ModuleTips
+        moduleKey="onboarding"
+        title="Onboarding Tips"
+        tips={onboardingTips}
+        userRole={user?.role}
+      />
+
+      {/* Module Workflow */}
+      <ModuleWorkflow
+        moduleKey="onboarding"
+        title="How to Onboard a New Employee"
+        subtitle="Follow this workflow to set up a new hire for success"
+        steps={onboardingWorkflowSteps}
+        accentColor="emerald"
+        userRole={user?.role}
+      />
     </div>
   );
 }
