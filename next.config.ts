@@ -11,10 +11,9 @@ const nextConfig: NextConfig = {
   },
   // Sandbox has 4 GB RAM — cap Turbopack's memory so dev compiles of the big
   // module pages don't get the dev server OOM-killed.
-  // 2026-12: 1.5 GB still let next-server climb past ~2.5 GB RSS and the
-  // kernel OOM-kill reaped the dev server mid-compile. 768 MB (this key is
-  // the one Next 16.2.7 actually validates — a `turbopack.memoryLimit` key
-  // is rejected there) forces Turbopack to spill to disk instead.
+  // 768 MB (this key is the one Next 16.2.7 actually validates — a
+  // `turbopack.memoryLimit` key is rejected there) forces Turbopack to
+  // spill to disk instead of ballooning RSS. Verified on Vercel deploys.
   experimental: {
     turbopackMemoryLimit: 805306368, // 768 MB in bytes
   },

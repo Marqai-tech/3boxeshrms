@@ -17,7 +17,7 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { useEffect, useState, useCallback, useMemo } from 'react';
-import { FiChevronDown, FiRefreshCw, FiSave, FiRotateCcw, FiSearch, FiShield, FiEye, FiFileText, FiClock } from 'react-icons/fi';
+import { FiChevronDown, FiRefreshCw, FiSave, FiRotateCcw, FiSearch, FiShield, FiEye, FiFileText, FiClock, FiCopy } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 import { BackButton } from '@/components/hrms/BackButton';
 import { useAuthStore } from '@/store/authStore';
@@ -198,6 +198,41 @@ export default function RolePermissionSettingsPage() {
 
   const moduleTab = MODULES.find((m) => m.key === moduleKey)!;
 
+  /* ── Copy Permissions From (mock feature): load ANOTHER company role's
+     grants + access for the CURRENT module into the editor as unsaved
+     changes — Save persists them to the selected role. Nothing is written
+     until Save. ── */
+  const [copyFromRoleId, setCopyFromRoleId] = useState('');
+  const copyFrom = async () => {
+    if (!copyFromRoleId || copyFromRoleId === roleId) {
+      toast.error(copyFromRoleId === roleId ? 'Pick a different role to copy from' : 'Choose a company role to copy from');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await fetch(`/api/rbac/role-module-permissions?roleId=${encodeURIComponent(copyFromRoleId)}&moduleKey=${moduleKey}`, { headers: getAuthHeaders() });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to load the source role');
+      if (!data.pages || data.pages.length === 0) {
+        toast.error('That role has nothing saved for this module yet — copy would be empty');
+        return;
+      }
+      setPages(data.pages);
+      setAccess({
+        recordScope: data.access?.recordScope || 'all_records',
+        scopeDepartmentId: data.access?.scopeDepartmentId || null,
+        sensitiveData: !!data.access?.sensitiveData,
+        downloadDocuments: !!data.access?.downloadDocuments,
+      });
+      setDirty(true);
+      toast.success(`Copied ${moduleTab.label} permissions from the source role — review and Save to persist them here`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Copy failed');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-slate-50/60">
       <div className="mx-auto max-w-[1600px] px-4 py-5 sm:px-6">
@@ -219,7 +254,7 @@ export default function RolePermissionSettingsPage() {
         </div>
 
         {/* selectors: company → role (company drives the role list) */}
-        <div className="mb-3 grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 md:grid-cols-3">
+        <div className="mb-3 grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 md:grid-cols-2 xl:grid-cols-4">
           <label className="block">
             <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Company</span>
             <select
@@ -250,6 +285,28 @@ export default function RolePermissionSettingsPage() {
               {roles.length} roles · company-scoped + tenant-level from RBAC
             </span>
           </label>
+          {/* Copy Permissions From (mock): loads the source role's grants for
+              THIS module as unsaved changes; Save persists to the selected role */}
+          <div className="block">
+            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Copy Permissions From</span>
+            <div className="flex gap-2">
+              <select
+                value={copyFromRoleId}
+                onChange={(e) => setCopyFromRoleId(e.target.value)}
+                className="h-10 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700 focus:border-green-500 focus:outline-none"
+                aria-label="Choose a company role to copy permissions from"
+              >
+                <option value="">Choose a company role…</option>
+                {roles.filter((r) => r.id !== roleId).map((r) => (
+                  <option key={r.id} value={r.id}>{r.name}</option>
+                ))}
+              </select>
+              <button onClick={copyFrom} disabled={!copyFromRoleId || loading} className={`${BTN_SOFT} shrink-0`} title="Load that role's grants for this module as unsaved changes">
+                <FiCopy /> Copy
+              </button>
+            </div>
+            <span className="mt-1 block text-[11px] text-slate-400">Same module ({moduleTab.label}) only · Save to apply</span>
+          </div>
           <div className="flex items-end gap-2">
             <label className="relative block flex-1">
               <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Filter pages</span>
