@@ -225,6 +225,47 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       },
     });
 
+    // ─── Sync attachments to File Manager (FileNode table) ─────────────
+    // When a user shares a file/image in chat, also create a FileNode record
+    // so it appears in the File Manager's personal drive automatically.
+    if (safeAttachments && safeAttachments.length > 0) {
+      for (const att of safeAttachments) {
+        try {
+          await db.fileNode.create({
+            data: {
+              name: att.name as string,
+              driveType: 'personal',
+              ownerEmployeeId: employee.id,
+              companyId: employee.companyId || null,
+              nodeType: 'file',
+              mimeType: att.mimeType as string,
+              sizeBytes: att.sizeBytes as number,
+              storagePath: att.dataUrl as string, // base64 data URL stored as storagePath
+              currentVersion: 1,
+              dlpScanStatus: 'clean',
+              watermarkEnabled: false,
+              description: `Shared in chat`,
+              uploadedById: employee.id,
+              versions: {
+                create: {
+                  versionNumber: 1,
+                  sizeBytes: att.sizeBytes as number,
+                  storagePath: att.dataUrl as string,
+                  mimeType: att.mimeType as string,
+                  uploadedById: employee.id,
+                  changeLog: 'Shared via chat',
+                  isActive: true,
+                },
+              },
+            },
+          });
+        } catch (fileErr) {
+          // FileNode creation is best-effort — don't fail the message send
+          console.error('[chat] Failed to sync attachment to File Manager:', fileErr);
+        }
+      }
+    }
+
     // If DLP flagged, log it
     if (dlpResult.action === 'flag') {
       await db.dLPScanLog.create({

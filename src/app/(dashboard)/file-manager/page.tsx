@@ -129,6 +129,7 @@ function mapApiFileToFileItem(apiFile: FileNodeAPI): FileItem {
     parentId: apiFile.parentId ?? null,
     version: apiFile.currentVersion,
     description: apiFile.description ?? '',
+    storagePath: apiFile.storagePath ?? undefined,
   };
 }
 
@@ -869,22 +870,42 @@ export default function FileManagerPage() {
                   </button>
                 </div>
 
-                {/* File Preview Placeholder */}
+                {/* File Preview — show image if data URL, otherwise icon */}
                 <div
-                  className={`w-full h-40 rounded-xl ${FILE_TYPE_COLORS[selectedFile.type].bg} border ${FILE_TYPE_COLORS[selectedFile.type].border} flex flex-col items-center justify-center gap-2`}
+                  className={`w-full h-40 rounded-xl ${FILE_TYPE_COLORS[selectedFile.type].bg} border ${FILE_TYPE_COLORS[selectedFile.type].border} flex flex-col items-center justify-center gap-2 overflow-hidden`}
                 >
-                  {(() => {
-                    const Icon = FILE_TYPE_ICONS[selectedFile.type];
-                    return <Icon className={`w-12 h-12 ${FILE_TYPE_COLORS[selectedFile.type].icon}`} />;
-                  })()}
-                  <span className={`text-xs font-medium ${FILE_TYPE_COLORS[selectedFile.type].text}`}>
-                    {FILE_TYPE_LABELS[selectedFile.type]}
-                  </span>
+                  {selectedFile.storagePath && selectedFile.storagePath.startsWith('data:image/') ? (
+                    <img src={selectedFile.storagePath} alt={selectedFile.name} className="h-full w-full object-contain" />
+                  ) : (
+                    <>
+                      {(() => {
+                        const Icon = FILE_TYPE_ICONS[selectedFile.type];
+                        return <Icon className={`w-12 h-12 ${FILE_TYPE_COLORS[selectedFile.type].icon}`} />;
+                      })()}
+                      <span className={`text-xs font-medium ${FILE_TYPE_COLORS[selectedFile.type].text}`}>
+                        {FILE_TYPE_LABELS[selectedFile.type]}
+                      </span>
+                    </>
+                  )}
                 </div>
 
                 {/* Quick Actions */}
                 <div className="flex items-center gap-2">
-                  <button className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-thb-primary text-white rounded-lg text-xs font-medium hover:bg-thb-primary-dark transition-colors">
+                  <button
+                    onClick={() => {
+                      if (selectedFile?.storagePath) {
+                        if (selectedFile.storagePath.startsWith('data:')) {
+                          // base64 data URL — open in new tab or download
+                          const a = document.createElement('a');
+                          a.href = selectedFile.storagePath;
+                          a.download = selectedFile.name;
+                          a.click();
+                        } else if (selectedFile.storagePath.startsWith('http')) {
+                          window.open(selectedFile.storagePath, '_blank');
+                        }
+                      }
+                    }}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-thb-primary text-white rounded-lg text-xs font-medium hover:bg-thb-primary-dark transition-colors">
                     <FiDownload className="w-3.5 h-3.5" />
                     Download
                   </button>
