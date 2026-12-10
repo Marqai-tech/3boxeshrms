@@ -2177,24 +2177,28 @@ export default function ChatPage() {
                 <TbX className="h-5 w-5" />
               </button>
             </div>
-            {/* Avatar — with upload button for own profile */}
+            {/* Avatar — square box with + upload button for own profile */}
             <div className="mb-4 flex justify-center">
               <div className="relative">
                 {profileEmployee.avatar ? (
-                  <img src={profileEmployee.avatar} alt="" className="h-24 w-24 rounded-full object-cover shadow-lg" />
+                  <img src={profileEmployee.avatar} alt="" className="h-28 w-28 rounded-2xl object-cover shadow-lg" />
                 ) : (
-                  <div className="flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-[#5B3FD4] to-[#4C35B8] text-2xl font-bold text-white shadow-lg">
+                  <div className="flex h-28 w-28 items-center justify-center rounded-2xl bg-gradient-to-br from-[#5B3FD4] to-[#4C35B8] text-3xl font-bold text-white shadow-lg">
                     {initialsOf(`${profileEmployee.firstName} ${profileEmployee.lastName}`)}
                   </div>
                 )}
-                {/* Upload button — only show for own profile */}
+                {/* Upload button — square box with + icon, only for own profile */}
                 {profileEmployee.id === myEmployeeId && (
-                  <label className="absolute bottom-0 right-0 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-[#5B3FD4] text-white shadow-lg hover:bg-[#4C35B8]" title="Upload photo">
-                    <TbPhoto className="h-4 w-4" />
+                  <label className="absolute -bottom-2 -right-2 flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl bg-[#5B3FD4] text-white shadow-lg ring-2 ring-white transition-all hover:bg-[#4C35B8] hover:scale-110" title="Upload profile photo">
+                    <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
+                    </svg>
                     <input type="file" accept="image/*" className="hidden" onChange={async (e) => {
                       const file = e.target.files?.[0];
                       if (!file) return;
                       if (file.size > 5 * 1024 * 1024) { toast.error('Image must be under 5MB'); return; }
+                      // Show loading toast
+                      const loadingToast = toast.loading('Uploading photo...');
                       const reader = new FileReader();
                       reader.onload = async () => {
                         const dataUrl = reader.result as string;
@@ -2205,16 +2209,21 @@ export default function ChatPage() {
                             body: JSON.stringify({ avatar: dataUrl }),
                           });
                           if (!r.ok) throw new Error('Failed');
-                          toast.success('Profile photo updated');
+                          toast.success('Profile photo updated successfully!', { id: loadingToast });
                           setProfileEmployee(prev => prev ? { ...prev, avatar: dataUrl } : prev);
                           fetchRooms();
-                        } catch { toast.error('Failed to upload photo'); }
+                        } catch {
+                          toast.error('Failed to upload photo', { id: loadingToast });
+                        }
                       };
                       reader.readAsDataURL(file);
                     }} />
                   </label>
                 )}
               </div>
+              {profileEmployee.id === myEmployeeId && (
+                <p className="mt-2 text-center text-xs text-[#5B3FD4] font-medium">Click + to upload your photo</p>
+              )}
             </div>
             {/* Name + Status */}
             <div className="mb-4 text-center">
