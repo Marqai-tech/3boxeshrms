@@ -90,7 +90,12 @@ function fmtDoj(iso: any): string {
 function mapEmployee(e: any): any {
   const fullName = `${e.firstName || ''} ${e.lastName || ''}`.trim() || e.email || 'Unknown';
   const statusRaw = String(e.status || 'active').toLowerCase();
-  const status = STATUS_MAP[statusRaw] || 'Active';
+  // BUG_230 fix: also check employeeStatus for probation/confirmed
+  const empStatus = String(e.employeeStatus || '').toLowerCase();
+  let status = STATUS_MAP[statusRaw] || 'Active';
+  if (empStatus === 'probation') status = 'Probation';
+  else if (empStatus === 'notice' || empStatus.includes('notice')) status = 'Notice';
+  else if (empStatus === 'confirmed') status = 'Active';
   let login = 'None';
   if (e.user && e.user.email) login = 'Active';
   else if (e.loginPending) login = 'None';
@@ -150,8 +155,18 @@ function isRiskSensitive(category: string, fieldName: string): boolean {
 function mapRequest(r: any): any {
   const emp = r.employee || {};
   const name = `${emp.firstName || ''} ${emp.lastName || ''}`.trim() || emp.email || 'Employee';
-  const oldVal = r.oldValue ? String(r.oldValue) : '';
-  const newVal = r.newValue ? String(r.newValue) : '';
+  // BUG_248 fix: mask sensitive bank account numbers
+  const maskSensitive = (val: string, field: string) => {
+    if (!val) return '';
+    const f = field.toLowerCase();
+    if (f.includes('bankaccount') || f.includes('accountno') || f.includes('account_number') || f.includes('aadhaar')) {
+      return val.length > 4 ? '••••' + val.slice(-4) : '••••';
+    }
+    return val;
+  };
+  const field = r.fieldName || r.category || '';
+  const oldVal = r.oldValue ? maskSensitive(String(r.oldValue), field) : '';
+  const newVal = r.newValue ? maskSensitive(String(r.newValue), field) : '';
   let change = newVal;
   if (oldVal && newVal) change = `${oldVal} → ${newVal}`;
   else if (!newVal) change = r.reason || '—';
@@ -1158,12 +1173,12 @@ function EmployeeDrawer({ emp, onClose, toast, policy }: any) {
             </button>
           </div>
         </div>
-        <div className="modal-f" style={{ borderRadius: 0 }}>
-          <button className="btn">
+        <div className="modal-f" style={{ borderRadius: 0, paddingBottom: 60 }}>
+          <button className="btn" onClick={() => router.push('/employees/transfer')}>
             <Icon name="arrows" size={14} />
             Transfer
           </button>
-          <button className="btn btn-green" style={{ marginLeft: 'auto' }}>
+          <button className="btn btn-green" style={{ marginLeft: 'auto' }} onClick={() => router.push(`/employees/${emp._raw?.id || emp.id}`)}>
             <Icon name="pen" size={14} />
             Edit profile
           </button>

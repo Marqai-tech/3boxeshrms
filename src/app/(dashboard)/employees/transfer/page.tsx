@@ -90,7 +90,7 @@ export default function TransferPage() {
                 ['Branch', selectedEmp ? (selectedEmp.branch?.name || selectedEmp.branch || '') : '', branches],
                 ['Department', selectedEmp ? (selectedEmp.department?.name || selectedEmp.department || '') : '', departments],
                 ['Designation', selectedEmp ? (selectedEmp.designation?.title || selectedEmp.designation || '') : '', designations],
-                ['Reporting Manager', selectedEmp?.reportingManager ? `${selectedEmp.reportingManager.firstName || ''} ${selectedEmp.reportingManager.lastName || ''}`.trim() : '', managers],
+                ['Reporting Manager', selectedEmp?.reportingManager ? `${selectedEmp.reportingManager.firstName || ''} ${selectedEmp.reportingManager.lastName || ''}`.trim() : '', managers.filter((m: string) => m !== selName)],
                 ['Cost Center', selectedEmp?.costCenter || '', ['CC-100 Corporate', 'CC-200 Engineering', 'CC-300 Ops']],
               ].map(([l, c, opts]: any) => (
                 <div key={l} className="xf-r">
@@ -185,7 +185,7 @@ export default function TransferPage() {
                 <b>{selName || '—'}</b>
                 <span className="muted xs">{selectedEmp.employeeId || selectedEmp.id || '—'} · {selectedEmp.designation?.title || selectedEmp.designation || '—'}</span>
                 <dl className="mini">
-                  <dt>Joined</dt><dd>{selectedEmp.dateOfJoining || selectedEmp.joiningDate || '—'}</dd>
+                  <dt>Joined</dt><dd>{selectedEmp?.dateOfJoining ? new Date(selectedEmp.dateOfJoining).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}</dd>
                   <dt>Leave balance</dt><dd>{selectedEmp.leaveBalance || '—'}</dd>
                   <dt>Reportees</dt><dd>{reportees.length}</dd>
                 </dl>
