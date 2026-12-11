@@ -224,7 +224,10 @@ export default function ShiftMasterPage() {
   const router = useRouter()
   const { shifts, loading, isAdmin, fetchShifts } = useCompanyData()
   const companyId = useCompanyContextStore((s) => s.effectiveCompanyId())
-  const scopeQuery = useCompanyContextStore((s) => s.scopeQuery())
+  /* Subscribe to the store's scopeQuery FUNCTION (not its invoked string —
+     calling it inside the selector returns a string, which later crashes
+     `scopeQuery()` in handlers with "scopeQuery is not a function"). */
+  const scopeQuery = useCompanyContextStore((s) => s.scopeQuery)
 
   const [search, setSearch] = useState('')
   const [typeFilter, setTypeFilter] = useState('')        // fixed | flexible | rotating

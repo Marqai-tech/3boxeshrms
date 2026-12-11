@@ -19,7 +19,7 @@ export default function EditShiftPage() {
   const params = useSearchParams()
   const id = params.get('id')
   const companyId = useCompanyContextStore((s) => s.effectiveCompanyId())
-  const scopeQuery = useCompanyContextStore((s) => s.scopeQuery())
+  const scopeQuery = useCompanyContextStore((s) => s.scopeQuery)
 
   const [record, setRecord] = useState<Record<string, unknown> | null | 'loading'>('loading')
 

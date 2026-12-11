@@ -53,11 +53,11 @@ await q(
 )
 const companyId = cuid()
 await q(
-  `INSERT INTO "Company" (id, name, code, status, "isActive", "tenantId", "companyGroupId", "createdAt", "updatedAt")
-   VALUES ($1, 'TechCorp Global', 'TCG', 'active', true, $2, $3, now(), now()) ON CONFLICT DO NOTHING`,
-  [companyId, TID, groupId],
+  `INSERT INTO "Company" (id, name, code, status, "companyGroupId", "createdAt", "updatedAt")
+   VALUES ($1, 'TechCorp Global', 'TCG', 'active', $2, now(), now()) ON CONFLICT DO NOTHING`,
+  [companyId, groupId],
 )
-const company = (await q(`SELECT id FROM "Company" WHERE code='TCG' AND "tenantId"=$1`, [TID]))[0]
+const company = (await q(`SELECT id FROM "Company" WHERE code='TCG' AND "companyGroupId"=$1`, [groupId]))[0]
 const CID = company?.id || companyId
 console.log('[seed] company id:', CID)
 
@@ -74,9 +74,9 @@ for (const name of ['Engineering', 'Human Resources', 'Operations']) {
 const email = 'madhuri@marqaitech.com'
 await q(`DELETE FROM "User" WHERE email=$1`, [email])
 await q(
-  `INSERT INTO "User" (id, email, password, name, role, status, "isActive", "tenantId", "companyId", "createdAt", "updatedAt")
-   VALUES ($1, $2, $3, 'Madhuri Tenant Admin', 'tenant_admin', 'active', true, $4, $5, now(), now())`,
-  [cuid(), email, PASSWORD_HASH, TID, CID],
+  `INSERT INTO "User" (id, email, password, name, role, status, "tenantId", "createdAt", "updatedAt")
+   VALUES ($1, $2, $3, 'Madhuri Tenant Admin', 'tenant_admin', 'active', $4, now(), now())`,
+  [cuid(), email, PASSWORD_HASH, TID],
 )
 const user = (await q(`SELECT id, role FROM "User" WHERE email=$1`, [email]))[0]
 console.log('[seed] user:', user?.id, user?.role)

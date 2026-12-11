@@ -215,7 +215,7 @@ export default function ShiftCreationWizard({
   onDone: (action: 'created' | 'updated') => void
 }) {
   const companyId = useCompanyContextStore((s) => s.effectiveCompanyId())
-  const scopeQuery = useCompanyContextStore((s) => s.scopeQuery())
+  const scopeQuery = useCompanyContextStore((s) => s.scopeQuery)
 
   const [step, setStep] = useState<1 | 2 | 3 | 4 | 5>(1)
   const [d, setD] = useState<ShiftWizardDraft>(() =>
