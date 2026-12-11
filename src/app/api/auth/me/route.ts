@@ -615,11 +615,15 @@ export async function PATCH(request: Request) {
     // Task 139 — profile-photo approval: employee-submitted photos park in
     // Employee.avatarPending until HR/Admin confirm them. HR/Admin roles keep
     // the direct path. Phone stays direct (low-risk, Task 137 alerting covers it).
+    // HOWEVER: the User.avatar (used by chat + header) is always updated directly
+    // so the user sees their own photo immediately. The Employee.avatarPending
+    // queue is for HR to approve before it appears in the employee directory.
     const privileged = canEditEmployeeRecords(jwtRole);
     const photoPending = updates.avatar !== undefined && !privileged;
 
+    // Always update User.avatar directly — this is what the chat and header display
     const userUpdate: Record<string, unknown> = {};
-    if (updates.avatar !== undefined && !photoPending) userUpdate.avatar = updates.avatar;
+    if (updates.avatar !== undefined) userUpdate.avatar = updates.avatar;
     if (Object.keys(userUpdate).length > 0) {
       await db.user.update({ where: { id: userId }, data: userUpdate });
     }

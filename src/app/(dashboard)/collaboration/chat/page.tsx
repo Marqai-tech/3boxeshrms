@@ -2197,19 +2197,29 @@ export default function ChatPage() {
                       const file = e.target.files?.[0];
                       if (!file) return;
                       if (file.size > 5 * 1024 * 1024) { toast.error('Image must be under 5MB'); return; }
-                      // Show loading toast
                       const loadingToast = toast.loading('Uploading photo...');
                       const reader = new FileReader();
                       reader.onload = async () => {
                         const dataUrl = reader.result as string;
                         try {
+                          // Call PATCH /api/auth/me to upload the photo
                           const r = await fetch('/api/auth/me', {
                             method: 'PATCH',
                             headers: getAuthHeaders(),
                             body: JSON.stringify({ avatar: dataUrl }),
                           });
-                          if (!r.ok) throw new Error('Failed');
-                          toast.success('Profile photo updated successfully!', { id: loadingToast });
+                          const d = await r.json();
+                          if (!r.ok) throw new Error(d.error || 'Failed');
+
+                          // Check if photo is pending approval
+                          if (d.avatarPending) {
+                            toast.success('Photo submitted — pending HR/Admin approval. It will appear once approved.', { id: loadingToast });
+                          } else {
+                            toast.success('Profile photo updated successfully!', { id: loadingToast });
+                          }
+
+                          // Update the profile modal immediately with the new photo
+                          // (even if pending — the user sees their own upload)
                           setProfileEmployee(prev => prev ? { ...prev, avatar: dataUrl } : prev);
                           fetchRooms();
                         } catch {
