@@ -6,12 +6,14 @@ import {
 } from '@/components/emp-ui';
 import '../emp-styles.css';
 
-const WF_TYPES = [
-  ['update_profile', 'Profile Update Request'],
-  ['probation_confirmation', 'Probation Confirmation'],
-  ['termination', 'Termination'],
-  ['resignation', 'Resignation'],
-  ['transfer', 'Transfer'],
+// All employee module pages that need approval workflows
+// [workflowType, displayLabel, pageRoute, description]
+const WF_TYPES: [string, string, string, string][] = [
+  ['update_profile', 'Profile Update Request', '/employees/update-requests', 'Employee self-service profile change requests'],
+  ['probation_confirmation', 'Probation Confirmation', '/employees/probation', 'Probation review → confirm/extend/terminate'],
+  ['transfer', 'Transfer', '/employees/transfer', 'Employee transfer between departments/branches/companies'],
+  ['termination', 'Termination', '/employees/termination', 'Involuntary separation with compliance checks'],
+  ['resignation', 'Resignation', '/employees/resignation', 'Voluntary resignation with exit survey'],
 ];
 const APPROVER_TYPES = [
   ['reporting_manager', 'Reporting Manager'],
@@ -24,7 +26,7 @@ const APPROVER_TYPES = [
 ];
 
 export default function WorkflowsPage() {
-  const [sel, setSel] = useState(0);
+  const [selType, setSelType] = useState('');
   const [configs, setConfigs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [designations, setDesignations] = useState<any[]>([]);
@@ -39,60 +41,124 @@ export default function WorkflowsPage() {
       .catch(() => {});
   }, []);
 
-  const curType = WF_TYPES[sel][0];
-  const curConfig = configs.find((c: any) => c.workflowType === curType);
+  const curType = WF_TYPES.find(([k]) => k === selType);
+  const curConfig = configs.find((c: any) => c.workflowType === selType);
   const curTiers = curConfig?.parsedConfig?.tiers || [];
 
   return (
     <div className="content-in">
       <PageHeader icon="workflow" title="Approval Workflows"
-        sub="Configure multi-level approval chains with alternate approver justification"
-        actions={<Btn variant="primary" icon="plus" onClick={() => toast('New workflow')}>New Workflow</Btn>} />
-      {loading ? (
-        <Card><div className="p4 center muted" style={{ padding: 40, textAlign: 'center' }}>
-          <span className="spin" style={{ display: 'inline-block', marginRight: 8 }} />Loading workflows…
-        </div></Card>
-      ) : (
+        sub="Select a request type below and configure its approval chain"
+        actions={<Btn variant="primary" icon="plus" onClick={() => {
+          if (!selType) { toast('Please select a request type first', 'red'); return; }
+          toast('New tier added — configure below');
+        }}>Add Workflow</Btn>} />
+
+      {/* DDL — Select which page/request type needs approval */}
+      <Card style={{ marginBottom: 16 }}>
+        <Section title="Select Request Type" sub="Choose the employee module page that needs an approval flow">
+          <Grid cols={2}>
+            <Field label="Request Type / Page" req hint="When a request is raised from this page, the approval flow below will be triggered">
+              <div className="sel" style={{ width: '100%' }}>
+                <select className="inp" style={{ height: 42, fontSize: 14 }} value={selType} onChange={(e: any) => setSelType(e.target.value)}>
+                  <option value="">— Select a page —</option>
+                  {WF_TYPES.map(([k, label, route, desc]) => {
+                    const cfg = configs.find((c: any) => c.workflowType === k);
+                    const tierCount = cfg?.parsedConfig?.tiers?.length || 0;
+                    return (
+                      <option key={k} value={k}>
+                        {label} ({route}) {tierCount > 0 ? `· ${tierCount} level${tierCount > 1 ? 's' : ''} configured` : '· Not configured'}
+                      </option>
+                    );
+                  })}
+                </select>
+                <Icon name="down" size={14} />
+              </div>
+            </Field>
+            {curType && (
+              <Field label="Description">
+                <Input value={curType[3]} readOnly className="inp ro" />
+              </Field>
+            )}
+          </Grid>
+          {curType && (
+            <div className="info-b" style={{ marginTop: 12 }}>
+              <Icon name="info" size={15} />
+              <div>
+                <b>{curType[1]}</b> — When an employee raises a request from <a onClick={() => window.open(curType[2], '_blank')} style={{ cursor: 'pointer', color: '#2563eb' }}>{curType[2]}</a>,
+                the approval chain configured below will be triggered. The request will route through each approval level in order until approved or rejected.
+              </div>
+            </div>
+          )}
+        </Section>
+      </Card>
+
+      {/* Left nav — quick reference of all workflow types */}
+      {!loading && (
         <div className="cfg">
           <Card pad={false}>
             <div className="cfg-nav">
-              {WF_TYPES.map(([k, label], i) => {
+              {WF_TYPES.map(([k, label, route, desc]) => {
                 const cfg = configs.find((c: any) => c.workflowType === k);
                 const tierCount = cfg?.parsedConfig?.tiers?.length || 0;
+                const isSelected = selType === k;
                 return (
-                  <a key={k} className={sel === i ? 'on' : ''} onClick={() => setSel(i)}>
-                    <div><div>{label}</div><small>{tierCount > 0 ? `${tierCount} level${tierCount > 1 ? 's' : ''}` : 'Not configured'}</small></div>
+                  <a key={k} className={isSelected ? 'on' : ''} onClick={() => setSelType(k)}>
+                    <div>
+                      <div>{label}</div>
+                      <small>{route} · {tierCount > 0 ? `${tierCount} level${tierCount > 1 ? 's' : ''}` : 'Not configured'}</small>
+                    </div>
                     {tierCount === 0 && <Badge>Draft</Badge>}
+                    {tierCount > 0 && <Badge tone="green">Active</Badge>}
                   </a>
                 );
               })}
             </div>
           </Card>
-          <TierEditor
-            key={curType}
-            workflowType={curType}
-            workflowName={WF_TYPES[sel][1]}
-            existingTiers={curTiers}
-            designations={designations}
-            empOptions={empOptions}
-            employees={employees}
-          />
+
+          {/* Tier editor — shown when a request type is selected */}
+          {selType && curType ? (
+            <TierEditor
+              key={selType}
+              workflowType={selType}
+              workflowName={curType[1]}
+              workflowRoute={curType[2]}
+              existingTiers={curTiers}
+              designations={designations}
+              empOptions={empOptions}
+              employees={employees}
+            />
+          ) : (
+            <Card>
+              <div className="p4 center muted" style={{ padding: 60, textAlign: 'center' }}>
+                <Icon name="workflow" size={32} style={{ opacity: 0.3, marginBottom: 12 }} />
+                <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 4 }}>Select a Request Type</div>
+                <div className="muted xs">Choose a page from the dropdown above to configure its approval workflow</div>
+              </div>
+            </Card>
+          )}
         </div>
+      )}
+
+      {loading && (
+        <Card><div className="p4 center muted" style={{ padding: 40, textAlign: 'center' }}>
+          <span className="spin" style={{ display: 'inline-block', marginRight: 8 }} />Loading workflows…
+        </div></Card>
       )}
     </div>
   );
 }
 
-function TierEditor({ workflowType, workflowName, existingTiers, designations, empOptions, employees }: any) {
+function TierEditor({ workflowType, workflowName, workflowRoute, existingTiers, designations, empOptions, employees }: any) {
   const [tiers, setTiers] = useState<any[]>(existingTiers.length > 0 ? existingTiers.map((t: any) => ({ ...t })) : [{ approverType: 'reporting_manager', approverName: 'Reporting Manager' }]);
   const [saving, setSaving] = useState(false);
+  const [active, setActive] = useState(true);
 
   const addTier = () => setTiers([...tiers, { approverType: 'hr_admin', approverName: 'HR Admin' }]);
   const removeTier = (i: number) => setTiers(tiers.filter((_, idx) => idx !== i));
   const updateTier = (i: number, patch: any) => setTiers(tiers.map((t, idx) => idx === i ? { ...t, ...patch } : t));
 
   const save = async () => {
-    // Validate alternate approver justification
     for (let i = 0; i < tiers.length; i++) {
       const t = tiers[i];
       if (t.approverType === 'specific_employee' && t.employeeId && t.designationId) {
@@ -109,21 +175,21 @@ function TierEditor({ workflowType, workflowName, existingTiers, designations, e
       const res = await fetch(apiUrl('/api/employees/workflow-config'), {
         method: 'POST',
         headers: getAuthHeaders(),
-        body: JSON.stringify({ workflowType, name: workflowName + ' Approval Workflow', tiers }),
+        body: JSON.stringify({ workflowType, name: workflowName + ' Approval Workflow', tiers, isActive: active }),
       });
       const d = await res.json();
       if (d.error) { toast(d.error, 'red'); }
-      else { toast('Workflow saved successfully'); }
+      else { toast(`${workflowName} workflow saved — requests from ${workflowRoute} will use this approval chain`); }
     } catch (e: any) { toast('Failed to save: ' + (e.message || ''), 'red'); }
     setSaving(false);
   };
 
   return (
-    <Card title={workflowName + ' Approval Workflow'} sub="Configure approval levels with alternate approver support"
-      actions={<Toggle on label="Active" />}>
+    <Card title={`${workflowName} Approval Workflow`} sub={`Triggers when a request is raised from ${workflowRoute}`}
+      actions={<Toggle on={active} onChange={setActive} label="Active" />}>
       <Section title="Approval Levels" right={<Btn small icon="plus" onClick={addTier}>Add Level</Btn>}>
         <div className="wf">
-          <div className="wf-start"><Icon name="user" size={14} />Request raised</div>
+          <div className="wf-start"><Icon name="user" size={14} />Request raised from {workflowRoute}</div>
           {tiers.map((t, i) => (
             <div key={i}>
               <div className="wf-lvl" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8, padding: '12px' }}>
@@ -203,7 +269,7 @@ function TierEditor({ workflowType, workflowName, existingTiers, designations, e
               </div>
             </div>
           ))}
-          <div className="wf-start end"><Icon name="check" size={14} />Approved — apply changes</div>
+          <div className="wf-start end"><Icon name="check" size={14} />Approved — changes applied to employee record</div>
         </div>
       </Section>
       <Section title="Options">
@@ -212,7 +278,7 @@ function TierEditor({ workflowType, workflowName, existingTiers, designations, e
         <Toggle on label="Email + in-app notifications at each level" />
       </Section>
       <div className="ffoot">
-        <span className="muted xs">Alternate approvers are allowed with mandatory justification · stored in DB with audit trail</span>
+        <span className="muted xs">When a request is raised from {workflowRoute}, it routes through this approval chain · alternate approvers need justification</span>
         <div className="row g8">
           <Btn>Cancel</Btn>
           <Btn variant="primary" icon="check" disabled={saving} onClick={save}>{saving ? 'Saving...' : 'Save Workflow'}</Btn>
