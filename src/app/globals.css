@@ -477,3 +477,12 @@ textarea[required]:not(:placeholder-shown):invalid {
   display: none;
 }
 
+
+/* ── Shifts clock cards: twinkling stars on the night-shift card ── */
+@keyframes twinkle {
+  0%, 100% { opacity: 0.25; }
+  50%      { opacity: 1; }
+}
+.twinkle-star {
+  animation: twinkle 1.8s ease-in-out infinite;
+}

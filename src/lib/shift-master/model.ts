@@ -43,6 +43,10 @@ export interface ShiftMasterRecord {
   /** whether the night allowance applies (YES/NO chip in table) */
   nightAllowance: boolean;
   status: string;
+  /** IANA Standard Time Zone chosen in wizard step 2 (default Asia/Kolkata) */
+  timezone?: string;
+  /** departments this shift is scoped to (empty/undefined = all departments) */
+  departments?: string[];
 }
 
 export interface ShiftTableRow {
@@ -96,6 +100,8 @@ export interface ShiftWizardDraft {
   endTime: string;
   /** Overnight / Cross-Midnight toggle */
   overnight: boolean;
+  /** IANA Standard Time Zone of the shift (catalogue below; India first) */
+  timezone: string;
   breaks: WizardBreak[];
   /** Minimum Daily Hours (HH:mm) */
   minimumDailyHours: string;
@@ -133,6 +139,7 @@ export function createDefaultWizardDraft(): ShiftWizardDraft {
     startTime: "06:00",
     endTime: "14:00",
     overnight: false,
+    timezone: DEFAULT_SHIFT_TIMEZONE,
     breaks: [{ name: "Lunch", start: "13:00", end: "13:30", maxMinutes: 30 }],
     minimumDailyHours: "08:00",
     gracePeriod: 15,
@@ -387,3 +394,279 @@ export function shiftTableRows(shifts: ShiftMasterRecord[]): ShiftTableRow[] {
     };
   });
 }
+
+/* ─── Standard Time Zones (wizard step 2 + clock KPI timezone label) ─── */
+
+export interface TimezoneOption {
+  /** IANA zone name, e.g. "Asia/Kolkata" */
+  value: string;
+  /** human label with GMT offset + abbreviation, e.g. "(GMT+5:30) IST — India" */
+  label: string;
+}
+
+/** Worldwide IANA Standard Time Zone catalogue (India first, then east→west). */
+export const STANDARD_TIMEZONES: TimezoneOption[] = [
+  { value: "Asia/Kolkata", label: "(GMT+5:30) IST — Indian Standard Time" },
+  { value: "Asia/Karachi", label: "(GMT+5:00) PKT — Pakistan Standard Time" },
+  { value: "Asia/Kathmandu", label: "(GMT+5:45) NPT — Nepal Standard Time" },
+  { value: "Asia/Dhaka", label: "(GMT+6:00) BST — Bangladesh Standard Time" },
+  { value: "Asia/Colombo", label: "(GMT+5:30) +0530 — Sri Lanka Standard Time" },
+  { value: "Asia/Dubai", label: "(GMT+4:00) GST — Gulf Standard Time" },
+  { value: "Asia/Riyadh", label: "(GMT+3:00) AST — Arabia Standard Time" },
+  { value: "Asia/Tehran", label: "(GMT+3:30) IRST — Iran Standard Time" },
+  { value: "Asia/Kabul", label: "(GMT+4:30) AFST — Afghanistan Standard Time" },
+  { value: "Asia/Tashkent", label: "(GMT+5:00) UZT — Uzbekistan Standard Time" },
+  { value: "Asia/Almaty", label: "(GMT+6:00) ALMT — Kazakhstan Standard Time" },
+  { value: "Asia/Bangkok", label: "(GMT+7:00) ICT — Indochina Time" },
+  { value: "Asia/Jakarta", label: "(GMT+7:00) WIB — Western Indonesia Time" },
+  { value: "Asia/Singapore", label: "(GMT+8:00) SGT — Singapore Standard Time" },
+  { value: "Asia/Kuala_Lumpur", label: "(GMT+8:00) MYT — Malaysia Standard Time" },
+  { value: "Asia/Hong_Kong", label: "(GMT+8:00) HKT — Hong Kong Standard Time" },
+  { value: "Asia/Shanghai", label: "(GMT+8:00) CST — China Standard Time" },
+  { value: "Asia/Taipei", label: "(GMT+8:00) CST — Taipei Standard Time" },
+  { value: "Asia/Manila", label: "(GMT+8:00) PHT — Philippine Standard Time" },
+  { value: "Asia/Tokyo", label: "(GMT+9:00) JST — Japan Standard Time" },
+  { value: "Asia/Seoul", label: "(GMT+9:00) KST — Korea Standard Time" },
+  { value: "Australia/Perth", label: "(GMT+8:00) AWST — Australian Western Time" },
+  { value: "Australia/Sydney", label: "(GMT+10:00) AEST — Australian Eastern Time" },
+  { value: "Pacific/Auckland", label: "(GMT+12:00) NZST — New Zealand Standard Time" },
+  { value: "Pacific/Fiji", label: "(GMT+12:00) FJT — Fiji Standard Time" },
+  { value: "Europe/London", label: "(GMT+0:00) GMT — Greenwich Mean Time (UK)" },
+  { value: "Europe/Dublin", label: "(GMT+0:00) IST — Ireland Standard Time" },
+  { value: "Europe/Lisbon", label: "(GMT+0:00) WET — Western European Time" },
+  { value: "Europe/Paris", label: "(GMT+1:00) CET — Central European Time (France)" },
+  { value: "Europe/Berlin", label: "(GMT+1:00) CET — Central European Time (Germany)" },
+  { value: "Europe/Madrid", label: "(GMT+1:00) CET — Central European Time (Spain)" },
+  { value: "Europe/Rome", label: "(GMT+1:00) CET — Central European Time (Italy)" },
+  { value: "Europe/Amsterdam", label: "(GMT+1:00) CET — Central European Time (NL)" },
+  { value: "Europe/Brussels", label: "(GMT+1:00) CET — Central European Time (Belgium)" },
+  { value: "Europe/Zurich", label: "(GMT+1:00) CET — Central European Time (Swiss)" },
+  { value: "Europe/Vienna", label: "(GMT+1:00) CET — Central European Time (Austria)" },
+  { value: "Europe/Prague", label: "(GMT+1:00) CET — Central European Time (Czech)" },
+  { value: "Europe/Warsaw", label: "(GMT+1:00) CET — Central European Time (Poland)" },
+  { value: "Europe/Stockholm", label: "(GMT+1:00) CET — Central European Time (Sweden)" },
+  { value: "Europe/Oslo", label: "(GMT+1:00) CET — Central European Time (Norway)" },
+  { value: "Europe/Copenhagen", label: "(GMT+1:00) CET — Central European Time (Denmark)" },
+  { value: "Europe/Helsinki", label: "(GMT+2:00) EET — Eastern European Time (Finland)" },
+  { value: "Europe/Athens", label: "(GMT+2:00) EET — Eastern European Time (Greece)" },
+  { value: "Europe/Bucharest", label: "(GMT+2:00) EET — Eastern European Time (Romania)" },
+  { value: "Europe/Kyiv", label: "(GMT+2:00) EET — Eastern European Time (Ukraine)" },
+  { value: "Europe/Istanbul", label: "(GMT+3:00) TRT — Turkey Time" },
+  { value: "Europe/Moscow", label: "(GMT+3:00) MSK — Moscow Standard Time" },
+  { value: "Africa/Cairo", label: "(GMT+2:00) EET — Egypt Standard Time" },
+  { value: "Africa/Lagos", label: "(GMT+1:00) WAT — West Africa Time" },
+  { value: "Africa/Johannesburg", label: "(GMT+2:00) SAST — South Africa Standard Time" },
+  { value: "Africa/Nairobi", label: "(GMT+3:00) EAT — East Africa Time" },
+  { value: "Africa/Casablanca", label: "(GMT+1:00) +01 — Morocco Standard Time" },
+  { value: "Atlantic/Reykjavik", label: "(GMT+0:00) GMT — Iceland Time" },
+  { value: "America/Sao_Paulo", label: "(GMT-3:00) BRT — Brasília Time (Brazil)" },
+  { value: "America/Argentina/Buenos_Aires", label: "(GMT-3:00) ART — Argentina Time" },
+  { value: "America/Bogota", label: "(GMT-5:00) COT — Colombia Time" },
+  { value: "America/Lima", label: "(GMT-5:00) PET — Peru Time" },
+  { value: "America/Santiago", label: "(GMT-4:00) CLT — Chile Standard Time" },
+  { value: "America/Mexico_City", label: "(GMT-6:00) CST — Mexico Time" },
+  { value: "America/New_York", label: "(GMT-5:00) EST — Eastern Time (US/Canada)" },
+  { value: "America/Toronto", label: "(GMT-5:00) EST — Eastern Time (Canada)" },
+  { value: "America/Chicago", label: "(GMT-6:00) CST — Central Time (US/Canada)" },
+  { value: "America/Denver", label: "(GMT-7:00) MST — Mountain Time (US/Canada)" },
+  { value: "America/Phoenix", label: "(GMT-7:00) MST — Mountain Time (Arizona)" },
+  { value: "America/Los_Angeles", label: "(GMT-8:00) PST — Pacific Time (US/Canada)" },
+  { value: "America/Vancouver", label: "(GMT-8:00) PST — Pacific Time (Canada)" },
+  { value: "America/Anchorage", label: "(GMT-9:00) AKST — Alaska Time" },
+  { value: "Pacific/Honolulu", label: "(GMT-10:00) HST — Hawaii Standard Time" },
+  { value: "UTC", label: "(GMT+0:00) UTC — Coordinated Universal Time" },
+];
+
+/** Human meta for an IANA zone: GMT offset, abbreviation, long label. */
+export function timezoneMeta(zone: string | undefined | null): {
+  gmt: string;
+  abbrev: string;
+  label: string;
+} {
+  const hit = STANDARD_TIMEZONES.find((z) => z.value === zone);
+  if (hit) {
+    // "(GMT+5:30) IST — Indian Standard Time" → parts
+    const gmt = hit.label.slice(0, hit.label.indexOf(")") + 1); // "(GMT+5:30)"
+    const rest = hit.label.slice(hit.label.indexOf(")") + 1).trim();
+    const abbrev = rest.split(" ")[0] || "—"; // "IST"
+    const longLabel = rest.slice(rest.indexOf("—") + 1).trim();
+    return { gmt, abbrev, label: longLabel || hit.label };
+  }
+  // Unknown zone: derive a readable label from the zone name itself
+  const pretty = (zone || "UTC").split("/").pop()?.replace(/_/g, " ") || "UTC";
+  return { gmt: "—", abbrev: pretty.toUpperCase().slice(0, 5), label: pretty };
+}
+
+/** Default zone when a shift has none stored (backwards compatibility). */
+export const DEFAULT_SHIFT_TIMEZONE = "Asia/Kolkata";
+
+/* ─── Time-of-day buckets (clock KPI icon + graphic selection) ─── */
+
+export type TimeOfDayBucket = "morning" | "afternoon" | "evening" | "night";
+
+/**
+ * Bucket a "HH:MM" clock time into morning/afternoon/evening/night by the
+ * actual wall-clock time (NOT the shift name):
+ *   morning   05:00–11:29   (half sun rising)
+ *   afternoon 11:30–16:59   (full sun)
+ *   evening   17:00–19:59   (sunset)
+ *   night     20:00–04:59   (moon + stars)
+ */
+export function timeOfDayBucket(hhmm: string): TimeOfDayBucket {
+  const m = mins(hhmm || "00:00");
+  if (m >= 5 * 60 && m < 11 * 60 + 30) return "morning";   // 05:00 – 11:29
+  if (m >= 11 * 60 + 30 && m < 17 * 60) return "afternoon"; // 11:30 – 16:59
+  if (m >= 17 * 60 && m < 20 * 60) return "evening";        // 17:00 – 19:59
+  return "night";                                             // 20:00 – 04:59
+}
+
+/** The clock-card time-of-day for a shift — derived from its START time only. */
+export function clockTimeOfDay(s: ShiftMasterRecord): TimeOfDayBucket {
+  return timeOfDayBucket(s.startTime);
+}
+
+/* ─── Clock-card color graphics per bucket ─── */
+
+export interface ClockGraphicSpec {
+  bucket: TimeOfDayBucket | "neutral";
+  /** card background gradient (CSS) */
+  gradient: string;
+  /** lucide icon name rendered beside the shift name */
+  icon: string;
+  /** accent text color on the gradient card */
+  accent: string;
+  /** night cards twinkle with stars */
+  stars?: boolean;
+}
+
+/** Visual system for the two clock KPI cards, one per time-of-day bucket. */
+export const CLOCK_GRAPHICS: Record<TimeOfDayBucket, ClockGraphicSpec> = {
+  morning: {
+    bucket: "morning",
+    // half sun peaking with a warm shine ramping into the day
+    gradient: "linear-gradient(135deg, #FFF7E0 0%, #FFE7A8 45%, #FFD98F 100%)",
+    icon: "Sunrise",
+    accent: "#B45309",
+    stars: false,
+  },
+  afternoon: {
+    bucket: "afternoon",
+    // full high-noon sun, bright sky
+    gradient: "linear-gradient(135deg, #E8F4FF 0%, #BBE3FF 45%, #8EC9FF 100%)",
+    icon: "Sun",
+    accent: "#0369A1",
+    stars: false,
+  },
+  evening: {
+    bucket: "evening",
+    // sunset sinking behind the horizon, amber→dusk
+    gradient: "linear-gradient(135deg, #FFF1E0 0%, #FFC98F 40%, #E8927C 80%, #7C5299 100%)",
+    icon: "Sunset",
+    accent: "#9A3412",
+    stars: false,
+  },
+  night: {
+    bucket: "night",
+    // moonlit indigo sky with twinkling stars
+    gradient: "linear-gradient(135deg, #1E2A52 0%, #27346B 55%, #3D4E8F 100%)",
+    icon: "MoonStar",
+    accent: "#C7D2FE",
+    stars: true,
+  },
+};
+
+/** Neutral card for "no shift running" states. */
+export const CLOCK_GRAPHIC_NEUTRAL: ClockGraphicSpec = {
+  bucket: "neutral",
+  gradient: "linear-gradient(135deg, #F8FAFC 0%, #EEF2F7 100%)",
+  icon: "Clock",
+  accent: "#64748B",
+  stars: false,
+};
+
+/** Resolve the clock-card graphic for a shift (or the neutral one when null). */
+export function clockGraphicForShift(s: ShiftMasterRecord | null): ClockGraphicSpec {
+  if (!s) return CLOCK_GRAPHIC_NEUTRAL;
+  return CLOCK_GRAPHICS[clockTimeOfDay(s)];
+}
+
+/* ─── Table filters (search + type + department) ─── */
+
+export interface ShiftFilterState {
+  search?: string;
+  type?: string;
+  department?: string;
+}
+
+/** Filter the created-shifts list by search (name/code), type and department. */
+export function filterShifts(shifts: ShiftMasterRecord[], f: ShiftFilterState): ShiftMasterRecord[] {
+  const q = (f.search || "").trim().toLowerCase();
+  const type = (f.type || "").trim();
+  const dept = (f.department || "").trim();
+  return shifts.filter((s) => {
+    if (q && !s.name.toLowerCase().includes(q) && !s.code.toLowerCase().includes(q)) return false;
+    if (type && s.shiftType !== type) return false;
+    if (dept) {
+      const scope = s.departments || [];
+      // unscoped shifts (no departments) apply to every department
+      if (scope.length > 0 && !scope.includes(dept)) return false;
+    }
+    return true;
+  });
+}
+
+/* ─── CSV export / import contract (the Created Shifts list) ─── */
+
+const csvEscape = (v: string): string => {
+  const s = String(v ?? "");
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
+/** Export the list of created shifts as CSV (header row + one row per shift). */
+export function exportShiftsCsv(shifts: ShiftMasterRecord[]): string {
+  const header = "Shift Code,Shift Name,Type,Start Time,End Time,Break,Location / Branch,Night Allowance,Status,Time Zone";
+  const lines = [header];
+  for (const s of shifts) {
+    lines.push([
+      csvEscape(s.code),
+      csvEscape(s.name),
+      csvEscape(s.shiftType),
+      csvEscape(s.startTime),
+      csvEscape(s.endTime),
+      csvEscape(s.breaks),
+      csvEscape(s.location),
+      csvEscape(s.nightAllowance ? "YES" : "NO"),
+      csvEscape(s.status),
+      csvEscape(s.timezone || DEFAULT_SHIFT_TIMEZONE),
+    ].join(","));
+  }
+  return lines.join("\r\n") + "\r\n";
+}
+
+/** Parse an import CSV back into partial shift records (round-trip contract). */
+export function parseShiftsCsv(csv: string): Partial<ShiftMasterRecord>[] {
+  const rows = csv.trim().split(/\r?\n/);
+  if (rows.length < 2) return [];
+  const out: Partial<ShiftMasterRecord>[] = [];
+  for (const line of rows.slice(1)) {
+    const cells = line.split(",");
+    if (cells.length < 5) continue;
+    out.push({
+      code: cells[0]?.trim() || "",
+      name: cells[1]?.trim() || "",
+      shiftType: cells[2]?.trim() || "fixed",
+      startTime: cells[3]?.trim() || "09:00",
+      endTime: cells[4]?.trim() || "18:00",
+    });
+  }
+  return out;
+}
+
+/* ─── "Go to assign shift" section (below the Created Shifts table) ─── */
+
+export const GO_TO_ASSIGN_SHIFT = {
+  href: "/attendance/shift-assignments",
+  title: "Go to Assign Shift",
+  description:
+    "This section redirects you to the Shift Assignment sub-module, where you can assign these created shifts to employees, departments, branches and rotations.",
+} as const;

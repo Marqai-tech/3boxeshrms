@@ -45,6 +45,9 @@ async function ensureShiftColumns(db: { $executeRawUnsafe: (sql: string) => Prom
     `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "nightAllowanceApplicable" BOOLEAN NOT NULL DEFAULT false`,
     `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "geofenceId" TEXT`,
     `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "allowedIpAddresses" TEXT`,
+    // Standard Time Zone (wizard step 2) — IANA name; null falls back to
+    // Asia/Kolkata in the UI (model DEFAULT_SHIFT_TIMEZONE).
+    `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "timezone" TEXT DEFAULT 'Asia/Kolkata'`,
   ];
   for (const sql of statements) {
     try { await db.$executeRawUnsafe(sql); } catch { /* column already exists or table is locked */ }
@@ -132,6 +135,7 @@ export async function POST(req: NextRequest) {
       earlyLogoutBuffer, earlyLogoutAction,
       nightAllowanceApplicable, otEnabled, otBufferAfterShiftEnd, otPolicy,
       overtimeCalculationMethod, dailyOtThreshold, weeklyOtThreshold,
+      timezone,
     } = body;
 
     if (!name || !startTime || !endTime) {
@@ -194,6 +198,7 @@ export async function POST(req: NextRequest) {
         ...(lateMarkWindow != null && { lateInGrace: Number(lateMarkWindow) || 0 }),
         ...(earlyLoginBuffer != null && { earlyInGrace: Number(earlyLoginBuffer) || 0 }),
         ...(earlyLogoutBuffer != null && { earlyOutGrace: Number(earlyLogoutBuffer) || 0 }),
+        ...(timezone != null && { timezone }),
       },
       include: {
         company: { select: { id: true, name: true } },

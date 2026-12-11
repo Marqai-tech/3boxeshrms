@@ -34,6 +34,11 @@ import {
   breakMinutes,
   shiftWindowMinutes,
   formatTime12h,
+  STANDARD_TIMEZONES,
+  DEFAULT_SHIFT_TIMEZONE,
+  timezoneMeta,
+  timeOfDayBucket,
+  CLOCK_GRAPHICS,
   type ShiftWizardDraft,
   type WizardBreak,
 } from '@/lib/shift-master/model'
@@ -142,6 +147,7 @@ export default function ShiftCreationWizard({
         startTime: d.startTime,
         endTime: d.endTime,
         crossMidnight: d.overnight || shiftWindowMinutes(d) > 24 * 60,
+        timezone: d.timezone || DEFAULT_SHIFT_TIMEZONE,
         breakDuration: breakMinutes(d.breaks),
         breakIntervals: d.breaks,
         minimumDailyHours: d.minimumDailyHours,
@@ -286,6 +292,36 @@ export default function ShiftCreationWizard({
                   <Field label="End Time" required>
                     <input type="time" value={d.endTime} onChange={(e) => set('endTime', e.target.value)} className={inputClass} />
                   </Field>
+                </div>
+
+                {/* Standard Time Zone — worldwide IANA list (India first). The
+                    chosen zone is what the clock cards display beside the shift
+                    name, and what buckets morning/afternoon/evening/night. */}
+                <Field
+                  label="Standard Time Zone"
+                  required
+                  hint={`Times are set in the shift's Standard Time Zone — ${timezoneMeta(d.timezone).gmt} ${timezoneMeta(d.timezone).abbrev}`}
+                >
+                  <select value={d.timezone} onChange={(e) => set('timezone', e.target.value)} className={inputClass}>
+                    {STANDARD_TIMEZONES.map((z) => (
+                      <option key={z.value} value={z.value}>{z.label}</option>
+                    ))}
+                  </select>
+                </Field>
+
+                {/* live time-of-day preview of the chosen start time + zone */}
+                <div className="thb-card p-4 flex items-center justify-between">
+                  <div>
+                    <p className="text-xs font-medium text-thb-text-muted mb-1">Time-of-day preview</p>
+                    <p className="text-sm font-semibold text-thb-text-primary">
+                      A shift starting {formatTime12h(d.startTime)} is a <span className="capitalize">{timeOfDayBucket(d.startTime)}</span> shift
+                    </p>
+                  </div>
+                  <span
+                    aria-hidden
+                    className="w-10 h-10 rounded-lg shrink-0"
+                    style={{ background: CLOCK_GRAPHICS[timeOfDayBucket(d.startTime)].gradient }}
+                  />
                 </div>
                 <div className="flex items-center justify-between thb-card p-4">
                   <div>
@@ -461,6 +497,7 @@ export default function ShiftCreationWizard({
                         ['Status', d.status],
                         ['Shift Start Time', formatTime12h(d.startTime)],
                         ['End Time', formatTime12h(d.endTime)],
+                        ['Standard Time Zone', `${timezoneMeta(d.timezone).gmt} ${timezoneMeta(d.timezone).abbrev} — ${d.timezone}`],
                         ['Overnight / Cross-Midnight', d.overnight ? 'Yes' : 'No'],
                         ['Breaks', `${d.breaks.map((b) => `${b.name} ${b.start}-${b.end} (${b.maxMinutes}m)`).join(', ') || '—'} · total ${breakMinutes(d.breaks)}m`],
                         ['Minimum Daily Hours', d.minimumDailyHours],

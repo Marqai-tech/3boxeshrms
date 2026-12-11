@@ -2256,6 +2256,10 @@ model Shift {
   // Geofence / IP link for punch compliance
   geofenceId  String?
   allowedIpAddresses String?  // comma-separated CIDR or single IPs
+  // Standard Time Zone chosen in the Shift Creation wizard (step 2) — IANA
+  // name, e.g. "Asia/Kolkata". Drives the clock-card timezone label and the
+  // morning/afternoon/evening/night time-of-day bucketing on the Shifts page.
+  timezone    String? @default("Asia/Kolkata")
   status    String @default("active")
 
   companyId String

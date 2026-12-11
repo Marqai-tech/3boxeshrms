@@ -57,3 +57,6 @@ dev.log
 pgd.log
 dev-watchdog.log
 download/
+
+# local pglite dev database (sandbox)
+.pgdata-local/
