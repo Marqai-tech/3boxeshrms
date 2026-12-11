@@ -25,7 +25,7 @@ import { useSearchParams } from 'next/navigation';
 import toast from 'react-hot-toast';
 import {
   ArrowLeft, BellRing, CalendarPlus, CheckCircle2, ClipboardList,
-  ExternalLink, HeartHandshake, Loader2, Plus, RefreshCw, UserCheck,
+  ExternalLink, HeartHandshake, Loader2, Plus, UserCheck,
 } from 'lucide-react';
 import {
   Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle,
@@ -77,14 +77,14 @@ function PlanTaskTable({ list, plan, loading, isManagerial, busyId, patchTask, s
 }) {
   return (
     <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
-      <table className="min-w-full divide-y divide-slate-100 text-sm">
+      <table className="w-full table-fixed divide-y divide-slate-100 text-sm">
         <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
           <tr>
-            <th className="px-3 py-3">Task</th>
-            <th className="px-3 py-3">Status</th>
-            <th className="px-3 py-3">Due</th>
-            <th className="px-3 py-3">Note / evidence</th>
-            <th className="px-3 py-3 text-right">Actions</th>
+            <th className="w-[30%] px-3 py-3">Task</th>
+            <th className="w-[14%] px-3 py-3">Status</th>
+            <th className="w-[14%] px-3 py-3">Due</th>
+            <th className="w-[22%] px-3 py-3">Note / evidence</th>
+            <th className="w-[20%] px-3 py-3 text-right">Actions</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
@@ -100,7 +100,7 @@ function PlanTaskTable({ list, plan, loading, isManagerial, busyId, patchTask, s
             ))
           ) : !list.length ? (
             <tr>
-              <td colSpan={5} className="px-4 py-8 text-center">
+              <td colSpan={5} className="px-4 py-8 text-center align-middle">
                 <ClipboardList className="mx-auto mb-2 h-7 w-7 text-slate-300" />
                 <p className="text-sm font-medium text-slate-600">No {plan === 'manager' ? 'introduction / project allocation' : 'buddy'} tasks yet</p>
                 <p className="mt-1 text-xs text-slate-400">Use Schedule task to add the first one.</p>
@@ -157,11 +157,14 @@ function ManagerBuddyInner() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
+  const [, setRefreshing] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   /* buddy name from the roster */
   const roster = useOnboardingEmployees();
+  const rosterLoaded = roster.loaded;
+  const rosterLoading = roster.loading;
+  const loadRoster = roster.load;
   const empRow = useMemo(() => roster.list.find(e => e.id === employeeId) || null, [roster.list, employeeId]);
 
   /* dialogs */
@@ -171,7 +174,7 @@ function ManagerBuddyInner() {
 
   const [reviewTask, setReviewTask] = useState<Task | null>(null);
   const [reviewNote, setReviewNote] = useState('');
-  const [reviewBusy, setReviewBusy] = useState(false);
+  const [reviewBusy] = useState(false);
 
   const [buddyOpen, setBuddyOpen] = useState(false);
   const [buddySearch, setBuddySearch] = useState('');
@@ -190,8 +193,8 @@ function ManagerBuddyInner() {
 
   /* Roster is needed for the buddy name + assign dialog — load on employee pick */
   useEffect(() => {
-    if (employeeId && !roster.loaded && !roster.loading) roster.load();
-  }, [employeeId, roster.loaded, roster.loading, roster.load]);
+    if (employeeId && !rosterLoaded && !rosterLoading) loadRoster();
+  }, [employeeId, rosterLoaded, rosterLoading, loadRoster]);
 
   const load = useCallback(async () => {
     if (!employeeId) { setTasks([]); setLoading(false); return; }
@@ -334,33 +337,27 @@ function ManagerBuddyInner() {
   const taskTableProps = { loading, isManagerial, busyId, patchTask, setReviewTask };
 
   return (
-    <div className="space-y-4">
+    <div className="w-full min-w-0 max-w-full space-y-5 bg-[#f4f7fb] p-4 text-[#102a43] md:p-7">
       {/* Header */}
-      <div className="rounded-xl bg-gradient-to-r from-emerald-600 via-emerald-600 to-teal-500 px-5 py-4 text-white shadow">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <Link href="/onboarding" className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-2 text-xs font-semibold hover:bg-white/25">
-              <ArrowLeft className="h-3.5 w-3.5" /> Dashboard
-            </Link>
-            <div>
-              <h1 className="text-lg font-bold tracking-tight">Manager &amp; Buddy Plan</h1>
-              <p className="mt-0.5 text-sm text-emerald-100">Role context, objectives, 1:1 check-ins and buddy support tasks</p>
-            </div>
+      <header className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm md:p-7">
+        <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
+          <div className="flex min-w-0 items-center gap-4">
+            <Link href="/onboarding" className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50"><ArrowLeft className="h-3.5 w-3.5"/>Dashboard</Link>
+            <span className="hidden h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700 sm:flex"><HeartHandshake className="h-6 w-6"/></span>
+            <div className="min-w-0"><p className="text-xs font-bold uppercase tracking-[0.15em] text-emerald-700">People &amp; culture</p><h1 className="mt-1 text-2xl font-bold tracking-tight md:text-3xl">Manager &amp; Buddy Plan</h1><p className="mt-1 text-sm text-slate-500">Coordinate role guidance, first-week support, and check-ins for every new hire.</p></div>
           </div>
-          <button onClick={load} disabled={!employeeId} className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-2 text-xs font-semibold hover:bg-white/25 disabled:opacity-50">
-            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} /> Refresh
-          </button>
+          {isManagerial && employeeId && <button onClick={() => setScheduleOpen({ plan: 'manager' })} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700"><Plus className="h-4 w-4"/>Create assignment</button>}
         </div>
-      </div>
+      </header>
 
       {/* Scope banner */}
-      <div className="flex items-start gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3">
+      <div className="hidden flex items-start gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3">
         <UserCheck className="mt-0.5 h-4 w-4 flex-shrink-0 text-sky-600" />
         <p className="text-sm font-medium text-sky-800">Manager scope is limited to reports; buddy sees support tasks only.</p>
       </div>
 
       {/* Employee picker */}
-      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+      {employeeId && <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
         <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Employee</span>
         <EmployeePicker value={employeeId} onPick={(e: OnboardingEmployee | null) => setEmployeeId(e ? e.id : '')} />
         {employeeId && <Link href={`/onboarding/employees/${employeeId}`} className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:underline"><ExternalLink className="h-3 w-3" /> Profile</Link>}
@@ -376,7 +373,7 @@ function ManagerBuddyInner() {
             <UserCheck className="h-3.5 w-3.5" /> Assign buddy
           </button>
         )}
-      </div>
+      </div>}
 
       {/* Error banner */}
       {error && (
@@ -386,36 +383,44 @@ function ManagerBuddyInner() {
         </div>
       )}
 
-      {!employeeId && !loading ? (
-        <div className="rounded-xl border border-slate-200 bg-white px-4 py-14 text-center shadow-sm">
-          <HeartHandshake className="mx-auto mb-2 h-8 w-8 text-slate-300" />
-          <p className="text-sm font-medium text-slate-600">Select an employee</p>
-          <p className="mt-1 text-xs text-slate-400">Pick a new hire to manage their manager plan and buddy plan.</p>
-        </div>
+      {!employeeId ? (
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
+          <div className="flex flex-col gap-2 border-b border-slate-100 pb-5 sm:flex-row sm:items-start sm:justify-between"><div><p className="text-xs font-bold uppercase tracking-[0.14em] text-emerald-700">Employee plans</p><h2 className="mt-1 text-xl font-bold text-slate-900">Select a new hire</h2><p className="mt-1 max-w-2xl text-sm leading-6 text-slate-500">Choose an employee to view their manager and buddy plans, schedule support tasks, and track check-ins.</p></div><span className="inline-flex w-fit items-center gap-2 rounded-full bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-600"><span className="h-2 w-2 rounded-full bg-emerald-500"/>Selection required</span></div>
+          <div className="mt-5 max-w-xl"><label className="mb-2 block text-sm font-semibold text-slate-700">Onboarding employee</label><EmployeePicker value={employeeId} onPick={(e: OnboardingEmployee | null) => setEmployeeId(e ? e.id : '')}/></div>
+          <div className="mt-6 grid gap-3 border-t border-slate-100 pt-5 sm:grid-cols-2">
+            <div className="rounded-xl bg-emerald-50/70 p-4"><p className="text-xs font-bold uppercase tracking-wide text-emerald-700">Manager plan</p><p className="mt-1 text-sm font-semibold text-slate-900">Goals, introductions, and check-ins</p><p className="mt-1 text-xs leading-5 text-slate-600">Set role expectations, initial objectives, and regular one-to-ones.</p></div>
+            <div className="rounded-xl bg-cyan-50/70 p-4"><p className="text-xs font-bold uppercase tracking-wide text-cyan-700">Buddy plan</p><p className="mt-1 text-sm font-semibold text-slate-900">First-week help and team connection</p><p className="mt-1 text-xs leading-5 text-slate-600">Assign a buddy to answer day-to-day questions and help the new hire settle in.</p></div>
+          </div>
+        </section>
       ) : (
         <>
           {/* Manager plan */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-bold text-slate-800">Manager plan <span className="ml-1 text-xs font-medium text-slate-400">{planStats(managerTasks)} — welcome &amp; role context, team introduction, initial objectives, 1:1 check-ins</span></h2>
-            </div>
-            {isManagerial && (
+          <div className="grid gap-5 lg:grid-cols-2">
+          <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+            <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-800">Manager plan</h2>
+                <p className="mt-1 text-xs leading-5 text-slate-500">{planStats(managerTasks)} — welcome &amp; role context, team introduction, initial objectives, 1:1 check-ins</p>
+              </div>
+              {isManagerial && (
               <button onClick={() => setScheduleOpen({ plan: 'manager' })}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100">
                 <Plus className="h-3.5 w-3.5" /> Schedule task
               </button>
-            )}
-          </div>
+              )}
+            </div>
           <PlanTaskTable list={managerTasks} plan="manager" {...taskTableProps} />
+          </section>
 
           {/* Buddy plan */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-            <div>
-              <h2 className="text-sm font-bold text-slate-800">Buddy plan <span className="ml-1 text-xs font-medium text-slate-400">{planStats(buddyTasks)} — first meeting, feedback and support tasks</span></h2>
-            </div>
-            <div className="flex items-center gap-2">
+          <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+            <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-800">Buddy plan</h2>
+                <p className="mt-1 text-xs leading-5 text-slate-500">{planStats(buddyTasks)} — first meeting, feedback and support tasks</p>
+              </div>
               {isManagerial && (
-                <>
+                <div className="flex flex-wrap items-center gap-2">
                   <button onClick={() => setBuddyOpen(true)}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">
                     <UserCheck className="h-3.5 w-3.5" /> Assign buddy
@@ -424,14 +429,15 @@ function ManagerBuddyInner() {
                     className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100">
                     <Plus className="h-3.5 w-3.5" /> Schedule task
                   </button>
-                </>
+                </div>
               )}
             </div>
-          </div>
           <PlanTaskTable list={buddyTasks} plan="buddy" {...taskTableProps} />
+          </section>
+          </div>
 
           {/* Follow-up check-ins quick add */}
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-sm font-semibold text-slate-700">Follow-up check-ins <span className="text-xs font-normal text-slate-400">({followUpTasks.length} scheduled, idempotent)</span></p>

@@ -515,15 +515,15 @@ function AssetsInner() {
   return (
     <div className="space-y-4">
       {/* Header banner */}
-      <div className="rounded-xl bg-gradient-to-r from-emerald-600 via-emerald-600 to-teal-500 px-5 py-4 text-white shadow">
+      <div className="rounded-2xl bg-slate-950 px-5 py-5 text-white shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <Link href="/onboarding" className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-2 text-xs font-semibold hover:bg-white/25">
               <FiArrowLeft className="h-3.5 w-3.5" /> Dashboard
             </Link>
             <div>
-              <h1 className="text-lg font-bold tracking-tight">Asset &amp; IT Allocation</h1>
-              <p className="mt-0.5 text-sm text-emerald-100">Allocate assets and provision IT access for new joiners</p>
+              <h1 className="text-2xl font-bold tracking-tight">Equipment assignment board</h1>
+              <p className="mt-1 text-sm text-slate-300">Move each hire&apos;s setup forward and see exactly who owns the next step.</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -627,6 +627,18 @@ function AssetsInner() {
           ))}
         </div>
       </div>
+
+      <section className="space-y-3">
+        <div><h2 className="text-base font-bold text-slate-900">Work board</h2><p className="mt-1 text-xs text-slate-500">Move each hire&apos;s setup forward and see who owns the next step.</p></div>
+        <div className="grid gap-3 xl:grid-cols-4">
+          {[
+            ['Needs planning', 'bg-slate-100', rows.filter(r => !r.status || ['pending','requested'].includes(r.status)), 'Choose equipment'],
+            ['IT preparing', 'bg-blue-50', rows.filter(r => ['assigned','in_progress'].includes(r.status)), 'Track setup'],
+            ['Handoff due', 'bg-amber-50', rows.filter(r => ['issued','ready'].includes(r.status) && !r.acknowledgedAt), 'Record handoff'],
+            ['Ready for day one', 'bg-emerald-50', rows.filter(r => Boolean(r.acknowledgedAt) || ['acknowledged','completed'].includes(r.status)), 'View details'],
+          ].map(([title, tone, items, action]) => <div key={String(title)} className={`min-h-[250px] rounded-2xl p-3 ${tone}`}><div className="flex items-center justify-between"><h3 className="text-xs font-bold text-slate-800">{title}</h3><span className="rounded-full bg-white/70 px-2 py-1 text-[10px] font-bold text-slate-600">{(items as Assignment[]).length}</span></div><div className="mt-3 space-y-2">{(items as Assignment[]).slice(0, 3).map(row => <div key={row.id} className="rounded-xl border border-white/80 bg-white p-3 shadow-sm"><p className="truncate text-xs font-bold text-slate-800">{row.employeeName || empName || 'New hire'}</p><p className="mt-1 truncate text-[11px] text-slate-500">{row.assetName || row.asset?.name || 'Equipment not selected'}</p><p className="mt-2 text-[10px] text-slate-500">Owner: <span className="font-semibold text-slate-700">{row.issuedByName || 'IT team'}</span></p><button onClick={() => setTab('assets')} className="mt-2 w-full rounded-md bg-emerald-600 px-2 py-1.5 text-[10px] font-bold text-white hover:bg-emerald-700">{action} →</button></div>)}{!(items as Assignment[]).length && <p className="rounded-xl border border-dashed border-slate-300 bg-white/50 p-4 text-center text-[11px] text-slate-500">No assignments here</p>}</div></div>)}
+        </div>
+      </section>
 
       {/* ── TAB 1 — Asset Allocation ── */}
       {tab === 'assets' && (

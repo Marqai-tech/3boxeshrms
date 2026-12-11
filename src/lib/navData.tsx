@@ -10,13 +10,11 @@ import {
   FiLayers, FiCreditCard, FiPercent, FiDatabase,
   FiCheckSquare, FiPlayCircle, FiGift, FiCpu,
   FiMap, FiVideo, FiMail, FiStar, FiSearch,
-  FiClipboard, FiHeart, FiBook, FiFile, FiUserCheck, FiRepeat,
+  FiClipboard, FiHeart, FiFile, FiUserCheck, FiRepeat,
   FiSliders, FiUpload,
   FiMonitor, FiShoppingCart, FiBarChart2, FiAlertCircle,
-  FiHome, FiChevronLeft, FiChevronRight, FiChevronDown,
-  FiLogOut, FiBell, FiZap, FiHardDrive, FiGitBranch,
-  FiMoreHorizontal, FiArrowRight, FiPieChart, FiAward, FiCheckCircle,
-  FiDownload, FiPenTool, FiInbox, FiColumns, FiShare2,
+  FiHome, FiBell, FiZap, FiHardDrive, FiGitBranch,
+  FiAward, FiCheckCircle, FiShare2,
   FiImage, FiLink2,
 } from 'react-icons/fi';
 
@@ -517,14 +515,12 @@ export const navSections: NavSection[] = [
       // ── Candidate Onboarding ──
       { label: 'Candidate Onboarding', href: '#candidate-onboarding-divider', icon: <FiUserPlus className="w-3.5 h-3.5" />, moduleKey: 'onboarding', isDivider: true },
       { label: 'Employee Onboarding List', href: '/onboarding/list', icon: <FiUsers className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
-      { label: 'Onboarding Review', href: '/onboarding-review', icon: <FiUserCheck className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
-      { label: 'BGV Dashboard', href: '/bgv-dashboard', icon: <FiShield className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
+      { label: 'BGV Cases', href: '/onboarding/bgv', icon: <FiShield className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
 
       // ── Joining & provisioning ──
       { label: 'Joining & provisioning', href: '#joining-provisioning-divider', icon: <FiFileText className="w-3.5 h-3.5" />, moduleKey: 'onboarding', isDivider: true },
       { label: 'Joining Documents', href: '/onboarding/joining-documents', icon: <FiFileText className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
       { label: 'Assets & IT', href: '/onboarding/assets', icon: <FiMonitor className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
-      { label: 'Finance & Payroll', href: '/onboarding/finance', icon: <FiDollarSign className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
 
       // ── People & content ──
       { label: 'People & content', href: '#people-content-divider', icon: <FiHeart className="w-3.5 h-3.5" />, moduleKey: 'onboarding', isDivider: true },
@@ -535,7 +531,6 @@ export const navSections: NavSection[] = [
       // ── Journey ──
       { label: 'Journey', href: '#journey-divider', icon: <FiCalendar className="w-3.5 h-3.5" />, moduleKey: 'onboarding', isDivider: true },
       { label: 'Follow-ups', href: '/onboarding/follow-ups', icon: <FiCalendar className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
-      { label: 'Completion Review', href: '/onboarding/completion', icon: <FiCheckCircle className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
 
       // ── Tasks ──
       { label: 'Tasks', href: '#tasks-divider', icon: <FiCheckSquare className="w-3.5 h-3.5" />, moduleKey: 'onboarding', isDivider: true },

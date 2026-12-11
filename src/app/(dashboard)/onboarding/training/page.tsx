@@ -4,13 +4,9 @@
  * TASK 4-b — INDUCTION & TRAINING (BRD §8.7) — full rebuild per mock screen.
  *
  * HR overview:
- *   • Header banner + quick actions (Assign / Schedule / Track attendance / Report)
- *   • 4 StatCards (catalog aggregates from GET /api/onboarding/trainings)
- *   • "Training Categories" grid — the 12 BRD categories with live counts;
- *     clicking a category filters the management table.
- *   • "Training Management" table — id/name/category/trainer/assigned/date/
- *     time/mode/status with search + filters; Assign + Schedule actions.
- *   • "Upcoming Sessions" side panel (next 5 upcoming catalog sessions).
+ *   • Full-width searchable training catalogue with category/status filters.
+ *   • Upcoming sessions revealed on demand from the catalogue toolbar.
+ *   • Employee progress and enrollment actions below the catalogue.
  *
  * Employee panel:
  *   • EmployeePicker (or ?employeeId= deep link; employees see their own plan
@@ -33,13 +29,13 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import toast from 'react-hot-toast';
 import {
-  FiArrowLeft, FiBarChart2, FiBookOpen, FiCalendar, FiCheckCircle, FiCheckSquare,
+  FiBookOpen, FiCalendar, FiCheckCircle,
   FiClipboard, FiClock, FiCpu, FiDollarSign, FiExternalLink, FiEyeOff, FiFileText,
-  FiGrid, FiHome, FiLifeBuoy, FiLink2, FiLoader, FiLock, FiMapPin, FiMonitor,
+  FiHome, FiLifeBuoy, FiLink2, FiLoader, FiLock, FiMapPin, FiMonitor,
   FiPlus, FiRefreshCw, FiSearch, FiShield, FiUserCheck, FiUserPlus, FiUsers,
   FiWifi, FiX,
 } from 'react-icons/fi';
-import { Panel, StatCard } from '@/components/dashboard/smarthr-widgets';
+import { Panel } from '@/components/dashboard/smarthr-widgets';
 import { EmployeePicker, getAuthHeaders, fmtDate } from '@/components/onboarding/employee-picker';
 import { useAuthStore } from '@/store/authStore';
 
@@ -239,6 +235,7 @@ function TrainingInner() {
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [showUpcoming, setShowUpcoming] = useState(false);
 
   /* assign dialog */
   const [assignOpen, setAssignOpen] = useState(false);
@@ -351,30 +348,7 @@ function TrainingInner() {
   }, [employeeId, loadEmployeeView]);
 
   /* ── derived ── */
-  const agg = useMemo(() => {
-    let done = 0, inProg = 0, pending = 0;
-    for (const t of catalog) {
-      const c = Number(t.completed || 0);
-      const ip = Number(t.inProgress || 0);
-      const f = Number(t.failed || 0);
-      const a = Number(t.assigned || 0);
-      done += c;
-      inProg += ip;
-      pending += Math.max(0, a - c - ip - f);
-    }
-    const denom = done + inProg + pending;
-    return { done, inProg, pending, rate: denom > 0 ? Math.round((done / denom) * 100) : 0 };
-  }, [catalog]);
-
-  const catCounts = useMemo(() => {
-    const m: Record<string, number> = {};
-    for (const t of catalog) {
-      const key = String(t.category || 'general').toLowerCase();
-      m[key] = (m[key] || 0) + 1;
-    }
-    return m;
-  }, [catalog]);
-  const extraCats = useMemo(() => Object.keys(catCounts).filter(c => !CATEGORY_SET.has(c)), [catCounts]);
+  const extraCats = useMemo(() => Array.from(new Set(catalog.map(t => String(t.category || 'general').toLowerCase()))).filter(c => !CATEGORY_SET.has(c)), [catalog]);
   const allCats = [...TRAINING_CATEGORIES, ...extraCats];
 
   const filteredCatalog = useMemo(() => {
@@ -589,26 +563,18 @@ function TrainingInner() {
   const summary = empView?.summary || { total: 0, completed: 0, enrolled: 0, failed: 0, tasksPending: 0 };
 
   return (
-    <div className="space-y-4">
+    <div className="min-h-screen w-full min-w-0 max-w-full space-y-6 overflow-x-hidden bg-[#f4f7fb] p-4 text-[#102a43] md:p-8">
       {/* ── header banner ── */}
-      <div className="rounded-xl bg-gradient-to-r from-emerald-600 via-emerald-600 to-teal-500 px-5 py-4 text-white shadow">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+        <div className="flex flex-col justify-between gap-5 p-5 sm:flex-row sm:items-center md:p-7">
           <div className="flex items-center gap-3">
-            <Link href="/onboarding" className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-2 text-xs font-semibold hover:bg-white/25">
-              <FiArrowLeft className="h-3.5 w-3.5" /> Dashboard
-            </Link>
             <div>
-              <h1 className="text-lg font-bold tracking-tight">Induction &amp; Training</h1>
-              <p className="mt-0.5 text-sm text-emerald-100">Onboard employees with company knowledge and skills</p>
+              <p className="mb-1 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.16em] text-emerald-700"><FiBookOpen className="h-4 w-4"/>Learning &amp; development</p>
+              <h1 className="text-2xl font-bold tracking-tight text-slate-900 md:text-3xl">Induction &amp; Training</h1>
+              <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">Plan learning sessions, assign courses, and follow each new hire’s progress in one place.</p>
             </div>
           </div>
-          <button
-            onClick={() => void loadCatalog()}
-            disabled={isEmployeeOnly}
-            className="inline-flex h-11 items-center gap-1.5 rounded-lg bg-white/15 px-3 text-xs font-semibold hover:bg-white/25 disabled:opacity-50 md:h-9"
-          >
-            <FiRefreshCw className={`h-3.5 w-3.5 ${catalogLoading ? 'animate-spin' : ''}`} /> Refresh
-          </button>
+          {!isEmployeeOnly && <div className="flex shrink-0 flex-wrap items-center gap-2"><button onClick={() => void loadCatalog()} disabled={catalogLoading} className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"><FiRefreshCw className={`h-4 w-4 ${catalogLoading ? 'animate-spin' : ''}`}/>Refresh</button>{isHr && <button onClick={openScheduleQuick} className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700"><FiCalendar className="h-4 w-4"/>Schedule session</button>}</div>}
         </div>
       </div>
 
@@ -624,147 +590,37 @@ function TrainingInner() {
         </div>
       )}
 
-      {/* ── quick actions ── */}
-      {!isEmployeeOnly && (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-          <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Quick actions</span>
-          <button onClick={() => openAssign()} className="inline-flex h-11 items-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-xs font-semibold text-white hover:bg-emerald-700">
-            <FiPlus className="h-3.5 w-3.5" /> Assign Training
-          </button>
-          {isHr && (
-            <button onClick={openScheduleQuick} className="inline-flex h-11 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-4 text-xs font-semibold text-emerald-700 hover:bg-emerald-100">
-              <FiCalendar className="h-3.5 w-3.5" /> Schedule Session
-            </button>
-          )}
-          <Link href="/onboarding/tasks?category=training" className="inline-flex h-11 items-center gap-1.5 rounded-lg border border-slate-200 px-4 text-xs font-semibold text-slate-600 hover:bg-slate-50">
-            <FiCheckSquare className="h-3.5 w-3.5" /> Track Attendance
-          </Link>
-          <Link href="/onboarding/reports" className="inline-flex h-11 items-center gap-1.5 rounded-lg border border-slate-200 px-4 text-xs font-semibold text-slate-600 hover:bg-slate-50">
-            <FiBarChart2 className="h-3.5 w-3.5" /> Completion Report
-          </Link>
-        </div>
-      )}
-
-      {/* ── stat cards ── */}
-      {!isEmployeeOnly && (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          <StatCard
-            label="Total Trainings"
-            value={catalog.length}
-            sub="Sessions in the catalog"
-            icon={<FiBookOpen className="h-5 w-5 text-emerald-600" />}
-            bg="bg-emerald-100"
-            ring="ring-emerald-200"
-          />
-          <StatCard
-            label="Employees Trained"
-            value={agg.done}
-            sub="Completed enrollments"
-            icon={<FiUsers className="h-5 w-5 text-teal-600" />}
-            bg="bg-teal-100"
-            ring="ring-teal-200"
-          />
-          <StatCard
-            label="Completion Rate"
-            value={`${agg.rate}%`}
-            sub="Completed of in-flight"
-            icon={<FiCheckCircle className="h-5 w-5 text-emerald-500" />}
-            bg="bg-emerald-100"
-            ring="ring-emerald-200"
-          />
-          <StatCard
-            label="Pending Trainings"
-            value={agg.pending + agg.inProg}
-            sub="In progress + not started"
-            icon={<FiClock className="h-5 w-5 text-amber-500" />}
-            bg="bg-amber-100"
-            ring="ring-amber-200"
-          />
-        </div>
-      )}
-
-      {/* ── training categories ── */}
-      {!isEmployeeOnly && (
-        <Panel
-          title="Training Categories"
-          icon={<FiGrid className="h-4 w-4" />}
-          accent="text-teal-500"
-          action={catFilter !== 'all'
-            ? <button onClick={() => setCatFilter('all')} className="text-xs font-semibold text-emerald-600 hover:underline">Clear filter</button>
-            : <span className="text-xs text-slate-400">{catalog.length} trainings</span>}
-        >
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-            {allCats.map(cat => {
-              const meta = CATEGORY_META[cat] || { label: prettify(cat), icon: FiBookOpen };
-              const Icon = meta.icon;
-              const count = catCounts[cat] || 0;
-              const active = catFilter === cat;
-              return (
-                <button
-                  key={cat}
-                  onClick={() => setCatFilter(active ? 'all' : cat)}
-                  className={`flex flex-col items-start gap-1.5 rounded-xl border p-3 text-left transition-colors ${active ? 'border-emerald-400 bg-emerald-50 ring-1 ring-emerald-300' : 'border-slate-100 bg-white hover:border-emerald-200 hover:bg-emerald-50/40'}`}
-                >
-                  <span className="flex items-center gap-2">
-                    <span className={`flex h-7 w-7 items-center justify-center rounded-full ${active ? 'bg-emerald-100 text-emerald-700' : 'bg-teal-50 text-teal-600'}`}>
-                      <Icon className="h-3.5 w-3.5" />
-                    </span>
-                    <span className="text-sm font-bold text-slate-900">{count}</span>
-                  </span>
-                  <span className="text-[11px] font-medium leading-tight text-slate-600">{meta.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </Panel>
-      )}
-
       {/* ── management table + upcoming sessions ── */}
       {!isEmployeeOnly && (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-          <div className="lg:col-span-2">
+        <>
+        <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm lg:flex-row lg:items-center">
+          <div className="relative min-w-0 flex-1"><FiSearch className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search courses, trainer or location" className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-3 text-sm outline-none focus:border-emerald-400 focus:bg-white" /></div>
+          <div className="flex flex-wrap gap-2"><select value={catFilter} onChange={e => setCatFilter(e.target.value)} className="h-11 min-w-40 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700"><option value="all">All categories</option>{allCats.map(c => <option key={c} value={c}>{(CATEGORY_META[c] && CATEGORY_META[c].label) || prettify(c)}</option>)}</select>
+          <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="h-11 min-w-36 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700"><option value="all">All statuses</option><option value="upcoming">Upcoming</option><option value="ongoing">Ongoing</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select></div>
+          <span className="whitespace-nowrap text-xs font-medium text-slate-500">{filteredCatalog.length} of {catalog.length} courses</span>
+          <button type="button" onClick={() => setShowUpcoming(true)} aria-haspopup="dialog" aria-expanded={showUpcoming} className="inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-emerald-200 bg-emerald-50 px-4 text-sm font-semibold text-emerald-800 hover:bg-emerald-100"><FiCalendar className="h-4 w-4"/>Upcoming sessions<span className="rounded-full bg-white/80 px-2 py-0.5 text-xs">{upcoming.length}</span></button>
+        </div>
+        <div className="min-w-0">
+          <div id="training-management" className="min-w-0 scroll-mt-6">
             <Panel
-              title="Training Management"
+              title="Training catalogue"
               icon={<FiBookOpen className="h-4 w-4" />}
               accent="text-emerald-500"
-              action={<span className="text-xs text-slate-400">{filteredCatalog.length} of {catalog.length}</span>}
+              action={isHr ? <button onClick={() => openAssign()} disabled={!employeeId} className="inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white disabled:opacity-50"><FiUserPlus className="h-3.5 w-3.5"/>Assign course</button> : null}
             >
-              {/* filters */}
-              <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center">
-                <div className="relative flex-1">
-                  <FiSearch className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                  <input
-                    value={search}
-                    onChange={e => setSearch(e.target.value)}
-                    placeholder="Search training, trainer, location…"
-                    className="h-11 w-full rounded-lg border border-slate-200 pl-9 pr-3 text-sm focus:border-emerald-400 focus:outline-none"
-                  />
-                </div>
-                <select
-                  value={catFilter}
-                  onChange={e => setCatFilter(e.target.value)}
-                  className="h-11 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700 focus:border-emerald-400 focus:outline-none"
-                >
-                  <option value="all">All categories</option>
-                  {allCats.map(c => (
-                    <option key={c} value={c}>{(CATEGORY_META[c] && CATEGORY_META[c].label) || prettify(c)}</option>
-                  ))}
-                </select>
-                <select
-                  value={statusFilter}
-                  onChange={e => setStatusFilter(e.target.value)}
-                  className="h-11 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700 focus:border-emerald-400 focus:outline-none"
-                >
-                  <option value="all">All statuses</option>
-                  <option value="upcoming">Upcoming</option>
-                  <option value="ongoing">Ongoing</option>
-                  <option value="completed">Completed</option>
-                  <option value="cancelled">Cancelled</option>
-                </select>
+              <div className="space-y-3">
+                {catalogLoading ? Array.from({ length: 3 }).map((_, i) => <div key={i} className="h-32 animate-pulse rounded-2xl bg-slate-50" />) : filteredCatalog.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 px-5 py-10 text-center"><FiBookOpen className="mx-auto mb-2 h-8 w-8 text-slate-300"/><p className="text-sm font-semibold text-slate-700">No courses found</p><p className="mt-1 text-xs text-slate-500">Adjust your filters to see more of the training catalogue.</p></div>
+                ) : filteredCatalog.map(t => {
+                  const st = trainStatusChip(t.status); const md = modeChip(t.mode); const MdIcon = md.Icon;
+                  return <article key={t.id} className="rounded-2xl border border-slate-200 bg-white p-4 transition hover:border-emerald-200 hover:shadow-sm sm:p-5">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">{prettify(t.category)}</span><span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ${st.cls}`}>{st.label}</span></div><h3 className="mt-2 break-words text-base font-bold leading-6 text-slate-900">{t.title}</h3>{t.description && <p className="mt-1 line-clamp-2 text-sm leading-5 text-slate-500">{t.description}</p>}</div><span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold ring-1 ${md.cls}`}>{MdIcon && <MdIcon className="h-3.5 w-3.5"/>}{md.label}</span></div>
+                    <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-3 text-xs sm:grid-cols-3"><div><p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Session date</p><p className="mt-1 font-semibold text-slate-700">{fmtDate(t.startDate)}</p></div><div><p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Trainer</p><p className="mt-1 truncate font-semibold text-slate-700">{t.trainer || 'Not assigned'}</p></div><div><p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Enrolled</p><p className="mt-1 font-semibold text-slate-700">{Number(t.assigned || 0)} employees</p></div>{t.location && <div className="col-span-2 sm:col-span-3"><p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Location</p><p className="mt-1 truncate font-semibold text-slate-700">{t.location}</p></div>}</div>
+                    {isHr && <div className="mt-3 flex flex-wrap gap-2 border-t border-slate-100 pt-3"><button onClick={() => openAssign(t.id)} disabled={!employeeId} className="inline-flex min-h-10 items-center gap-2 whitespace-nowrap rounded-lg bg-emerald-600 px-3.5 text-xs font-semibold text-white disabled:opacity-50"><FiUserPlus className="h-3.5 w-3.5"/>Assign to employee</button><button onClick={() => openScheduleForTraining(t)} className="inline-flex min-h-10 items-center gap-2 whitespace-nowrap rounded-lg border border-slate-200 px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"><FiCalendar className="h-3.5 w-3.5"/>Edit schedule</button></div>}
+                  </article>;
+                })}
               </div>
-
-              {/* table */}
-              <div className="max-h-96 overflow-auto rounded-xl border border-slate-100">
+              <div className="hidden">
                 <table className="min-w-full divide-y divide-slate-100 text-sm">
                   <thead className="sticky top-0 z-10 bg-slate-50 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                     <tr>
@@ -872,49 +728,37 @@ function TrainingInner() {
             </Panel>
           </div>
 
-          {/* upcoming sessions */}
-          <Panel
-            title="Upcoming Sessions"
-            icon={<FiCalendar className="h-4 w-4" />}
-            accent="text-teal-500"
-            action={<span className="text-xs text-slate-400">Next {upcoming.length}</span>}
-          >
-            {upcoming.length === 0 ? (
-              <div className="py-8 text-center">
-                <FiCalendar className="mx-auto mb-2 h-7 w-7 text-slate-300" />
-                <p className="text-sm font-medium text-slate-600">No upcoming sessions</p>
-                <p className="mt-1 text-xs text-slate-400">Sessions marked Upcoming in the catalog appear here.</p>
-              </div>
-            ) : (
-              <ul className="space-y-2">
-                {upcoming.map(t => {
-                  const md = modeChip(t.mode);
-                  const MdIcon = md.Icon;
-                  return (
-                    <li key={t.id} className="rounded-xl border border-slate-100 p-3 hover:border-emerald-200">
-                      <div className="flex items-start justify-between gap-2">
-                        <p className="text-sm font-semibold text-slate-800">{t.title}</p>
-                        <span className={`inline-flex flex-shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ${md.cls}`}>
-                          {MdIcon && <MdIcon className="h-2.5 w-2.5" />} {md.label}
-                        </span>
-                      </div>
-                      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
-                        <span className="flex items-center gap-1"><FiCalendar className="h-3 w-3 text-emerald-500" /> {fmtDate(t.startDate)}</span>
-                        {t.location && <span className="flex items-center gap-1"><FiMapPin className="h-3 w-3 text-teal-500" /> {t.location}</span>}
-                        {t.trainer && <span className="flex items-center gap-1"><FiUserCheck className="h-3 w-3 text-slate-400" /> {t.trainer}</span>}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </Panel>
+        </div>
+        </>
+      )}
+
+      {showUpcoming && !isEmployeeOnly && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4" role="dialog" aria-modal="true" aria-labelledby="upcoming-sessions-title" onClick={() => setShowUpcoming(false)}>
+          <section className="flex max-h-[min(82vh,760px)] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl" onClick={e => e.stopPropagation()}>
+            <header className="flex items-start justify-between gap-4 border-b border-slate-100 px-5 py-4 sm:px-6">
+              <div><p className="text-xs font-bold uppercase tracking-[0.14em] text-emerald-700">Learning &amp; development</p><h2 id="upcoming-sessions-title" className="mt-1 text-xl font-bold text-slate-900">Upcoming sessions</h2><p className="mt-1 text-sm text-slate-500">{upcoming.length} scheduled training {upcoming.length === 1 ? 'session' : 'sessions'} coming up.</p></div>
+              <button type="button" onClick={() => setShowUpcoming(false)} aria-label="Close upcoming sessions" className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-500 hover:bg-slate-50"><FiX className="h-4 w-4"/></button>
+            </header>
+            <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+              {upcoming.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-12 text-center"><FiCalendar className="mx-auto mb-2 h-8 w-8 text-slate-300"/><p className="text-sm font-semibold text-slate-700">No upcoming sessions</p><p className="mt-1 text-sm text-slate-500">Sessions marked Upcoming in the training catalogue will appear here.</p></div>
+              ) : (
+                <ul className="space-y-3">{upcoming.map(t => { const md = modeChip(t.mode); const MdIcon = md.Icon; return (
+                  <li key={t.id} className="rounded-xl border border-slate-200 p-4 transition hover:border-emerald-200 hover:bg-emerald-50/30">
+                    <div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><h3 className="break-words text-sm font-bold text-slate-900">{t.title}</h3><p className="mt-1 text-xs text-slate-500">{prettify(t.category)}</p></div><span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ${md.cls}`}>{MdIcon && <MdIcon className="h-3.5 w-3.5"/>}{md.label}</span></div>
+                    <div className="mt-3 grid gap-2 border-t border-slate-100 pt-3 text-xs text-slate-600 sm:grid-cols-3"><span className="inline-flex min-w-0 items-center gap-2"><FiCalendar className="h-3.5 w-3.5 shrink-0 text-emerald-600"/>{fmtDate(t.startDate)}</span><span className="inline-flex min-w-0 items-center gap-2"><FiMapPin className="h-3.5 w-3.5 shrink-0 text-teal-600"/><span className="truncate">{t.location || 'Location not set'}</span></span><span className="inline-flex min-w-0 items-center gap-2"><FiUserCheck className="h-3.5 w-3.5 shrink-0 text-slate-400"/><span className="truncate">{t.trainer || 'Trainer not assigned'}</span></span></div>
+                  </li>
+                );})}</ul>
+              )}
+            </div>
+            <footer className="flex justify-end border-t border-slate-100 px-5 py-3 sm:px-6"><button type="button" onClick={() => setShowUpcoming(false)} className="inline-flex min-h-10 items-center justify-center rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-slate-800">Close</button></footer>
+          </section>
         </div>
       )}
 
       {/* ── employee training status ── */}
       <Panel
-        title="Employee Training Status"
+        title="Employee training status"
         icon={<FiUserCheck className="h-4 w-4" />}
         accent="text-teal-500"
         action={employeeId
@@ -943,15 +787,7 @@ function TrainingInner() {
               <FiExternalLink className="h-3 w-3" /> Profile
             </Link>
           )}
-          {!isEmployeeOnly && (
-            <button
-              onClick={() => openAssign()}
-              disabled={!employeeId}
-              className="ml-auto inline-flex h-11 items-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 md:h-9"
-            >
-              <FiPlus className="h-3.5 w-3.5" /> Assign Training
-            </button>
-          )}
+          {!isEmployeeOnly && <button onClick={() => openAssign()} disabled={!employeeId} className="ml-auto inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-xs font-semibold text-white disabled:opacity-50"><FiPlus className="h-3.5 w-3.5" /> Assign Training</button>}
         </div>
 
         {!employeeId ? (
@@ -959,6 +795,10 @@ function TrainingInner() {
             <FiBookOpen className="mx-auto mb-2 h-8 w-8 text-slate-300" />
             <p className="text-sm font-medium text-slate-600">Select an employee</p>
             <p className="mt-1 text-xs text-slate-400">Pick a new hire to review their induction and training status.</p>
+          </div>
+        ) : !isEmployeeOnly && empView && empView.empId === employeeId ? (
+          <div className="space-y-5">
+            {empView.enrollments.slice(0, 5).map(enr => { const done = String(enr.status).toLowerCase() === "completed"; const pct = done ? 100 : String(enr.status).toLowerCase() === "in_progress" || String(enr.status).toLowerCase() === "enrolled" ? 50 : 0; return <div key={enr.id}><div className="flex justify-between text-sm"><div><p className="font-semibold text-slate-800">{enr.training?.title || "Training"}</p><p className="mt-1 text-xs text-slate-500">{done ? "Completed" : `${pct}% complete`}</p></div><span className="text-xs font-semibold text-slate-600">{pct}%</span></div><div className="mt-2 h-2 rounded-full bg-slate-200"><div className={`h-2 rounded-full ${done ? "bg-emerald-500" : "bg-amber-500"}`} style={{ width: `${pct}%` }} /></div></div>; })}
           </div>
         ) : empLoading && !empView ? (
           <div className="space-y-3">

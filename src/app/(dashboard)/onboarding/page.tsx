@@ -234,7 +234,7 @@ const METRIC_CARDS: MetricCardConfig[] = [
   { key: 'itSetupPending', label: 'IT Setup Pending', sub: 'Accounts & hardware setup', icon: <FiMonitor className="w-5 h-5" />, bg: 'bg-amber-50 text-amber-600', ring: 'ring-amber-500/20', href: '/it-admin/provisioning' },
   { key: 'trainingPending', label: 'Training Pending', sub: 'Mandatory trainings open', icon: <FiBookOpen className="w-5 h-5" />, bg: 'bg-violet-50 text-violet-600', ring: 'ring-violet-500/20', href: '/onboarding/training' },
   { key: 'policyPending', label: 'Policy Ack Pending', sub: 'Policies awaiting sign-off', icon: <FiShield className="w-5 h-5" />, bg: 'bg-rose-50 text-rose-600', ring: 'ring-rose-500/20', href: '/onboarding/policies' },
-  { key: 'onboardingCompleted', label: 'Onboarding Completed', sub: 'Fully onboarded employees', icon: <FiCheckCircle className="w-5 h-5" />, bg: 'bg-emerald-50 text-emerald-600', ring: 'ring-emerald-500/20', href: '/onboarding/completion' },
+  { key: 'onboardingCompleted', label: 'Onboarding Completed', sub: 'Fully onboarded employees', icon: <FiCheckCircle className="w-5 h-5" />, bg: 'bg-emerald-50 text-emerald-600', ring: 'ring-emerald-500/20', href: '/onboarding/list?status=completed' },
 ];
 
 /* ── BRD D — quick actions ── */
@@ -245,7 +245,6 @@ const QUICK_ACTIONS: Array<{ label: string; href: string; icon: ReactNode }> = [
   { label: 'Schedule Induction', href: '/onboarding/training', icon: <FiCalendar className="w-4 h-4" /> },
   { label: 'Allocate Assets', href: '/onboarding/assets', icon: <FiMonitor className="w-4 h-4" /> },
   { label: 'Send Reminder', href: '/onboarding/tasks', icon: <FiBell className="w-4 h-4" /> },
-  { label: 'Review Completion', href: '/onboarding/completion', icon: <FiCheckCircle className="w-4 h-4" /> },
 ];
 
 const onboardingTips = [
@@ -865,7 +864,136 @@ function OnboardingContent() {
         <DashErrorNotice onRetry={() => { fetchDash(); }} />
       ) : (
         <>
-          {/* 1 — Filters row (BRD C): applies to the Task Management table below */}
+          {/* 2 — Key metrics: the remaining detail stays in the dedicated widgets below. */}
+          <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
+            {METRIC_CARDS.slice(0, 4).map(c => (
+              <StatCard
+                key={c.label}
+                label={c.label}
+                value={dash.cards[c.key]}
+                sub={c.sub}
+                icon={c.icon}
+                bg={c.bg}
+                ring={c.ring}
+                onClick={() => router.push(c.href)}
+              />
+            ))}
+          </div>
+
+          {/* 3 — Quick actions (BRD D) */}
+          <div className="flex items-center gap-2.5 flex-wrap">
+            {QUICK_ACTIONS.slice(0, 4).map(a => (
+              <Link
+                key={a.label}
+                href={a.href}
+                className="inline-flex items-center gap-2 px-4 min-h-[44px] rounded-xl border border-emerald-200 bg-emerald-50/60 hover:bg-emerald-100 text-emerald-700 text-sm font-semibold shadow-sm transition-colors"
+              >
+                {a.icon} {a.label}
+              </Link>
+            ))}
+          </div>
+
+          {/* Onboarding analytics: stage progress, completion, joiners, and clear next steps. */}
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+            <div className="xl:col-span-7">
+              <Panel
+                title="New hire pipeline"
+                icon={<FiActivity className="w-4 h-4" />}
+                accent="text-emerald-500"
+                action={<span className="text-xs font-semibold text-emerald-700">{dash.pipeline.joined} of {dash.pipeline.assigned} joined</span>}
+              >
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                  {pipelineSteps.map((step, index) => (
+                    <div key={step.label} className={`rounded-xl border p-3 text-center ${step.count > 0 ? 'border-emerald-200 bg-emerald-50' : 'border-slate-100 bg-slate-50'}`}>
+                      <div className={`mx-auto mb-2 flex h-9 w-9 items-center justify-center rounded-full ${step.count > 0 ? 'bg-emerald-600 text-white' : 'bg-white text-slate-400 border border-slate-200'}`}>{step.icon}</div>
+                      <p className={`text-xl font-bold ${step.count > 0 ? 'text-emerald-700' : 'text-slate-400'}`}>{step.count}</p>
+                      <p className="mt-1 text-[11px] font-semibold leading-tight text-slate-600">{step.label}</p>
+                      <p className="mt-1 text-[10px] text-slate-400">Step {index + 1}</p>
+                    </div>
+                  ))}
+                </div>
+              </Panel>
+            </div>
+            <div className="xl:col-span-5">
+              <Panel
+                title="Overall completion"
+                icon={<FiPieChart className="w-4 h-4" />}
+                accent="text-emerald-500"
+                action={<span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700">{progressPct}%</span>}
+              >
+                <div className="flex items-center justify-center gap-5 py-1">
+                  <Donut size={132} strokeWidth={16} centerValue={`${progressPct}%`} centerLabel="complete" segments={[
+                    { value: dprog.completed, color: '#10B981' },
+                    { value: dprog.inProgress, color: '#F59E0B' },
+                    { value: dprog.pending, color: '#CBD5E1' },
+                  ]} />
+                  <div className="min-w-[130px] flex-1 space-y-3">
+                    <LegendRow color="#10B981" label="Completed" value={dprog.completed} />
+                    <LegendRow color="#F59E0B" label="In progress" value={dprog.inProgress} />
+                    <LegendRow color="#CBD5E1" label="Not started" value={dprog.pending} />
+                    <p className="border-t border-slate-100 pt-2 text-xs text-slate-500">Across {dash.cards.totalOnboardings} active hires</p>
+                  </div>
+                </div>
+              </Panel>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <Panel title="New joiners" icon={<FiUserPlus className="w-4 h-4" />} accent="text-emerald-500" action={<span className="text-xs font-semibold text-slate-500">{dash.newJoinersCount} this month</span>}>
+              <div className="space-y-3">
+                {dash.newJoiners.length === 0 ? <WidgetEmpty message="No new joiners this month yet" /> : dash.newJoiners.slice(0, 3).map(person => (
+                  <div key={person.id} className="flex items-center gap-3 rounded-xl border border-slate-100 p-2.5">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-xs font-bold text-emerald-700">{getInitials(person.name)}</div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2"><p className="truncate text-xs font-semibold text-slate-800">{person.name}</p><span className="text-xs font-bold text-slate-600">{person.progress}%</span></div>
+                      <p className="truncate text-[11px] text-slate-500">{person.department} · Starts {formatDate(person.dateOfJoining)}</p>
+                      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${person.progress}%` }} /></div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </Panel>
+
+            <Panel title="Progress by department" icon={<FiBriefcase className="w-4 h-4" />} accent="text-sky-500" href="/onboarding/list">
+              <div className="space-y-4">
+                {dash.byDepartment.length === 0 ? <WidgetEmpty message="Department progress will appear when hires are added" /> : dash.byDepartment.slice(0, 4).map(department => {
+                  const percent = department.total ? Math.round(department.completed / department.total * 100) : 0;
+                  return <div key={department.department}>
+                    <div className="mb-1.5 flex items-center justify-between gap-3 text-xs"><span className="truncate font-medium text-slate-700">{department.department}</span><span className="shrink-0 text-slate-500">{department.completed}/{department.total}</span></div>
+                    <div className="h-2.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-gradient-to-r from-sky-500 to-emerald-500 transition-all" style={{ width: `${percent}%` }} /></div>
+                  </div>;
+                })}
+              </div>
+            </Panel>
+
+            <Panel title="A clear first 90 days" icon={<FiCalendar className="w-4 h-4" />} accent="text-violet-500">
+              <p className="mb-4 text-xs leading-relaxed text-slate-500">A simple path keeps new hires supported from day one.</p>
+              <div className="space-y-3">
+                {[
+                  { day: 'Before day one', title: 'Get ready', detail: 'Documents, access and equipment', tone: 'bg-emerald-100 text-emerald-700' },
+                  { day: 'First week', title: 'Feel welcome', detail: 'Meet the buddy and team', tone: 'bg-sky-100 text-sky-700' },
+                  { day: 'Days 30–90', title: 'Grow with support', detail: 'Training and manager check-ins', tone: 'bg-violet-100 text-violet-700' },
+                ].map((milestone, index) => (
+                  <div key={milestone.day} className="flex items-center gap-3">
+                    <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${milestone.tone}`}>{String(index + 1).padStart(2, '0')}</div>
+                    <div className="min-w-0"><p className="text-xs font-semibold text-slate-800">{milestone.title} <span className="font-normal text-slate-400">· {milestone.day}</span></p><p className="text-[11px] text-slate-500">{milestone.detail}</p></div>
+                  </div>
+                ))}
+              </div>
+            </Panel>
+          </div>
+
+          <Panel title="Needs attention" icon={<FiAlertTriangle className="w-4 h-4" />} accent="text-amber-500" href="/onboarding/tasks" action={<span className="text-xs font-semibold text-slate-500">{dash.overdueTasks.length} overdue</span>}>
+            {dash.overdueTasks.length === 0 ? (
+              <div className="flex items-center gap-3 rounded-xl bg-emerald-50 px-4 py-3"><span className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-emerald-600">✓</span><div><p className="text-sm font-semibold text-emerald-800">You’re all caught up</p><p className="text-xs text-emerald-700">No overdue onboarding tasks need attention right now.</p></div></div>
+            ) : (
+              <div className="grid gap-2 md:grid-cols-2">{dash.overdueTasks.slice(0, 4).map(task => <div key={task.id} className="flex items-center justify-between gap-3 rounded-xl border border-amber-100 bg-amber-50/60 px-3 py-2.5"><div className="min-w-0"><p className="truncate text-xs font-semibold text-slate-800">{task.employeeName}</p><p className="truncate text-[11px] text-slate-500">{task.task}</p></div><span className="shrink-0 rounded-full bg-white px-2 py-1 text-[10px] font-bold text-amber-700">{task.daysOverdue}d overdue</span></div>)}</div>
+            )}
+          </Panel>
+        </>
+      )}
+
+      {!dashLoading && !dashError && (
           <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 uppercase tracking-wide mr-1">
@@ -937,343 +1065,7 @@ function OnboardingContent() {
             </div>
           </div>
 
-          {/* 2 — 10 metric cards (BRD A): click → navigate */}
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
-            {METRIC_CARDS.map(c => (
-              <StatCard
-                key={c.label}
-                label={c.label}
-                value={dash.cards[c.key]}
-                sub={c.sub}
-                icon={c.icon}
-                bg={c.bg}
-                ring={c.ring}
-                onClick={() => router.push(c.href)}
-              />
-            ))}
-          </div>
-
-          {/* 3 — Quick actions (BRD D) */}
-          <div className="flex items-center gap-2.5 flex-wrap">
-            {QUICK_ACTIONS.map(a => (
-              <Link
-                key={a.label}
-                href={a.href}
-                className="inline-flex items-center gap-2 px-4 min-h-[44px] rounded-xl border border-emerald-200 bg-emerald-50/60 hover:bg-emerald-100 text-emerald-700 text-sm font-semibold shadow-sm transition-colors"
-              >
-                {a.icon} {a.label}
-              </Link>
-            ))}
-          </div>
-
-          {/* 4 — Widgets grid (BRD B): pipeline + progress donut prominent */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            <div className="lg:col-span-2">
-              <Panel
-                title="Onboarding Pipeline"
-                icon={<FiActivity className="w-4 h-4" />}
-                accent="text-emerald-500"
-                action={(
-                  <span className="text-[10px] px-2 py-1 rounded-full bg-emerald-50 text-emerald-700 font-medium">
-                    {dash.pipeline.joined}/{dash.pipeline.assigned} joined
-                  </span>
-                )}
-              >
-                <div className="overflow-x-auto pb-1">
-                  <div className="flex items-center gap-1.5 min-w-[640px]">
-                    {pipelineSteps.map((s, i) => (
-                      <div key={s.label} className="flex items-center gap-1.5 flex-1 min-w-0">
-                        <div className={`flex-1 min-w-0 rounded-xl px-2.5 py-4 flex flex-col items-center justify-center gap-1.5 text-center ${s.count > 0 ? 'bg-gradient-to-br from-emerald-500 to-teal-600 shadow-md shadow-emerald-500/20' : 'bg-slate-50 border border-slate-100'}`}>
-                          <span className={s.count > 0 ? 'text-white' : 'text-slate-400'}>{s.icon}</span>
-                          <p className={`text-xl font-bold leading-none ${s.count > 0 ? 'text-white' : 'text-slate-400'}`}>{s.count}</p>
-                          <p className={`text-[10px] font-semibold leading-tight ${s.count > 0 ? 'text-emerald-50' : 'text-slate-500'}`}>{s.label}</p>
-                        </div>
-                        {i < pipelineSteps.length - 1 && <FiChevronRight className="w-5 h-5 text-slate-300 flex-shrink-0" />}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </Panel>
-            </div>
-            <Panel
-              title="Employee Onboarding Progress"
-              icon={<FiPieChart className="w-4 h-4" />}
-              accent="text-emerald-500"
-              action={(
-                <span className="text-[10px] px-2 py-1 rounded-full bg-emerald-50 text-emerald-700 font-medium">
-                  {progressPct}% complete
-                </span>
-              )}
-            >
-              <div className="flex items-center gap-6 flex-wrap justify-center">
-                <Donut
-                  size={148}
-                  strokeWidth={17}
-                  centerValue={`${progressPct}%`}
-                  centerLabel="completed"
-                  segments={[
-                    { value: dprog.completed, color: '#10B981' },
-                    { value: dprog.inProgress, color: '#F59E0B' },
-                    { value: dprog.pending, color: '#CBD5E1' },
-                  ]}
-                />
-                <div className="space-y-2.5 min-w-[130px] flex-1">
-                  <LegendRow color="#10B981" label="Completed" value={dprog.completed} />
-                  <LegendRow color="#F59E0B" label="In Progress" value={dprog.inProgress} />
-                  <LegendRow color="#CBD5E1" label="Pending" value={dprog.pending} />
-                </div>
-              </div>
-            </Panel>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {/* Department-wise Onboarding */}
-            <Panel
-              title="Department-wise Onboarding"
-              icon={<FiBriefcase className="w-4 h-4" />}
-              accent="text-emerald-500"
-              href="/onboarding/list"
-            >
-              <div className="max-h-96 overflow-y-auto pr-1">
-                {dash.byDepartment.length === 0 ? (
-                  <WidgetEmpty message="No onboarding data by department yet" />
-                ) : (
-                  dash.byDepartment.map(d => {
-                    const pct = d.total > 0 ? Math.round((d.completed / d.total) * 100) : 0;
-                    return (
-                      <div key={d.department} className="mb-3 last:mb-0">
-                        <div className="flex items-center justify-between gap-2 text-xs mb-1.5">
-                          <span className="font-semibold text-slate-700 truncate">{d.department}</span>
-                          <span className="text-slate-500 flex-shrink-0">
-                            <span className="font-bold text-emerald-600">{d.completed}</span>/{d.total} completed
-                          </span>
-                        </div>
-                        <div className="h-2.5 rounded-full bg-slate-100 overflow-hidden">
-                          <div className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 transition-all" style={{ width: `${pct}%` }} />
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </Panel>
-
-            {/* Pending Tasks by Department */}
-            <Panel
-              title="Pending Tasks by Department"
-              icon={<FiBarChart2 className="w-4 h-4" />}
-              accent="text-emerald-500"
-            >
-              <div className="max-h-96 overflow-y-auto pr-1">
-                {dash.pendingByDept.length === 0 ? (
-                  <WidgetEmpty message="No open tasks — all clear!" />
-                ) : (
-                  dash.pendingByDept.map(d => (
-                    <div key={d.department} className="mb-3 last:mb-0">
-                      <div className="flex items-center justify-between gap-2 text-xs mb-1.5">
-                        <span className="font-semibold text-slate-700 truncate">{d.department}</span>
-                        <span className="text-slate-500 flex-shrink-0"><span className="font-bold text-emerald-600">{d.count}</span> open</span>
-                      </div>
-                      <div className="h-2.5 rounded-full bg-slate-100 overflow-hidden">
-                        <div className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-teal-500" style={{ width: `${Math.round((d.count / maxPendingCount) * 100)}%` }} />
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            </Panel>
-
-            {/* Overdue Tasks */}
-            <Panel
-              title="Overdue Tasks"
-              icon={<FiAlertTriangle className="w-4 h-4" />}
-              accent="text-rose-500"
-              href="/onboarding/tasks"
-            >
-              <div className="max-h-96 overflow-y-auto space-y-2 pr-1">
-                {dash.overdueTasks.length === 0 ? (
-                  <WidgetEmpty message="Nothing overdue — great job!" />
-                ) : (
-                  dash.overdueTasks.map(o => (
-                    <div key={o.id} className="flex items-center justify-between gap-3 rounded-lg border border-slate-100 bg-slate-50/50 px-3 py-2.5">
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold text-slate-900 truncate">{o.employeeName}</p>
-                        <p className="text-[11px] text-slate-500 truncate">{o.task}</p>
-                      </div>
-                      <div className="flex items-center gap-2 flex-shrink-0">
-                        <span className="hidden sm:inline text-[10px] text-slate-400">{formatDate(o.dueDate)}</span>
-                        <span className="text-[10px] font-bold px-2 py-1 rounded-full bg-rose-50 text-rose-600 border border-rose-100 whitespace-nowrap">
-                          {o.daysOverdue}d overdue
-                        </span>
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            </Panel>
-
-            {/* New Joiners This Month */}
-            <Panel
-              title="New Joiners This Month"
-              icon={<FiUserPlus className="w-4 h-4" />}
-              accent="text-emerald-500"
-              action={(
-                <span className="text-[10px] px-2 py-1 rounded-full bg-emerald-50 text-emerald-700 font-medium">
-                  {dash.newJoinersCount} joined
-                </span>
-              )}
-            >
-              <div className="max-h-96 overflow-y-auto space-y-2 pr-1">
-                {dash.newJoiners.length === 0 ? (
-                  <WidgetEmpty message="No new joiners this month yet" />
-                ) : (
-                  dash.newJoiners.map(n => (
-                    <div key={n.id} className="flex items-center gap-3 rounded-lg border border-slate-100 px-3 py-2.5">
-                      <div className="w-9 h-9 rounded-full bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white text-xs font-bold flex-shrink-0">
-                        {getInitials(n.name)}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <p className="text-xs font-semibold text-slate-900 truncate">{n.name}</p>
-                          <span className={`text-xs font-bold flex-shrink-0 ${n.progress === 100 ? 'text-emerald-600' : n.progress >= 50 ? 'text-amber-600' : 'text-slate-500'}`}>
-                            {n.progress}%
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-slate-500 truncate">{n.department} · DOJ {formatDate(n.dateOfJoining)}</p>
-                        <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden mt-1.5">
-                          <div
-                            className={`h-full rounded-full ${n.progress === 100 ? 'bg-emerald-500' : n.progress >= 50 ? 'bg-amber-400' : 'bg-teal-400'}`}
-                            style={{ width: `${n.progress}%` }}
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            </Panel>
-
-            {/* Asset Allocation Status */}
-            <Panel
-              title="Asset Allocation Status"
-              icon={<FiPackage className="w-4 h-4" />}
-              accent="text-teal-500"
-              href="/onboarding/assets"
-            >
-              <div className="flex items-center gap-5 flex-wrap justify-center">
-                <Donut
-                  size={120}
-                  strokeWidth={14}
-                  centerValue={`${assetAckRate}%`}
-                  centerLabel="ack rate"
-                  segments={[
-                    { value: ast.allocated, color: '#10B981' },
-                    { value: ast.pending, color: '#F59E0B' },
-                    { value: ast.acknowledged, color: '#7C3AED' },
-                  ]}
-                />
-                <div className="space-y-2.5 min-w-[120px] flex-1">
-                  <LegendRow color="#10B981" label="Allocated" value={ast.allocated} />
-                  <LegendRow color="#F59E0B" label="Pending" value={ast.pending} />
-                  <LegendRow color="#7C3AED" label="Acknowledged" value={ast.acknowledged} />
-                </div>
-              </div>
-              <p className="text-[11px] text-slate-500 mt-3 text-center">
-                {ast.allocated > 0
-                  ? `${ast.acknowledged} of ${ast.allocated} allocated assets acknowledged by employees`
-                  : 'No assets allocated yet'}
-              </p>
-            </Panel>
-
-            {/* Policy Acknowledgement Status */}
-            <Panel
-              title="Policy Acknowledgement Status"
-              icon={<FiShield className="w-4 h-4" />}
-              accent="text-emerald-500"
-              href="/onboarding/policies"
-            >
-              <div className="flex items-center gap-5 flex-wrap justify-center">
-                <Donut
-                  size={130}
-                  strokeWidth={15}
-                  centerValue={`${pol.rate}%`}
-                  centerLabel="acknowledged"
-                  segments={[
-                    { value: pol.acknowledged, color: '#10B981' },
-                    { value: pol.pending, color: '#F43F5E' },
-                  ]}
-                />
-                <div className="space-y-2.5 min-w-[120px] flex-1">
-                  <LegendRow color="#10B981" label="Acknowledged" value={pol.acknowledged} />
-                  <LegendRow color="#F43F5E" label="Pending" value={pol.pending} />
-                </div>
-              </div>
-              <p className="text-[11px] text-slate-500 mt-3 text-center">
-                {pol.pending > 0 ? `${pol.pending} policy acknowledgement(s) pending` : 'All policies acknowledged'}
-              </p>
-            </Panel>
-
-            {/* Training Completion Status */}
-            <Panel
-              title="Training Completion Status"
-              icon={<FiBookOpen className="w-4 h-4" />}
-              accent="text-emerald-500"
-              href="/onboarding/training"
-            >
-              <div className="flex items-center gap-5 flex-wrap justify-center">
-                <Donut
-                  size={130}
-                  strokeWidth={15}
-                  centerValue={`${trn.rate}%`}
-                  centerLabel="completed"
-                  segments={[
-                    { value: trn.completed, color: '#10B981' },
-                    { value: trn.inProgress, color: '#F59E0B' },
-                    { value: trn.pending, color: '#CBD5E1' },
-                  ]}
-                />
-                <div className="space-y-2.5 min-w-[120px] flex-1">
-                  <LegendRow color="#10B981" label="Completed" value={trn.completed} />
-                  <LegendRow color="#F59E0B" label="In Progress" value={trn.inProgress} />
-                  <LegendRow color="#CBD5E1" label="Pending" value={trn.pending} />
-                </div>
-              </div>
-              <p className="text-[11px] text-slate-500 mt-3 text-center">
-                {trn.completed + trn.inProgress + trn.pending > 0
-                  ? `${trn.completed} of ${trn.completed + trn.inProgress + trn.pending} trainings completed`
-                  : 'No training enrollments yet'}
-              </p>
-            </Panel>
-
-            {/* Upcoming Day 7/30/60/90 Follow-ups */}
-            <Panel
-              title="Upcoming Day 7/30/60/90 Follow-ups"
-              icon={<FiClock className="w-4 h-4" />}
-              accent="text-violet-500"
-              href="/onboarding/tasks"
-            >
-              <div className="max-h-96 overflow-y-auto space-y-2 pr-1">
-                {dash.upcomingFollowUps.length === 0 ? (
-                  <WidgetEmpty message="No follow-ups due in the next 14 days" />
-                ) : (
-                  dash.upcomingFollowUps.map(f => (
-                    <div key={f.id} className="flex items-center justify-between gap-3 rounded-lg border border-slate-100 bg-slate-50/50 px-3 py-2.5">
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold text-slate-900 truncate">{f.employeeName}</p>
-                        <p className="text-[11px] text-slate-500 truncate">{f.task}</p>
-                      </div>
-                      <span className="flex-shrink-0 text-[10px] font-semibold px-2 py-1 rounded-full bg-violet-50 text-violet-700 border border-violet-100 whitespace-nowrap">
-                        due {formatDate(f.dueDate)}
-                      </span>
-                    </div>
-                  ))
-                )}
-              </div>
-            </Panel>
-          </div>
-        </>
       )}
-
       {/* ═══════════ Task Management (existing CRUD, now BRD-filtered) ═══════════ */}
 
       {/* Search & Filters */}

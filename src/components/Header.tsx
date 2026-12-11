@@ -411,14 +411,14 @@ export default function Header({ onSidebarToggle }: HeaderProps) {
             <rect x="26" y="0" width="9" height="9" rx="2" fill="white" opacity="0.9"/>
           </svg>
         </div>
-        <div className="hidden sm:block">
+        <div className="hidden lg:block">
           <span className="text-sm font-extrabold text-slate-800 tracking-tight">3Boxes</span>
           <span className="text-[10px] font-bold text-green-500 ml-1 tracking-wider">HRMS</span>
         </div>
       </div>
 
       {/* Search Bar */}
-      <div className="hidden md:flex md:flex-1 md:max-w-xl relative" ref={searchRef}>
+      <div className="hidden lg:flex lg:min-w-0 lg:flex-1 lg:max-w-xl relative" ref={searchRef}>
         <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-green-400 z-10" />
         <input
           type="text"

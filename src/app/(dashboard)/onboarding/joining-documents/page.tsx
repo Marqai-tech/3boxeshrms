@@ -29,13 +29,13 @@ import { useSearchParams } from 'next/navigation';
 import toast from 'react-hot-toast';
 import {
   AlertTriangle, ArrowLeft, Ban, CheckCircle2, ExternalLink, Eye, FileCheck2,
-  FilePlus2, Loader2, PenLine, RefreshCw, Send, ShieldCheck,
+  FilePlus2, Loader2, PenLine, RefreshCw, Search, Send, ShieldCheck, Users,
 } from 'lucide-react';
 import {
   Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
 import { useAuthStore } from '@/store/authStore';
-import { EmployeePicker, getAuthHeaders, fmtDate, type OnboardingEmployee } from '@/components/onboarding/employee-picker';
+import { EmployeePicker, getAuthHeaders, fmtDate, useOnboardingEmployees, type OnboardingEmployee } from '@/components/onboarding/employee-picker';
 
 const HR_ROLES = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin', 'hrhead'];
 
@@ -101,8 +101,10 @@ function JdInner() {
   const isHr = HR_ROLES.includes(user?.role || '');
   const ownEmployeeId = user?.employee?.id || null;
   const isEmployeeView = Boolean(ownEmployeeId && !isHr); // owner self-service view
+  const { list: employees, loading: employeesLoading, loaded: employeesLoaded, error: employeesError, load: loadEmployees } = useOnboardingEmployees();
 
   const [employeeId, setEmployeeId] = useState('');
+  const [employeeSearch, setEmployeeSearch] = useState('');
   const [empInfo, setEmpInfo] = useState<JdEmployee | null>(null);
   const [agreements, setAgreements] = useState<Agreement[]>([]);
   const [preDocs, setPreDocs] = useState<PreDoc[]>([]);
@@ -114,14 +116,16 @@ function JdInner() {
 
   const [tab, setTab] = useState<'agreements' | 'pre'>('agreements');
 
+  useEffect(() => {
+    if (isHr && !employeeId && !employeesLoaded && !employeesLoading) loadEmployees();
+  }, [isHr, employeeId, employeesLoaded, employeesLoading, loadEmployees]);
+
   /* dialogs */
   const [signA, setSignA] = useState<Agreement | null>(null);
   const [signName, setSignName] = useState('');
-  const [signBusy, setSignBusy] = useState(false);
 
   const [rejectA, setRejectA] = useState<Agreement | null>(null);
   const [rejectReason, setRejectReason] = useState('');
-  const [rejectBusy, setRejectBusy] = useState(false);
 
   const [addOpen, setAddOpen] = useState(false);
   const [addForm, setAddForm] = useState({ name: '', category: 'joining_document', dueDate: '' });
@@ -178,6 +182,15 @@ function JdInner() {
     () => agreements.filter(a => ['sent', 'viewed'].includes(a.status)),
     [agreements],
   );
+
+  const matchingEmployees = useMemo(() => {
+    const query = employeeSearch.trim().toLowerCase();
+    if (!query) return employees;
+    return employees.filter(employee =>
+      [employee.name, employee.employeeId, employee.department, employee.designation]
+        .some(value => String(value || '').toLowerCase().includes(query)),
+    );
+  }, [employeeSearch, employees]);
 
   /* ── PATCH an agreement (409/403 errors surfaced verbatim) ── */
   const patchAgreement = async (a: Agreement, body: Record<string, unknown>, msg: string) => {
@@ -260,52 +273,56 @@ function JdInner() {
   const canAckPath = isHr || (employeeId && employeeId === ownEmployeeId);
 
   return (
-    <div className="space-y-4">
+    <div className="w-full min-w-0 max-w-full space-y-5 bg-[#f4f7fb] p-4 text-slate-900 md:p-7">
       {/* Header */}
-      <div className="rounded-xl bg-gradient-to-r from-emerald-600 via-emerald-600 to-teal-500 px-5 py-4 text-white shadow">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <Link href="/onboarding" className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-2 text-xs font-semibold hover:bg-white/25">
+      <header className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm md:p-7">
+        <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
+          <div className="flex min-w-0 items-center gap-4">
+            <Link href="/onboarding" aria-label="Back to onboarding dashboard" className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-600 transition hover:bg-slate-50">
               <ArrowLeft className="h-3.5 w-3.5" /> Dashboard
             </Link>
-            <div>
-              <h1 className="text-lg font-bold tracking-tight">Joining Documents &amp; Agreements</h1>
-              <p className="mt-0.5 text-sm text-emerald-100">Send, sign and acknowledge final joining documents — with a full audit trail</p>
+            <span className="hidden h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700 sm:flex"><FileCheck2 className="h-6 w-6"/></span>
+            <div className="min-w-0">
+              <p className="text-xs font-bold uppercase tracking-[0.15em] text-emerald-700">Joining &amp; provisioning</p>
+              <h1 className="mt-1 text-2xl font-bold tracking-tight md:text-3xl">Joining documents</h1>
+              <p className="mt-1 text-sm text-slate-500">Manage agreements and required documents for each new hire.</p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
             {isHr && employeeId && (
               <button onClick={generateAgreements} disabled={generating}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-2 text-xs font-semibold hover:bg-white/25 disabled:opacity-50">
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50">
                 <FileCheck2 className={`h-3.5 w-3.5 ${generating ? 'animate-pulse' : ''}`} /> Generate / Regenerate
               </button>
             )}
-            <button onClick={load} disabled={!employeeId} className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-2 text-xs font-semibold hover:bg-white/25 disabled:opacity-50">
+            <button onClick={load} disabled={!employeeId} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50">
               <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} /> Refresh
             </button>
           </div>
         </div>
-      </div>
+      </header>
 
       {/* Legal banner */}
-      <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+      <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-3.5">
         <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-600" />
-        <p className="text-sm font-medium text-amber-800">
-          A checkbox is not a legal signature; documents are signed by the named signer. Never email secrets.
-        </p>
+        <div><p className="text-xs font-bold uppercase tracking-wide text-amber-800">Legal &amp; security reminder</p><p className="mt-0.5 text-sm leading-5 text-amber-800">A checkbox is not a legal signature. Documents must be signed by the named signer; never email secrets.</p></div>
       </div>
 
       {/* Employee picker */}
-      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-        <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Employee</span>
-        <EmployeePicker value={employeeId} onPick={(e: OnboardingEmployee | null) => setEmployeeId(e ? e.id : '')} />
+      {employeeId && <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+        <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">{isEmployeeView ? 'Your profile' : 'Employee'}</span>
+        {isEmployeeView ? (
+          <span className="text-sm font-semibold text-slate-800">{empInfo?.name || user?.name || 'Your documents'}</span>
+        ) : (
+          <EmployeePicker value={employeeId} onPick={(e: OnboardingEmployee | null) => setEmployeeId(e ? e.id : '')} />
+        )}
         {empInfo && (
           <span className="text-xs text-slate-500">
             {empInfo.designation || '—'} · {empInfo.department || '—'} · DOJ {fmtDate(empInfo.dateOfJoining)}
           </span>
         )}
         {isEmployeeView && <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700 ring-1 ring-sky-200">Your documents</span>}
-      </div>
+      </div>}
 
       {/* Error banner */}
       {error && (
@@ -315,12 +332,35 @@ function JdInner() {
         </div>
       )}
 
-      {!employeeId && !loading ? (
-        <div className="rounded-xl border border-slate-200 bg-white px-4 py-14 text-center shadow-sm">
-          <FileCheck2 className="mx-auto mb-2 h-8 w-8 text-slate-300" />
-          <p className="text-sm font-medium text-slate-600">Select an employee</p>
-          <p className="mt-1 text-xs text-slate-400">Pick a new hire to review their joining documents, agreements and preboarding uploads.</p>
-        </div>
+      {!employeeId ? (
+        <section className="overflow-visible rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div className="flex flex-col gap-4 border-b border-slate-100 px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-7">
+            <div className="flex items-center gap-3">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700"><Users className="h-5 w-5"/></span>
+              <div><p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Document workspace</p><h2 className="mt-0.5 text-lg font-bold text-slate-900">Choose an employee</h2><p className="mt-1 text-sm text-slate-500">Select a new hire to open their agreements and joining documents.</p></div>
+            </div>
+            <span className="shrink-0 rounded-full bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-600 ring-1 ring-slate-200">{employeesLoading ? 'Loading employees…' : `${employees.length} employees`}</span>
+          </div>
+          <div className="px-5 py-5 sm:px-7">
+            <label className="relative block max-w-xl">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"/>
+              <input value={employeeSearch} onChange={event => setEmployeeSearch(event.target.value)} placeholder="Search by employee name, ID, role, or department" className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-4 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"/>
+            </label>
+            {employeesError && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3"><p role="alert" className="text-sm text-rose-700">Could not load employees: {employeesError}</p><button type="button" onClick={loadEmployees} className="rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100">Try again</button></div>}
+            <div className="mt-5 overflow-hidden rounded-xl border border-slate-200">
+              <div className="hidden grid-cols-[minmax(220px,1.3fr)_minmax(160px,1fr)_minmax(130px,0.7fr)_110px] gap-4 bg-slate-50 px-4 py-3 text-[11px] font-bold uppercase tracking-wide text-slate-500 sm:grid"><span>Employee</span><span>Role &amp; department</span><span>Joining date</span><span className="text-right">Open</span></div>
+              {employeesLoading && <div className="space-y-3 p-5">{[1, 2, 3].map(item => <div key={item} className="h-14 animate-pulse rounded-lg bg-slate-100"/>)}</div>}
+              {!employeesLoading && matchingEmployees.length > 0 && <div className="divide-y divide-slate-100">{matchingEmployees.slice(0, 50).map(employee => <button key={employee.id} type="button" onClick={() => setEmployeeId(employee.id)} className="grid w-full grid-cols-1 gap-2 px-4 py-3.5 text-left transition hover:bg-emerald-50/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-500 sm:grid-cols-[minmax(220px,1.3fr)_minmax(160px,1fr)_minmax(130px,0.7fr)_110px] sm:items-center sm:gap-4">
+                <span className="flex min-w-0 items-center gap-3"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-xs font-bold text-emerald-700">{employee.name.split(/\s+/).map(part => part[0]).slice(0, 2).join('').toUpperCase()}</span><span className="min-w-0"><span className="block truncate text-sm font-semibold text-slate-900">{employee.name}</span><span className="mt-0.5 block text-xs text-slate-500">{employee.employeeId}</span></span></span>
+                <span className="pl-12 text-sm text-slate-600 sm:pl-0">{employee.designation || 'Role not set'}<span className="block text-xs text-slate-400">{employee.department || 'Department not set'}</span></span>
+                <span className="pl-12 text-sm text-slate-600 sm:pl-0">{fmtDate(employee.dateOfJoining)}</span>
+                <span className="hidden justify-end sm:flex"><span className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-emerald-700 group-hover:bg-emerald-100">Open documents <ExternalLink className="h-3.5 w-3.5"/></span></span>
+              </button>)}</div>}
+              {!employeesLoading && !employeesError && matchingEmployees.length === 0 && <div className="px-5 py-12 text-center"><Users className="mx-auto h-8 w-8 text-slate-300"/><p className="mt-3 text-sm font-semibold text-slate-700">{employees.length ? 'No employees match your search' : 'No onboarding employees yet'}</p><p className="mt-1 text-xs text-slate-500">{employees.length ? 'Try another name, employee ID, role, or department.' : 'Employees appear here after they are added to onboarding.'}</p></div>}
+            </div>
+            {matchingEmployees.length > 50 && <p className="mt-3 text-xs text-slate-500">Showing 50 matches. Refine your search to find another employee.</p>}
+          </div>
+        </section>
       ) : (
         <>
           {/* Status overview cards */}
@@ -390,6 +430,18 @@ function JdInner() {
               </button>
             )}
           </div>
+
+          {tab === 'agreements' && employeeId && (
+            <section className="grid gap-4 xl:grid-cols-[250px_minmax(0,1fr)_270px]">
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                <h2 className="text-sm font-bold text-slate-900">Document packet</h2><p className="mt-1 text-xs text-slate-500">{agreements.length} items for this employee</p>
+                <div className="mt-4 space-y-2">{agreements.map((a, index) => <button key={a.id} onClick={() => document.getElementById(`agreement-${a.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })} className={`w-full rounded-xl border p-3 text-left ${index === 0 ? 'border-emerald-200 bg-emerald-50' : 'border-slate-100 hover:bg-slate-50'}`}><p className="truncate text-xs font-bold text-slate-800">{a.name}</p><p className="mt-1 text-[11px] text-slate-500">{statusChip(a.status).label}</p></button>)}</div>
+                <div className="mt-5"><div className="flex justify-between text-[10px] text-slate-500"><span>Packet progress</span><span>{agreements.filter(a => ['signed','acknowledged'].includes(a.status)).length}/{agreements.length}</span></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${agreements.length ? agreements.filter(a => ['signed','acknowledged'].includes(a.status)).length / agreements.length * 100 : 0}%` }} /></div></div>
+              </div>
+              <div className="flex min-h-[390px] items-center justify-center rounded-2xl border border-slate-200 bg-slate-100 p-6"><div className="w-full max-w-md rounded-md bg-white p-8 shadow-xl"><div className="text-center text-sm font-bold text-slate-800">{agreements[0]?.name || 'Employment agreement'}</div><div className="mx-auto mt-3 h-px w-3/4 bg-slate-200"/><div className="mt-8 space-y-3"><div className="h-2 w-2/3 rounded bg-slate-200"/><div className="h-2 w-full rounded bg-slate-100"/><div className="h-2 w-5/6 rounded bg-slate-100"/><div className="mt-8 h-2 w-1/2 rounded bg-slate-200"/><div className="h-2 w-4/5 rounded bg-slate-100"/></div><div className="mt-12 h-8 w-32 border-b border-slate-400"/><p className="mt-1 text-[10px] text-slate-400">Employee signature</p></div></div>
+              <aside className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><h2 className="text-sm font-bold text-slate-900">Next action</h2><p className="mt-1 text-xs text-slate-500">{agreements[0]?.name || 'Selected document'}</p><div className="mt-5 rounded-xl bg-emerald-50 p-4"><p className="text-xs font-bold text-emerald-800">Review document details</p><p className="mt-2 text-[11px] leading-relaxed text-emerald-700">Confirm the employee name, role, and joining date before sending.</p></div>{agreements[0] && <button onClick={() => patchAgreement(agreements[0], { action: 'send' }, 'Agreement sent')} className="mt-4 w-full rounded-lg bg-emerald-600 px-3 py-2.5 text-xs font-bold text-white hover:bg-emerald-700">Send for signature</button>}<button onClick={() => agreements[0] && toast.success('Download is available from the document row')} className="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">Download PDF</button></aside>
+            </section>
+          )}
 
           {tab === 'agreements' ? (
             <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -564,9 +616,9 @@ function JdInner() {
             className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-emerald-400 focus:outline-none" />
           <DialogFooter>
             <button onClick={() => setSignA(null)} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50">Cancel</button>
-            <button onClick={submitSign} disabled={signBusy || signName.trim().length < 3}
+            <button onClick={submitSign} disabled={busyId === signA?.id || signName.trim().length < 3}
               className="inline-flex items-center gap-2 rounded-lg bg-teal-600 px-5 py-2 text-sm font-semibold text-white hover:bg-teal-700 disabled:opacity-50">
-              {signBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <PenLine className="h-4 w-4" />} Sign
+              {busyId === signA?.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <PenLine className="h-4 w-4" />} Sign
             </button>
           </DialogFooter>
         </DialogContent>
@@ -583,9 +635,9 @@ function JdInner() {
             className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-emerald-400 focus:outline-none" />
           <DialogFooter>
             <button onClick={() => setRejectA(null)} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50">Cancel</button>
-            <button onClick={submitReject} disabled={rejectBusy || !rejectReason.trim()}
+            <button onClick={submitReject} disabled={busyId === rejectA?.id || !rejectReason.trim()}
               className="inline-flex items-center gap-2 rounded-lg bg-rose-600 px-5 py-2 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-50">
-              {rejectBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Ban className="h-4 w-4" />} Reject
+              {busyId === rejectA?.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Ban className="h-4 w-4" />} Reject
             </button>
           </DialogFooter>
         </DialogContent>

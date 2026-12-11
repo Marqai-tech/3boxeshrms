@@ -12,14 +12,14 @@
  * HR/Admin roles manage; every other role is read-only (action buttons hidden).
  */
 import { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
 import {
   FiPlus, FiX, FiEdit2, FiTrash2, FiList, FiPackage, FiUsers,
-  FiChevronDown, FiChevronUp, FiBookOpen, FiAlertTriangle, FiLayers,
+  FiChevronDown, FiChevronUp, FiBookOpen, FiAlertTriangle,
+  FiSearch,
 } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 import { useAuthStore } from '@/store/authStore';
-import { Panel, StatCard } from '@/components/dashboard/smarthr-widgets';
+import { Panel } from '@/components/dashboard/smarthr-widgets';
 
 function getAuthHeaders() {
   const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
@@ -242,6 +242,8 @@ export default function OnboardingTemplatesPage() {
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [filterCategory, setFilterCategory] = useState('');
+  const [filterStatus, setFilterStatus] = useState<'all' | 'active' | 'paused'>('all');
+  const [templateSearch, setTemplateSearch] = useState('');
 
   /* ---- data loading ---- */
 
@@ -633,88 +635,52 @@ export default function OnboardingTemplatesPage() {
     }
   };
 
-  const filtered = templates.filter((t) => !filterCategory || t.category === filterCategory);
+  const filtered = templates.filter((t) =>
+    (!filterCategory || t.category === filterCategory) &&
+    (filterStatus === 'all' || (filterStatus === 'active' ? t.isActive : !t.isActive)) &&
+    (!templateSearch.trim() || `${t.name} ${t.task} ${t.category}`.toLowerCase().includes(templateSearch.trim().toLowerCase()))
+  );
+  const templateCategories = [
+    ...CATEGORY_OPTIONS.map(category => ({ ...category, count: templates.filter(t => t.category === category.value).length })),
+    ...Array.from(new Set(templates.map(t => t.category).filter(category => !CATEGORY_OPTIONS.some(option => option.value === category))))
+      .map(category => ({ value: category, label: category.replaceAll('_', ' ').replace(/\b\w/g, letter => letter.toUpperCase()), count: templates.filter(t => t.category === category).length })),
+  ];
 
   /* ================================ render ================================ */
 
   return (
-    <div className="space-y-6">
+    <div className="min-h-screen w-full min-w-0 max-w-full space-y-6 overflow-x-clip bg-[#f4f7fb] p-4 text-[#102a43] md:p-8">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="flex flex-col gap-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:flex-row sm:items-center sm:justify-between md:p-8">
         <div>
-          <h1 className="text-2xl font-bold text-thb-text-primary flex items-center gap-2">
-            <FiLayers className="w-6 h-6 text-emerald-500" />
-            Onboarding Templates
-          </h1>
-          <p className="text-thb-text-secondary mt-1">
-            Multi-task onboarding packages (BRD §10.3) and the flat task library
-          </p>
+          <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-emerald-700"><FiPackage className="h-4 w-4" /> Onboarding setup</div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 md:text-3xl">Templates & packages</h1>
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">Build a complete onboarding journey with packages, then reuse individual task templates when new hires join.</p>
         </div>
-        <Link
-          href="/onboarding"
-          className="inline-flex items-center min-h-[44px] px-4 rounded-lg border border-thb-border text-sm font-medium text-thb-text-secondary hover:bg-slate-50 transition-colors"
-        >
-          Back to Onboarding
-        </Link>
-      </div>
-
-      {/* Stats */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
-          label="Template Packages"
-          value={pkgStats.total}
-          sub={`${pkgStats.active} active`}
-          icon={<FiPackage className="w-5 h-5" />}
-          bg="bg-emerald-500/10 text-emerald-600"
-          ring="ring-emerald-500/20"
-        />
-        <StatCard
-          label="Package Tasks"
-          value={pkgStats.tasks}
-          sub="Across all packages"
-          icon={<FiList className="w-5 h-5" />}
-          bg="bg-teal-500/10 text-teal-600"
-          ring="ring-teal-500/20"
-        />
-        <StatCard
-          label="Library Templates"
-          value={libStats.total}
-          sub={`${libStats.active} active`}
-          icon={<FiBookOpen className="w-5 h-5" />}
-          bg="bg-[#3A57C4]/10 text-[#3A57C4]"
-          ring="ring-[#3A57C4]/20"
-        />
-        <StatCard
-          label="Inactive Library"
-          value={libStats.total - libStats.active}
-          sub="Not auto-applied"
-          icon={<FiAlertTriangle className="w-5 h-5" />}
-          bg="bg-amber-500/10 text-amber-600"
-          ring="ring-amber-500/20"
-        />
+        {canManage && <button onClick={() => tab === 'packages' ? openPkgEditor(null) : handleAddNew()} className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700"><FiPlus className="h-4 w-4" />{tab === 'packages' ? 'New package' : 'New template'}</button>}
       </div>
 
       {/* Tabs (hand-rolled) */}
-      <div className="inline-flex gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
+      <div className="flex w-full flex-col gap-1 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm sm:w-fit sm:flex-row">
         <button
           type="button"
           onClick={() => setTab('packages')}
           aria-current={tab === 'packages'}
-          className={`inline-flex items-center gap-2 min-h-[44px] px-4 rounded-lg text-sm font-medium transition-colors ${
-            tab === 'packages' ? 'bg-emerald-500 text-white shadow-sm shadow-emerald-500/25' : 'text-thb-text-secondary hover:bg-slate-50'
+          className={`inline-flex min-h-12 items-center gap-3 rounded-xl px-5 text-sm font-semibold transition-colors ${
+            tab === 'packages' ? 'bg-[#102a43] text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'
           }`}
         >
-          <FiPackage className="w-4 h-4" /> Template Packages
+          <FiPackage className="h-4 w-4" /> Complete packages <span className={`rounded-full px-2 py-0.5 text-xs ${tab === 'packages' ? 'bg-white/15 text-white' : 'bg-slate-100 text-slate-500'}`}>{packages.length}</span>
         </button>
         <button
           type="button"
           onClick={() => setTab('library')}
           aria-current={tab === 'library'}
-          className={`inline-flex items-center gap-2 min-h-[44px] px-4 rounded-lg text-sm font-medium transition-colors ${
-            tab === 'library' ? 'bg-emerald-500 text-white shadow-sm shadow-emerald-500/25' : 'text-thb-text-secondary hover:bg-slate-50'
+          className={`inline-flex min-h-12 items-center gap-3 rounded-xl px-5 text-sm font-semibold transition-colors ${
+            tab === 'library' ? 'bg-[#102a43] text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'
           }`}
         >
-          <FiList className="w-4 h-4" /> Task Library
+          <FiList className="h-4 w-4" /> Task template library <span className={`rounded-full px-2 py-0.5 text-xs ${tab === 'library' ? 'bg-white/15 text-white' : 'bg-slate-100 text-slate-500'}`}>{templates.length}</span>
         </button>
       </div>
 
@@ -724,21 +690,29 @@ export default function OnboardingTemplatesPage() {
         </div>
       )}
 
+      <div className="grid gap-3 sm:grid-cols-3">
+        {(tab === 'packages' ? [
+          { label: 'Packages ready', value: packagesLoading ? '—' : pkgStats.total, note: `${pkgStats.active} active`, icon: <FiPackage />, tone: 'emerald' },
+          { label: 'Tasks included', value: packagesLoading ? '—' : pkgStats.tasks, note: 'Across all packages', icon: <FiList />, tone: 'blue' },
+          { label: 'Typical timeline', value: packagesLoading || !packages.length ? '—' : `${Math.round(packages.reduce((sum, item) => sum + item.targetDays, 0) / packages.length)} days`, note: 'Average package length', icon: <FiBookOpen />, tone: 'violet' },
+        ] : [
+          { label: 'Reusable templates', value: loading ? '—' : libStats.total, note: 'In your task library', icon: <FiList />, tone: 'blue' },
+          { label: 'Auto-applied', value: loading ? '—' : libStats.active, note: 'Active for new hires', icon: <FiUsers />, tone: 'emerald' },
+          { label: 'Paused', value: loading ? '—' : libStats.total - libStats.active, note: 'Not currently assigned', icon: <FiAlertTriangle />, tone: 'amber' },
+        ]).map((metric) => (
+          <div key={metric.label} className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-white px-4 py-4 shadow-sm">
+            <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${metric.tone === 'emerald' ? 'bg-emerald-50 text-emerald-700' : metric.tone === 'blue' ? 'bg-blue-50 text-blue-700' : metric.tone === 'violet' ? 'bg-violet-50 text-violet-700' : 'bg-amber-50 text-amber-700'}`}>{metric.icon}</span>
+            <div className="min-w-0"><p className="text-2xl font-bold leading-none text-slate-900">{metric.value}</p><p className="mt-1 text-xs font-semibold text-slate-700">{metric.label}</p><p className="mt-0.5 text-[11px] text-slate-400">{metric.note}</p></div>
+          </div>
+        ))}
+      </div>
+
       {/* ==================== TAB A — Template Packages ==================== */}
       {tab === 'packages' && (
-        <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <p className="text-sm text-thb-text-secondary">
-              {packagesLoading ? 'Loading packages…' : `${pkgStats.total} package(s) — expand a card to review its task plan`}
-            </p>
-            {canManage && (
-              <button
-                onClick={() => openPkgEditor(null)}
-                className="inline-flex items-center gap-2 min-h-[44px] px-4 bg-emerald-500 text-white rounded-lg hover:bg-emerald-600 font-medium text-sm shadow-sm shadow-emerald-500/25 transition-colors"
-              >
-                <FiPlus className="w-4 h-4" /> New Package
-              </button>
-            )}
+        <div className="space-y-5">
+          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+            <div><p className="text-xs font-semibold uppercase tracking-[0.15em] text-emerald-700">Ready-to-assign journeys</p><h2 className="mt-1 text-xl font-bold text-slate-900">Onboarding packages</h2><p className="mt-1 text-sm text-slate-500">Choose a package to standardize a new hire’s first days and weeks.</p></div>
+            <div className="text-sm text-slate-500"><span className="font-semibold text-slate-800">{pkgStats.active}</span> active <span className="mx-1 text-slate-300">/</span> {pkgStats.total} total</div>
           </div>
 
           {packagesLoading ? (
@@ -756,16 +730,16 @@ export default function OnboardingTemplatesPage() {
               </div>
             </Panel>
           ) : (
-            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+            <div className="space-y-4">
               {packages.map((p) => (
-                <div key={p.id} className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-3">
+                <div key={p.id} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:border-emerald-200 hover:shadow-md">
+                  <div className="h-1.5 bg-gradient-to-r from-emerald-500 via-teal-400 to-cyan-400" />
+                  <div className="space-y-5 p-5 md:p-6">
                   {/* name + status */}
-                  <div className="flex items-start justify-between gap-3">
+                  <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                     <div className="min-w-0">
-                      <h3 className="text-base font-bold text-thb-text-primary truncate">{p.name}</h3>
-                      {p.createdByName && (
-                        <p className="text-xs text-thb-text-muted mt-0.5">Created by {p.createdByName}</p>
-                      )}
+                      <div className="flex flex-wrap items-center gap-2"><h3 className="text-xl font-bold tracking-tight text-slate-900">{p.name}</h3></div>
+                      <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-500">{p.description || 'A reusable onboarding plan for a consistent new hire experience.'}</p>
                     </div>
                     <span
                       className={`flex-shrink-0 text-xs font-semibold px-2.5 py-1 rounded-full ${
@@ -776,17 +750,14 @@ export default function OnboardingTemplatesPage() {
                     </span>
                   </div>
 
-                  {/* description */}
-                  {p.description && <p className="text-sm text-thb-text-secondary">{p.description}</p>}
-
-                  {/* meta chips */}
+                  {/* summary strip */}
+                  <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-slate-200 bg-slate-200 sm:grid-cols-4">
+                    <div className="bg-white p-3.5"><p className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">Timeline</p><p className="mt-1.5 text-base font-bold text-slate-900">{p.targetDays} <span className="text-xs font-medium text-slate-400">days</span></p></div>
+                    <div className="bg-white p-3.5"><p className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">Tasks</p><p className="mt-1.5 text-base font-bold text-slate-900">{p.tasks?.length || 0} <span className="text-xs font-medium text-slate-400">included</span></p></div>
+                    <div className="bg-white p-3.5"><p className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">Policies</p><p className="mt-1.5 text-base font-bold text-slate-900">{p.requiredPolicies?.length || 0} <span className="text-xs font-medium text-slate-400">assigned</span></p></div>
+                    <div className="bg-white p-3.5"><p className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">Training</p><p className="mt-1.5 text-base font-bold text-slate-900">{p.requiredTrainings?.length || 0} <span className="text-xs font-medium text-slate-400">courses</span></p></div>
+                  </div>
                   <div className="flex flex-wrap gap-1.5">
-                    <span className="text-xs font-medium px-2 py-1 rounded bg-teal-50 text-teal-700">
-                      Target: {p.targetDays} days
-                    </span>
-                    <span className="text-xs font-medium px-2 py-1 rounded bg-emerald-50 text-emerald-700">
-                      {p.tasks?.length || 0} tasks
-                    </span>
                     {p.department && <span className="text-xs font-medium px-2 py-1 rounded bg-slate-100 text-slate-600">Dept: {p.department}</span>}
                     {p.designation && <span className="text-xs font-medium px-2 py-1 rounded bg-slate-100 text-slate-600">Designation: {p.designation}</span>}
                     {p.employmentType && <span className="text-xs font-medium px-2 py-1 rounded bg-slate-100 text-slate-600">{p.employmentType}</span>}
@@ -795,35 +766,37 @@ export default function OnboardingTemplatesPage() {
 
                   {/* required policies / trainings / follow-ups */}
                   {(p.requiredPolicies?.length || p.requiredTrainings?.length || p.followUpSchedule?.length) ? (
-                    <div className="space-y-1.5">
+                    <div className="grid gap-3 md:grid-cols-2">
                       {p.requiredPolicies?.length ? (
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-[11px] font-semibold text-thb-text-muted uppercase tracking-wide">Policies:</span>
-                          {p.requiredPolicies.map((pol) => (
-                            <span key={`${pol.title}-${pol.version}`} className="text-xs font-medium px-2 py-0.5 rounded bg-violet-50 text-violet-700">
-                              {pol.title}{pol.version ? ` ${pol.version}` : ''}
+                        <div className="rounded-xl border border-violet-100 bg-violet-50/50 p-3.5">
+                          <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.14em] text-violet-700">Policies included</p>
+                          <div className="flex flex-wrap gap-1.5">{p.requiredPolicies.map((pol) => (
+                            <span key={`${pol.title}-${pol.version}`} className="rounded-lg border border-violet-100 bg-white px-2.5 py-1.5 text-xs font-medium text-violet-800">
+                              {pol.title}{pol.version ? ` · ${pol.version}` : ''}
                             </span>
-                          ))}
+                          ))}</div>
                         </div>
                       ) : null}
                       {p.requiredTrainings?.length ? (
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-[11px] font-semibold text-thb-text-muted uppercase tracking-wide">Trainings:</span>
-                          {p.requiredTrainings.map((tr) => (
-                            <span key={tr.title} className="text-xs font-medium px-2 py-0.5 rounded bg-amber-50 text-amber-700">
+                        <div className="rounded-xl border border-amber-100 bg-amber-50/50 p-3.5">
+                          <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.14em] text-amber-700">Training included</p>
+                          <div className="flex flex-wrap gap-1.5">{p.requiredTrainings.map((tr) => (
+                            <span key={tr.title} className="rounded-lg border border-amber-100 bg-white px-2.5 py-1.5 text-xs font-medium text-amber-800">
                               {tr.title}
                             </span>
-                          ))}
+                          ))}</div>
                         </div>
                       ) : null}
                       {p.followUpSchedule?.length ? (
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-[11px] font-semibold text-thb-text-muted uppercase tracking-wide">Follow-ups:</span>
+                        <div className="rounded-xl border border-sky-100 bg-sky-50/50 p-3.5 md:col-span-2">
+                          <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.14em] text-sky-700">Follow-up schedule</p>
+                          <div className="flex flex-wrap items-center gap-1.5">
                           {p.followUpSchedule.map((d) => (
-                            <span key={d} className="text-xs font-medium px-2 py-0.5 rounded bg-cyan-50 text-cyan-700">
+                            <span key={d} className="rounded-full border border-sky-100 bg-white px-3 py-1.5 text-xs font-semibold text-sky-800">
                               Day {d}
                             </span>
                           ))}
+                          </div>
                         </div>
                       ) : null}
                     </div>
@@ -891,7 +864,7 @@ export default function OnboardingTemplatesPage() {
 
                   {/* actions */}
                   {canManage && (
-                    <div className="flex flex-wrap gap-2 pt-1 border-t border-slate-100">
+                    <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-4">
                       <button
                         onClick={() => openApplyDialog(p)}
                         className="inline-flex items-center gap-1.5 min-h-[44px] px-4 rounded-lg border border-teal-200 text-teal-700 text-xs font-semibold hover:bg-teal-50 transition-colors"
@@ -922,6 +895,7 @@ export default function OnboardingTemplatesPage() {
                       </button>
                     </div>
                   )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -931,40 +905,17 @@ export default function OnboardingTemplatesPage() {
 
       {/* ==================== TAB B — Task Library ==================== */}
       {tab === 'library' && (
-        <div className="space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-semibold text-thb-text-primary flex items-center gap-2">
-                <FiBookOpen className="w-5 h-5 text-teal-500" />
-                Onboarding Task Templates
-              </h2>
-              <p className="text-sm text-thb-text-secondary mt-1">
-                Reusable task templates auto-applied when a preboarding candidate joins
-              </p>
-            </div>
-            {canManage && (
-              <button
-                onClick={handleAddNew}
-                className="inline-flex items-center gap-2 min-h-[44px] px-4 bg-emerald-500 text-white rounded-lg hover:bg-emerald-600 font-medium text-sm shadow-sm shadow-emerald-500/25 transition-colors"
-              >
-                <FiPlus className="w-4 h-4" /> New Template
-              </button>
-            )}
+        <div className="space-y-5">
+          <div className="flex flex-col gap-4 rounded-2xl border border-emerald-100 bg-gradient-to-r from-emerald-50 via-white to-cyan-50 p-5 shadow-sm sm:flex-row sm:items-center">
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white text-emerald-700 shadow-sm"><FiBookOpen className="h-5 w-5"/></span>
+            <div className="min-w-0 flex-1"><p className="text-xs font-bold uppercase tracking-[0.14em] text-emerald-800">How auto-apply works</p><p className="mt-1 text-sm leading-6 text-slate-700">Active task templates are added when a preboarding candidate becomes an employee. Paused templates stay in your library and can be activated anytime.</p></div>
+            <span className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-white bg-white/80 px-3 py-2 text-xs font-semibold text-slate-600"><span className="h-2 w-2 rounded-full bg-emerald-500"/>Preboarding <span className="text-slate-300">→</span> Employee onboarding</span>
           </div>
 
-          {/* Filter */}
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-medium text-thb-text-secondary">Filter:</span>
-            <select
-              value={filterCategory}
-              onChange={(e) => setFilterCategory(e.target.value)}
-              className="min-h-[44px] px-3 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400"
-            >
-              <option value="">All Categories</option>
-              {CATEGORY_OPTIONS.map((c) => (
-                <option key={c.value} value={c.value}>{c.label}</option>
-              ))}
-            </select>
+          <div className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm lg:grid-cols-[minmax(260px,1fr)_auto_auto] lg:items-center">
+            <label className="relative min-w-0"><span className="sr-only">Search task templates</span><FiSearch className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><input value={templateSearch} onChange={e => setTemplateSearch(e.target.value)} placeholder="Search by template or task" className="min-h-11 w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-3 text-sm outline-none transition focus:border-emerald-400 focus:bg-white focus:ring-4 focus:ring-emerald-50" aria-label="Search task templates" /></label>
+            <label className="flex min-w-0 items-center gap-2"><span className="shrink-0 text-xs font-semibold uppercase tracking-wide text-slate-400">Status</span><select value={filterStatus} onChange={e => setFilterStatus(e.target.value as 'all' | 'active' | 'paused')} className="min-h-11 min-w-36 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:border-emerald-400 focus:ring-4 focus:ring-emerald-50"><option value="all">All statuses</option><option value="active">Auto-applied</option><option value="paused">Paused</option></select></label>
+            <span className="whitespace-nowrap text-xs font-medium text-slate-500">Showing <strong className="text-slate-700">{filtered.length}</strong> of {templates.length}</span>
           </div>
 
           {/* Form */}
@@ -1023,77 +974,25 @@ export default function OnboardingTemplatesPage() {
             </Panel>
           )}
 
-          {/* Templates Table */}
-          <Panel title="Task Library" icon={<FiList className="w-4 h-4" />} accent="text-teal-500">
-            <div className="overflow-x-auto -mx-2 -mt-1">
-              <table className="w-full">
-                <thead>
-                  <tr className="border-b border-thb-border bg-slate-50/50">
-                    <th className="text-left px-4 py-3 text-xs font-semibold text-thb-text-secondary uppercase tracking-wider">Name</th>
-                    <th className="text-left px-4 py-3 text-xs font-semibold text-thb-text-secondary uppercase tracking-wider">Task</th>
-                    <th className="text-left px-4 py-3 text-xs font-semibold text-thb-text-secondary uppercase tracking-wider">Category</th>
-                    <th className="text-left px-4 py-3 text-xs font-semibold text-thb-text-secondary uppercase tracking-wider">Due</th>
-                    <th className="text-left px-4 py-3 text-xs font-semibold text-thb-text-secondary uppercase tracking-wider">Active</th>
-                    {canManage && <th className="text-right px-4 py-3 text-xs font-semibold text-thb-text-secondary uppercase tracking-wider">Actions</th>}
-                  </tr>
-                </thead>
-                <tbody>
-                  {loading ? (
-                    <tr><td colSpan={canManage ? 6 : 5} className="px-4 py-8 text-center text-thb-text-muted">Loading…</td></tr>
-                  ) : filtered.length === 0 ? (
-                    <tr>
-                      <td colSpan={canManage ? 6 : 5} className="px-4 py-12 text-center">
-                        <FiList className="w-10 h-10 text-thb-text-muted mx-auto mb-3" />
-                        <p className="text-thb-text-secondary font-medium">No onboarding templates yet</p>
-                        <p className="text-sm text-thb-text-muted mt-1">Templates auto-apply as onboarding tasks when a preboarding candidate joins.</p>
-                      </td>
-                    </tr>
-                  ) : (
-                    filtered.map((t) => (
-                      <tr key={t.id} className="border-b border-thb-border/50 hover:bg-slate-50/50 transition-colors">
-                        {deleteConfirmId === t.id ? (
-                          <td colSpan={canManage ? 6 : 5} className="px-4 py-3 bg-red-50">
-                            <div className="flex items-center justify-between">
-                              <span className="text-sm text-red-700 font-medium">Delete “{t.name}”?</span>
-                              <div className="flex items-center gap-2">
-                                <button onClick={() => handleDelete(t.id)} disabled={deleting} className="min-h-[44px] px-3 bg-red-500 text-white text-xs font-medium rounded-lg hover:bg-red-600 disabled:opacity-50 transition-colors">{deleting ? 'Deleting…' : 'Confirm'}</button>
-                                <button onClick={() => setDeleteConfirmId(null)} className="min-h-[44px] px-3 border border-thb-border text-xs font-medium rounded-lg hover:bg-slate-50 transition-colors">Cancel</button>
-                              </div>
-                            </div>
-                          </td>
-                        ) : (
-                          <>
-                            <td className="px-4 py-3 text-sm font-medium text-thb-text-primary">{t.name}</td>
-                            <td className="px-4 py-3 text-sm text-thb-text-secondary max-w-[300px] truncate">{t.task}</td>
-                            <td className="px-4 py-3"><span className={`text-xs font-medium px-2 py-1 rounded ${getCategoryBadge(t.category)}`}>{t.category}</span></td>
-                            <td className="px-4 py-3 text-sm text-thb-text-secondary">
-                              {t.dueOffsetDays === 0 ? 'Day 1' : t.dueOffsetDays > 0 ? `+${t.dueOffsetDays}d` : `${t.dueOffsetDays}d`}
-                            </td>
-                            <td className="px-4 py-3">
-                              <span className={`text-xs font-medium px-2 py-1 rounded ${t.isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
-                                {t.isActive ? 'Active' : 'Inactive'}
-                              </span>
-                            </td>
-                            {canManage && (
-                              <td className="px-4 py-3">
-                                <div className="flex items-center justify-end gap-1">
-                                  <button onClick={() => handleEdit(t)} className="h-11 w-11 flex items-center justify-center rounded-lg text-thb-text-muted hover:text-green-500 hover:bg-green-50 transition-colors" title="Edit" aria-label={`Edit ${t.name}`}><FiEdit2 className="w-4 h-4" /></button>
-                                  <button onClick={() => handleToggleActive(t)} className="h-11 w-11 flex items-center justify-center rounded-lg text-thb-text-muted hover:text-emerald-500 hover:bg-emerald-50 transition-colors" title={t.isActive ? 'Deactivate' : 'Activate'} aria-label={`${t.isActive ? 'Deactivate' : 'Activate'} ${t.name}`}>
-                                    <span className={`text-xs font-semibold ${t.isActive ? 'text-emerald-600' : 'text-slate-400'}`}>{t.isActive ? 'ON' : 'OFF'}</span>
-                                  </button>
-                                  <button onClick={() => setDeleteConfirmId(t.id)} className="h-11 w-11 flex items-center justify-center rounded-lg text-thb-text-muted hover:text-red-500 hover:bg-red-50 transition-colors" title="Delete" aria-label={`Delete ${t.name}`}><FiTrash2 className="w-4 h-4" /></button>
-                                </div>
-                              </td>
-                            )}
-                          </>
-                        )}
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </Panel>
+          <div className="space-y-4">
+            <nav aria-label="Template categories" className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+              <div className="mb-3 flex items-center gap-2"><FiList className="h-4 w-4 text-emerald-600"/><h3 className="text-sm font-bold text-slate-900">Browse by category</h3></div>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={() => setFilterCategory('')} aria-pressed={!filterCategory} className={!filterCategory ? 'inline-flex min-h-9 items-center gap-2 rounded-full bg-emerald-600 px-3.5 text-xs font-semibold text-white' : 'inline-flex min-h-9 items-center gap-2 rounded-full border border-slate-200 px-3.5 text-xs font-medium text-slate-600 hover:bg-slate-50'}><span>All categories</span><span className={!filterCategory ? 'rounded-full bg-white/20 px-2 py-0.5' : 'rounded-full bg-slate-100 px-2 py-0.5 text-slate-500'}>{templates.length}</span></button>
+                {templateCategories.map(category => <button key={category.value} type="button" onClick={() => setFilterCategory(category.value)} aria-pressed={filterCategory === category.value} className={filterCategory === category.value ? 'inline-flex min-h-9 items-center gap-2 rounded-full bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-200' : 'inline-flex min-h-9 items-center gap-2 rounded-full border border-slate-200 px-3.5 text-xs font-medium text-slate-600 hover:bg-slate-50'}><span>{category.label}</span><span className="rounded-full bg-white px-2 py-0.5 text-slate-500">{category.count}</span></button>)}
+              </div>
+            </nav>
+
+            <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" aria-labelledby="available-templates-title">
+              <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between md:px-6"><div><p className="text-xs font-bold uppercase tracking-[0.13em] text-emerald-700">Reusable building blocks</p><h3 id="available-templates-title" className="mt-1 text-lg font-bold text-slate-900">Available task templates</h3><p className="mt-1 text-xs text-slate-500">Each active template is added when a new hire moves from preboarding.</p></div><span className="inline-flex w-fit items-center rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-600">{filtered.length} templates</span></div>
+              <div className="hidden grid-cols-[minmax(0,1.15fr)_minmax(240px,0.9fr)_minmax(300px,1fr)] gap-4 border-b border-slate-100 bg-slate-50 px-5 py-3 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-500 xl:grid xl:px-6"><span>Template, task and status</span><span>Timing and applies to</span><span>Actions</span></div>
+              {loading ? <div className="flex items-center justify-center gap-3 px-4 py-16 text-sm text-slate-500"><span className="h-5 w-5 animate-spin rounded-full border-2 border-slate-200 border-t-emerald-600"/>Loading templates…</div> : filtered.length === 0 ? <div className="px-5 py-14 text-center"><span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-500"><FiBookOpen className="h-6 w-6"/></span><h4 className="mt-4 text-base font-bold text-slate-900">No templates match</h4><p className="mt-1 text-sm text-slate-500">Choose another category or clear your search and filters.</p><button onClick={() => { setTemplateSearch(''); setFilterCategory(''); setFilterStatus('all'); }} className="mt-4 min-h-10 rounded-lg border border-slate-200 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50">Clear filters</button></div> : <div className="divide-y divide-slate-100">{filtered.map(t => <article key={'template-' + t.id} className="grid min-w-0 gap-3 p-4 transition hover:bg-slate-50/70 sm:p-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(240px,0.9fr)_minmax(300px,1fr)] xl:items-center xl:gap-4 xl:px-6">
+                <div className="flex min-w-0 items-start gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700"><FiList className="h-4 w-4"/></span><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h4 className="break-words text-sm font-bold leading-5 text-slate-900">{t.name}</h4><span className={t.isActive ? 'rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-700' : 'rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-bold text-slate-600'}>{t.isActive ? 'Auto-applied' : 'Paused'}</span></div><p className="mt-1 break-words text-sm leading-5 text-slate-600">{t.task}</p><span className={'mt-2 inline-flex rounded-md px-2 py-1 text-[10px] font-semibold ' + getCategoryBadge(t.category)}>{CATEGORY_OPTIONS.find(c => c.value === t.category)?.label || t.category}</span></div></div>
+                <div className="min-w-0 space-y-2"><div className="flex items-center gap-2 text-sm font-semibold text-slate-700"><FiBookOpen className="h-4 w-4 shrink-0 text-slate-400"/><span className="whitespace-nowrap">{t.dueOffsetDays === 0 ? 'Day 1' : t.dueOffsetDays > 0 ? 'Day +' + t.dueOffsetDays : 'Day ' + t.dueOffsetDays} from joining</span></div><div className="flex flex-wrap gap-1.5"><span className="whitespace-nowrap rounded-lg bg-blue-50 px-2.5 py-1.5 text-[11px] font-medium text-blue-700">{t.appliesToRole || 'All roles'}</span><span className="whitespace-nowrap rounded-lg bg-indigo-50 px-2.5 py-1.5 text-[11px] font-medium text-indigo-700">{t.appliesToDepartment ? 'Department: ' + t.appliesToDepartment : 'All departments'}</span></div></div>
+                {canManage && <div className="flex min-w-0 flex-wrap items-center gap-2 border-t border-slate-100 pt-3 2xl:flex-nowrap 2xl:justify-end 2xl:border-0 2xl:pt-0">{deleteConfirmId === t.id ? <><span className="mr-auto text-xs font-semibold text-rose-700">Delete this template?</span><button onClick={() => handleDelete(t.id)} disabled={deleting} className="min-h-9 rounded-lg bg-rose-600 px-3 text-xs font-semibold text-white">{deleting ? 'Deleting…' : 'Confirm'}</button><button onClick={() => setDeleteConfirmId(null)} className="min-h-9 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-700">Cancel</button></> : <><button onClick={() => handleEdit(t)} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"><FiEdit2 className="h-3.5 w-3.5"/>Edit</button><button onClick={() => handleToggleActive(t)} className={t.isActive ? 'inline-flex min-h-9 items-center rounded-lg border border-amber-200 px-3 text-xs font-semibold text-amber-700 hover:bg-amber-50' : 'inline-flex min-h-9 items-center rounded-lg border border-emerald-200 px-3 text-xs font-semibold text-emerald-700 hover:bg-emerald-50'}>{t.isActive ? 'Pause auto-apply' : 'Activate'}</button><button onClick={() => setDeleteConfirmId(t.id)} aria-label={'Delete ' + t.name} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-rose-100 px-3 text-xs font-semibold text-rose-600 hover:bg-rose-50"><FiTrash2 className="h-3.5 w-3.5"/><span>Delete</span></button></>}</div>}
+              </article>)}</div>}
+            </section>
+          </div>
         </div>
       )}
 

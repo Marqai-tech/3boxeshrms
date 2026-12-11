@@ -36,7 +36,6 @@ import {
   FiPauseCircle, FiPlayCircle, FiRefreshCw, FiSearch, FiShield, FiUserCheck,
   FiUserPlus, FiUsers, FiX,
 } from 'react-icons/fi';
-import { StatCard } from '@/components/dashboard/smarthr-widgets';
 import { getAuthHeaders, fmtDate } from '@/components/onboarding/employee-picker';
 
 /* ── Types ── */
@@ -183,6 +182,7 @@ function ListInner() {
   const [fBgv, setFBgv] = useState('');
   const [fAccess, setFAccess] = useState('');
   const [fStatus, setFStatus] = useState('');
+  const [filtersExpanded, setFiltersExpanded] = useState(false);
   const [page, setPage] = useState(1);
 
   /* selection */
@@ -293,14 +293,19 @@ function ListInner() {
     };
   }, [apiCounts, rows]);
 
-  const countCards = [
-    { label: 'Total', value: counts.total, sub: 'Onboarding employees', icon: FiUsers, bg: 'bg-slate-100 text-slate-600', ring: 'ring-slate-200' },
-    { label: 'In Progress', value: counts.inProgress, sub: 'Active checklists', icon: FiActivity, bg: 'bg-sky-100 text-sky-600', ring: 'ring-sky-200' },
-    { label: 'Pending / Initiated', value: counts.pending, sub: 'Not started yet', icon: FiClock, bg: 'bg-amber-100 text-amber-600', ring: 'ring-amber-200' },
-    { label: 'Overdue', value: counts.overdue, sub: 'Have overdue tasks', icon: FiAlertTriangle, bg: 'bg-rose-100 text-rose-600', ring: 'ring-rose-200' },
-    { label: 'Completed', value: counts.completed, sub: 'Onboarding closed', icon: FiCheckCircle, bg: 'bg-emerald-100 text-emerald-600', ring: 'ring-emerald-200' },
-    { label: 'BGV Pending', value: counts.bgvPending, sub: 'Background checks open', icon: FiShield, bg: 'bg-violet-100 text-violet-600', ring: 'ring-violet-200' },
-  ];
+  // Live visual summaries for this list, derived from the same employee rows.
+  const statusSummary = useMemo(() => {
+    const active = rows.filter(r => ['in_progress', 'provisional'].includes(r.onboardingStatus) || r.onboardingStatus.startsWith('awaiting_')).length;
+    const waiting = rows.filter(r => ['not_started', 'initiated'].includes(r.onboardingStatus)).length;
+    const complete = rows.filter(r => r.onboardingStatus === 'completed').length;
+    const onHold = rows.filter(r => r.onboardingStatus === 'on_hold').length;
+    const total = rows.length;
+    const pct = (n: number) => total ? Math.round(n / total * 100) : 0;
+    const activeEnd = pct(active);
+    const waitingEnd = activeEnd + pct(waiting);
+    const holdEnd = waitingEnd + pct(onHold);
+    return { active, waiting, complete, onHold, total, activeEnd, waitingEnd, holdEnd, completePct: pct(complete) };
+  }, [rows]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const pageRows = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
@@ -560,36 +565,77 @@ function ListInner() {
 
   const clearSelection = () => setSelected(new Set());
 
-  const iconBtn = 'flex h-11 w-11 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-emerald-700';
+  const actionBtn = 'inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 shadow-sm transition-colors hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-700';
 
   return (
     <div className="space-y-4">
-      {/* Header */}
-      <div className="rounded-xl bg-gradient-to-r from-emerald-600 via-emerald-600 to-teal-500 px-5 py-4 text-white shadow">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <Link href="/onboarding" className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-2.5 text-xs font-semibold hover:bg-white/25">
-              <FiArrowLeft className="h-3.5 w-3.5" /> Dashboard
-            </Link>
-            <div>
-              <h1 className="text-lg font-bold tracking-tight">Employee Onboarding List</h1>
-              <p className="mt-0.5 text-sm text-emerald-100">Every new hire, their checklist progress, BGV and access state</p>
+      {/* Onboarding command center */}
+      <header className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white px-5 py-5 text-slate-900 shadow-sm sm:px-6">
+        <div className="pointer-events-none absolute -right-12 -top-20 h-60 w-60 rounded-full bg-emerald-100/70 blur-3xl" />
+        <div className="relative flex flex-wrap items-start justify-between gap-5">
+          <div className="min-w-0">
+            <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-emerald-700">People operations <span className="px-1 text-slate-300">/</span> Onboarding</p>
+            <h1 className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">Employee onboarding</h1>
+            <p className="mt-1 max-w-xl text-sm text-slate-500">Track every new hire from invitation to day one.</p>
+          </div>
+          <div className="relative flex shrink-0 items-center gap-2">
+            <Link href="/onboarding" className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"><FiArrowLeft className="h-3.5 w-3.5" /> Overview</Link>
+            <Link href="/onboarding/preboarding" className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"><FiUserPlus className="h-3.5 w-3.5" /> Add new hire</Link>
+            <button onClick={load} className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700"><FiRefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} /> Refresh</button>
+          </div>
+        </div>
+      </header>
+
+      {/* Operational snapshot: compact metrics, no separate KPI cards */}
+      <section className="grid grid-cols-2 gap-3 min-[1100px]:grid-cols-4">
+        {[
+          ['Total new hires', counts.total, 'Across all onboarding states', 'text-slate-900'],
+          ['In progress', counts.inProgress, 'Working through their journey', 'text-emerald-700'],
+          ['Waiting to start', counts.pending, 'Pre-start or not yet begun', 'text-amber-700'],
+          ['Needs attention', counts.overdue + counts.bgvPending, `${counts.overdue} overdue · ${counts.bgvPending} BGV pending`, 'text-rose-700'],
+        ].map(([label, value, note, color]) => <div key={String(label)} className="rounded-2xl border border-slate-200 bg-white px-4 py-4 shadow-sm">
+          <p className="text-[11px] font-semibold text-slate-500">{label}</p><p className={`mt-1 text-2xl font-bold tracking-tight ${color}`}>{value}</p><p className="mt-0.5 text-[10px] text-slate-400">{note}</p>
+        </div>)}
+      </section>
+
+      {/* Pipeline visualization and onboarding journey infographic */}
+      <section className="hidden overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 px-4 py-3 sm:px-5">
+          <div><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-700">Live workforce view</p><h2 className="mt-1 text-base font-bold text-slate-900">Onboarding pipeline</h2></div>
+          <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600">{statusSummary.total} people in scope</span>
+        </div>
+        <div className="grid divide-y divide-slate-100 xl:grid-cols-[1fr_1.15fr] xl:divide-x xl:divide-y-0">
+          <div className="px-4 py-4 sm:px-5">
+            <div className="flex items-center justify-between text-xs"><span className="font-semibold text-slate-800">Current status mix</span><span className="text-slate-400">Updates with employee data</span></div>
+            <div className="mt-3 flex h-3 overflow-hidden rounded-full bg-slate-100" role="img" aria-label={`Status mix: ${statusSummary.waiting} waiting, ${statusSummary.active} active, ${statusSummary.onHold} on hold, ${statusSummary.complete} completed`}>
+              {[
+                [statusSummary.waiting, 'bg-amber-400'], [statusSummary.active, 'bg-emerald-500'],
+                [statusSummary.onHold, 'bg-slate-500'], [statusSummary.complete, 'bg-sky-500'],
+              ].map(([value, color], i) => <span key={i} className={`${color} transition-all`} style={{ width: statusSummary.total ? `${Number(value) / statusSummary.total * 100}%` : '0%' }} />)}
+            </div>
+            <div className="mt-4 grid grid-cols-2 gap-x-3 gap-y-2.5">
+              {[
+                ['Waiting', statusSummary.waiting, 'bg-amber-400'], ['Active', statusSummary.active, 'bg-emerald-500'],
+                ['On hold', statusSummary.onHold, 'bg-slate-500'], ['Completed', statusSummary.complete, 'bg-sky-500'],
+              ].map(([label, value, color]) => <div key={String(label)} className="flex items-center gap-2"><span className={`h-2 w-2 shrink-0 rounded-full ${color}`} /><span className="text-xs text-slate-500">{label}</span><strong className="ml-auto text-xs text-slate-800">{value}</strong></div>)}
             </div>
           </div>
-          <button onClick={load} className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-2.5 text-xs font-semibold hover:bg-white/25">
-            <FiRefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} /> Refresh
-          </button>
+          <div className="px-4 py-4 sm:px-5">
+            <div className="flex items-center justify-between gap-2"><div><p className="text-xs font-semibold text-slate-800">New hire journey</p><p className="mt-0.5 text-[11px] text-slate-400">Three checkpoints from offer accepted to settled in</p></div><span className="text-[11px] font-semibold text-emerald-700">Avg. checklist {rows.length ? Math.round(rows.reduce((sum, r) => sum + (r.tasksTotal ? r.tasksCompleted / r.tasksTotal * 100 : 0), 0) / rows.length) : 0}%</span></div>
+            <div className="relative mt-4 grid grid-cols-3 gap-2">
+              <div className="absolute left-[16%] right-[16%] top-3 h-px bg-slate-200" />
+              {[
+                ['01', 'Pre-start', 'Documents & access', statusSummary.waiting, 'bg-amber-100 text-amber-700'],
+                ['02', 'First days', 'Welcome & setup', statusSummary.active + statusSummary.onHold, 'bg-emerald-100 text-emerald-700'],
+                ['03', 'Settled in', 'Journey complete', statusSummary.complete, 'bg-sky-100 text-sky-700'],
+              ].map(([n, title, detail, total, color]) => <div key={String(n)} className="relative text-center">
+                <span className={`mx-auto flex h-7 w-7 items-center justify-center rounded-full text-[10px] font-bold ring-4 ring-white ${color}`}>{n}</span>
+                <p className="mt-2 text-[11px] font-bold text-slate-800">{title}</p><p className="mt-0.5 text-[9px] leading-3 text-slate-400">{detail}</p><p className="mt-1 text-xs font-bold text-slate-700">{total} hires</p>
+              </div>)}
+            </div>
+          </div>
         </div>
-      </div>
-
-      {/* StatCard header row */}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        {countCards.map(c => (
-          <StatCard key={c.label} label={c.label} value={c.value} sub={c.sub}
-            icon={<c.icon className="h-5 w-5" />} bg={c.bg} ring={c.ring} />
-        ))}
-      </div>
-
+      </section>
       {/* Bulk action bar */}
       {selected.size > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
@@ -626,16 +672,28 @@ function ListInner() {
 
       {/* Filters */}
       <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="relative min-w-[190px] flex-1 sm:flex-none">
             <FiSearch className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
             <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search name, employee ID, email…"
-              className="w-60 rounded-lg border border-slate-200 py-2.5 pl-8 pr-3 text-sm focus:border-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-100" />
+              className="w-full rounded-lg border border-slate-200 py-2.5 pl-8 pr-3 text-sm focus:border-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-100 sm:w-60" />
           </div>
           <select value={fDept} onChange={e => setFDept(e.target.value)} className="rounded-lg border border-slate-200 px-2.5 py-2.5 text-xs" title="Department">
             <option value="">All departments</option>
             {deptOptions.map(d => <option key={d} value={d}>{d}</option>)}
           </select>
+          <select value={fStatus} onChange={e => setFStatus(e.target.value)} className="rounded-lg border border-slate-200 px-2.5 py-2.5 text-xs" title="Onboarding status">
+            <option value="">All states</option>
+            {Object.entries(STATUS_CHIPS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+          </select>
+          <button type="button" onClick={() => setFiltersExpanded(v => !v)} aria-expanded={filtersExpanded}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+            More filters <span className="text-slate-400">{filtersExpanded ? '−' : '+'}</span>
+          </button>
+          {hasFilters && <button onClick={resetFilters} className="rounded-lg px-2.5 py-2.5 text-xs font-semibold text-slate-500 hover:bg-slate-50 hover:text-slate-800">Clear</button>}
+          <span className="ml-auto whitespace-nowrap text-xs font-medium text-slate-500">{filtered.length} of {rows.length}</span>
+        </div>
+        {filtersExpanded && <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
           <select value={fManager} onChange={e => setFManager(e.target.value)} className="rounded-lg border border-slate-200 px-2.5 py-2.5 text-xs" title="Manager">
             <option value="">All managers</option>
             {managerOptions.map(m => <option key={m} value={m}>{m}</option>)}
@@ -662,19 +720,11 @@ function ListInner() {
             <option value="onboarding_only">Onboarding only</option>
             <option value="direct">Direct hire (no link)</option>
           </select>
-          <select value={fStatus} onChange={e => setFStatus(e.target.value)} className="rounded-lg border border-slate-200 px-2.5 py-2.5 text-xs" title="Onboarding status">
-            <option value="">All states</option>
-            {Object.entries(STATUS_CHIPS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
-          </select>
           <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">DOJ</span>
           <input type="date" value={fDojFrom} onChange={e => setFDojFrom(e.target.value)} className="rounded-lg border border-slate-200 px-2 py-2.5 text-xs" title="Joining from" />
           <span className="text-[11px] text-slate-500">to</span>
           <input type="date" value={fDojTo} onChange={e => setFDojTo(e.target.value)} className="rounded-lg border border-slate-200 px-2 py-2.5 text-xs" title="Joining to" />
-          {hasFilters && (
-            <button onClick={resetFilters} className="rounded-lg border border-slate-200 px-2.5 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">Clear</button>
-          )}
-          <span className="ml-auto text-xs font-medium text-slate-500">{filtered.length} of {rows.length}</span>
-        </div>
+        </div>}
       </div>
 
       {/* Error banner */}
@@ -685,52 +735,93 @@ function ListInner() {
         </div>
       )}
 
-      {/* Table */}
-      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
-        <table className="min-w-full divide-y divide-slate-100 text-sm">
-          <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+      {/* Responsive employee list for the actual content width beside the fixed app sidebar */}
+      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm xl:hidden">
+        <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/80 px-4 py-3">
+          <div><h2 className="text-sm font-bold text-slate-900">New hires</h2><p className="mt-0.5 text-xs text-slate-500">{filtered.length} matching employees</p></div>
+          <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-600"><input type="checkbox" checked={allPageSelected} onChange={togglePageSelection} aria-label="Select page" className="h-4 w-4 rounded border-slate-300" /> Select page</label>
+        </div>
+        {loading ? <div className="space-y-3 p-4">{Array.from({ length: 4 }).map((_, i) => <div key={i} className="h-36 animate-pulse rounded-xl bg-slate-100" />)}</div> : error && !rows.length ? <p className="px-4 py-10 text-center text-sm text-slate-500">Could not load employees. Use Refresh to try again.</p> : !filtered.length ? <div className="px-4 py-10 text-center"><FiUsers className="mx-auto mb-2 h-8 w-8 text-slate-300" /><p className="text-sm font-semibold text-slate-700">No matching new hires</p><p className="mt-1 text-xs text-slate-500">Change the search or filters to see employees.</p></div> : <div className="divide-y divide-slate-100">
+          {pageRows.map(r => {
+            const st = statusChip(r.onboardingStatus);
+            const bg = bgvChip(r.bgvStatus);
+            const ac = accessChip(r.accessTier);
+            const pct = r.tasksTotal ? Math.round((r.tasksCompleted / r.tasksTotal) * 100) : 0;
+            const pendingTasks = r.tasksPending ?? Math.max(0, r.tasksTotal - r.tasksCompleted);
+            const canClose = pendingTasks === 0 && r.closureStatus !== 'closed';
+            const isHold = r.onboardingStatus === 'on_hold';
+            const holdHidden = r.onboardingStatus === 'completed' || r.onboardingStatus === 'cancelled';
+            return <article key={r.id} className="p-4 transition-colors hover:bg-emerald-50/30 sm:p-5">
+              <div className="flex items-start gap-3">
+                <input type="checkbox" checked={selected.has(r.id)} onChange={() => setSelected(prev => { const n = new Set(prev); if (n.has(r.id)) n.delete(r.id); else n.add(r.id); return n; })} aria-label={`Select ${r.name}`} className="mt-1 h-4 w-4 shrink-0 rounded border-slate-300" />
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-sm font-bold text-emerald-700">{r.name.split(/\s+/).map(part => part[0]).slice(0, 2).join('').toUpperCase()}</div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2"><Link href={`/onboarding/employees/${r.id}`} className="truncate text-sm font-bold text-slate-900 hover:text-emerald-700">{r.name}</Link><span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[10px] font-semibold ${st.cls}`}>{st.label}</span></div>
+                  <p className="mt-0.5 truncate text-xs text-slate-500">{r.email || 'No email'}{r.employeeId ? ` · ${r.employeeId}` : ''}</p>
+                  <p className="mt-2 text-sm font-medium text-slate-800">{r.designation || 'Role not assigned'}</p>
+                  <p className="text-xs text-slate-500">{r.department || 'Team not assigned'}{r.branch ? ` · ${r.branch}` : ''}</p>
+                </div>
+              </div>
+              <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 rounded-xl bg-slate-50 px-3 py-3 text-xs">
+                <div><p className="text-slate-400">Joining date</p><p className="mt-0.5 font-semibold text-slate-700">{fmtDate(r.dateOfJoining)}</p></div>
+                <div><p className="text-slate-400">Target completion</p><p className="mt-0.5 font-semibold text-slate-700">{fmtDate(r.targetCompletionDate)}</p></div>
+                <div><p className="text-slate-400">Manager</p><p className="mt-0.5 truncate font-semibold text-slate-700">{r.manager || 'Not assigned'}</p></div>
+                <div><p className="text-slate-400">Buddy</p><p className="mt-0.5 truncate font-semibold text-slate-700">{r.buddy || 'Not assigned'}</p></div>
+                <div><p className="text-slate-400">Background check</p><p className="mt-1"><span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold ${bg.cls}`}>{bg.label}</span></p></div>
+                <div><p className="text-slate-400">Employee access</p><p className="mt-1 text-[11px] font-semibold text-slate-700">{ac.label}</p></div>
+              </div>
+              <div className="mt-4">
+                <div className="flex items-center justify-between gap-3 text-xs"><span className="font-semibold text-slate-700">Checklist · {r.tasksCompleted}/{r.tasksTotal} complete</span><span className="font-bold text-slate-900">{pct}%</span></div>
+                <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100"><div className={`h-full rounded-full ${pct === 100 ? 'bg-emerald-500' : pct >= 50 ? 'bg-amber-400' : 'bg-sky-500'}`} style={{ width: `${pct}%` }} /></div>
+                <p className="mt-1.5 text-[11px] text-slate-500">{pendingTasks} pending task{pendingTasks === 1 ? '' : 's'}{r.tasksOverdue > 0 && <span className="font-semibold text-rose-600"> · {r.tasksOverdue} overdue</span>}</p>
+              </div>
+              <div className="mt-4 -mx-1 flex min-w-0 items-center gap-1.5 overflow-x-auto border-t border-slate-100 px-1 pb-1 pt-3 [scrollbar-width:thin]">
+                <Link href={`/onboarding/employees/${r.id}`} className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700"><FiExternalLink className="h-3.5 w-3.5" /> View profile</Link>
+                <button type="button" onClick={() => openAssign(r, 'buddy')} className={actionBtn}><FiUserCheck className="h-4 w-4" />Assign buddy</button>
+                <button type="button" onClick={() => openAssign(r, 'manager')} className={actionBtn}><FiUserPlus className="h-4 w-4" />Assign manager</button>
+                <button type="button" onClick={() => handleSendReminder(r)} className={actionBtn}><FiBell className="h-4 w-4" />Send reminder</button>
+                <button type="button" onClick={() => openTemplate(r)} className={actionBtn}><FiClipboard className="h-4 w-4" />Assign checklist</button>
+                <button type="button" onClick={() => openExtend(r)} className={actionBtn}><FiCalendar className="h-4 w-4" />Extend due date</button>
+                {!holdHidden && (isHold ? <button type="button" onClick={() => resumeOnboarding(r)} disabled={statusBusyId === r.id} className={actionBtn}>{statusBusyId === r.id ? <FiLoader className="h-4 w-4 animate-spin" /> : <FiPlayCircle className="h-4 w-4" />}Resume onboarding</button> : <button type="button" onClick={() => { setHoldFor(r); setHoldReason(''); }} className={actionBtn}><FiPauseCircle className="h-4 w-4" />Put on hold</button>)}
+                {canClose && <Link href={`/onboarding/employees/${r.id}`} className={`${actionBtn} border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100`}><FiFlag className="h-4 w-4" />View completed tasks</Link>}
+                <Link href={`/onboarding/employees/${r.id}?tab=activity`} className={actionBtn}><FiClock className="h-4 w-4" />View timeline</Link>
+              </div>
+            </article>;
+          })}
+        </div>}
+        {!loading && filtered.length > 0 && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-4 py-3">
+          <p className="text-xs text-slate-500">Page {page} of {totalPages} · {filtered.length} employees</p>
+          <div className="flex items-center gap-2"><button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page <= 1} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 disabled:opacity-40">Previous</button><button onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page >= totalPages} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 disabled:opacity-40">Next</button></div>
+        </div>}
+      </section>
+
+      {/* Full data table is reserved for wide desktop viewports */}
+      <div className="hidden w-full rounded-xl border border-slate-200 bg-white shadow-sm xl:block">
+        <table className="w-full table-fixed divide-y divide-slate-100 text-sm">
+          <thead className="bg-slate-50 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">
             <tr>
-              <th className="px-3 py-3">
-                <input type="checkbox" checked={allPageSelected} onChange={togglePageSelection} aria-label="Select page" className="h-4 w-4 rounded border-slate-300" />
-              </th>
-              <th className="px-3 py-3">IDs</th>
-              <th className="px-3 py-3">Onboarding ID</th>
-              <th className="px-3 py-3">Employee</th>
-              <th className="px-3 py-3">Role / Dept</th>
-              <th className="px-3 py-3">Branch</th>
-              <th className="px-3 py-3">DOJ</th>
-              <th className="px-3 py-3">Manager</th>
-              <th className="px-3 py-3">Buddy</th>
-              <th className="px-3 py-3">Template</th>
-              <th className="px-3 py-3">Completion</th>
-              <th className="px-3 py-3">Tasks</th>
-              <th className="px-3 py-3">Pending</th>
-              <th className="px-3 py-3">Target</th>
-              <th className="px-3 py-3">BGV</th>
-              <th className="px-3 py-3">Access</th>
-              <th className="px-3 py-3">State</th>
-              <th className="px-3 py-3 text-right">Actions</th>
+              <th className="w-9 px-2 py-3"><input type="checkbox" checked={allPageSelected} onChange={togglePageSelection} aria-label="Select page" className="h-4 w-4 rounded border-slate-300" /></th>
+              <th className="w-[18%] px-2 py-3">Employee</th>
+              <th className="w-[14%] px-2 py-3">Role & team</th>
+              <th className="w-[10%] px-2 py-3">Joining</th>
+              <th className="w-[14%] px-2 py-3">Checklist progress</th>
+              <th className="w-[13%] px-2 py-3">Manager / buddy</th>
+              <th className="w-[10%] px-2 py-3">Checks & access</th>
+              <th className="w-[11%] px-2 py-3">Status</th>
+              <th className="w-[100px] px-2 py-3 text-center">Action</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {loading ? (
-              Array.from({ length: 8 }).map((_, i) => (
+              Array.from({ length: 6 }).map((_, i) => (
                 <tr key={`sk-${i}`} className="animate-pulse">
-                  {Array.from({ length: 18 }).map((__, j) => (
-                    <td key={j} className="px-3 py-3"><div className="h-4 w-16 rounded bg-slate-100" /></td>
-                  ))}
+                  {Array.from({ length: 9 }).map((__, j) => <td key={j} className="px-3 py-4"><div className="h-4 w-20 rounded bg-slate-100" /></td>)}
                 </tr>
               ))
             ) : error && !rows.length ? (
-              <tr><td colSpan={18} className="px-4 py-10 text-center text-sm text-slate-400">Could not load onboarding employees — retry above.</td></tr>
+              <tr><td colSpan={9} className="px-4 py-10 text-center text-sm text-slate-400">Could not load onboarding employees — retry above.</td></tr>
             ) : !filtered.length ? (
-              <tr>
-                <td colSpan={18} className="px-4 py-10 text-center">
-                  <FiUsers className="mx-auto mb-2 h-8 w-8 text-slate-300" />
-                  <p className="text-sm font-medium text-slate-600">No onboarding employees match</p>
-                  <p className="mt-1 text-xs text-slate-400">{rows.length ? 'Try clearing a filter or changing the search text.' : 'New hires created from preboarding or Employees appear here automatically.'}</p>
-                </td>
-              </tr>
+              <tr><td colSpan={9} className="px-4 py-10 text-center"><FiUsers className="mx-auto mb-2 h-8 w-8 text-slate-300" /><p className="text-sm font-medium text-slate-600">No onboarding employees match</p><p className="mt-1 text-xs text-slate-400">{rows.length ? 'Try clearing a filter or changing the search text.' : 'New hires created from preboarding or Employees appear here automatically.'}</p></td></tr>
             ) : pageRows.map(r => {
               const st = statusChip(r.onboardingStatus);
               const bg = bgvChip(r.bgvStatus);
@@ -741,94 +832,16 @@ function ListInner() {
               const isHold = r.onboardingStatus === 'on_hold';
               const holdHidden = r.onboardingStatus === 'completed' || r.onboardingStatus === 'cancelled';
               return (
-                <tr key={r.id} className="hover:bg-emerald-50/30">
-                  <td className="px-3 py-3">
-                    <input type="checkbox" checked={selected.has(r.id)}
-                      onChange={() => setSelected(prev => { const n = new Set(prev); if (n.has(r.id)) n.delete(r.id); else n.add(r.id); return n; })}
-                      aria-label={`Select ${r.name}`} className="h-4 w-4 rounded border-slate-300" />
-                  </td>
-                  <td className="px-3 py-3">
-                    <div className="font-mono text-xs font-semibold text-slate-700">{r.employeeId || '—'}</div>
-                    <div className="font-mono text-[10px] text-slate-400">{r.id.slice(0, 12)}…</div>
-                  </td>
-                  <td className="px-3 py-3">
-                    <span className="font-mono text-xs font-semibold text-emerald-700">{r.employeeId ? `ONB-${r.employeeId}` : '—'}</span>
-                  </td>
-                  <td className="px-3 py-3">
-                    <Link href={`/onboarding/employees/${r.id}`} className="font-semibold text-slate-800 hover:text-emerald-700 hover:underline">{r.name}</Link>
-                    <div className="text-xs text-slate-400">{r.email || '—'}</div>
-                  </td>
-                  <td className="px-3 py-3">
-                    <div className="text-slate-700">{r.designation || '—'}</div>
-                    <div className="text-xs text-slate-400">{r.department || '—'}</div>
-                  </td>
-                  <td className="px-3 py-3 text-xs text-slate-600">{r.branch || '—'}</td>
-                  <td className="px-3 py-3 text-xs text-slate-600">{fmtDate(r.dateOfJoining)}</td>
-                  <td className="px-3 py-3 text-xs text-slate-600">{r.manager || <span className="text-slate-300">—</span>}</td>
-                  <td className="px-3 py-3 text-xs text-slate-600">{r.buddy || <span className="text-slate-300">—</span>}</td>
-                  <td className="px-3 py-3 text-xs text-slate-600">{r.templateVersion || '—'}</td>
-                  <td className="px-3 py-3">
-                    <div className="flex items-center gap-2">
-                      <div className="h-1.5 w-14 overflow-hidden rounded-full bg-slate-100">
-                        <div className={`h-full rounded-full ${pct === 100 ? 'bg-emerald-500' : pct >= 50 ? 'bg-amber-400' : 'bg-sky-400'}`} style={{ width: `${pct}%` }} />
-                      </div>
-                      <span className="text-xs font-bold text-slate-700">{pct}%</span>
-                    </div>
-                  </td>
-                  <td className="px-3 py-3">
-                    <div className="text-xs font-semibold text-slate-700">{r.tasksCompleted}/{r.tasksTotal} done</div>
-                    <div className="text-[11px] text-slate-400">
-                      {pendingTasks} pending{r.tasksOverdue > 0 && <span className="font-semibold text-rose-600"> · {r.tasksOverdue} overdue</span>}
-                    </div>
-                  </td>
-                  <td className="px-3 py-3">
-                    <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ${pendingTasks === 0 ? 'bg-emerald-50 text-emerald-700 ring-emerald-200' : 'bg-amber-50 text-amber-700 ring-amber-200'}`}>
-                      {pendingTasks}
-                    </span>
-                  </td>
-                  <td className="px-3 py-3 text-xs text-slate-600">{fmtDate(r.targetCompletionDate)}</td>
-                  <td className="px-3 py-3"><span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold ${bg.cls}`}>{bg.label}</span></td>
-                  <td className="px-3 py-3"><span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold ${ac.cls}`}>{ac.label}</span></td>
-                  <td className="px-3 py-3"><span className={`inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold ${st.cls}`}>{st.label}</span></td>
-                  <td className="px-3 py-3">
-                    <div className="flex flex-wrap items-center justify-end gap-1">
-                      <Link href={`/onboarding/employees/${r.id}`} title="View profile" className={`${iconBtn} bg-emerald-600 text-white hover:bg-emerald-700 hover:text-white`}>
-                        <FiExternalLink className="h-4 w-4" />
-                      </Link>
-                      <button type="button" onClick={() => openAssign(r, 'buddy')} title="Assign buddy" className={iconBtn}>
-                        <FiUserCheck className="h-4 w-4" />
-                      </button>
-                      <button type="button" onClick={() => openAssign(r, 'manager')} title="Assign manager" className={iconBtn}>
-                        <FiUserPlus className="h-4 w-4" />
-                      </button>
-                      <button type="button" onClick={() => handleSendReminder(r)} title="Send reminder" className={iconBtn}>
-                        <FiBell className="h-4 w-4" />
-                      </button>
-                      <button type="button" onClick={() => openTemplate(r)} title="Assign onboarding template" className={iconBtn}>
-                        <FiClipboard className="h-4 w-4" />
-                      </button>
-                      <button type="button" onClick={() => openExtend(r)} title="Extend due dates" className={iconBtn}>
-                        <FiCalendar className="h-4 w-4" />
-                      </button>
-                      {!holdHidden && (isHold ? (
-                        <button type="button" onClick={() => resumeOnboarding(r)} disabled={statusBusyId === r.id} title="Resume onboarding" className={iconBtn}>
-                          {statusBusyId === r.id ? <FiLoader className="h-4 w-4 animate-spin" /> : <FiPlayCircle className="h-4 w-4" />}
-                        </button>
-                      ) : (
-                        <button type="button" onClick={() => { setHoldFor(r); setHoldReason(''); }} title="Put onboarding on hold" className={iconBtn}>
-                          <FiPauseCircle className="h-4 w-4" />
-                        </button>
-                      ))}
-                      {canClose && (
-                        <Link href={`/onboarding/completion?employeeId=${r.id}`} title="Close onboarding (completion review)" className={`${iconBtn} border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100`}>
-                          <FiFlag className="h-4 w-4" />
-                        </Link>
-                      )}
-                      <Link href={`/onboarding/employees/${r.id}?tab=activity`} title="Open timeline" className={iconBtn}>
-                        <FiClock className="h-4 w-4" />
-                      </Link>
-                    </div>
-                  </td>
+                <tr key={r.id} className="align-middle transition-colors hover:bg-emerald-50/40">
+                  <td className="px-3 py-4"><input type="checkbox" checked={selected.has(r.id)} onChange={() => setSelected(prev => { const n = new Set(prev); if (n.has(r.id)) n.delete(r.id); else n.add(r.id); return n; })} aria-label={`Select ${r.name}`} className="h-4 w-4 rounded border-slate-300" /></td>
+                  <td className="px-2 py-3"><div className="flex min-w-0 items-center gap-2"><div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-xs font-bold text-emerald-700">{r.name.split(/\s+/).map(part => part[0]).slice(0, 2).join('').toUpperCase()}</div><div className="min-w-0"><Link href={`/onboarding/employees/${r.id}`} className="block truncate text-sm font-semibold text-slate-900 hover:text-emerald-700">{r.name}</Link><p className="mt-0.5 truncate text-[11px] text-slate-500">{r.employeeId || r.email || 'Employee record'}</p></div></div></td>
+                  <td className="px-2 py-3"><p className="truncate text-xs font-medium text-slate-800">{r.designation || '—'}</p><p className="mt-0.5 truncate text-[11px] text-slate-500">{r.department || 'No team'}{r.branch ? ` · ${r.branch}` : ''}</p></td>
+                  <td className="px-2 py-3"><p className="text-xs font-medium text-slate-700">{fmtDate(r.dateOfJoining)}</p><p className="mt-0.5 text-[10px] text-slate-500">Due {fmtDate(r.targetCompletionDate)}</p></td>
+                  <td className="px-2 py-3"><div className="flex items-center justify-between gap-1 text-[10px]"><span className="truncate font-semibold text-slate-700">{r.tasksCompleted}/{r.tasksTotal} tasks</span><span className="font-bold text-slate-900">{pct}%</span></div><div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100"><div className={`h-full rounded-full transition-all ${pct === 100 ? 'bg-emerald-500' : pct >= 50 ? 'bg-amber-400' : 'bg-sky-500'}`} style={{ width: `${pct}%` }} /></div><p className="mt-1 text-[10px] text-slate-500">{pendingTasks} pending{r.tasksOverdue > 0 && <span className="font-semibold text-rose-600"> · {r.tasksOverdue} overdue</span>}</p></td>
+                  <td className="px-2 py-3"><p className="truncate text-[11px] font-medium text-slate-700">{r.manager || 'Manager not assigned'}</p><p className="mt-1 truncate text-[11px] text-slate-500">Buddy: {r.buddy || 'Not assigned'}</p></td>
+                  <td className="px-2 py-3"><span className={`inline-block max-w-full truncate rounded-full px-2 py-1 text-[10px] font-semibold ${bg.cls}`}>{bg.label}</span><p className="mt-1.5 truncate text-[10px] text-slate-500">{ac.label}</p></td>
+                  <td className="px-2 py-3"><span className={`inline-flex max-w-full truncate rounded-full px-2 py-1 text-[10px] font-semibold ${st.cls}`}>{st.label}</span></td>
+                  <td className="px-2 py-3 text-center"><Link href={`/onboarding/employees/${r.id}`} aria-label={`Open ${r.name} profile`} className="inline-flex h-8 items-center justify-center rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700">Open</Link></td>
                 </tr>
               );
             })}
@@ -858,15 +871,16 @@ function ListInner() {
         )}
       </div>
 
-      {/* Status legend strip */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-        <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Status legend</span>
-        {Object.entries(STATUS_CHIPS).map(([k, v]) => (
-          <span key={k} className="inline-flex items-center gap-1.5 text-xs text-slate-600">
-            <span className={`h-2.5 w-2.5 rounded-full ${v.dot}`} /> {v.label}
-          </span>
-        ))}
-      </div>
+      <details className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+        <summary className="cursor-pointer text-xs font-semibold text-slate-600">Status guide</summary>
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+          {Object.entries(STATUS_CHIPS).map(([k, v]) => (
+            <span key={k} className="inline-flex items-center gap-1.5 text-xs text-slate-600">
+              <span className={`h-2.5 w-2.5 rounded-full ${v.dot}`} /> {v.label}
+            </span>
+          ))}
+        </div>
+      </details>
 
       {/* Assign buddy/manager dialog */}
       {assignFor && (

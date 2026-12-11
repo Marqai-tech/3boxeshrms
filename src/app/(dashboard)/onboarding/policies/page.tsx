@@ -33,10 +33,9 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import toast from 'react-hot-toast';
 import {
-  FiAlertTriangle, FiArrowLeft, FiBookOpen, FiCheckCircle, FiClock, FiExternalLink,
+  FiArrowLeft, FiBookOpen, FiCheckCircle, FiExternalLink,
   FiLoader, FiMessageSquare, FiPlus, FiRefreshCw, FiSearch, FiShield, FiUsers, FiX,
 } from 'react-icons/fi';
-import { StatCard } from '@/components/dashboard/smarthr-widgets';
 import { EmployeePicker, getAuthHeaders, fmtDate } from '@/components/onboarding/employee-picker';
 import { useAuthStore } from '@/store/authStore';
 
@@ -148,23 +147,25 @@ function PoliciesInner() {
   const searchParams = useSearchParams();
   const { user } = useAuthStore();
   const isHr = HR_ROLES.includes(user?.role || '');
+  const initialEmployeeId = searchParams.get('employeeId') || '';
+  const initialStatus = searchParams.get('status') as MonFilter | null;
 
-  const [employeeId, setEmployeeId] = useState('');
+  const [employeeId, setEmployeeId] = useState(initialEmployeeId);
 
   /* MODE A — HR monitoring (scope=all) */
   const [assignments, setAssignments] = useState<AssignmentRow[]>([]);
   const [allSummary, setAllSummary] = useState<{ total: number; acknowledged: number; pending: number; overdue: number } | null>(null);
-  const [allLoading, setAllLoading] = useState(false);
+  const [allLoading, setAllLoading] = useState(true);
   const [allError, setAllError] = useState<string | null>(null);
   const [monSearch, setMonSearch] = useState('');
-  const [monFilter, setMonFilter] = useState<MonFilter>('');
+  const [monFilter, setMonFilter] = useState<MonFilter>(initialStatus && ['acknowledged', 'pending', 'overdue', 'blocked'].includes(initialStatus) ? initialStatus : '');
 
   /* MODE B — per-employee */
   const [policies, setPolicies] = useState<PolicyDto[]>([]);
   const [tasks, setTasks] = useState<PolicyTask[]>([]);
   const [acks, setAcks] = useState<AckRecord[]>([]);
   const [empSummary, setEmpSummary] = useState<{ assigned: number; acknowledged: number; pending: number } | null>(null);
-  const [empLoading, setEmpLoading] = useState(false);
+  const [empLoading, setEmpLoading] = useState(Boolean(initialEmployeeId));
   const [empError, setEmpError] = useState<string | null>(null);
 
   const [refreshing, setRefreshing] = useState(false);
@@ -184,16 +185,6 @@ function PoliciesInner() {
   /* mark acknowledged confirm (MODE A) */
   const [ackRow, setAckRow] = useState<AssignmentRow | null>(null);
   const [ackBusy, setAckBusy] = useState(false);
-
-  useEffect(() => {
-    const t = setTimeout(() => {
-      const fromUrl = searchParams.get('employeeId');
-      if (fromUrl) setEmployeeId(fromUrl);
-      const status = searchParams.get('status') as MonFilter | null;
-      if (status && ['acknowledged', 'pending', 'overdue', 'blocked'].includes(status)) setMonFilter(status);
-    }, 0); // deferred — avoids sync setState in effect
-    return () => clearTimeout(t);
-  }, [searchParams]);
 
   /* ── MODE A loader ── */
   const loadAll = useCallback(async () => {
@@ -268,6 +259,7 @@ function PoliciesInner() {
         pending: allSummary?.pending ?? 0,
         overdue: allSummary?.overdue ?? 0,
       };
+  const dataLoading = employeeId ? empLoading : isHr && allLoading;
 
   /* ── MODE A filtering ── */
   const monFiltered = useMemo(() => {
@@ -370,42 +362,28 @@ function PoliciesInner() {
     }
   };
 
-  const monFilterBtn = (key: MonFilter, label: string, activeCls = 'bg-emerald-600 text-white') => (
-    <button type="button" onClick={() => setMonFilter(key)}
-      className={`min-h-[44px] rounded-lg px-3 py-2 text-[11px] font-semibold ${monFilter === key ? activeCls : 'border border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
-      {label}
-    </button>
-  );
-
-  const statCards = [
-    { label: 'Assigned', value: stats.assigned, sub: employeeId ? 'Compliance tasks' : 'Acknowledgement tasks (all employees)', icon: FiShield, bg: 'bg-sky-100 text-sky-600', ring: 'ring-sky-200' },
-    { label: 'Acknowledged', value: stats.acknowledged, sub: 'Accepted acknowledgements', icon: FiCheckCircle, bg: 'bg-emerald-100 text-emerald-600', ring: 'ring-emerald-200' },
-    { label: 'Pending', value: stats.pending, sub: 'Awaiting acknowledgement', icon: FiClock, bg: 'bg-amber-100 text-amber-600', ring: 'ring-amber-200' },
-    { label: 'Overdue', value: stats.overdue, sub: 'Past due date', icon: FiAlertTriangle, bg: 'bg-rose-100 text-rose-600', ring: 'ring-rose-200' },
-  ];
-
   return (
-    <div className="space-y-4">
+    <div className="w-full min-w-0 max-w-full space-y-5 overflow-x-hidden bg-[#f4f7fb] p-4 text-[#102a43] md:p-7">
       {/* Header banner */}
-      <div className="rounded-xl bg-gradient-to-r from-emerald-600 via-emerald-600 to-teal-500 px-5 py-4 text-white shadow">
+      <div className="rounded-xl border border-slate-200 bg-transparent px-0 py-0">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <Link href="/onboarding" className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-2.5 text-xs font-semibold hover:bg-white/25">
+            <Link href="/onboarding" className="hidden items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">
               <FiArrowLeft className="h-3.5 w-3.5" /> Dashboard
             </Link>
             <div>
-              <h1 className="text-lg font-bold tracking-tight">Policy Acknowledgement</h1>
-              <p className="mt-0.5 text-sm text-emerald-100">Assign mandatory policies and track acknowledgements</p>
+              <h1 className="text-2xl font-bold tracking-tight md:text-3xl">Policy Acknowledgement</h1>
+              <p className="mt-1 text-sm text-slate-500">Make sure every new hire reads and confirms the policies they need.</p>
             </div>
           </div>
-          <Link href="/policies-handbook" className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-2.5 text-xs font-semibold hover:bg-white/25">
+          <Link href="/policies-handbook" className="hidden items-center gap-1.5 rounded-lg bg-white px-3 py-2.5 text-xs font-semibold text-emerald-700">
             <FiBookOpen className="h-3.5 w-3.5" /> Open policies handbook
           </Link>
         </div>
       </div>
 
       {/* Version banner */}
-      <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+      <div className="hidden flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
         <FiShield className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-600" />
         <p className="text-sm font-medium text-amber-800">
           Acknowledgements are recorded against the exact policy version the employee viewed; re-acknowledge per policy rule when a new version is published.
@@ -413,7 +391,7 @@ function PoliciesInner() {
       </div>
 
       {/* Toolbar — picker (MODE B) or monitoring controls (MODE A) */}
-      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white px-6 py-4 shadow-sm">
         <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">View</span>
         <EmployeePicker value={employeeId} onPick={e => setEmployeeId(e ? e.id : '')} />
         {employeeId && <Link href={`/onboarding/employees/${employeeId}?tab=policies`} className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:underline"><FiExternalLink className="h-3 w-3" /> Profile</Link>}
@@ -425,14 +403,10 @@ function PoliciesInner() {
             <>
               <div className="relative">
                 <FiSearch className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                <input value={monSearch} onChange={e => setMonSearch(e.target.value)} placeholder="Search employee, policy…"
+                <input value={monSearch} onChange={e => setMonSearch(e.target.value)} placeholder="Search employee or policy"
                   className="w-56 rounded-lg border border-slate-200 py-2.5 pl-8 pr-3 text-sm focus:border-emerald-400 focus:outline-none" />
               </div>
-              {monFilterBtn('', 'All')}
-              {monFilterBtn('pending', 'Pending', 'bg-amber-500 text-white')}
-              {monFilterBtn('overdue', 'Overdue', 'bg-rose-600 text-white')}
-              {monFilterBtn('blocked', 'Blocked', 'bg-slate-600 text-white')}
-              {monFilterBtn('acknowledged', 'Acknowledged')}
+              <Link href="/onboarding/policies?monitor=1" className="inline-flex min-h-[36px] items-center rounded-lg bg-emerald-50 px-4 text-xs font-semibold text-emerald-700">Acknowledgement monitor →</Link>
             </>
           )}
           {employeeId && isHr && (
@@ -457,11 +431,12 @@ function PoliciesInner() {
       )}
 
       {/* StatCards */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {statCards.map(c => (
-          <StatCard key={c.label} label={c.label} value={c.value} sub={c.sub}
-            icon={<c.icon className="h-5 w-5" />} bg={c.bg} ring={c.ring} />
-        ))}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        {[
+          { label: 'Acknowledged', value: dataLoading ? '—' : `${stats.acknowledged} / ${stats.assigned}`, color: 'text-emerald-700' },
+          { label: 'Pending review', value: dataLoading ? '—' : stats.pending, color: 'text-amber-600' },
+          { label: 'Policies assigned', value: dataLoading ? '—' : stats.assigned, color: 'text-blue-600' },
+        ].map(c => <div key={c.label} className="rounded-xl border border-slate-200 bg-white px-7 py-5"><p className="text-sm text-slate-500">{c.label}</p><p className={`mt-2 text-3xl font-bold ${c.color}`}>{c.value}</p></div>)}
       </div>
 
       {!employeeId && !isHr ? (
@@ -473,7 +448,11 @@ function PoliciesInner() {
         </div>
       ) : !employeeId ? (
         /* ───────────────── MODE A — HR monitoring table ───────────────── */
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+        <div className="grid gap-5 xl:grid-cols-[1.65fr_1fr]">
+        <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <h2 className="text-xl font-bold text-slate-800">Employee acknowledgement</h2>
+          <p className="mb-5 mt-1 text-sm text-slate-500">Review policy progress by employee</p>
+        <div className="overflow-x-auto">
           <div className="max-h-96 overflow-y-auto">
             <table className="min-w-full divide-y divide-slate-100 text-sm">
               <thead className="sticky top-0 z-10 bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -545,6 +524,20 @@ function PoliciesInner() {
               </tbody>
             </table>
           </div>
+        </div>
+        </section>
+        <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <h2 className="text-xl font-bold text-slate-800">Pending policies</h2>
+          <p className="mt-1 text-sm text-slate-500">Follow up before the due date</p>
+          <div className="mt-6 space-y-5">
+            {[...new Set(monFiltered.filter(a => !a.acknowledged && a.status !== 'completed').map(a => a.task))].slice(0, 4).map(title => {
+              const rows = monFiltered.filter(a => a.task === title && !a.acknowledged && a.status !== 'completed');
+              const due = rows.map(a => a.dueDate).filter(Boolean).sort()[0];
+              return <div key={title} className="border-b border-slate-200 pb-4"><p className="text-sm font-semibold text-slate-800">{title}</p><p className="mt-1 text-sm text-amber-600">{rows.length} {rows.length === 1 ? 'employee' : 'employees'} pending{due ? ` · Due ${fmtDate(due)}` : ''}</p></div>;
+            })}
+            <button type="button" onClick={() => setMonFilter('pending')} className="text-sm font-semibold text-blue-600">View all pending →</button>
+          </div>
+        </section>
         </div>
       ) : (
         /* ───────────────── MODE B — per-employee view ───────────────── */

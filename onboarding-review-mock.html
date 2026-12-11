@@ -1,0 +1,138 @@
+<div id="onboarding-review-mock" class="viz-carousel" aria-label="Onboarding review screen designs">
+  <section class="review-screen review-canvas" data-variant="Guided review" aria-label="Guided onboarding review">
+    <style>
+      #onboarding-review-mock { --rv-bg:#f4f7fb; --rv-paper:#fff; --rv-ink:#172338; --rv-muted:#66758a; --rv-line:#e4eaf1; --rv-green:#07966c; --rv-soft:#e9f8f1; --rv-blue:#416fd0; font:14px/1.45 Inter, ui-sans-serif, system-ui, Segoe UI, sans-serif; color:var(--rv-ink); }
+      #onboarding-review-mock .review-screen { width:100%; min-height:750px; background:var(--rv-bg); border:1px solid var(--rv-line); border-radius:18px; overflow:hidden; }
+      #onboarding-review-mock .review-layout { display:grid; grid-template-columns:205px minmax(0,1fr); min-height:750px; }
+      #onboarding-review-mock .review-sidebar { background:var(--rv-paper); border-right:1px solid var(--rv-line); padding:24px 16px; }
+      #onboarding-review-mock .brand { font-size:20px; font-weight:750; color:var(--rv-green); letter-spacing:-.5px; margin:0 0 7px; }
+      #onboarding-review-mock .side-caption { color:var(--rv-muted); font-size:11px; margin-bottom:26px; }
+      #onboarding-review-mock .side-item { display:flex; align-items:center; gap:10px; padding:11px 12px; margin:4px 0; border-radius:9px; color:#536278; font-size:13px; }
+      #onboarding-review-mock .side-item.active { background:#e9f8f1; color:#087b5b; font-weight:700; }
+      #onboarding-review-mock .side-item i { width:16px; height:16px; }
+      #onboarding-review-mock .review-main { padding:26px 32px 30px; min-width:0; }
+      #onboarding-review-mock .crumb { color:var(--rv-muted); font-size:12px; margin-bottom:13px; }
+      #onboarding-review-mock .topline { display:flex; justify-content:space-between; align-items:flex-start; gap:20px; }
+      #onboarding-review-mock h1 { margin:0; font-size:26px; line-height:1.2; letter-spacing:-.6px; }
+      #onboarding-review-mock .subtitle { color:var(--rv-muted); margin:7px 0 0; font-size:13px; }
+      #onboarding-review-mock .top-actions { display:flex; gap:8px; flex-wrap:wrap; }
+      #onboarding-review-mock .btn { border:1px solid #d9e2ec; border-radius:9px; padding:10px 13px; color:#42536a; background:white; font:600 12px inherit; white-space:nowrap; }
+      #onboarding-review-mock .btn.primary { color:#fff; background:var(--rv-green); border-color:var(--rv-green); }
+      #onboarding-review-mock .person-banner { display:grid; grid-template-columns:62px minmax(0,1fr) auto; align-items:center; gap:15px; padding:18px; margin-top:23px; background:linear-gradient(110deg,#eaf9f2,#f8fcff); border:1px solid #dcefe7; border-radius:15px; }
+      #onboarding-review-mock .avatar { width:56px; height:56px; border-radius:18px; display:grid; place-items:center; background:#c8efe0; color:#087b5b; font-weight:750; font-size:17px; }
+      #onboarding-review-mock .person-name { font-weight:750; font-size:17px; }
+      #onboarding-review-mock .person-meta { margin-top:4px; color:var(--rv-muted); font-size:12px; }
+      #onboarding-review-mock .status { display:inline-flex; gap:7px; align-items:center; padding:7px 10px; border-radius:99px; color:#087b5b; background:#dff5eb; font-size:11px; font-weight:700; white-space:nowrap; }
+      #onboarding-review-mock .status:before { content:''; width:7px; height:7px; border-radius:50%; background:#0a9a70; }
+      #onboarding-review-mock .content-grid { display:grid; grid-template-columns:minmax(0,1.55fr) minmax(245px,.85fr); gap:18px; margin-top:18px; align-items:start; }
+      #onboarding-review-mock .review-panel { background:var(--rv-paper); border:1px solid var(--rv-line); border-radius:14px; padding:18px; }
+      #onboarding-review-mock .panel-head { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:16px; }
+      #onboarding-review-mock h2 { font-size:15px; margin:0; }
+      #onboarding-review-mock .quiet { color:var(--rv-muted); font-size:11px; }
+      #onboarding-review-mock .progress-wrap { display:grid; grid-template-columns:1fr 56px; align-items:center; gap:12px; }
+      #onboarding-review-mock .progress { height:9px; border-radius:99px; background:#eaf0f5; overflow:hidden; }
+      #onboarding-review-mock .progress span { display:block; height:100%; width:78%; border-radius:99px; background:linear-gradient(90deg,#0aa174,#63c79f); }
+      #onboarding-review-mock .progress-number { font-weight:750; color:#087b5b; text-align:right; }
+      #onboarding-review-mock .step-list { margin-top:17px; }
+      #onboarding-review-mock .step { display:grid; grid-template-columns:26px minmax(0,1fr) auto; gap:11px; align-items:center; padding:13px 0; border-top:1px solid #edf1f5; }
+      #onboarding-review-mock .step-icon { width:25px; height:25px; border-radius:50%; display:grid; place-items:center; background:#e5f7ef; color:#07815d; font-size:12px; font-weight:750; }
+      #onboarding-review-mock .step-icon.pending { background:#fff3d8; color:#a76b00; }
+      #onboarding-review-mock .step-title { font-weight:650; font-size:12px; }
+      #onboarding-review-mock .step-sub { margin-top:3px; color:var(--rv-muted); font-size:11px; }
+      #onboarding-review-mock .step-state { color:#087b5b; font-size:10px; font-weight:700; white-space:nowrap; }
+      #onboarding-review-mock .step-state.wait { color:#a76b00; }
+      #onboarding-review-mock .illustration { height:124px; border-radius:12px; background:#f0f8ff; display:flex; justify-content:center; align-items:center; position:relative; overflow:hidden; margin:4px 0 15px; }
+      #onboarding-review-mock .illus-card { width:112px; height:76px; border-radius:10px; background:#fff; box-shadow:0 7px 22px #396a9b20; padding:12px; position:relative; z-index:2; }
+      #onboarding-review-mock .illus-line { height:6px; width:72%; margin:0 0 8px; border-radius:4px; background:#dbe6f0; }
+      #onboarding-review-mock .illus-line.short { width:48%; }
+      #onboarding-review-mock .illus-check { position:absolute; right:-10px; bottom:-8px; width:30px; height:30px; border-radius:50%; display:grid; place-items:center; background:#0aa174; color:#fff; font-size:16px; font-weight:700; }
+      #onboarding-review-mock .blob { position:absolute; width:92px; height:92px; border-radius:50%; background:#d8f0e5; left:calc(50% - 96px); top:16px; }
+      #onboarding-review-mock .blob.blue { width:55px; height:55px; background:#dceaff; left:calc(50% + 48px); top:59px; }
+      #onboarding-review-mock .details { display:grid; grid-template-columns:1fr 1fr; gap:13px 10px; margin-top:8px; }
+      #onboarding-review-mock .detail-label { color:var(--rv-muted); font-size:10px; }
+      #onboarding-review-mock .detail-value { margin-top:3px; font-weight:650; font-size:11px; }
+      #onboarding-review-mock .next-box { display:flex; gap:10px; align-items:flex-start; padding:12px; background:#fff9e9; border-radius:11px; margin-top:14px; color:#805b14; font-size:11px; }
+      #onboarding-review-mock .next-box i { width:17px; height:17px; flex:none; }
+      #onboarding-review-mock .review-footer { display:flex; justify-content:space-between; align-items:center; margin-top:17px; padding-top:14px; border-top:1px solid var(--rv-line); gap:12px; }
+      #onboarding-review-mock .review-footer span { color:var(--rv-muted); font-size:11px; }
+      #onboarding-review-mock .footer-actions { display:flex; gap:8px; }
+      #onboarding-review-mock .wide-only { }
+      @media(max-width:900px) { #onboarding-review-mock .review-layout{grid-template-columns:1fr} #onboarding-review-mock .review-sidebar{display:none} #onboarding-review-mock .review-main{padding:22px 18px} #onboarding-review-mock .content-grid{grid-template-columns:1fr} }
+      @media(max-width:560px) { #onboarding-review-mock .review-screen,#onboarding-review-mock .review-layout{min-height:900px} #onboarding-review-mock .topline{display:block} #onboarding-review-mock .top-actions{margin-top:14px} #onboarding-review-mock .person-banner{grid-template-columns:50px minmax(0,1fr)} #onboarding-review-mock .person-banner .status{grid-column:2;justify-self:start} #onboarding-review-mock .avatar{width:46px;height:46px} #onboarding-review-mock .review-footer{align-items:flex-start;flex-direction:column} }
+    </style>
+    <div class="review-layout">
+      <aside class="review-sidebar"><p class="brand">3boxes</p><div class="side-caption">PEOPLE OPERATIONS</div>
+        <div class="side-item"><i data-lucide="layout-dashboard" aria-hidden="true"></i>Dashboard</div>
+        <div class="side-item"><i data-lucide="user-round-plus" aria-hidden="true"></i>Preboarding</div>
+        <div class="side-item active"><i data-lucide="users-round" aria-hidden="true"></i>Onboarding</div>
+        <div class="side-item"><i data-lucide="clipboard-check" aria-hidden="true"></i>Review queue</div>
+        <div class="side-item"><i data-lucide="chart-no-axes-column-increasing" aria-hidden="true"></i>Reports</div>
+      </aside>
+      <main class="review-main">
+        <div class="crumb">Onboarding <span aria-hidden="true">/</span> Review queue <span aria-hidden="true">/</span> New hire review</div>
+        <div class="topline"><div><h1>Onboarding review</h1><p class="subtitle">Check progress, resolve pending items, and confirm the employee is ready.</p></div><div class="top-actions"><button class="btn">Back to new hires</button><button class="btn primary">Complete review</button></div></div>
+        <section class="person-banner" aria-label="Employee being reviewed"><div class="avatar">AS</div><div><div class="person-name">Ananya Sharma</div><div class="person-meta">Product Designer · Design · Joining 12 Apr 2026</div></div><span class="status">In progress</span></section>
+        <div class="content-grid">
+          <section class="review-panel"><div class="panel-head"><div><h2>Onboarding checklist</h2><div class="quiet">Review what is complete and what still needs attention</div></div><span class="quiet">7 of 9 tasks</span></div>
+            <div class="progress-wrap"><div class="progress" role="img" aria-label="Checklist 78 percent complete"><span></span></div><div class="progress-number">78%</div></div>
+            <div class="step-list">
+              <div class="step"><span class="step-icon">✓</span><div><div class="step-title">Personal details submitted</div><div class="step-sub">Employee profile and contact information</div></div><span class="step-state">Complete</span></div>
+              <div class="step"><span class="step-icon">✓</span><div><div class="step-title">Identity documents verified</div><div class="step-sub">PAN and address proof checked by HR</div></div><span class="step-state">Complete</span></div>
+              <div class="step"><span class="step-icon">✓</span><div><div class="step-title">Equipment request approved</div><div class="step-sub">Laptop and access setup assigned to IT</div></div><span class="step-state">Complete</span></div>
+              <div class="step"><span class="step-icon pending">!</span><div><div class="step-title">Bank details need review</div><div class="step-sub">Account proof uploaded · verify account holder name</div></div><span class="step-state wait">Needs review</span></div>
+              <div class="step"><span class="step-icon pending">•</span><div><div class="step-title">Welcome meeting not scheduled</div><div class="step-sub">Choose a time with the manager and buddy</div></div><span class="step-state wait">Pending</span></div>
+            </div>
+          </section>
+          <aside class="review-panel"><div class="panel-head"><div><h2>Review summary</h2><div class="quiet">Employee readiness</div></div><i data-lucide="scan-check" aria-hidden="true"></i></div>
+            <div class="illustration" role="img" aria-label="Illustration of a verified employee checklist"><span class="blob"></span><span class="blob blue"></span><div class="illus-card"><div class="illus-line"></div><div class="illus-line short"></div><div class="illus-line"></div><span class="illus-check">✓</span></div></div>
+            <div class="details"><div><div class="detail-label">Joining date</div><div class="detail-value">12 Apr 2026</div></div><div><div class="detail-label">Manager</div><div class="detail-value">Rahul Menon</div></div><div><div class="detail-label">Buddy</div><div class="detail-value">Not assigned</div></div><div><div class="detail-label">Background check</div><div class="detail-value">In progress</div></div></div>
+            <div class="next-box"><i data-lucide="lightbulb" aria-hidden="true"></i><div><strong>Next step</strong><br>Verify the bank proof, assign a buddy, then complete the review.</div></div>
+          </aside>
+        </div>
+        <div class="review-footer"><span>Last updated today at 10:42 AM by HR</span><div class="footer-actions"><button class="btn">Request changes</button><button class="btn primary">Approve onboarding</button></div></div>
+      </main>
+    </div>
+  </section>
+  <section class="review-screen" data-variant="Review workspace" aria-label="Onboarding review workspace" hidden>
+    <style>
+      #onboarding-review-mock [data-variant="Review workspace"] { padding:28px; background:#f3f6fa; color:#172338; font:14px/1.45 Inter,ui-sans-serif,system-ui,Segoe UI,sans-serif; }
+      #onboarding-review-mock .workspace-top { display:flex; justify-content:space-between; align-items:center; gap:18px; }
+      #onboarding-review-mock .workspace-title h1 { font-size:25px; margin:0; }
+      #onboarding-review-mock .workspace-title p { color:#66758a; margin:6px 0 0; font-size:13px; }
+      #onboarding-review-mock .workspace-body { display:grid; grid-template-columns:245px minmax(0,1fr); gap:20px; margin-top:23px; }
+      #onboarding-review-mock .queue { background:#fff; border:1px solid #e4eaf1; border-radius:14px; padding:16px; }
+      #onboarding-review-mock .queue h2,#onboarding-review-mock .case h2 { font-size:14px; margin:0; }
+      #onboarding-review-mock .queue-row { border-top:1px solid #edf1f5; margin-top:12px; padding:12px 8px; border-radius:8px; }
+      #onboarding-review-mock .queue-row.selected { background:#eaf8f2; border-left:3px solid #07966c; }
+      #onboarding-review-mock .queue-row strong { display:block; font-size:12px; }
+      #onboarding-review-mock .queue-row span { display:block; margin-top:4px; color:#66758a; font-size:11px; }
+      #onboarding-review-mock .case { min-width:0; }
+      #onboarding-review-mock .case-banner { background:#14283d; color:#fff; border-radius:15px; padding:20px; display:flex; align-items:center; justify-content:space-between; gap:16px; }
+      #onboarding-review-mock .case-banner p { margin:5px 0 0; color:#c4d0dd; font-size:12px; }
+      #onboarding-review-mock .case-banner h2 { font-size:20px; }
+      #onboarding-review-mock .case-grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:16px; }
+      #onboarding-review-mock .case-tile { background:#fff; border:1px solid #e4eaf1; border-radius:13px; padding:17px; }
+      #onboarding-review-mock .case-tile h3 { font-size:13px; margin:0 0 13px; }
+      #onboarding-review-mock .doc-preview { height:112px; background:linear-gradient(135deg,#edf5ff,#f4f9ff); border-radius:9px; display:flex; align-items:center; justify-content:center; }
+      #onboarding-review-mock .doc-sheet { width:75px; height:87px; background:#fff; border:1px solid #dce5ed; border-radius:5px; box-shadow:0 5px 14px #233c5414; padding:11px 8px; }
+      #onboarding-review-mock .doc-sheet i { display:block; height:5px; margin-bottom:7px; background:#dce6ef; border-radius:4px; }
+      #onboarding-review-mock .doc-sheet i:first-child { width:60%; background:#9bcbb8; }
+      #onboarding-review-mock .case-info { color:#66758a; font-size:11px; margin:11px 0; }
+      #onboarding-review-mock .check-row { display:flex; justify-content:space-between; gap:8px; padding:9px 0; border-top:1px solid #edf1f5; font-size:11px; }
+      #onboarding-review-mock .ok { color:#087b5b; font-weight:700; }
+      #onboarding-review-mock .pending { color:#a76b00; font-weight:700; }
+      #onboarding-review-mock .review-workspace-footer { display:flex; justify-content:flex-end; gap:9px; margin-top:18px; }
+      @media(max-width:850px){#onboarding-review-mock .workspace-body{grid-template-columns:1fr}#onboarding-review-mock .queue{display:none}}
+      @media(max-width:560px){#onboarding-review-mock [data-variant="Review workspace"]{padding:18px}#onboarding-review-mock .case-grid{grid-template-columns:1fr}#onboarding-review-mock .workspace-top{align-items:flex-start;flex-direction:column}}
+    </style>
+    <div class="workspace-top"><div class="workspace-title"><h1>Onboarding review queue</h1><p>Review documents and clear each new hire for their first day.</p></div><div class="top-actions"><button class="btn">Export queue</button><button class="btn primary">Review next employee</button></div></div>
+    <div class="workspace-body"><aside class="queue"><h2>Needs your review <span class="quiet">· 4</span></h2>
+      <div class="queue-row selected"><strong>Ananya Sharma</strong><span>Bank details · 2 items</span></div><div class="queue-row"><strong>Rohan Kulkarni</strong><span>Identity check · 1 item</span></div><div class="queue-row"><strong>Meera Vijay</strong><span>Personal details · 3 items</span></div><div class="queue-row"><strong>Farhan Ali</strong><span>Equipment request · 1 item</span></div>
+    </aside><main class="case"><section class="case-banner"><div><h2>Ananya Sharma</h2><p>Product Designer · Joining 12 Apr 2026 · Manager Rahul Menon</p></div><span class="status">78% ready</span></section>
+      <div class="case-grid"><section class="case-tile"><h3>Bank proof · Review requested</h3><div class="doc-preview" role="img" aria-label="Document preview illustration"><div class="doc-sheet"><i></i><i></i><i></i><i></i><i></i></div></div><p class="case-info">Uploaded 10 Apr 2026 · Account holder name needs confirmation</p><div class="top-actions"><button class="btn">Request reupload</button><button class="btn primary">Verify document</button></div></section>
+        <section class="case-tile"><h3>Joining readiness</h3><div class="check-row"><span>Profile and contact details</span><span class="ok">Complete</span></div><div class="check-row"><span>Identity check</span><span class="ok">Cleared</span></div><div class="check-row"><span>Background verification</span><span class="pending">In progress</span></div><div class="check-row"><span>Buddy assigned</span><span class="pending">Not yet</span></div><div class="check-row"><span>Welcome meeting</span><span class="pending">Not scheduled</span></div></section>
+        <section class="case-tile"><h3>Reviewer notes</h3><p class="case-info">Add a note for HR or the employee. Notes are saved with this review.</p><textarea aria-label="Reviewer notes" placeholder="Write a short review note…" style="width:100%;min-height:76px;border:1px solid #dce4ed;border-radius:8px;padding:10px;font:12px inherit;resize:vertical"></textarea></section>
+        <section class="case-tile"><h3>Onboarding progress</h3><div class="progress-wrap"><div class="progress"><span></span></div><div class="progress-number">78%</div></div><p class="case-info">7 of 9 assigned tasks are complete. Two items need attention before approval.</p><div class="review-workspace-footer"><button class="btn">Save note</button><button class="btn primary">Approve onboarding</button></div></section></div>
+    </main></div>
+  </section>
+</div>

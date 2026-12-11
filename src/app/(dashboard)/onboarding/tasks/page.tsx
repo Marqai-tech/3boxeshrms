@@ -8,7 +8,7 @@
  * API: GET/POST /api/onboarding, PATCH/PUT/DELETE /api/onboarding/{id}.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { FiCheckSquare, FiPlus, FiRefreshCw, FiSearch, FiTrash2, FiEdit2, FiClock, FiPlay, FiSend, FiCheckCircle, FiX } from 'react-icons/fi';
+import { FiPlus, FiRefreshCw, FiSearch, FiTrash2, FiEdit2, FiClock, FiPlay, FiSend, FiCheckCircle, FiX } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 import { useAuthStore } from '@/store/authStore';
 import { EmployeePicker, getAuthHeaders, fmtDate } from '@/components/onboarding/employee-picker';
@@ -117,7 +117,8 @@ export default function OnboardingTasksPage() {
   }, []);
 
   useEffect(() => {
-    load();
+    const timer = window.setTimeout(() => { void load(); }, 0);
+    return () => window.clearTimeout(timer);
   }, [load]);
 
   const isOverdue = (t: TaskRow) =>
@@ -147,25 +148,6 @@ export default function OnboardingTasksPage() {
     const overdue = tasks.filter(isOverdue).length;
     const blocked = tasks.filter((t) => t.status === 'blocked').length;
     return { total, completed, pending, overdue, blocked };
-  }, [tasks]);
-
-  const byCategory = useMemo(() => {
-    const map = new Map<string, { total: number; done: number }>();
-    for (const t of tasks) {
-      const cur = map.get(t.category) || { total: 0, done: 0 };
-      cur.total += 1;
-      if (t.status === 'completed' || t.status === 'waived') cur.done += 1;
-      map.set(t.category, cur);
-    }
-    return [...map.entries()].sort((a, b) => b[1].total - a[1].total);
-  }, [tasks]);
-
-  const upcoming = useMemo(() => {
-    return tasks
-      .filter((t) => t.status === 'pending' || t.status === 'in_progress')
-      .filter((t) => t.dueDate)
-      .sort((a, b) => new Date(a.dueDate!).getTime() - new Date(b.dueDate!).getTime())
-      .slice(0, 5);
   }, [tasks]);
 
   const patchTask = async (id: string, payload: Record<string, unknown>, okMsg: string) => {
@@ -277,268 +259,42 @@ export default function OnboardingTasksPage() {
     'w-full px-3 py-2 rounded-lg border border-thb-border text-sm text-thb-text-primary bg-white focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-400';
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-xl bg-green-50 text-green-600">
-            <FiCheckSquare className="w-5 h-5" />
-          </div>
-          <div>
-            <h1 className="text-xl font-bold text-thb-text-primary">Onboarding Checklist &amp; Task Management</h1>
-            <p className="text-sm text-thb-text-secondary">Track and manage all onboarding tasks for new employees</p>
-          </div>
+    <div className="min-h-screen w-full min-w-0 max-w-full space-y-6 overflow-x-hidden bg-[#f4f7fb] p-4 text-[#102a43] md:p-8">
+      <header className="flex flex-col gap-5 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between md:p-7">
+        <div className="flex min-w-0 items-start gap-4"><span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700"><FiCheckCircle className="h-6 w-6"/></span><div className="min-w-0"><p className="text-xs font-bold uppercase tracking-[0.16em] text-emerald-700">Employee onboarding · Work queue</p><h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900 md:text-3xl">Onboarding tasks</h1><p className="mt-1 max-w-2xl text-sm leading-6 text-slate-500">See ownership, due dates, and next steps for every new-hire task.</p></div></div>
+        <div className="flex shrink-0 flex-wrap gap-2"><button onClick={() => void load()} disabled={loading} className="inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"><FiRefreshCw className={loading ? 'h-4 w-4 animate-spin' : 'h-4 w-4'}/>Refresh</button>{isHr && <button onClick={() => setShowAdd(true)} className="inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-emerald-600 px-5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700"><FiPlus className="h-4 w-4"/>Create task</button>}</div>
+      </header>
+      <section aria-label="Task overview" className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">{[
+        { label: 'All tasks', value: stats.total, detail: 'In this workspace', tone: 'slate' }, { label: 'Open', value: stats.pending, detail: 'Needs follow-up', tone: 'blue' }, { label: 'Completed', value: stats.completed, detail: 'Closed tasks', tone: 'green' }, { label: 'Overdue', value: stats.overdue, detail: 'Past the due date', tone: 'red' }, { label: 'Blocked', value: stats.blocked, detail: 'Needs attention', tone: 'amber' },
+      ].map(item => <div key={item.label} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="flex items-center justify-between gap-2"><p className="text-xs font-semibold text-slate-500">{item.label}</p><span className={item.tone === 'green' ? 'h-2.5 w-2.5 rounded-full bg-emerald-500' : item.tone === 'blue' ? 'h-2.5 w-2.5 rounded-full bg-blue-500' : item.tone === 'red' ? 'h-2.5 w-2.5 rounded-full bg-rose-500' : item.tone === 'amber' ? 'h-2.5 w-2.5 rounded-full bg-amber-500' : 'h-2.5 w-2.5 rounded-full bg-slate-400'}/></div><p className="mt-2 text-2xl font-bold leading-none text-slate-900">{item.value}</p><p className="mt-1 text-xs text-slate-400">{item.detail}</p></div>)}</section>
+      <section aria-label="Filter onboarding tasks" className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:p-5"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-sm font-bold text-slate-900">Find a task</h2><p className="mt-0.5 text-xs text-slate-500">Search by employee or task, then narrow by category, status, or priority.</p></div>{(catFilter !== 'all' || statusFilter !== 'all' || priorityFilter !== 'all' || overdueOnly || search) && <button onClick={() => { setSearch(''); setCatFilter('all'); setStatusFilter('all'); setPriorityFilter('all'); setOverdueOnly(false); }} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-slate-600 hover:bg-slate-100"><FiX className="h-3.5 w-3.5"/>Clear filters</button>}</div>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(220px,1fr)_repeat(3,minmax(145px,0.55fr))_auto]">
+          <label className="relative min-w-0"><span className="sr-only">Search tasks</span><FiSearch className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search task, employee or ID" className="min-h-11 w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-3 text-sm outline-none focus:border-emerald-400 focus:bg-white focus:ring-4 focus:ring-emerald-50"/></label>
+          <select aria-label="Filter by category" value={catFilter} onChange={e => setCatFilter(e.target.value)} className="min-h-11 min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:border-emerald-400"><option value="all">All categories</option>{CATEGORIES.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}</select>
+          <select aria-label="Filter by status" value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="min-h-11 min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:border-emerald-400"><option value="all">All statuses</option>{STATUSES.map(s => <option key={s} value={s}>{statusLabel(s)}</option>)}</select>
+          <select aria-label="Filter by priority" value={priorityFilter} onChange={e => setPriorityFilter(e.target.value)} className="min-h-11 min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:border-emerald-400"><option value="all">All priorities</option><option value="high">High priority</option><option value="medium">Medium priority</option><option value="low">Low priority</option></select>
+          <button type="button" aria-pressed={overdueOnly} onClick={() => setOverdueOnly(!overdueOnly)} className={overdueOnly ? 'inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white' : 'inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-amber-200 bg-amber-50 px-4 text-sm font-semibold text-amber-800 hover:bg-amber-100'}><FiClock className="h-4 w-4"/>Overdue only</button>
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={load}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-thb-border text-sm font-medium text-thb-text-secondary hover:bg-slate-50 transition-colors"
-          >
-            <FiRefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Refresh
-          </button>
-          {isHr && (
-            <button
-              onClick={() => setShowAdd(true)}
-              className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-green-600 text-white text-sm font-medium hover:bg-green-700 transition-colors"
-            >
-              <FiPlus className="w-4 h-4" />
-              Assign Task
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Metric cards */}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-        {[
-          { label: 'Total Tasks', value: stats.total, cls: 'text-thb-text-primary' },
-          { label: 'Pending', value: stats.pending, cls: 'text-amber-600' },
-          { label: 'Completed', value: stats.completed, cls: 'text-green-600' },
-          { label: 'Overdue', value: stats.overdue, cls: 'text-red-600' },
-          { label: 'Blocked', value: stats.blocked, cls: 'text-red-500' },
-        ].map((c) => (
-          <div key={c.label} className="thb-card p-4">
-            <p className="text-xs font-medium text-thb-text-muted uppercase tracking-wide">{c.label}</p>
-            <p className={`mt-1.5 text-2xl font-bold ${c.cls}`}>{c.value}</p>
-          </div>
-        ))}
-      </div>
-
-      {/* Category summary */}
-      <div className="thb-card p-6">
-        <h3 className="text-sm font-semibold text-thb-text-primary mb-3">Task Summary by Category</h3>
-        {byCategory.length === 0 ? (
-          <p className="text-sm text-thb-text-muted">No tasks yet.</p>
-        ) : (
-          <div className="flex flex-wrap gap-2">
-            {byCategory.map(([cat, v]) => (
-              <button
-                key={cat}
-                onClick={() => setCatFilter(catFilter === cat ? 'all' : cat)}
-                className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
-                  catFilter === cat ? 'bg-green-600 text-white' : 'bg-slate-50 text-thb-text-secondary hover:bg-slate-100'
-                }`}
-              >
-                {catLabel(cat)} · {v.done}/{v.total}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Upcoming tasks */}
-      {upcoming.length > 0 && (
-        <div className="thb-card p-6">
-          <h3 className="flex items-center gap-2 text-sm font-semibold text-thb-text-primary mb-3">
-            <FiClock className="w-4 h-4 text-amber-500" /> Upcoming Tasks (next due)
-          </h3>
-          <div className="space-y-2">
-            {upcoming.map((t) => (
-              <div key={t.id} className="flex items-center justify-between text-sm">
-                <div className="min-w-0">
-                  <span className="font-medium text-thb-text-primary truncate">{t.task}</span>
-                  <span className="text-thb-text-muted"> — {t.employee?.firstName} {t.employee?.lastName}</span>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="text-xs text-thb-text-muted">{fmtDate(t.dueDate)}</span>
-                  {isOverdue(t) && <span className="px-2 py-0.5 rounded-full bg-red-50 text-red-700 text-xs font-semibold">Overdue</span>}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Filters */}
-      <div className="thb-card p-4 flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-56">
-          <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-thb-text-muted" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search task, employee or ID…"
-            className="w-full pl-9 pr-3 py-2 rounded-lg border border-thb-border text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-500/20"
-          />
-        </div>
-        <select value={catFilter} onChange={(e) => setCatFilter(e.target.value)} className={`px-3 py-2 rounded-lg border border-thb-border text-sm bg-white ${inputClass}`}>
-          <option value="all">All Categories</option>
-          {CATEGORIES.map((c) => (
-            <option key={c.key} value={c.key}>{c.label}</option>
-          ))}
-        </select>
-        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className={`px-3 py-2 rounded-lg border border-thb-border text-sm bg-white ${inputClass}`}>
-          <option value="all">All Status</option>
-          {STATUSES.map((s) => (
-            <option key={s} value={s}>{statusLabel(s)}</option>
-          ))}
-        </select>
-        <select value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value)} className={`px-3 py-2 rounded-lg border border-thb-border text-sm bg-white ${inputClass}`}>
-          <option value="all">All Priority</option>
-          <option value="high">High</option>
-          <option value="medium">Medium</option>
-          <option value="low">Low</option>
-        </select>
-        <button
-          onClick={() => setOverdueOnly(!overdueOnly)}
-          className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-            overdueOnly ? 'bg-red-600 text-white' : 'border border-thb-border text-thb-text-secondary hover:bg-slate-50'
-          }`}
-        >
-          Overdue only
-        </button>
-        {(catFilter !== 'all' || statusFilter !== 'all' || priorityFilter !== 'all' || overdueOnly || search) && (
-          <button
-            onClick={() => { setSearch(''); setCatFilter('all'); setStatusFilter('all'); setPriorityFilter('all'); setOverdueOnly(false); }}
-            className="flex items-center gap-1 px-3 py-2 rounded-lg text-sm text-thb-text-muted hover:bg-slate-50"
-          >
-            <FiX className="w-3.5 h-3.5" /> Clear
-          </button>
-        )}
-      </div>
-
-      {/* Task table */}
-      <div className="thb-card overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-left text-xs uppercase tracking-wide text-thb-text-muted border-b border-thb-border bg-slate-50/60">
-                <th className="px-4 py-3">Employee</th>
-                <th className="px-4 py-3">Task</th>
-                <th className="px-4 py-3">Category</th>
-                <th className="px-4 py-3">Priority</th>
-                <th className="px-4 py-3">Due Date</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Notes / Evidence</th>
-                <th className="px-4 py-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan={8} className="px-4 py-10 text-center">
-                    <FiRefreshCw className="w-6 h-6 animate-spin text-green-500 mx-auto" />
-                  </td>
-                </tr>
-              ) : filtered.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="px-4 py-10 text-center text-thb-text-muted">
-                    No onboarding tasks match the current filters.
-                  </td>
-                </tr>
-              ) : (
-                filtered.map((t) => {
-                  const overdue = isOverdue(t);
-                  const canStart = t.status === 'pending';
-                  const canSubmit = t.status === 'in_progress';
-                  const canComplete = t.status === 'submitted' || t.status === 'in_progress';
-                  return (
-                    <tr key={t.id} className="border-b border-thb-border/60 last:border-0 hover:bg-slate-50/50">
-                      <td className="px-4 py-3">
-                        <p className="font-medium text-thb-text-primary">{t.employee?.firstName} {t.employee?.lastName}</p>
-                        <p className="text-xs text-thb-text-muted">{t.employee?.employeeId}{t.employee?.department?.name ? ` · ${t.employee.department.name}` : ''}</p>
-                      </td>
-                      <td className="px-4 py-3 max-w-64">
-                        <p className="font-medium text-thb-text-primary truncate" title={t.task}>{t.task}</p>
-                        {t.evidenceNote && <p className="text-xs text-thb-text-muted truncate" title={t.evidenceNote}>evidence: {t.evidenceNote}</p>}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className="px-2 py-0.5 rounded-full bg-slate-50 text-thb-text-secondary text-xs font-medium whitespace-nowrap">{catLabel(t.category)}</span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${PRIORITY_STYLES[t.priority || 'medium']}`}>{(t.priority || 'medium').toUpperCase()}</span>
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        <span className={overdue ? 'text-red-600 font-medium' : 'text-thb-text-secondary'}>{fmtDate(t.dueDate)}</span>
-                        {overdue && <span className="ml-2 px-2 py-0.5 rounded-full bg-red-50 text-red-700 text-xs font-semibold">Overdue</span>}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className={`px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap ${STATUS_STYLES[t.status] || 'bg-slate-100 text-slate-600'}`}>{statusLabel(t.status)}</span>
-                      </td>
-                      <td className="px-4 py-3 max-w-48">
-                        <p className="text-xs text-thb-text-muted truncate" title={t.notes || ''}>{t.notes || '—'}</p>
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {canStart && (
-                            <button
-                              onClick={() => patchTask(t.id, { status: 'in_progress' }, 'Task started')}
-                              title="Start task"
-                              className="p-1.5 rounded-lg hover:bg-sky-50 text-sky-600"
-                            >
-                              <FiPlay className="w-4 h-4" />
-                            </button>
-                          )}
-                          {canSubmit && (
-                            <button
-                              onClick={() => patchTask(t.id, { status: 'submitted', evidenceNote: t.notes || 'Submitted from task queue' }, 'Submitted for review')}
-                              title="Submit for approval"
-                              className="p-1.5 rounded-lg hover:bg-violet-50 text-violet-600"
-                            >
-                              <FiSend className="w-4 h-4" />
-                            </button>
-                          )}
-                          {canComplete && isHr && (
-                            <button
-                              onClick={() => patchTask(t.id, { status: 'completed' }, 'Task completed')}
-                              title="Mark complete"
-                              className="p-1.5 rounded-lg hover:bg-green-50 text-green-600"
-                            >
-                              <FiCheckCircle className="w-4 h-4" />
-                            </button>
-                          )}
-                          {isHr && (
-                            <button
-                              onClick={() => { setEditTask(t); setEditDue(t.dueDate ? t.dueDate.slice(0, 10) : ''); setEditPriority(t.priority || 'medium'); setEditStatus(t.status); setEditNotes(t.notes || ''); }}
-                              title="Edit / extend due date"
-                              className="p-1.5 rounded-lg hover:bg-slate-100 text-thb-text-secondary"
-                            >
-                              <FiEdit2 className="w-4 h-4" />
-                            </button>
-                          )}
-                          {isHr && (
-                            <button
-                              onClick={() => handleDelete(t)}
-                              title="Delete task"
-                              className="p-1.5 rounded-lg hover:bg-red-50 text-red-500"
-                            >
-                              <FiTrash2 className="w-4 h-4" />
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-        <div className="px-4 py-3 border-t border-thb-border text-xs text-thb-text-muted">
-          Showing {filtered.length} of {tasks.length} tasks
-        </div>
-      </div>
-
+      </section>
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" aria-labelledby="task-queue-title">
+        <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between md:px-6"><div><p className="text-xs font-bold uppercase tracking-[0.14em] text-emerald-700">Daily work</p><h2 id="task-queue-title" className="mt-1 text-xl font-bold text-slate-900">Task queue</h2><p className="mt-1 text-sm text-slate-500">{filtered.length} {filtered.length === 1 ? 'task' : 'tasks'} shown · {stats.overdue} overdue in total</p></div><span className="inline-flex w-fit items-center rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-600">Showing {filtered.length} of {tasks.length}</span></div>
+        <div className="hidden grid-cols-[minmax(150px,0.9fr)_minmax(190px,1.3fr)_minmax(130px,0.8fr)_minmax(125px,0.7fr)_minmax(245px,1.15fr)] gap-4 border-b border-slate-100 bg-slate-50 px-5 py-3 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-500 xl:grid xl:px-6"><span>Employee</span><span>Task &amp; evidence</span><span>Category · priority</span><span>Due date</span><span>Status · actions</span></div>
+        {loading ? <div className="flex items-center justify-center gap-3 px-4 py-16 text-sm text-slate-500"><FiRefreshCw className="h-5 w-5 animate-spin text-emerald-600"/>Loading onboarding tasks…</div> : filtered.length === 0 ? <div className="px-5 py-16 text-center md:px-6"><span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-500"><FiCheckCircle className="h-6 w-6"/></span><h3 className="mt-4 text-base font-bold text-slate-900">{tasks.length ? 'No tasks match these filters' : 'No onboarding tasks yet'}</h3><p className="mx-auto mt-1 max-w-md text-sm leading-6 text-slate-500">{tasks.length ? 'Try changing your search, category, status, or priority.' : 'Create a task and assign it to a new hire to start tracking onboarding work.'}</p>{tasks.length > 0 && <button onClick={() => { setSearch(''); setCatFilter('all'); setStatusFilter('all'); setPriorityFilter('all'); setOverdueOnly(false); }} className="mt-4 min-h-10 rounded-lg border border-slate-200 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50">Clear filters</button>}{tasks.length === 0 && isHr && <button onClick={() => setShowAdd(true)} className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-700"><FiPlus className="h-4 w-4"/>Create first task</button>}</div> : <div className="divide-y divide-slate-100">{filtered.map(t => {
+          const overdue = isOverdue(t);
+          const canStart = t.status === 'pending';
+          const canSubmit = t.status === 'in_progress';
+          const canComplete = t.status === 'submitted' || t.status === 'in_progress';
+          const employeeName = [t.employee?.firstName, t.employee?.lastName].filter(Boolean).join(' ') || 'Unassigned';
+          const initials = [t.employee?.firstName?.[0], t.employee?.lastName?.[0]].filter(Boolean).join('') || '—';
+          return <article key={t.id} className="grid min-w-0 gap-4 p-4 transition hover:bg-slate-50/70 sm:p-5 xl:grid-cols-[minmax(150px,0.9fr)_minmax(190px,1.3fr)_minmax(130px,0.8fr)_minmax(125px,0.7fr)_minmax(245px,1.15fr)] xl:items-center xl:gap-4 xl:px-6">
+            <div className="flex min-w-0 items-center gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xs font-bold text-blue-700">{initials}</span><div className="min-w-0"><p className="truncate text-sm font-bold text-slate-900" title={employeeName}>{employeeName}</p><p className="truncate text-xs text-slate-500">{t.employee?.employeeId || 'Employee ID unavailable'}{t.employee?.department?.name ? ' · ' + t.employee.department.name : ''}</p></div></div>
+            <div className="min-w-0"><p className="break-words text-sm font-semibold leading-5 text-slate-900">{t.task}</p>{(t.evidenceNote || t.notes) && <p className="mt-1 line-clamp-2 text-xs leading-5 text-slate-500" title={t.evidenceNote || t.notes || ''}>{t.evidenceNote ? 'Evidence: ' + t.evidenceNote : t.notes}</p>}</div>
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5"><span className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">{catLabel(t.category)}</span><span className={'rounded-lg px-2.5 py-1 text-[10px] font-bold uppercase ' + (PRIORITY_STYLES[t.priority || 'medium'] || PRIORITY_STYLES.medium)}>{t.priority || 'medium'}</span></div>
+            <div className="flex items-center gap-2"><FiClock className={overdue ? 'h-4 w-4 shrink-0 text-rose-600' : 'h-4 w-4 shrink-0 text-slate-400'}/><div><p className={overdue ? 'text-sm font-semibold text-rose-700' : 'text-sm font-medium text-slate-700'}>{fmtDate(t.dueDate) || 'No due date'}</p>{overdue && <p className="text-[11px] font-semibold text-rose-600">Overdue</p>}</div></div>
+            <div className="flex min-w-0 flex-col gap-2 border-t border-slate-100 pt-3 xl:border-0 xl:pt-0"><span className={'w-fit rounded-full px-2.5 py-1 text-xs font-semibold ' + (STATUS_STYLES[t.status] || 'bg-slate-100 text-slate-600')}>{statusLabel(t.status)}</span><div className="flex flex-wrap gap-1.5">{canStart && <button onClick={() => patchTask(t.id, { status: 'in_progress' }, 'Task started')} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-blue-600 px-3 text-xs font-semibold text-white hover:bg-blue-700"><FiPlay className="h-3.5 w-3.5"/>Start</button>}{canSubmit && <button onClick={() => patchTask(t.id, { status: 'submitted', evidenceNote: t.notes || 'Submitted from task queue' }, 'Submitted for review')} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-violet-600 px-3 text-xs font-semibold text-white hover:bg-violet-700"><FiSend className="h-3.5 w-3.5"/>Submit</button>}{canComplete && isHr && <button onClick={() => patchTask(t.id, { status: 'completed' }, 'Task completed')} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700"><FiCheckCircle className="h-3.5 w-3.5"/>Complete</button>}{isHr && <button onClick={() => { setEditTask(t); setEditDue(t.dueDate ? t.dueDate.slice(0, 10) : ''); setEditPriority(t.priority || 'medium'); setEditStatus(t.status); setEditNotes(t.notes || ''); }} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"><FiEdit2 className="h-3.5 w-3.5"/>Edit</button>}{isHr && <button aria-label={'Delete task ' + t.task} onClick={() => handleDelete(t)} className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-rose-100 px-2.5 text-xs font-semibold text-rose-600 hover:bg-rose-50"><FiTrash2 className="h-3.5 w-3.5"/><span className="hidden 2xl:inline">Delete</span></button>}</div></div>
+          </article>;
+        })}</div>}
+      </section>
       {/* Add task dialog */}
       {showAdd && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setShowAdd(false)}>

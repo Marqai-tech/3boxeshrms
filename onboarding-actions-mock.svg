@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="520" viewBox="0 0 1440 520">
+  <rect width="1440" height="520" fill="#f4f7fb"/>
+  <rect x="48" y="42" width="1344" height="436" rx="22" fill="#fff" stroke="#dbe4ef"/>
+  <text x="88" y="98" font-family="Arial, sans-serif" font-size="25" font-weight="700" fill="#14213d">Employee onboarding</text>
+  <text x="88" y="126" font-family="Arial, sans-serif" font-size="15" fill="#718096">One clear workspace for every new hire</text>
+  <rect x="88" y="164" width="1264" height="246" rx="18" fill="#f8fafc" stroke="#e5ebf2"/>
+  <rect x="116" y="194" width="370" height="166" rx="16" fill="#fff" stroke="#d9e4ef"/>
+  <circle cx="158" cy="236" r="26" fill="#d9f7ec"/>
+  <text x="158" y="244" text-anchor="middle" font-family="Arial" font-size="16" font-weight="700" fill="#008f67">AS</text>
+  <text x="202" y="230" font-family="Arial" font-size="19" font-weight="700" fill="#14213d">Ananya Sharma</text>
+  <text x="202" y="254" font-family="Arial" font-size="13" fill="#718096">Product Designer · Design team</text>
+  <rect x="140" y="292" width="322" height="46" rx="11" fill="#009f72"/>
+  <text x="301" y="321" text-anchor="middle" font-family="Arial" font-size="14" font-weight="700" fill="#fff">Open employee profile</text>
+  <text x="520" y="218" font-family="Arial" font-size="11" font-weight="700" letter-spacing="1" fill="#8492a6">PEOPLE</text>
+  <rect x="520" y="234" width="170" height="50" rx="12" fill="#fff" stroke="#d9e4ef"/>
+  <text x="545" y="265" font-family="Arial" font-size="14" font-weight="600" fill="#243b53">Assign buddy</text>
+  <rect x="704" y="234" width="170" height="50" rx="12" fill="#fff" stroke="#d9e4ef"/>
+  <text x="728" y="265" font-family="Arial" font-size="14" font-weight="600" fill="#243b53">Assign manager</text>
+  <text x="520" y="315" font-family="Arial" font-size="11" font-weight="700" letter-spacing="1" fill="#8492a6">WORKFLOW</text>
+  <rect x="520" y="331" width="170" height="50" rx="12" fill="#fff" stroke="#d9e4ef"/>
+  <text x="548" y="362" font-family="Arial" font-size="14" font-weight="600" fill="#243b53">Send reminder</text>
+  <rect x="704" y="331" width="170" height="50" rx="12" fill="#fff" stroke="#d9e4ef"/>
+  <text x="730" y="362" font-family="Arial" font-size="14" font-weight="600" fill="#243b53">Open checklist</text>
+  <text x="930" y="218" font-family="Arial" font-size="11" font-weight="700" letter-spacing="1" fill="#8492a6">STATUS &amp; DATES</text>
+  <rect x="930" y="234" width="170" height="50" rx="12" fill="#fff" stroke="#d9e4ef"/>
+  <text x="961" y="265" font-family="Arial" font-size="14" font-weight="600" fill="#243b53">Extend due date</text>
+  <rect x="1114" y="234" width="170" height="50" rx="12" fill="#fff" stroke="#d9e4ef"/>
+  <text x="1156" y="265" font-family="Arial" font-size="14" font-weight="600" fill="#243b53">Put on hold</text>
+  <rect x="930" y="331" width="170" height="50" rx="12" fill="#edfdf7" stroke="#a7e7d1"/>
+  <text x="970" y="362" font-family="Arial" font-size="14" font-weight="700" fill="#008f67">Review completion</text>
+  <rect x="1114" y="331" width="170" height="50" rx="12" fill="#fff" stroke="#d9e4ef"/>
+  <text x="1154" y="362" font-family="Arial" font-size="14" font-weight="600" fill="#243b53">View timeline</text>
+</svg>

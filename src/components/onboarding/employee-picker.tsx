@@ -77,7 +77,7 @@ interface PickerProps {
  * calls onPick. Renders the current selection with a clear (X) button.
  */
 export function EmployeePicker({ value, onPick, placeholder = 'Select an onboarding employee…', disabled }: PickerProps) {
-  const { list, loading, loaded, load } = useOnboardingEmployees();
+  const { list, loading, loaded, error, load } = useOnboardingEmployees();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const boxRef = useRef<HTMLDivElement>(null);
@@ -136,7 +136,7 @@ export function EmployeePicker({ value, onPick, placeholder = 'Select an onboard
       )}
 
       {open && (
-        <div className="absolute z-30 mt-1 w-full overflow-hidden rounded-lg border border-slate-200 bg-white shadow-lg">
+        <div className="absolute z-50 mt-1 w-full overflow-hidden rounded-lg border border-slate-200 bg-white shadow-lg">
           <div className="flex items-center gap-2 border-b border-slate-100 px-3 py-2">
             <Search className="h-3.5 w-3.5 text-slate-400" />
             <input
@@ -154,6 +154,11 @@ export function EmployeePicker({ value, onPick, placeholder = 'Select an onboard
             {loading ? (
               <div className="flex items-center justify-center gap-2 py-8 text-sm text-slate-400">
                 <Loader2 className="h-4 w-4 animate-spin" /> Loading employees…
+              </div>
+            ) : error ? (
+              <div className="flex flex-col items-center gap-2 px-4 py-6 text-center">
+                <p role="alert" className="text-sm text-rose-600">{error}</p>
+                <button type="button" onClick={load} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"><RefreshCw className="h-3.5 w-3.5"/>Try again</button>
               </div>
             ) : filtered.length === 0 ? (
               <p className="py-8 text-center text-sm text-slate-400">
