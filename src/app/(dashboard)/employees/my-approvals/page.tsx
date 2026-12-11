@@ -33,9 +33,10 @@ export default function MyApprovalsPage() {
 
   useEffect(() => {
     // Fetch all lifecycle requests that need approval
+    // Use scope=all for admins (see everything pending), scope=inbox for others
     const h = getAuthHeaders();
     Promise.all([
-      fetch(apiUrl('/api/employees/update-requests?scope=inbox&limit=50'), { headers: h }).then(r => r.json()).catch(() => ({ requests: [] })),
+      fetch(apiUrl('/api/employees/update-requests?scope=all&limit=50'), { headers: h }).then(r => r.json()).catch(() => ({ requests: [] })),
       fetch(apiUrl('/api/employees/probation?limit=50'), { headers: h }).then(r => r.json()).catch(() => ({ probations: [] })),
       fetch(apiUrl('/api/employees/transfer?limit=50'), { headers: h }).then(r => r.json()).catch(() => ({ transfers: [] })),
       fetch(apiUrl('/api/employees/termination?limit=50'), { headers: h }).then(r => r.json()).catch(() => ({ terminations: [] })),
