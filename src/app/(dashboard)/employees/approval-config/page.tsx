@@ -67,7 +67,7 @@ export default function WorkflowsPage() {
                     const tierCount = cfg?.parsedConfig?.tiers?.length || 0;
                     return (
                       <option key={k} value={k}>
-                        {label} ({route}) {tierCount > 0 ? `· ${tierCount} level${tierCount > 1 ? 's' : ''} configured` : '· Not configured'}
+                        {label} {tierCount > 0 ? `· ${tierCount} level${tierCount > 1 ? 's' : ''} configured` : '· Not configured'}
                       </option>
                     );
                   })}
