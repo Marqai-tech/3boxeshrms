@@ -15,6 +15,77 @@
 .interview-mock.fullmain .fullgrid>aside{position:static;inset:auto;width:auto;min-height:0;background:transparent;border:0;padding:16px 0;display:block;flex:none;gap:0}
 .interview-mock .route-content{margin-left:0!important;max-width:none!important;width:100%;padding:26px 32px 52px}.interview-mock .route-content .top{margin-bottom:19px}@media(max-width:700px){.interview-mock .route-content{margin:0!important;padding:16px 12px}}
 .interview-mock .profilelayout{display:block!important;max-width:1200px}.interview-mock .profilelayout>div:first-child{max-width:1200px}.interview-mock .profilelayout .resume{display:none}
+.interview-mock .candidate-card{background:#fff;border:1px solid #dfe8e3;border-radius:13px;padding:13px;margin:0 0 9px;box-shadow:0 3px 10px #19382a0b;transition:transform .16s ease,box-shadow .16s ease,border-color .16s ease}
+.interview-mock .candidate-card:hover{transform:translateY(-2px);border-color:#b9ddca;box-shadow:0 8px 18px #19382a12}
+.interview-mock .candidate-card-top{display:flex;justify-content:space-between;align-items:center;gap:7px;margin-bottom:12px}
+.interview-mock .candidate-stage,.interview-mock .candidate-plan{display:inline-flex;align-items:center;min-height:23px;padding:4px 8px;border-radius:999px;font-size:9px;font-weight:800;white-space:nowrap}
+.interview-mock .candidate-stage{background:#e9f7ef;color:#087a52}
+.interview-mock .candidate-plan{background:#f2f5f8;color:#617084}
+.interview-mock .candidate-identity{display:flex;align-items:flex-start;gap:10px;min-width:0}
+.interview-mock .candidate-avatar{display:grid;place-items:center;flex:0 0 38px;width:38px;height:38px;border-radius:12px;background:linear-gradient(145deg,#dff3e8,#c8e7d5);color:#087a52;font-size:12px;font-weight:850}
+.interview-mock .candidate-nameblock{min-width:0}
+.interview-mock .candidate-nameblock h3{margin:0;color:#1b2938;font-size:12px;font-weight:850;line-height:1.35;overflow-wrap:anywhere}
+.interview-mock .candidate-nameblock p{margin:3px 0 0;overflow-wrap:anywhere}
+.interview-mock .candidate-role{color:#536276;font-size:10px;font-weight:650}
+.interview-mock .candidate-email{color:#8490a0;font-size:9px}
+.interview-mock .candidate-info{display:grid;gap:8px;margin:13px 0;padding:10px 0;border-top:1px solid #edf1f3;border-bottom:1px solid #edf1f3}
+.interview-mock .candidate-info span{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;font-size:9px}
+.interview-mock .candidate-info small{color:#8994a1;font-size:8px;text-transform:uppercase;letter-spacing:.45px;font-weight:800;white-space:nowrap}
+.interview-mock .candidate-info b{color:#445266;font-size:9px;text-align:right;overflow-wrap:anywhere}
+.interview-mock .candidate-actions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:6px}
+.interview-mock .candidate-actions button{min-height:32px;border-radius:7px;padding:6px 8px;font-size:9px;font-weight:800;cursor:pointer}
+.interview-mock .candidate-view{border:1px solid #dce5e9;background:#fff;color:#526174}
+.interview-mock .candidate-view:hover{background:#f6f9f8;border-color:#c9dbd1}
+.interview-mock .candidate-schedule{border:1px solid #087a52;background:#087a52;color:#fff}
+.interview-mock .candidate-schedule:hover{background:#066744}
+@media(max-width:1120px){.interview-mock .candidate-card{padding:11px}.interview-mock .candidate-actions{grid-template-columns:1fr}}
+@media(max-width:700px){.interview-mock .candidate-actions{grid-template-columns:1fr 1fr}}
+.interview-mock .schedule-section{margin:0 0 16px;overflow:hidden;border:1px solid #e2e8ee;border-radius:13px;background:#fff;box-shadow:0 2px 7px #182b3b08}
+.interview-mock .schedule-section-header{display:flex;align-items:center;gap:11px;padding:14px 17px;border-bottom:1px solid #edf1f4;background:linear-gradient(105deg,#fbfdfc,#fff)}
+.interview-mock .schedule-section-icon{display:grid;place-items:center;flex:0 0 34px;width:34px;height:34px;border-radius:10px;background:#e9f7ef;color:#087a52;font-size:15px}
+.interview-mock .schedule-section-header h2{margin:0;color:#1c2b3a;font-size:13px;font-weight:850}
+.interview-mock .schedule-section-header p{margin:3px 0 0;color:#8390a0;font-size:10px}
+.interview-mock .schedule-section-body{padding:17px}
+.interview-mock .schedule-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px}
+.interview-mock .schedule-field{display:flex;min-width:0;flex-direction:column;gap:6px}
+.interview-mock .schedule-field>span{color:#536174;font-size:10px;font-weight:800}
+.interview-mock .schedule-field>span b{color:#bd4b4b}
+.interview-mock .schedule-field input,.interview-mock .schedule-field select,.interview-mock .schedule-field textarea{width:100%;min-width:0;min-height:40px;border:1px solid #dce4e9;border-radius:8px;background:#fff;padding:8px 10px;color:#273647;font-size:11px;outline:none;transition:border-color .15s,box-shadow .15s}
+.interview-mock .schedule-field textarea{min-height:92px;resize:vertical;line-height:1.5}
+.interview-mock .schedule-field input:focus,.interview-mock .schedule-field select:focus,.interview-mock .schedule-field textarea:focus{border-color:#4da982;box-shadow:0 0 0 3px #10845317}
+.interview-mock .schedule-field-wide{margin-top:14px}
+.interview-mock .schedule-validation{display:flex;align-items:flex-start;gap:10px;margin-top:15px;padding:11px 12px;border:1px solid;border-radius:9px}
+.interview-mock .schedule-validation-icon{display:grid;place-items:center;flex:0 0 23px;width:23px;height:23px;border-radius:7px;background:#ffffffa6;font-size:13px}
+.interview-mock .schedule-validation b,.interview-mock .schedule-validation small{display:block}
+.interview-mock .schedule-validation b{font-size:10px;font-weight:850}
+.interview-mock .schedule-validation small{margin-top:2px;font-size:9px;line-height:1.45;opacity:.88}
+.interview-mock .schedule-validation.notice{border-color:#f1dfb9;background:#fff9eb;color:#855b13}
+.interview-mock .schedule-validation.success{border-color:#c9e7d6;background:#f1faf5;color:#087a52}
+.interview-mock .schedule-validation.error{border-color:#f0cccc;background:#fff5f5;color:#ae3c3c}
+.interview-mock .schedule-instructions textarea{min-height:96px}
+.interview-mock .schedule-deadlines{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px;margin-top:15px}
+.interview-mock .schedule-plan-note{display:flex;align-items:center;gap:8px;margin-top:15px;padding:10px 11px;border-radius:8px;background:#f3f7fb;color:#607086;font-size:9px;line-height:1.5}
+.interview-mock .schedule-plan-note svg{flex:0 0 auto;color:#5d82b8}
+.interview-mock .schedule-form-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:17px;padding-top:14px;border-top:1px solid #edf1f4}
+.interview-mock .schedule-form-actions button{min-height:38px;border-radius:8px;padding:8px 15px;font-size:10px;font-weight:850;cursor:pointer;transition:background .15s,border-color .15s,transform .15s}
+.interview-mock .schedule-cancel{border:1px solid #dbe3e9;background:#fff;color:#546276}
+.interview-mock .schedule-cancel:hover{background:#f6f8fa}
+.interview-mock .schedule-submit{border:1px solid #087a52;background:#087a52;color:#fff}
+.interview-mock .schedule-submit:hover:not(:disabled){background:#066744;transform:translateY(-1px)}
+.interview-mock .schedule-submit:disabled{cursor:not-allowed;opacity:.48}
+@media(max-width:950px){.interview-mock .schedule-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.interview-mock .schedule-section-header{padding:12px}.interview-mock .schedule-section-body{padding:13px}.interview-mock .schedule-fields,.interview-mock .schedule-deadlines{grid-template-columns:1fr}.interview-mock .schedule-form-actions{flex-direction:column-reverse}.interview-mock .schedule-form-actions button{width:100%}}
+.interview-mock .scheduled-card{padding:12px}
+.interview-mock .scheduled-card-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.interview-mock .scheduled-card-heading h3{margin:0;color:#203044;font-size:11px;font-weight:850}
+.interview-mock .scheduled-card-heading p{margin:4px 0 0;color:#788596;font-size:9px;line-height:1.45}
+.interview-mock .scheduled-card-heading .pill{flex:0 0 auto}
+.interview-mock .scheduled-card-meta{display:flex;flex-direction:column;gap:3px;margin-top:10px;padding:9px 0;border-top:1px solid #eff2f5;color:#667487;font-size:9px}
+.interview-mock .scheduled-card-actions{display:grid;grid-template-columns:1fr;gap:6px}
+.interview-mock .scheduled-card-actions button{display:flex;align-items:center;justify-content:center;gap:6px;min-height:30px;width:100%;padding:6px 9px;border-radius:7px;font-size:9px;font-weight:850;cursor:pointer}
+.interview-mock .scheduled-card-actions .scheduled-view{border:1px solid #dce5e9;background:#fff;color:#526174}
+.interview-mock .scheduled-card-actions .scheduled-reschedule{border:1px solid #087a52;background:#087a52;color:#fff}
+.interview-mock .scheduled-card-actions .scheduled-reschedule:hover{background:#066744}
 .interview-mock .resume-page{max-width:1120px;margin:0 auto!important}.interview-mock .resume-document{min-height:850px;max-width:880px;margin:22px auto;padding:54px 64px;box-shadow:0 4px 20px #19243414;font-size:11px;line-height:1.8}.interview-mock .resume-document h3{margin-top:26px}.interview-mock .resume-document li{margin:5px 0}@media(max-width:700px){.interview-mock .resume-document{padding:28px 22px;min-height:600px}}
 
 .interview-mock.route-content{margin-left:0!important;max-width:none!important;width:100%;padding:26px 32px 52px}

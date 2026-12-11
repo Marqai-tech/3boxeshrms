@@ -131,6 +131,53 @@ export async function GET(request: Request) {
     const where: Record<string, unknown> = tenantWhere(decodedRec, request);
     if (status) where.status = status;
     if (departmentId) where.departmentId = departmentId;
+    const isRecruiterView = decodedRec.role === 'recruiter' && !!decodedRec.userId;
+
+    const loadSchedulingData = async () => {
+      const interviewApplicationWhere = {
+        status: 'interview',
+        ...(isRecruiterView ? { recruiterId: decodedRec.userId } : {}),
+      };
+      const [schedulingJobs, existingInterviews] = await Promise.all([
+        db.jobPosting.findMany({
+          where: { ...where, applications: { some: interviewApplicationWhere } },
+          select: {
+            id: true,
+            title: true,
+            interviewPlan: true,
+            department: { select: { id: true, name: true } },
+            applications: {
+              where: interviewApplicationWhere,
+              select: { id: true, candidateName: true, candidateEmail: true, status: true },
+              orderBy: { appliedDate: 'desc' },
+            },
+          },
+          orderBy: { postedDate: 'desc' },
+        }),
+        db.interview.findMany({
+          where: {
+            jobApplication: {
+              status: 'interview',
+              jobPosting: where,
+              ...(isRecruiterView ? { recruiterId: decodedRec.userId } : {}),
+            },
+          },
+          select: { id: true, jobApplicationId: true, date: true, status: true, round: true },
+          orderBy: { date: 'desc' },
+        }),
+      ]);
+
+      return NextResponse.json(
+        { jobPostings: schedulingJobs, interviews: existingInterviews },
+        { headers: corsHeaders() },
+      );
+    };
+
+    // HR/admin scheduling skips schema migration checks used by the full
+    // dashboard endpoint; no recruiter columns are needed for this query.
+    if (searchParams.get('view') === 'scheduling' && !isRecruiterView) {
+      return await loadSchedulingData();
+    }
 
     // ─── 2026-12 recruiter ownership scoping ───
     // Column guards run for EVERY role: the admin view also selects
@@ -144,7 +191,6 @@ export async function GET(request: Request) {
     // Recruiters only see postings created from requisitions assigned to them,
     // and only the applications stamped with their user id. HR/Admin keep the
     // full company view.
-    const isRecruiterView = decodedRec.role === 'recruiter' && !!decodedRec.userId;
     if (isRecruiterView) {
       try {
         const myReqs = await db.$queryRawUnsafe(
@@ -161,6 +207,10 @@ export async function GET(request: Request) {
         ];
       } catch { /* un-synced DB — recruiter sees nothing rather than everything */ }
     }
+
+    // The recruiter path needs its requisition ownership filter populated
+    // first; all other users returned above before schema checks and metrics.
+    if (searchParams.get('view') === 'scheduling') return await loadSchedulingData();
 
     const [jobPostings, total] = await Promise.all([
       db.jobPosting.findMany({

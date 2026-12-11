@@ -33,6 +33,7 @@ import {
 } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 import { BackButton } from '@/components/hrms/BackButton';
+import { loadInterviewSchedulingData, type SchedulingApplicant, type SchedulingInterview } from '@/lib/interview-scheduling-data';
 import '../interviews/interview-mocks.css';
 
 function getAuthHeaders() {
@@ -41,12 +42,7 @@ function getAuthHeaders() {
 }
 
 /* ── types ── */
-interface Applicant {
-  id: string; candidateName: string | null; candidateEmail: string | null;
-  status: string; appliedDate?: string;
-  jobPostingId: string;
-  jobPosting: { id: string; title: string; interviewPlan?: string | null; department?: { id: string; name: string } | null };
-}
+type Applicant = SchedulingApplicant;
 
 interface PanelEmployee {
   id: string; userId: string; name: string; email: string; designation: string;
@@ -55,9 +51,7 @@ interface PanelEmployee {
   reason: string; conflictTime: string;
 }
 
-interface ExistingInterview {
-  id: string; jobApplicationId: string; date: string; status: string; round?: number | null;
-}
+type ExistingInterview = SchedulingInterview;
 
 const CARD_CLS = 'rounded-xl border border-slate-200 bg-white shadow-sm';
 const INPUT = 'h-[34px] w-full rounded-[8px] border border-slate-300 bg-white px-2.5 text-[12px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-green-500 focus:ring-2 focus:ring-green-500/15';
@@ -106,30 +100,26 @@ export default function ScheduleInterviewPage() {
   /* ═══ load applicants + existing interviews ═══ */
   const loadApplicants = useCallback(async () => {
     try {
-      const [rj, ri] = await Promise.all([
-        fetch('/api/recruitment?limit=200', { headers: getAuthHeaders() }),
-        fetch('/api/interviews?limit=100', { headers: getAuthHeaders() }),
-      ]);
-      if (rj.ok) {
-        const data = await rj.json();
-        const all: Applicant[] = [];
-        for (const job of data.jobPostings || []) {
-          for (const app of job.applications || []) {
-            all.push({
-              ...app,
-              jobPostingId: job.id,
-              jobPosting: { id: job.id, title: job.title, interviewPlan: job.interviewPlan, department: job.department },
-            });
-          }
+      const data = await loadInterviewSchedulingData();
+      const all: Applicant[] = [];
+      for (const job of data.jobPostings || []) {
+        for (const app of job.applications || []) {
+          all.push({
+            ...app,
+            jobPostingId: job.id,
+            jobPosting: { id: job.id, title: job.title, interviewPlan: job.interviewPlan, department: job.department },
+          });
         }
-        setApplicants(all);
       }
-      if (ri.ok) { const d = await ri.json(); setInterviews(d.data || []); }
-    } catch { toast.error('Failed to load candidates'); }
+      setApplicants(all);
+      setInterviews(data.interviews || []);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to load candidates');
+    }
     finally { setLoading(false); }
   }, []);
 
-  useEffect(() => { queueMicrotask(() => loadApplicants()); }, [loadApplicants]);
+  useEffect(() => { void loadApplicants(); }, [loadApplicants]);
 
   /* Prefill from the pipeline/board deep link (?application=<id>) */
   useEffect(() => {
@@ -312,7 +302,20 @@ export default function ScheduleInterviewPage() {
                 <>
                   <input value={search} onChange={e => setSearch(e.target.value)} className={INPUT} placeholder="⌕ Search Interview-stage candidates…" aria-label="Search candidates" />
                   <div className="mt-3 max-h-64 space-y-1.5 overflow-y-auto">
-                    {loading && <p className="py-4 text-center text-[11.5px] text-slate-400">Loading candidates…</p>}
+                    {loading && (
+                      <div role="status" aria-label="Loading eligible candidates" className="space-y-2 py-1">
+                        {[1, 2, 3].map((row) => (
+                          <div key={row} className="flex animate-pulse items-center gap-3 rounded-lg border border-slate-100 bg-white px-3 py-2.5">
+                            <span className="h-8 w-8 shrink-0 rounded-lg bg-slate-100" />
+                            <span className="min-w-0 flex-1 space-y-2">
+                              <span className="block h-3 w-1/3 rounded bg-slate-200" />
+                              <span className="block h-2.5 w-2/3 rounded bg-slate-100" />
+                            </span>
+                            <span className="h-5 w-16 rounded-full bg-green-50" />
+                          </div>
+                        ))}
+                      </div>
+                    )}
                     {!loading && filtered.length === 0 && (
                       <div className="rounded-lg border border-dashed border-slate-200 px-3 py-5 text-center">
                         <p className="text-[11.5px] font-semibold text-slate-500">No candidates are in the Interview stage.</p>
@@ -386,29 +389,29 @@ export default function ScheduleInterviewPage() {
 
           {/* 3 · SCHEDULE */}
           {selectedApp && (
-            <section className="formsection">
-              <header className="flex items-center gap-2 border-b border-slate-100 px-4 py-3">
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-green-600 text-[11px] font-extrabold text-white"><FiCalendar className="h-3 w-3" /></span>
-                <h2 className="text-[13px] font-extrabold text-slate-900">3 · Schedule</h2>
+            <section className="schedule-section">
+              <header className="schedule-section-header">
+                <span className="schedule-section-icon"><FiCalendar /></span>
+                <div><h2>3 · Schedule</h2><p>Set the interview time, length, and meeting format.</p></div>
               </header>
-              <div className="p-4">
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  <label className="col-span-2 sm:col-span-1">
-                    <span className="mb-1 block text-[10px] font-extrabold uppercase tracking-wide text-slate-400">Date *</span>
+              <div className="schedule-section-body">
+                <div className="schedule-fields">
+                  <label className="schedule-field">
+                    <span>Date <b>*</b></span>
                     <input type="date" min={new Date().toISOString().slice(0, 10)} value={form.date} onChange={e => setForm(f => ({ ...f, date: e.target.value }))} className={INPUT} />
                   </label>
-                  <label className="col-span-2 sm:col-span-1">
-                    <span className="mb-1 block text-[10px] font-extrabold uppercase tracking-wide text-slate-400">Time *</span>
+                  <label className="schedule-field">
+                    <span>Time <b>*</b></span>
                     <input type="time" value={form.time} onChange={e => setForm(f => ({ ...f, time: e.target.value }))} className={INPUT} />
                   </label>
-                  <label>
-                    <span className="mb-1 block text-[10px] font-extrabold uppercase tracking-wide text-slate-400">Duration</span>
+                  <label className="schedule-field">
+                    <span>Duration</span>
                     <select value={form.duration} onChange={e => setForm(f => ({ ...f, duration: Number(e.target.value) }))} className={INPUT}>
                       {[30, 45, 60, 90].map(d => <option key={d} value={d}>{d} minutes</option>)}
                     </select>
                   </label>
-                  <label>
-                    <span className="mb-1 block text-[10px] font-extrabold uppercase tracking-wide text-slate-400">Mode</span>
+                  <label className="schedule-field">
+                    <span>Mode</span>
                     <select value={form.mode} onChange={e => setForm(f => ({ ...f, mode: e.target.value }))} className={INPUT}>
                       <option value="online">Video</option>
                       <option value="onsite">Onsite</option>
@@ -417,23 +420,27 @@ export default function ScheduleInterviewPage() {
                   </label>
                 </div>
                 {form.mode === 'online' && (
-                  <label className="mt-3 block">
-                    <span className="mb-1 block text-[10px] font-extrabold uppercase tracking-wide text-slate-400">Meeting link</span>
+                  <label className="schedule-field schedule-field-wide">
+                    <span>Meeting link</span>
                     <input value={form.meetingUrl} onChange={e => setForm(f => ({ ...f, meetingUrl: e.target.value }))} placeholder="https://meet.google.com/…" className={INPUT} />
                   </label>
                 )}
                 {form.mode === 'onsite' && (
-                  <label className="mt-3 block">
-                    <span className="mb-1 block text-[10px] font-extrabold uppercase tracking-wide text-slate-400">Location</span>
+                  <label className="schedule-field schedule-field-wide">
+                    <span>Location</span>
                     <input value={form.location} onChange={e => setForm(f => ({ ...f, location: e.target.value }))} placeholder="Office / floor / room" className={INPUT} />
                   </label>
                 )}
                 {/* live validation banner */}
-                <div className={`mt-3 rounded-lg border px-3 py-2 text-[11.5px] font-semibold ${sameDateInterview || pastDate ? 'border-red-200 bg-red-50 text-red-700' : availableSelected.length > 0 && form.date ? 'border-green-200 bg-green-50 text-green-700' : 'border-amber-200 bg-amber-50 text-amber-700'}`}>
-                  {pastDate ? <><FiAlertCircle className="mr-1 inline" /> Past dates are blocked.</>
-                    : sameDateInterview ? <><FiAlertCircle className="mr-1 inline" /> This candidate already has an interview on {fmtDate(sameDateInterview.date)} — two interviews cannot share a date.</>
-                    : availableSelected.length > 0 && form.date ? <><FiCheckCircle className="mr-1 inline" /> No same-date interview conflict for this candidate. {availableSelected.length} selected panel member{availableSelected.length > 1 ? 's are' : ' is'} available.</>
-                    : <><FiAlertCircle className="mr-1 inline" /> Pick a date, then check panel availability above.</>}
+                <div role="status" className={`schedule-validation ${pastDate || sameDateInterview ? 'error' : availableSelected.length > 0 && form.date ? 'success' : 'notice'}`}>
+                  <span className="schedule-validation-icon">{pastDate || sameDateInterview ? <FiAlertCircle /> : availableSelected.length > 0 && form.date ? <FiCheckCircle /> : <FiCalendar />}</span>
+                  <span>
+                    <b>{pastDate ? 'Choose a future date' : sameDateInterview ? 'Date conflict found' : availableSelected.length > 0 && form.date ? 'Panel availability confirmed' : 'Check interviewer availability'}</b>
+                    <small>{pastDate ? 'Past dates cannot be scheduled.'
+                      : sameDateInterview ? `This candidate already has an interview on ${fmtDate(sameDateInterview.date)}.`
+                      : availableSelected.length > 0 && form.date ? `No same-date conflict. ${availableSelected.length} selected panel member${availableSelected.length > 1 ? 's are' : ' is'} available.`
+                      : 'Select a date, then check availability in the Panel section above.'}</small>
+                  </span>
                 </div>
               </div>
             </section>
@@ -441,33 +448,33 @@ export default function ScheduleInterviewPage() {
 
           {/* 4 · DETAILS */}
           {selectedApp && (
-            <section className={CARD_CLS}>
-              <header className="flex items-center gap-2 border-b border-slate-100 px-4 py-3">
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-green-600 text-[11px] font-extrabold text-white"><FiFileText className="h-3 w-3" /></span>
-                <h2 className="text-[13px] font-extrabold text-slate-900">4 · Details for the panel</h2>
+            <section className="schedule-section">
+              <header className="schedule-section-header">
+                <span className="schedule-section-icon"><FiFileText /></span>
+                <div><h2>4 · Details for the panel</h2><p>Share context and deadlines with interviewers.</p></div>
               </header>
-              <div className="p-4">
-                <label className="block">
-                  <span className="mb-1 block text-[10px] font-extrabold uppercase tracking-wide text-slate-400">Instructions from HR</span>
+              <div className="schedule-section-body">
+                <label className="schedule-field schedule-instructions">
+                  <span>Instructions from HR</span>
                   <textarea rows={3} value={form.instructions} onChange={e => setForm(f => ({ ...f, instructions: e.target.value }))} className={TEXTAREA} placeholder="Share guidance the interviewers should use while preparing…" />
                 </label>
-                <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <label>
-                    <span className="mb-1 block text-[10px] font-extrabold uppercase tracking-wide text-slate-400">Panel confirm by</span>
+                <div className="schedule-deadlines">
+                  <label className="schedule-field">
+                    <span>Panel confirm by</span>
                     <input type="date" value={form.confirmationDeadline} onChange={e => setForm(f => ({ ...f, confirmationDeadline: e.target.value }))} className={INPUT} />
                   </label>
-                  <label>
-                    <span className="mb-1 block text-[10px] font-extrabold uppercase tracking-wide text-slate-400">Feedback due by</span>
+                  <label className="schedule-field">
+                    <span>Feedback due by</span>
                     <input type="date" value={form.feedbackDeadline} onChange={e => setForm(f => ({ ...f, feedbackDeadline: e.target.value }))} className={INPUT} />
                   </label>
                 </div>
-                <div className="mt-4 flex flex-wrap gap-2">
-                  <button className="button" onClick={() => router.push('/interviews')}>Cancel</button>
-                  <button className="button primary" onClick={submit} disabled={scheduling || !selectedAppId || availableSelected.length === 0 || !form.date || pastDate || !!sameDateInterview}>
+                <div className="schedule-plan-note"><FiCheckCircle /><span>Interview type and round are set automatically from the job’s interview plan.</span></div>
+                <div className="schedule-form-actions">
+                  <button className="schedule-cancel" onClick={() => router.push('/interviews')}>Cancel</button>
+                  <button className="schedule-submit" onClick={submit} disabled={scheduling || !selectedAppId || availableSelected.length === 0 || !form.date || pastDate || !!sameDateInterview}>
                     {scheduling ? 'Scheduling…' : 'Schedule Interview'}
                   </button>
                 </div>
-                <p className="mt-2 text-[10.5px] text-slate-400">The interview type and round are set automatically from the job’s interview plan.</p>
               </div>
             </section>
           )}

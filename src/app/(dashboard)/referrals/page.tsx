@@ -9,7 +9,7 @@ import {
   FiFilter, FiAward, FiTrendingUp, FiLink2, FiMail, FiChevronDown,
   FiChevronUp, FiInfo, FiUpload, FiDollarSign, FiGrid, FiUserPlus,
 } from 'react-icons/fi';
-import { FaWhatsapp, FaLinkedinIn, FaTwitter, FaFacebookF } from 'react-icons/fa';
+import { FaWhatsapp, FaLinkedinIn, FaFacebookF } from 'react-icons/fa';
 import toast from 'react-hot-toast';
 import { useAuthStore } from '@/store/authStore';
 import ModuleTips from '@/components/ModuleTips';
@@ -377,7 +377,6 @@ function ReferralsInner() {
     return {
       whatsapp: `https://wa.me/?text=${encodeURIComponent(`${title} — ${url}`)}`,
       linkedin: `https://www.linkedin.com/sharing/share-offsite/?url=${encUrl}`,
-      twitter: `https://twitter.com/intent/tweet?url=${encUrl}&text=${encTitle}`,
       facebook: `https://www.facebook.com/sharer/sharer.php?u=${encUrl}`,
       email: `mailto:?subject=${encTitle}&body=${encodeURIComponent(`I thought you might be interested in this role: ${url}`)}`,
     };
@@ -738,12 +737,12 @@ function ReferralsInner() {
       </div>
 
       {/* Sub-tabs — mirror the sidebar's Referral Management children
-          (Referral Dashboard / Create Referral / Apply Referral) */}
+          (Referral Dashboard / Create Referral / Publish Jobs) */}
       <div className="flex flex-wrap items-center gap-1.5">
         {([
           { key: 'dashboard', label: 'Referral Dashboard', icon: <FiGrid className="w-4 h-4" /> },
           { key: 'create', label: 'Create Referral', icon: <FiUserPlus className="w-4 h-4" /> },
-          { key: 'apply', label: 'Apply Referral', icon: <FiShare2 className="w-4 h-4" /> },
+          { key: 'apply', label: 'Publish Jobs', icon: <FiShare2 className="w-4 h-4" /> },
         ] as Array<{ key: 'dashboard' | 'create' | 'apply'; label: string; icon: React.ReactNode }>).map((t) => (
           <button
             key={t.key}
@@ -1573,15 +1572,12 @@ function JobShareCard({
           </div>
 
           {/* Share buttons */}
-          <div className="grid grid-cols-5 gap-1.5">
+          <div className="grid grid-cols-4 gap-1.5">
             <ShareBtn href={shareUrls?.whatsapp || '#'} color="bg-[#25D366] hover:bg-[#1da851]" title="Share on WhatsApp">
               <FaWhatsapp className="w-3.5 h-3.5" />
             </ShareBtn>
             <ShareBtn href={shareUrls?.linkedin || '#'} color="bg-[#0A66C2] hover:bg-[#0852a0]" title="Share on LinkedIn">
               <FaLinkedinIn className="w-3.5 h-3.5" />
-            </ShareBtn>
-            <ShareBtn href={shareUrls?.twitter || '#'} color="bg-black hover:bg-slate-800" title="Share on Twitter / X">
-              <FaTwitter className="w-3.5 h-3.5" />
             </ShareBtn>
             <ShareBtn href={shareUrls?.facebook || '#'} color="bg-[#1877F2] hover:bg-[#1363d6]" title="Share on Facebook">
               <FaFacebookF className="w-3.5 h-3.5" />

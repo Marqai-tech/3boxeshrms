@@ -34,6 +34,7 @@ import { FiCalendar, FiRefreshCw } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 import { useAuthStore } from '@/store/authStore';
 import { BackButton } from '@/components/hrms/BackButton';
+import { prefetchInterviewSchedulingData } from '@/lib/interview-scheduling-data';
 import './interview-mocks.css';
 
 function getAuthHeaders() {
@@ -176,6 +177,10 @@ export default function InterviewManagementPage() {
   /* Card opener: the candidate profile is a full-page route (not a drawer) */
   const openProfile = (applicationId: string) => router.push(`/interviews/candidate/${encodeURIComponent(applicationId)}`);
   const openSchedule = (applicationId: string) => router.push(`/schedule-interview?application=${encodeURIComponent(applicationId)}`);
+  const prefetchSchedule = (applicationId: string) => {
+    router.prefetch(`/schedule-interview?application=${encodeURIComponent(applicationId)}`);
+    prefetchInterviewSchedulingData();
+  };
 
   /* ═══ Render ═══ */
   return (
@@ -189,10 +194,9 @@ export default function InterviewManagementPage() {
         </div>
         <div className="head-actions">
           <button onClick={() => fetchAll()} className="button" title="Reload the board"><FiRefreshCw className={loading ? 'animate-spin' : ''} /> Refresh</button>
-          {canPage('create') && <button onClick={() => openSchedule(cols.r1[0]?.applicationId || cols.next[0]?.applicationId || '')} className="button primary" title="Open the full Schedule Interview page"><FiCalendar /> Schedule interview</button>}
+          {canPage('create') && <button onPointerEnter={() => prefetchSchedule(cols.r1[0]?.applicationId || cols.next[0]?.applicationId || '')} onFocus={() => prefetchSchedule(cols.r1[0]?.applicationId || cols.next[0]?.applicationId || '')} onClick={() => openSchedule(cols.r1[0]?.applicationId || cols.next[0]?.applicationId || '')} className="button primary" title="Open the full Schedule Interview page"><FiCalendar /> Schedule interview</button>}
         </div>
       </div>
-      <nav className="tabs"><a className="on" href="/interviews">Interview Management</a><a href="/my-interviews">My Interviews</a></nav>
 
       {/* KPI row */}
       <div className="metrics">
@@ -223,6 +227,7 @@ export default function InterviewManagementPage() {
             {cols.r1.map(c => (
               <CandidateCard key={c.applicationId} c={c} canView={canPage('view')} canAct={canPage('create')} badge={`${c.department || '—'} · ${c.totalRounds ? `${c.totalRounds} rounds` : 'Plan on file'}`}
                 onProfile={() => openProfile(c.applicationId)}
+                onActionIntent={() => prefetchSchedule(c.applicationId)}
                 action={{ label: 'Schedule R1 →', onClick: () => openSchedule(c.applicationId) }} />
             ))}
           </PipelineColumn>
@@ -232,6 +237,7 @@ export default function InterviewManagementPage() {
             {cols.next.map(c => (
               <CandidateCard key={c.applicationId} c={c} canView={canPage('view')} canAct={canPage('create')} badge={`R${c.lastRound} done · R${c.nextRound} next`}
                 onProfile={() => openProfile(c.applicationId)}
+                onActionIntent={() => prefetchSchedule(c.applicationId)}
                 action={{ label: `Schedule R${c.nextRound} →`, onClick: () => openSchedule(c.applicationId) }} />
             ))}
           </PipelineColumn>
@@ -242,8 +248,8 @@ export default function InterviewManagementPage() {
               const accepted = (i.panelMembers || []).filter(p => p.confirmationStatus === 'accepted').length;
               const pending = (i.panelMembers || []).filter(p => p.confirmationStatus === 'pending').length;
               return (
-                <div key={i.id} className="boardcard">
-                  <div className="btop">
+                <div key={i.id} className="boardcard scheduled-card">
+                  <div className="scheduled-card-heading">
                     <div className="min-w-0">
                       <h3>{i.candidateName}</h3>
                       <p>{i.jobTitle} · {fmtDate(i.date)} · {fmtTime(i.time)}</p>
@@ -252,10 +258,13 @@ export default function InterviewManagementPage() {
                       {pending > 0 ? `${pending} pending` : 'Panel accepted'}
                     </span>
                   </div>
-                  <div className="bmeta">
-                    <span>{i.type} · R{i.round}{i.planTotal ? ` of ${i.planTotal}` : ''} · {accepted} accepted</span>
-                    {canPage('view') && <button className="actionlink" onClick={() => openProfile(i.jobApplicationId)}>View profile ↗</button>}
-                    {canPage('edit') && <button className="actionlink" onClick={() => router.push(`/interviews/${i.id}/reschedule`)} title="HR reschedule: cancel with a reason, then book a fresh slot">Reschedule</button>}
+                  <div className="scheduled-card-meta">
+                    <span>{i.type} · Round {i.round}{i.planTotal ? ` of ${i.planTotal}` : ''}</span>
+                    <span>{accepted} panel accepted{pending ? ` · ${pending} awaiting` : ''}</span>
+                  </div>
+                  <div className="scheduled-card-actions">
+                    {canPage('view') && <button className="scheduled-view" onClick={() => openProfile(i.jobApplicationId)}>View profile <span aria-hidden="true">↗</span></button>}
+                    {canPage('edit') && <button className="scheduled-reschedule" onClick={() => router.push(`/interviews/${i.id}/reschedule`)} title="Cancel the current slot with a reason, then schedule a new time"><FiCalendar /> Reschedule interview</button>}
                   </div>
                 </div>
               );
@@ -295,7 +304,7 @@ export default function InterviewManagementPage() {
                 <b>{x.name} · {x.job}</b>
                 <small>{x.round} · {x.dept} department</small>
               </div>
-              {canPage('create') && <button onClick={() => openSchedule(x.appId)}>Schedule →</button>}
+              {canPage('create') && <button onPointerEnter={() => prefetchSchedule(x.appId)} onFocus={() => prefetchSchedule(x.appId)} onClick={() => openSchedule(x.appId)}>Schedule →</button>}
             </div>
           ))}
         </div>
@@ -322,24 +331,45 @@ function PipelineColumn({ title, sub, count, children, tone }: { title: string; 
 }
 
 /* ── Candidate card used in pipeline columns ── */
-function CandidateCard({ c, badge, action, onProfile, canView = true, canAct = true }: {
+function CandidateCard({ c, badge, action, onProfile, onActionIntent, canView = true, canAct = true }: {
   c: PipelineCandidate;
   badge: string;
   action: { label: string; onClick: () => void };
   onProfile: () => void;
+  onActionIntent?: () => void;
   canView?: boolean;
   canAct?: boolean;
 }) {
+  const initials = c.candidateName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join('')
+    .toUpperCase();
+
   return (
-    <div className="boardcard">
-      <div className="btop"><span>{c.department || 'Recruitment'}</span><span>{c.totalRounds ? `${c.totalRounds} rounds` : 'Plan on file'}</span></div>
-      <h3>{c.candidateName}</h3>
-      <p>{c.jobTitle} · {c.candidateEmail}</p>
-      <div className="bmeta">
-        <span>{badge}</span>
-        {canView && <button className="actionlink" onClick={onProfile} title="Open the full-width candidate profile">View profile ↗</button>}
-        {canAct && <button className="actionlink" onClick={action.onClick} title={action.label}>{action.label}</button>}
+    <article className="candidate-card">
+      <div className="candidate-card-top">
+        <span className="candidate-stage">Shortlisted</span>
+        <span className="candidate-plan">{c.totalRounds ? `${c.totalRounds} round${c.totalRounds === 1 ? '' : 's'}` : 'Plan on file'}</span>
       </div>
-    </div>
+      <div className="candidate-identity">
+        <span className="candidate-avatar" aria-hidden="true">{initials || 'C'}</span>
+        <div className="candidate-nameblock">
+          <h3>{c.candidateName}</h3>
+          <p className="candidate-role">{c.jobTitle}</p>
+          <p className="candidate-email" title={c.candidateEmail}>{c.candidateEmail}</p>
+        </div>
+      </div>
+      <div className="candidate-info">
+        <span><small>Department</small><b>{c.department || 'Recruitment'}</b></span>
+        <span><small>Interview plan</small><b>{badge}</b></span>
+      </div>
+      <div className="candidate-actions">
+        {canView && <button className="candidate-view" onClick={onProfile} title="Open the full-width candidate profile">View profile <span aria-hidden="true">↗</span></button>}
+        {canAct && <button className="candidate-schedule" onPointerEnter={onActionIntent} onFocus={onActionIntent} onClick={action.onClick} title={action.label}>{action.label}</button>}
+      </div>
+    </article>
   );
 }
