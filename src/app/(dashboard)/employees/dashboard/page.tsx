@@ -1061,6 +1061,7 @@ function DirectoryTab({ openEmp, toast, go, employees }: any) {
 
 // ─── EmployeeDrawer ──────────────────────────────────────────────────────────
 function EmployeeDrawer({ emp, onClose, toast, policy }: any) {
+  const router = useRouter();
   const [pwOpen, setPwOpen] = useState(false);
   const [pwState, setPwState] = useState<any>({});
   if (!emp) return null;
