@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect, useMemo } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   Icon, Avatar, Badge, Status, Btn, PageHeader, Card, Field, Input, Select, Textarea,
   Grid, Section, Tabs, Stat, Table, EmpCell, SearchBox, Timeline, toast, getAuthHeaders, apiUrl,
@@ -24,6 +25,7 @@ function fmtDate(d: any): string {
 }
 
 export default function MyApprovalsPage() {
+  const router = useRouter();
   const [tab, setTab] = useState('Assigned to me');
   const [typeFilter, setTypeFilter] = useState('All');
   const [search, setSearch] = useState('');
@@ -224,7 +226,10 @@ export default function MyApprovalsPage() {
     <div className="content-in">
       <PageHeader icon="inbox" title="My Approvals"
         sub="One queue for every employee lifecycle request routed to you"
-        actions={<><SearchBox placeholder="Search request ID, employee…" w={250} value={search} onChange={(e: any) => setSearch(e.target.value)} /></>} />
+        actions={<>
+          <Btn icon="list" onClick={() => router.push('/employees/approval-history')}>Approval History</Btn>
+          <SearchBox placeholder="Search request ID, employee…" w={250} value={search} onChange={(e: any) => setSearch(e.target.value)} />
+        </>} />
       <div className="stats4">
         <Stat label="Awaiting my action" value={assignedCount} tone="amber" sub="Current approver" />
         <Stat label="All pending" value={buckets['All pending'].length} tone="red" />

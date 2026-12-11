@@ -533,6 +533,7 @@ export function isSelfServicePathAllowed(pathname: string, search = ''): boolean
   if (path === '/employees' && viewSelf) return true;
   if (path === '/employees/dashboard') return true;
   if (path === '/employees/my-approvals' || path.startsWith('/employees/my-approvals/')) return true;
+  if (path === '/employees/approval-history' || path.startsWith('/employees/approval-history/')) return true;
   if (path === '/dashboards/employee' || path.startsWith('/dashboards/employee/')) return true;
   if (path === '/my-profile' || path.startsWith('/my-profile/')) return true;
   // BRD §9.6 — employee self-service onboarding (own checklist only; the API
