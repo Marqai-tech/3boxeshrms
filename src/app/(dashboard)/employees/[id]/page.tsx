@@ -783,8 +783,8 @@ export default function EmployeeDetailPage({ selfEmployeeId }: { selfEmployeeId?
         {/* Profile Content - overlaps the gradient */}
         <div className="px-6 pb-6 -mt-12 relative">
           <div className="flex flex-col sm:flex-row items-start sm:items-end gap-5">
-            {/* Avatar */}
-            <div className="flex-shrink-0">
+            {/* Avatar with upload button */}
+            <div className="flex-shrink-0 relative">
               {profilePhoto ? (
                 <img
                   src={profilePhoto}
@@ -795,6 +795,47 @@ export default function EmployeeDetailPage({ selfEmployeeId }: { selfEmployeeId?
                 <div className="w-[120px] h-[120px] rounded-2xl bg-gradient-to-br from-rose-500 via-teal-500 to-emerald-600 flex items-center justify-center text-white text-4xl font-bold border-4 border-white shadow-lg">
                   {initials}
                 </div>
+              )}
+              {/* Online/Offline status badge */}
+              <div className={`absolute -top-1 -right-1 flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium shadow-sm ${employee.status === 'active' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'}`}>
+                <span className={`h-2 w-2 rounded-full ${employee.status === 'active' ? 'bg-green-500' : 'bg-gray-400'}`} />
+                {employee.status === 'active' ? 'Online' : 'Offline'}
+              </div>
+              {/* Upload button — for own profile or HR/Admin */}
+              {(isOwnProfile || canEditRecord) && (
+                <label className="absolute -bottom-2 -right-2 flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl bg-thb-primary text-white shadow-lg ring-2 ring-white transition-all hover:bg-thb-primary-dark hover:scale-110" title="Upload profile photo">
+                  <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
+                  </svg>
+                  <input type="file" accept="image/*" className="hidden" onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    if (file.size > 5 * 1024 * 1024) { toast.error('Image must be under 5MB'); return; }
+                    const loadingToast = toast.loading('Uploading photo...');
+                    const reader = new FileReader();
+                    reader.onload = async () => {
+                      const dataUrl = reader.result as string;
+                      try {
+                        // Use PATCH /api/auth/me for own profile, PUT /api/employees/[id] for others
+                        const url = isOwnProfile ? '/api/auth/me' : `/api/employees/${employee.id}`;
+                        const body = isOwnProfile ? { avatar: dataUrl } : { ...employee, avatar: dataUrl };
+                        const r = await fetch(url, {
+                          method: isOwnProfile ? 'PATCH' : 'PUT',
+                          headers: getAuthHeaders(),
+                          body: JSON.stringify(body),
+                        });
+                        const d = await r.json();
+                        if (!r.ok) throw new Error(d.error || 'Failed');
+                        toast.success(isOwnProfile && d.avatarPending ? 'Photo submitted — pending approval' : 'Profile photo updated!', { id: loadingToast });
+                        // Refresh the page to show the new photo
+                        window.location.reload();
+                      } catch {
+                        toast.error('Failed to upload photo', { id: loadingToast });
+                      }
+                    };
+                    reader.readAsDataURL(file);
+                  }} />
+                </label>
               )}
             </div>
 
