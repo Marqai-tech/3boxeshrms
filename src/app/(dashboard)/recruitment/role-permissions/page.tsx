@@ -1,7 +1,5 @@
-'use client';
-
-import RolePermissionSettingsPage from '../../settings/role-permissions/page';
+import RolePermissionSettingsPage from '@/components/rbac/RolePermissionSettingsPage';
 
 export default function RecruitmentRolePermissionsPage() {
-  return <RolePermissionSettingsPage initialModuleKey="recruitment" showModuleTabs={false} />;
+  return <RolePermissionSettingsPage />;
 }

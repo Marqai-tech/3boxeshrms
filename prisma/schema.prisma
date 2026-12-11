@@ -3915,6 +3915,7 @@ model RoleModuleAccessSettings {
   role               Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
 
   moduleKey          String   // 'recruitment' | 'preboarding' | 'onboarding'
+  moduleEnabled      Boolean  @default(true)
   recordScope        String?  // all_records | own_records | reporting_team | department | assigned
   scopeDepartmentId  String?  // when recordScope = department
   sensitiveData      Boolean  @default(false)

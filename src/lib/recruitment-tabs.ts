@@ -139,6 +139,7 @@ export function canAccessRecruitmentPageAction(
 ): boolean {
   const { permissions, user } = input;
   if (isRecruitmentTabAdminRole(user?.role)) return true;
+  if (permissions?.recruitment?._moduleEnabled === false) return false;
   const recruitmentPermissions = permissions?.recruitment;
   if (recruitmentPermissions?._pageMatrixConfigured === true) {
     return recruitmentPermissions[`page:${requirement.pageKey}:${requirement.action}`] === true;

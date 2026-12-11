@@ -1,7 +1,5 @@
-'use client';
+import { redirect } from 'next/navigation';
 
-import RolePermissionSettingsPage from '../../settings/role-permissions/page';
-
-export default function PreboardingRolePermissionsPage() {
-  return <RolePermissionSettingsPage initialModuleKey="preboarding" showModuleTabs={false} />;
+export default function PreboardingRolePermissionsRedirect() {
+  redirect('/recruitment/role-permissions');
 }

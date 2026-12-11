@@ -463,7 +463,7 @@ export const navSections: NavSection[] = [
       { label: 'Recruitment Settings', href: '/recruitment/settings', icon: <FiSettings className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true,
         roles: ['super_admin', 'tenant_admin', 'ceo', 'admin'] },
       { label: 'Role Permissions', href: '/recruitment/role-permissions', icon: <FiLock className="w-4 h-4" />, moduleKey: 'recruitment', isNew: true,
-        roles: ['super_admin', 'tenant_admin', 'ceo', 'admin'] },
+        roles: ['super_admin', 'tenant_admin', 'ceo'] },
 
       // ── Reports ──
       { label: 'Reports', href: '#reports-divider', icon: <FiFileText className="w-3.5 h-3.5" />, moduleKey: 'recruitment', isDivider: true },
@@ -542,8 +542,6 @@ export const navSections: NavSection[] = [
       // ── Settings ──
       { label: 'Settings', href: '#settings-divider', icon: <FiSettings className="w-3.5 h-3.5" />, moduleKey: 'onboarding', isDivider: true },
       { label: 'Onboarding Settings', href: '/onboarding/settings', icon: <FiSettings className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true },
-      { label: 'Role Permissions', href: '/onboarding/role-permissions', icon: <FiLock className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true,
-        roles: ['super_admin', 'tenant_admin', 'ceo', 'admin'] },
 
       // ── Reports ──
       { label: 'Reports', href: '#reports-divider', icon: <FiFileText className="w-3.5 h-3.5" />, moduleKey: 'onboarding', isDivider: true },
@@ -574,8 +572,6 @@ export const navSections: NavSection[] = [
       // ── Settings ──
       { label: 'Settings', href: '#settings-divider', icon: <FiSettings className="w-3.5 h-3.5" />, moduleKey: 'onboarding', isDivider: true },
       { label: 'Preboarding Settings', href: '/preboarding/settings', icon: <FiSettings className="w-4 h-4" />, moduleKey: 'onboarding' },
-      { label: 'Role Permissions', href: '/preboarding/role-permissions', icon: <FiLock className="w-4 h-4" />, moduleKey: 'onboarding', isNew: true,
-        roles: ['super_admin', 'tenant_admin', 'ceo', 'admin'] },
 
       // ── Reports ──
       { label: 'Reports', href: '#reports-divider', icon: <FiFileText className="w-3.5 h-3.5" />, moduleKey: 'onboarding', isDivider: true },

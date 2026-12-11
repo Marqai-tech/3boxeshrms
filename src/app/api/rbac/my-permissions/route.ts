@@ -200,6 +200,34 @@ export async function GET(request: Request) {
         if (legacyRoleRow?.id) tabRoleIds.push(legacyRoleRow.id);
       } catch { /* best-effort */ }
     }
+    // Multiple assigned roles combine additively: module access stays on if
+    // any role allows it, and turns off only when every role has an explicit
+    // disabled setting in the Role Permissions screen.
+    if (tabRoleIds.length) {
+      try {
+        const moduleAccessRows = await db.roleModuleAccessSettings.findMany({
+          where: {
+            roleId: { in: tabRoleIds },
+            moduleKey: { in: ['recruitment', 'preboarding', 'onboarding'] },
+          },
+          select: { roleId: true, moduleKey: true, moduleEnabled: true },
+        });
+        const accessByRoleAndModule = new Map<string, boolean>(
+          moduleAccessRows.map((row: { roleId: string; moduleKey: string; moduleEnabled: boolean }) =>
+            [`${row.roleId}:${row.moduleKey}`, row.moduleEnabled],
+          ),
+        );
+        for (const key of ['recruitment', 'preboarding', 'onboarding']) {
+          permissionsMap[key] ||= {};
+          permissionsMap[key]._moduleEnabled = tabRoleIds.some(
+            (id) => accessByRoleAndModule.get(`${id}:${key}`) !== false,
+          );
+        }
+      } catch (error) {
+        console.warn('Role module access switches could not be loaded:', error);
+      }
+    }
+
     const tabAccess = await resolveUserRecruitmentTabAccess(db, tabRoleIds);
     // Apply module-specific page grants from Role & Permission Settings to
     // Recruitment tab visibility. Page matrices remain independent for each

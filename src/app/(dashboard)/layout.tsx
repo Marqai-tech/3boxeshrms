@@ -251,6 +251,19 @@ export default function DashboardLayout({
     queueMicrotask(() => setRecruitmentTabDenied(null));
   }, [user, userRole, pathname, searchParams, rbacPermissions, permissionsLoaded, isLoading]);
 
+  // Module switches saved in Role Permissions also block direct URL entry for
+  // Pre-boarding and Onboarding, not just their sidebar links.
+  useEffect(() => {
+    if (isLoading || !permissionsLoaded || !user?.role || !pathname) return;
+    if (['super_admin', 'tenant_admin', 'ceo', 'admin'].includes(userRole)) return;
+    const moduleKey = pathname === '/preboarding' || pathname.startsWith('/preboarding/')
+      ? 'preboarding'
+      : pathname === '/onboarding' || pathname.startsWith('/onboarding/')
+        ? 'onboarding'
+        : null;
+    if (moduleKey && rbacPermissions[moduleKey]?._moduleEnabled === false) router.replace('/home');
+  }, [user, userRole, pathname, rbacPermissions, permissionsLoaded, isLoading, router]);
+
   // ─── Chunk-loading error auto-recovery ───
   // When Vercel deploys a new build, old browser tabs try to load JavaScript
   // chunks that no longer exist → "Failed to load chunk" error.

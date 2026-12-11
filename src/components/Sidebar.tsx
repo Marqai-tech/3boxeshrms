@@ -114,6 +114,16 @@ export default function Sidebar({ collapsed, onToggle, isMobileMenu = false, cur
         ...section,
         items: section.items.filter(
           (item) => {
+            const itemPath = (item.href || '').split('?')[0];
+            const permissionAdmin = ['super_admin', 'tenant_admin', 'ceo', 'admin'].includes(userRole);
+            const permissionModuleKey = itemPath === '/preboarding' || itemPath.startsWith('/preboarding/')
+              ? 'preboarding'
+              : itemPath === '/onboarding' || itemPath.startsWith('/onboarding/')
+                ? 'onboarding'
+                : item.moduleKey;
+            if (!permissionAdmin && permissionModuleKey && rbacPermissions[permissionModuleKey]?._moduleEnabled === false) {
+              return false;
+            }
             // 0. BGV restriction: only Leave & Attendance survive, and only
             //    the view routes (no apply/request actions).
             if (bgvRestricted && (!item.moduleKey || !BGV_ALLOWED_MODULE_KEYS.has(item.moduleKey))) {
@@ -129,7 +139,6 @@ export default function Sidebar({ collapsed, onToggle, isMobileMenu = false, cur
               // Interviews" tab from the recruitment module — everything else
               // stays hidden for self-service roles. The page + scope=mine API
               // are server-scoped to the logged-in panelist.
-              const itemPath = (item.href || '').split('?')[0];
               if (!(itemPath === '/my-interviews' && user?.isInterviewer === true)) {
                 return false;
               }

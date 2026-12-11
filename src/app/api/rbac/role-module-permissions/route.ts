@@ -86,6 +86,9 @@ export async function GET(request: Request) {
     if (!user) {
       return NextResponse.json({ error: 'User not found' }, { status: 404, headers: corsHeaders() });
     }
+    await db.$executeRawUnsafe(
+      `ALTER TABLE "RoleModuleAccessSettings" ADD COLUMN IF NOT EXISTS "moduleEnabled" BOOLEAN NOT NULL DEFAULT true`,
+    ).catch(() => null);
 
     const url = new URL(request.url);
     const roleId = url.searchParams.get('roleId') || '';
@@ -139,7 +142,7 @@ export async function GET(request: Request) {
           companyId: role.companyId, tenantId: role.tenantId,
         },
         moduleKey,
-        moduleEnabled: accessRow ? true : savedPages.length > 0,
+        moduleEnabled: accessRow?.moduleEnabled ?? true,
         pages,
         access: {
           recordScope: accessRow?.recordScope || 'all_records',
@@ -168,20 +171,25 @@ export async function PUT(request: Request) {
     if (user.role !== 'super_admin' && user.role !== 'tenant_admin' && user.role !== 'ceo') {
       return NextResponse.json({ error: 'Insufficient permissions to modify role permissions' }, { status: 403, headers: corsHeaders() });
     }
+    await db.$executeRawUnsafe(
+      `ALTER TABLE "RoleModuleAccessSettings" ADD COLUMN IF NOT EXISTS "moduleEnabled" BOOLEAN NOT NULL DEFAULT true`,
+    ).catch(() => null);
 
     const body = await request.json();
-    const { roleId, moduleKey, pages, access } = body as {
+    const { roleId, moduleKey, pages, access, moduleEnabled } = body as {
       roleId?: string; moduleKey?: string;
+      moduleEnabled?: boolean;
       pages?: { key: string; label: string; actions: string[] }[];
       access?: { recordScope?: string; scopeDepartmentId?: string | null; sensitiveData?: boolean; downloadDocuments?: boolean };
     };
 
-    if (!roleId || !VALID_MODULES.includes(moduleKey || '')) {
+    if (!roleId || typeof moduleKey !== 'string' || !VALID_MODULES.includes(moduleKey)) {
       return NextResponse.json({ error: 'roleId and a valid moduleKey are required' }, { status: 400, headers: corsHeaders() });
     }
     if (!Array.isArray(pages)) {
       return NextResponse.json({ error: 'pages must be an array' }, { status: 400, headers: corsHeaders() });
     }
+    const permissionPages = pages as NonNullable<typeof pages>;
 
     const role = await db.role.findUnique({ where: { id: roleId } });
     if (!role) {
@@ -198,7 +206,7 @@ export async function PUT(request: Request) {
     if (!VALID_SCOPES.includes(recordScope)) {
       return NextResponse.json({ error: `Invalid recordScope. Must be one of: ${VALID_SCOPES.join(', ')}` }, { status: 400, headers: corsHeaders() });
     }
-    for (const p of pages) {
+    for (const p of permissionPages) {
       if (!validKeys.has(p.key)) {
         return NextResponse.json({ error: `Invalid page key for ${moduleKey}: ${p.key}` }, { status: 400, headers: corsHeaders() });
       }
@@ -210,14 +218,15 @@ export async function PUT(request: Request) {
     // Persist: replace-all per (role, module) in one transaction + audit row.
     const snapshot = {
       moduleKey,
-      pages: pages.map((p) => ({ key: p.key, label: p.label, actions: p.actions })),
+      moduleEnabled: moduleEnabled !== false,
+      pages: permissionPages.map((p) => ({ key: p.key, label: p.label, actions: p.actions })),
       access: { recordScope, scopeDepartmentId: access?.scopeDepartmentId || null, sensitiveData: !!access?.sensitiveData, downloadDocuments: !!access?.downloadDocuments },
     };
     const savedAt = new Date();
 
     await db.$transaction(async (tx) => {
       await tx.roleModulePagePermission.deleteMany({ where: { roleId, moduleKey } });
-      const rows = pages
+      const rows = permissionPages
         .map((p) => ({
           roleId,
           moduleKey,
@@ -234,12 +243,14 @@ export async function PUT(request: Request) {
         where: { roleId_moduleKey: { roleId, moduleKey } },
         create: {
           roleId, moduleKey,
+          moduleEnabled: moduleEnabled !== false,
           recordScope,
           scopeDepartmentId: access?.scopeDepartmentId || null,
           sensitiveData: !!access?.sensitiveData,
           downloadDocuments: !!access?.downloadDocuments,
         },
         update: {
+          moduleEnabled: moduleEnabled !== false,
           recordScope,
           scopeDepartmentId: access?.scopeDepartmentId || null,
           sensitiveData: !!access?.sensitiveData,
@@ -255,7 +266,7 @@ export async function PUT(request: Request) {
           moduleKey,
           actorId: user.id,
           actorEmail: user.email,
-          summary: `${grantedPages}/${catalog.length} pages granted · ${totalActions} actions · scope=${recordScope}`,
+          summary: `${grantedPages}/${catalog.length} pages granted · ${totalActions} actions · module=${moduleEnabled === false ? 'off' : 'on'} · scope=${recordScope}`,
           snapshot: JSON.stringify(snapshot),
         },
       });
