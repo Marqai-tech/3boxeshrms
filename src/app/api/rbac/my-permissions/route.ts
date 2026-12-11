@@ -201,12 +201,67 @@ export async function GET(request: Request) {
       } catch { /* best-effort */ }
     }
     const tabAccess = await resolveUserRecruitmentTabAccess(db, tabRoleIds);
-    if (tabAccess.strict) {
-      if (!permissionsMap['recruitment']) permissionsMap['recruitment'] = {};
-      permissionsMap['recruitment']['_strictTabs'] = true;
-      for (const tabAction of tabAccess.grantedActions) {
-        permissionsMap['recruitment'][tabAction] = true;
+    // Apply module-specific page grants from Role & Permission Settings to
+    // Recruitment tab visibility. Page matrices remain independent for each
+    // module and role; only pages with an explicit View action are exposed.
+    let moduleMatrixConfigured = false;
+    const matrixGrantedTabs = new Set<string>();
+    if (tabRoleIds.length) {
+      try {
+        const [pageRows, accessRows] = await Promise.all([
+          db.roleModulePagePermission.findMany({
+            where: { roleId: { in: tabRoleIds }, moduleKey: 'recruitment' },
+            select: { roleId: true, pageKey: true, actions: true },
+          }),
+          db.roleModuleAccessSettings.findMany({
+            where: { roleId: { in: tabRoleIds }, moduleKey: 'recruitment' },
+            select: { roleId: true },
+          }),
+        ]);
+        const configuredRoleIds = new Set<string>([
+          ...accessRows.map((r: { roleId: string }) => r.roleId),
+          ...pageRows.map((r: { roleId: string }) => r.roleId),
+        ]);
+        moduleMatrixConfigured = configuredRoleIds.size > 0;
+        const grantsByRole = new Map<string, Set<string>>();
+        for (const row of pageRows as Array<{ roleId: string; pageKey: string; actions: string }>) {
+          let actions: string[] = [];
+          try { actions = JSON.parse(row.actions) as string[]; } catch { actions = []; }
+          const roleGrants = grantsByRole.get(row.roleId) || new Set<string>();
+          for (const action of actions) roleGrants.add(`${row.pageKey}:${action}`);
+          grantsByRole.set(row.roleId, roleGrants);
+          if (actions.includes('view') && ['interviews', 'my_interviews'].includes(row.pageKey)) {
+            matrixGrantedTabs.add(row.pageKey);
+          }
+        }
+        if (moduleMatrixConfigured) {
+          permissionsMap.recruitment ||= {};
+          permissionsMap.recruitment._pageMatrixConfigured = true;
+          for (const grants of grantsByRole.values()) {
+            for (const grant of grants) permissionsMap.recruitment[`page:${grant}`] = true;
+          }
+          // Roles without a page matrix keep the legacy tab behavior. A role
+          // configured in this matrix is governed only by its page View grant.
+          const legacyRoleIds = tabRoleIds.filter((id) => !configuredRoleIds.has(id));
+          if (legacyRoleIds.length) {
+            const legacyAccess = await resolveUserRecruitmentTabAccess(db, legacyRoleIds);
+            for (const action of legacyAccess.grantedActions) {
+              const tabKey = action.startsWith('tab:') ? action.slice(4) : '';
+              if (tabKey === 'interviews' || tabKey === 'my_interviews') matrixGrantedTabs.add(tabKey);
+            }
+            if (legacyAccess.strict) moduleMatrixConfigured = true;
+          }
+          permissionsMap.recruitment._strictTabs = true;
+          for (const key of matrixGrantedTabs) permissionsMap.recruitment[`tab:${key}`] = true;
+        }
+      } catch (error) {
+        console.warn('Role module page permissions could not be loaded:', error);
       }
+    }
+    if (!moduleMatrixConfigured && tabAccess.strict) {
+      permissionsMap.recruitment ||= {};
+      permissionsMap.recruitment._strictTabs = true;
+      for (const tabAction of tabAccess.grantedActions) permissionsMap.recruitment[tabAction] = true;
     }
 
     // Get list of accessible module keys

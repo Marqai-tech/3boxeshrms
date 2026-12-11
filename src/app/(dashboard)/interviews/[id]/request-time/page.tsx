@@ -19,6 +19,7 @@ import {
 import toast from 'react-hot-toast';
 import { useAuthStore } from '@/store/authStore';
 import { BackButton } from '@/components/hrms/BackButton';
+import '../../interview-mocks.css';
 
 function getAuthHeaders() {
   const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
@@ -32,7 +33,7 @@ interface InterviewRow {
   round?: number | null; planTotal?: number | null; panelMembers?: PanelMember[];
 }
 
-const CARD_CLS = 'rounded-xl border border-slate-200 bg-white shadow-sm';
+const CARD_CLS = 'block rounded-xl border border-slate-200 bg-white shadow-sm';
 const INPUT = 'h-[34px] w-full rounded-[8px] border border-slate-300 bg-white px-2.5 text-[12px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-green-500 focus:ring-2 focus:ring-green-500/15';
 const TEXTAREA = 'w-full rounded-[8px] border border-slate-300 bg-white px-2.5 py-2 text-[12px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-green-500 focus:ring-2 focus:ring-green-500/15';
 const BTN_PRI = 'inline-flex items-center justify-center gap-1.5 h-[34px] px-4 rounded-[8px] bg-green-600 text-white text-[12px] font-bold hover:bg-green-700 transition disabled:opacity-50';
@@ -101,15 +102,10 @@ export default function RequestNewTimePage() {
   const myRow = (iv?.panelMembers || []).find(p => p.email === user?.email || p.userId === user?.id);
 
   return (
-    <div className="min-w-0 flex-1">
+    <div className="interview-mock fullmain">
       {/* header */}
-      <div className="mb-4">
-        <div className="mb-1 flex items-center gap-2 text-[11px] font-semibold text-slate-400">
-          <BackButton fallback="/my-interviews" /> Recruitment <FiChevronRight className="h-3 w-3" /> My Interviews <FiChevronRight className="h-3 w-3" /> Request a different time
-        </div>
-        <h1 className="text-xl font-extrabold tracking-tight text-slate-900">Request a different time</h1>
-        <p className="mt-1 text-[12px] text-slate-500">Send HR a reason so they can arrange a new slot for this panel interview.</p>
-      </div>
+      <div className="pagecrumb"><span>Recruitment &nbsp;›&nbsp; My Interviews &nbsp;›&nbsp; Request a different time</span><BackButton fallback="/my-interviews" /></div>
+      <div className="fulltitle"><div><h1>Request a different time</h1><p>Send HR a reason so they can arrange a new slot for this panel interview.</p></div><span className="sample">LIVE DATA</span></div>
 
       {loading ? (
         <div className="flex items-center gap-2 py-16 text-slate-400"><FiLoader className="h-4 w-4 animate-spin" /> <span className="text-[12px] font-semibold">Loading the interview…</span></div>
@@ -129,10 +125,10 @@ export default function RequestNewTimePage() {
           <button className={`${BTN_PRI} mt-4`} onClick={() => router.push('/my-interviews')}>Back to My Interviews</button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="fullgrid">
           <div className="min-w-0 space-y-5">
             {/* current interview summary */}
-            <section className={CARD_CLS}>
+            <section className="formsection">
               <div className="p-4">
                 <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                   {[
@@ -152,7 +148,7 @@ export default function RequestNewTimePage() {
             </section>
 
             {/* reason picker */}
-            <section className={CARD_CLS}>
+            <section className="formsection">
               <header className="border-b border-slate-100 px-4 py-3">
                 <h2 className="text-[13px] font-extrabold text-slate-900">Choose the reason that best fits *</h2>
                 <p className="text-[10.5px] text-slate-500">This request tells HR why you cannot attend the scheduled slot. HR will follow up with a new time.</p>
@@ -172,7 +168,7 @@ export default function RequestNewTimePage() {
             </section>
 
             {/* note to HR */}
-            <section className={CARD_CLS}>
+            <section className="formsection">
               <header className="border-b border-slate-100 px-4 py-3">
                 <h2 className="text-[13px] font-extrabold text-slate-900">Note to HR</h2>
               </header>

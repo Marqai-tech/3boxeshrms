@@ -104,8 +104,8 @@ export function matchRecruitmentTab(pathname: string | null | undefined, search?
     // /recruitment/[jobId] detail pages belong to Create Jobs
     return 'create_jobs';
   }
-  if (p === '/interviews' || p === '/schedule-interview') return 'interviews';
-  if (p === '/my-interviews') return 'my_interviews';
+  if (p === '/interviews' || p.startsWith('/interviews/') || p === '/schedule-interview') return 'interviews';
+  if (p === '/my-interviews' || p.startsWith('/my-interviews/')) return 'my_interviews';
   if (p === '/referrals') return 'referrals';
   if (p === '/offers' || p.startsWith('/offers/')) return 'offers';
   if (p === '/dashboards/recruitment') return 'recruitment_dashboard';
@@ -113,6 +113,40 @@ export function matchRecruitmentTab(pathname: string | null | undefined, search?
   if (p === '/analytics/candidate-flow') return 'candidate_flow';
   if (p === '/settings/requisition-approval') return 'requisition_approval';
   return null;
+}
+
+export interface RecruitmentPageActionRequirement {
+  pageKey: 'interviews' | 'my_interviews';
+  action: 'create' | 'edit' | 'approve' | 'submit';
+}
+
+/** Pages that require a more specific grant than the containing tab's View. */
+export function matchRecruitmentPageAction(pathname: string | null | undefined): RecruitmentPageActionRequirement | null {
+  const p = String(pathname || '').replace(/\/+$/, '') || '/';
+  if (p === '/schedule-interview') return { pageKey: 'interviews', action: 'create' };
+  if (/^\/interviews\/[^/]+\/reschedule$/.test(p)) return { pageKey: 'interviews', action: 'edit' };
+  if (/^\/interviews\/feedback\/[^/]+$/.test(p)) return { pageKey: 'interviews', action: 'submit' };
+  if (/^\/interviews\/decision\/[^/]+$/.test(p)) return { pageKey: 'interviews', action: 'approve' };
+  if (/^\/interviews\/[^/]+\/request-time$/.test(p)) return { pageKey: 'my_interviews', action: 'submit' };
+  if (/^\/my-interviews\/feedback\/[^/]+$/.test(p)) return { pageKey: 'my_interviews', action: 'submit' };
+  return null;
+}
+
+export function canAccessRecruitmentPageAction(
+  requirement: RecruitmentPageActionRequirement,
+  input: RecruitmentTabAccessInput,
+  legacyModuleAllowed: boolean,
+): boolean {
+  const { permissions, user } = input;
+  if (isRecruitmentTabAdminRole(user?.role)) return true;
+  const recruitmentPermissions = permissions?.recruitment;
+  if (recruitmentPermissions?._pageMatrixConfigured === true) {
+    return recruitmentPermissions[`page:${requirement.pageKey}:${requirement.action}`] === true;
+  }
+  if (isRecruitmentTabsStrict(input)) {
+    return recruitmentPermissions?.[recruitmentTabAction(requirement.pageKey)] === true;
+  }
+  return legacyModuleAllowed;
 }
 
 /**
@@ -155,9 +189,11 @@ export function canAccessRecruitmentTab(
   legacyModuleAllowed: boolean,
 ): boolean {
   const { permissions, user } = input;
-  if (user?.isInterviewer === true && tabKey === 'my_interviews') return true;
   if (isRecruitmentTabAdminRole(user?.role)) return true;
-  if (!isRecruitmentTabsStrict(input)) return legacyModuleAllowed;
+  if (!isRecruitmentTabsStrict(input)) {
+    if (user?.isInterviewer === true && tabKey === 'my_interviews') return true;
+    return legacyModuleAllowed;
+  }
   return permissions?.recruitment?.[recruitmentTabAction(tabKey)] === true;
 }
 

@@ -28,6 +28,7 @@ import {
 import toast from 'react-hot-toast';
 import { useAuthStore } from '@/store/authStore';
 import { BackButton } from '@/components/hrms/BackButton';
+import '../../../interviews/interview-mocks.css';
 
 function getAuthHeaders() {
   const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
@@ -42,7 +43,7 @@ interface InterviewRow {
   feedbackDeadline?: string | null;
 }
 
-const CARD_CLS = 'rounded-xl border border-slate-200 bg-white shadow-sm';
+const CARD_CLS = 'block rounded-xl border border-slate-200 bg-white shadow-sm';
 const INPUT = 'h-[34px] w-full rounded-[8px] border border-slate-300 bg-white px-2.5 text-[12px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-green-500 focus:ring-2 focus:ring-green-500/15';
 const TEXTAREA = 'w-full rounded-[8px] border border-slate-300 bg-white px-2.5 py-2 text-[12px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-green-500 focus:ring-2 focus:ring-green-500/15';
 const BTN_PRI = 'inline-flex items-center justify-center gap-1.5 h-[34px] px-4 rounded-[8px] bg-green-600 text-white text-[12px] font-bold hover:bg-green-700 transition disabled:opacity-50';
@@ -182,12 +183,10 @@ export default function TechnicalFeedbackPage() {
   }
 
   return (
-    <div className="min-w-0 flex-1">
+    <div className="interview-mock fullmain">
       {/* header */}
-      <div className="mb-4">
-        <div className="mb-1 flex items-center gap-2 text-[11px] font-semibold text-slate-400">
-          <BackButton fallback="/my-interviews" /> Recruitment <FiChevronRight className="h-3 w-3" /> My Interviews <FiChevronRight className="h-3 w-3" /> Interviewer feedback
-        </div>
+      <div className="pagecrumb"><span>Recruitment &nbsp;›&nbsp; My Interviews &nbsp;›&nbsp; Interviewer feedback</span><BackButton fallback="/my-interviews" /></div>
+      <div className="fulltitle">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h1 className="text-xl font-extrabold tracking-tight text-slate-900">Technical interview feedback</h1>
@@ -199,10 +198,10 @@ export default function TechnicalFeedbackPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="fullgrid">
         <div className="min-w-0 space-y-5">
           {/* candidate summary */}
-          <section className={CARD_CLS}>
+          <section className="formsection">
             <div className="grid grid-cols-2 gap-2.5 p-4 sm:grid-cols-4">
               {[
                 { l: 'Candidate', v: iv.candidateName || '—' },
@@ -219,7 +218,7 @@ export default function TechnicalFeedbackPage() {
           </section>
 
           {/* overall assessment */}
-          <section className={CARD_CLS}>
+          <section className="formsection">
             <header className="border-b border-slate-100 px-4 py-3">
               <h2 className="text-[13px] font-extrabold text-slate-900">Overall assessment</h2>
               <p className="text-[10.5px] text-slate-500">Your rating and recommendation are required before submission.</p>
@@ -227,11 +226,9 @@ export default function TechnicalFeedbackPage() {
             <div className="space-y-4 p-4">
               <div>
                 <p className="mb-1.5 text-[10px] font-extrabold uppercase tracking-wide text-slate-400">Overall rating *</p>
-                <div className="flex items-center gap-1.5">
+                <div className="scorebar">
                   {[1, 2, 3, 4, 5].map(n => (
-                    <button key={n} onClick={() => setRating(n)} title={`${n} of 5`} className="transition hover:scale-110">
-                      <FiStar className={`h-6 w-6 ${n <= rating ? 'fill-amber-400 text-amber-400' : 'text-slate-300'}`} />
-                    </button>
+                    <button key={n} onClick={() => setRating(n)} title={`${n} of 5`} className={rating === n ? 'on' : ''}>{n}{rating === n ? ' ★' : ''}</button>
                   ))}
                   <span className="ml-2 text-[11.5px] font-bold text-slate-600">{rating ? `${rating} of 5` : 'Click to rate'}</span>
                 </div>
@@ -251,7 +248,7 @@ export default function TechnicalFeedbackPage() {
           </section>
 
           {/* evaluation areas */}
-          <section className={CARD_CLS}>
+          <section className="formsection">
             <header className="border-b border-slate-100 px-4 py-3">
               <h2 className="text-[13px] font-extrabold text-slate-900">Evaluation areas</h2>
               <p className="text-[10.5px] text-slate-500">Use the same scale for each competency: Poor, Average, Good, or Excellent. Role suitability uses its own fit scale.</p>
@@ -278,7 +275,7 @@ export default function TechnicalFeedbackPage() {
           </section>
 
           {/* written feedback */}
-          <section className={CARD_CLS}>
+          <section className="formsection">
             <header className="border-b border-slate-100 px-4 py-3">
               <h2 className="text-[13px] font-extrabold text-slate-900">Written feedback</h2>
             </header>
@@ -299,7 +296,7 @@ export default function TechnicalFeedbackPage() {
           </section>
 
           {/* custom fields */}
-          <section className={CARD_CLS}>
+          <section className="formsection">
             <header className="border-b border-slate-100 px-4 py-3">
               <h2 className="text-[13px] font-extrabold text-slate-900">Custom fields</h2>
               <p className="text-[10.5px] text-slate-500">Add an additional evaluation item if needed.</p>

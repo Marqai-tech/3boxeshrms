@@ -30,6 +30,7 @@ import {
 import toast from 'react-hot-toast';
 import { useAuthStore } from '@/store/authStore';
 import { BackButton } from '@/components/hrms/BackButton';
+import '../../interview-mocks.css';
 
 function getAuthHeaders() {
   const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
@@ -50,7 +51,7 @@ interface InterviewRow {
 }
 
 const HR_ROLES = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin', 'recruiter', 'recruiter_admin'];
-const CARD_CLS = 'rounded-xl border border-slate-200 bg-white shadow-sm';
+const CARD_CLS = 'block rounded-xl border border-slate-200 bg-white shadow-sm';
 const TEXTAREA = 'w-full rounded-[8px] border border-slate-300 bg-white px-2.5 py-2 text-[12px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-green-500 focus:ring-2 focus:ring-green-500/15';
 const BTN_PRI = 'inline-flex items-center justify-center gap-1.5 h-[34px] px-4 rounded-[8px] bg-green-600 text-white text-[12px] font-bold hover:bg-green-700 transition disabled:opacity-50';
 const BTN_GHOST = 'inline-flex items-center justify-center gap-1.5 h-[34px] px-3.5 rounded-[8px] border border-slate-300 bg-white text-slate-600 text-[12px] font-bold hover:bg-slate-50 transition disabled:opacity-50';
@@ -138,12 +139,10 @@ export default function HRRoundFeedbackPage() {
   }
 
   return (
-    <div className="min-w-0 flex-1">
+    <div className="interview-mock fullmain">
       {/* header */}
-      <div className="mb-4">
-        <div className="mb-1 flex items-center gap-2 text-[11px] font-semibold text-slate-400">
-          <BackButton fallback="/interviews" /> Recruitment <FiChevronRight className="h-3 w-3" /> Interview Management <FiChevronRight className="h-3 w-3" /> Round feedback
-        </div>
+      <div className="pagecrumb"><span>Recruitment &nbsp;›&nbsp; Interview Management &nbsp;›&nbsp; Round feedback</span><BackButton fallback="/interviews" /></div>
+      <div className="fulltitle">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h1 className="text-xl font-extrabold tracking-tight text-slate-900">Write round feedback for the candidate</h1>
@@ -155,10 +154,10 @@ export default function HRRoundFeedbackPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="fullgrid">
         <div className="min-w-0 space-y-5">
           {/* candidate summary */}
-          <section className={CARD_CLS}>
+          <section className="formsection">
             <div className="grid grid-cols-2 gap-2.5 p-4 sm:grid-cols-4">
               {[
                 { l: 'Candidate', v: iv.candidateName || '—' },
@@ -175,7 +174,7 @@ export default function HRRoundFeedbackPage() {
           </section>
 
           {/* panel feedback summary (private — review before writing) */}
-          <section className={CARD_CLS}>
+          <section className="formsection">
             <header className="border-b border-slate-100 px-4 py-3">
               <h2 className="text-[13px] font-extrabold text-slate-900">Panel feedback summary</h2>
               <p className="text-[10.5px] text-slate-500">Review interviewer submissions before writing the candidate-facing summary.</p>
@@ -204,7 +203,7 @@ export default function HRRoundFeedbackPage() {
           </section>
 
           {/* round outcome + feedback message */}
-          <section className={CARD_CLS}>
+          <section className="formsection">
             <header className="border-b border-slate-100 px-4 py-3">
               <h2 className="text-[13px] font-extrabold text-slate-900">Round outcome</h2>
               <p className="text-[10.5px] text-slate-500">Choose the outcome that will be sent with this round’s feedback.</p>

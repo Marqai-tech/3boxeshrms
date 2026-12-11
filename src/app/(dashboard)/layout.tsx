@@ -18,7 +18,7 @@ import OnboardingWalkthrough from '@/components/OnboardingWalkthrough';
 import SafeRender from '@/components/SafeRender';
 import { useSessionTimeout } from '@/hooks/useSessionTimeout';
 import { canRoleAccessModule, canSeeAllEmployees, homeHrefForRole, isSelfServicePathAllowed, isSelfServiceRole, LEGACY_ROLE_MAP, navRoleOrLeastPrivilege } from '@/lib/roleAccess';
-import { canAccessRecruitmentTab, matchRecruitmentTab, RECRUITMENT_TABS } from '@/lib/recruitment-tabs';
+import { canAccessRecruitmentPageAction, canAccessRecruitmentTab, matchRecruitmentPageAction, matchRecruitmentTab, RECRUITMENT_TABS } from '@/lib/recruitment-tabs';
 import toast from 'react-hot-toast';
 import { loggedInPhotoUrl } from '@/lib/profile-photo';
 import {
@@ -207,7 +207,7 @@ export default function DashboardLayout({
   // ONLY the Leave and Attendance modules; every other route redirects to
   // Leave. Full access unlocks automatically once BGV is approved & passed.
   useEffect(() => {
-    if (isLoading || !user?.role || !pathname) return;
+    if (isLoading || !permissionsLoaded || !user?.role || !pathname) return;
     if (user?.employee?.bgvAccessRestricted !== true) return;
     const allowed =
       pathname === '/leave' || pathname.startsWith('/leave/') ||
@@ -224,13 +224,13 @@ export default function DashboardLayout({
   // hold the decision (avoids false denies on first paint).
   const rbacPermissions = useAuthStore((s) => s.permissions);
   const permissionsLoaded = useAuthStore((s) => s.permissionsLoaded);
-  const [recruitmentTabDenied, setRecruitmentTabDenied] = useState<string | null>(null);
+  const [recruitmentTabDenied, setRecruitmentTabDenied] = useState<{ tabKey: string; action?: string } | null>(null);
   useEffect(() => {
     if (isLoading || !user?.role || !pathname) return;
     const search = searchParams?.toString() || '';
     const tabKey = matchRecruitmentTab(pathname, search);
     if (!tabKey) {
-      setRecruitmentTabDenied(null);
+      queueMicrotask(() => setRecruitmentTabDenied(null));
       return;
     }
     const legacyAllowed = canRoleAccessModule(userRole, 'recruitment');
@@ -239,7 +239,16 @@ export default function DashboardLayout({
       { permissions: rbacPermissions, user, permissionsLoaded },
       legacyAllowed,
     );
-    setRecruitmentTabDenied(allowed ? null : tabKey);
+    if (!allowed) {
+      queueMicrotask(() => setRecruitmentTabDenied({ tabKey }));
+      return;
+    }
+    const actionRequirement = matchRecruitmentPageAction(pathname);
+    if (actionRequirement && !canAccessRecruitmentPageAction(actionRequirement, { permissions: rbacPermissions, user, permissionsLoaded }, legacyAllowed)) {
+      queueMicrotask(() => setRecruitmentTabDenied({ tabKey, action: actionRequirement.action }));
+      return;
+    }
+    queueMicrotask(() => setRecruitmentTabDenied(null));
   }, [user, userRole, pathname, searchParams, rbacPermissions, permissionsLoaded, isLoading]);
 
   // ─── Chunk-loading error auto-recovery ───
@@ -329,7 +338,8 @@ export default function DashboardLayout({
   // A restricted tab renders an explicit Access Restricted panel (never a
   // silent blank page). Sidebar-hidden + URL-denied are enforced together.
   if (recruitmentTabDenied) {
-    const deniedLabel = RECRUITMENT_TABS.find((t) => t.key === recruitmentTabDenied)?.label || 'this Recruitment tab';
+    const deniedLabel = RECRUITMENT_TABS.find((t) => t.key === recruitmentTabDenied.tabKey)?.label || 'this Recruitment tab';
+    const actionLabel = recruitmentTabDenied.action ? ` The required ${recruitmentTabDenied.action} permission is not enabled for this page.` : '';
     return (
       <div className="min-h-screen flex items-center justify-center bg-thb-background px-4">
         <div className="max-w-md w-full rounded-2xl border border-slate-200 bg-white shadow-lg p-8 text-center">
@@ -338,8 +348,8 @@ export default function DashboardLayout({
           </span>
           <h1 className="mt-4 text-xl font-bold text-slate-900">Access Restricted</h1>
           <p className="mt-2 text-sm text-slate-600">
-            Your role does not have the <span className="font-semibold text-slate-900">{deniedLabel}</span> Recruitment tab enabled.
-            Ask an administrator to grant it under Role &amp; Permissions → Recruitment Tabs if you need access.
+            Your role does not have access to <span className="font-semibold text-slate-900">{deniedLabel}</span>.{actionLabel}
+            {' '}Ask an administrator to update the Recruitment page permissions if you need access.
           </p>
           <button
             type="button"

@@ -60,7 +60,13 @@ const SCOPES: { key: string; label: string; hint: string }[] = [
 const BTN = 'h-9 px-4 rounded-[7px] text-sm font-semibold inline-flex items-center gap-1.5 transition';
 const BTN_SOFT = `${BTN} border border-slate-200 bg-white text-slate-600 hover:bg-slate-50`;
 
-export default function RolePermissionSettingsPage() {
+export default function RolePermissionSettingsPage({
+  initialModuleKey = 'recruitment',
+  showModuleTabs = true,
+}: {
+  initialModuleKey?: 'recruitment' | 'preboarding' | 'onboarding';
+  showModuleTabs?: boolean;
+} = {}) {
   const { user } = useAuthStore();
   const isAdmin = ['super_admin', 'tenant_admin', 'ceo'].includes(user?.role || '');
 
@@ -72,7 +78,7 @@ export default function RolePermissionSettingsPage() {
   const [roleSearch, setRoleSearch] = useState('');
 
   /* module tab state */
-  const [moduleKey, setModuleKey] = useState('recruitment');
+  const [moduleKey, setModuleKey] = useState(initialModuleKey);
   const [pages, setPages] = useState<PageGrant[]>([]);
   const [access, setAccess] = useState<AccessSettings>({ recordScope: 'all_records', sensitiveData: false, downloadDocuments: false });
   const [audit, setAudit] = useState<AuditEntry[]>([]);
@@ -325,7 +331,7 @@ export default function RolePermissionSettingsPage() {
         </div>
 
         {/* module tabs — page lists stay isolated per module */}
-        <div className="mb-3 flex flex-wrap items-center gap-1.5 rounded-2xl border border-slate-200 bg-white p-2">
+        {showModuleTabs && <div className="mb-3 flex flex-wrap items-center gap-1.5 rounded-2xl border border-slate-200 bg-white p-2">
           {MODULES.map((m) => (
             <button
               key={m.key}
@@ -341,7 +347,7 @@ export default function RolePermissionSettingsPage() {
           <span className="ml-auto flex items-center gap-2 pr-2 text-[11px] text-slate-400">
             {dirty ? <span className="font-semibold text-amber-600">● unsaved changes</span> : 'All changes saved'}
           </span>
-        </div>
+        </div>}
 
         {!isAdmin && (
           <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-700">

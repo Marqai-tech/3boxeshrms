@@ -26,6 +26,7 @@ import {
 import toast from 'react-hot-toast';
 import { useAuthStore } from '@/store/authStore';
 import { BackButton } from '@/components/hrms/BackButton';
+import '../../interview-mocks.css';
 
 function getAuthHeaders() {
   const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
@@ -44,7 +45,7 @@ interface InterviewRow {
 }
 
 const HR_ROLES = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin', 'recruiter', 'recruiter_admin'];
-const CARD_CLS = 'rounded-xl border border-slate-200 bg-white shadow-sm';
+const CARD_CLS = 'block rounded-xl border border-slate-200 bg-white shadow-sm';
 const INPUT = 'h-[34px] w-full rounded-[8px] border border-slate-300 bg-white px-2.5 text-[12px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-green-500 focus:ring-2 focus:ring-green-500/15';
 const TEXTAREA = 'w-full rounded-[8px] border border-slate-300 bg-white px-2.5 py-2 text-[12px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-green-500 focus:ring-2 focus:ring-green-500/15';
 const BTN_PRI = 'inline-flex items-center justify-center gap-1.5 h-[34px] px-4 rounded-[8px] bg-green-600 text-white text-[12px] font-bold hover:bg-green-700 transition disabled:opacity-50';
@@ -148,7 +149,7 @@ export default function HRDecisionPage() {
   }
 
   return (
-    <div className="min-w-0 flex-1">
+    <div className="interview-mock fullmain">
       {/* header */}
       <div className="mb-4">
         <div className="mb-1 flex items-center gap-2 text-[11px] font-semibold text-slate-400">

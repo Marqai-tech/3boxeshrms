@@ -28,6 +28,7 @@ import {
 } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 import { BackButton } from '@/components/hrms/BackButton';
+import '../../interview-mocks.css';
 
 function getAuthHeaders() {
   const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
@@ -204,7 +205,7 @@ export default function CandidateProfilePage() {
   const displayName = profile?.name || 'Candidate';
 
   return (
-    <div className="space-y-4">
+    <div className="interview-mock fullmain space-y-4">
       {/* Back — returns to the PREVIOUS screen (Interview Management list,
           My Interviews tab, or the standalone My Interviews page) */}
       <div>
@@ -219,7 +220,7 @@ export default function CandidateProfilePage() {
       </div>
 
       {/* ── Header card — identity at a glance ── */}
-      <div className={`${CARD_CLS} p-5`}>
+      <div className={`${CARD_CLS} p-5 profilehead`}>
         {loading ? (
           <div className="flex items-center gap-4">
             <span className="w-16 h-16 rounded-2xl bg-slate-100 animate-pulse" />
@@ -290,7 +291,7 @@ export default function CandidateProfilePage() {
       ) : error ? null : profile ? (
         /* ── Full-screen body: details on the left, resume on the right (sticky).
             On mobile the resume comes FIRST — it is the centerpiece. ── */
-        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_minmax(420px,44%)] gap-4 items-start">
+        <div className="profilelayout grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_minmax(420px,44%)] gap-4 items-start">
 
           {/* ═══ left column — the complete profile ═══ */}
           <div className="space-y-4 order-2 xl:order-1 min-w-0">

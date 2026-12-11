@@ -15,6 +15,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { FiFileText, FiDownload, FiLoader, FiAlertCircle, FiChevronLeft, FiChevronRight } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 import { BackButton } from '@/components/hrms/BackButton';
+import '../../../interview-mocks.css';
 
 function getAuthHeaders() {
   const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
@@ -72,7 +73,7 @@ export default function CandidateResumePage() {
   }, [applicationId]);
 
   return (
-    <div className="min-w-0 flex-1">
+    <div className="interview-mock fullmain resume-page">
       {/* breadcrumb + return link */}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-400">

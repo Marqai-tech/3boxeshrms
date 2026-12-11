@@ -33,6 +33,7 @@ import {
 } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 import { BackButton } from '@/components/hrms/BackButton';
+import '../interviews/interview-mocks.css';
 
 function getAuthHeaders() {
   const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
@@ -244,18 +245,21 @@ export default function ScheduleInterviewPage() {
   };
 
   return (
-    <div className="min-w-0 flex-1">
+    <div className="interview-mock fullmain">
       {/* header */}
-      <div className="mb-4">
-        <div className="mb-1 flex items-center gap-2 text-[11px] font-semibold text-slate-400">
-          <BackButton fallback="/interviews" /> Recruitment <FiChevronRight className="h-3 w-3" /> Interview Management <FiChevronRight className="h-3 w-3" /> Schedule Interview
+      <div className="pagecrumb">
+        <span>Recruitment &nbsp;›&nbsp; Interview Management &nbsp;›&nbsp; Schedule Interview</span><BackButton fallback="/interviews" />
+      </div>
+      <div className="fulltitle">
+        <div>
+          <h1>Schedule interview</h1>
+          <p>Choose the candidate, panel, and time. Department and round come from the job automatically.</p>
         </div>
-        <h1 className="text-xl font-extrabold tracking-tight text-slate-900">Schedule interview</h1>
-        <p className="mt-1 text-[12px] text-slate-500">Choose the candidate, panel, and time. Department and round come from the job automatically.</p>
+        <span className="sample">LIVE DATA</span>
       </div>
 
       {/* step rail */}
-      <div className="mb-5 flex flex-wrap items-center gap-2">
+      <div className="formsteps">
         {steps.map((s, i) => (
           <div key={s.key} className="flex items-center gap-2">
             <span className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-extrabold ${s.done ? 'bg-green-600 text-white' : 'border border-slate-300 bg-white text-slate-400'}`}>
@@ -267,11 +271,11 @@ export default function ScheduleInterviewPage() {
         ))}
       </div>
 
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="fullgrid">
         {/* ═══ left: the flow ═══ */}
-        <div className="min-w-0 space-y-5">
+        <div className="min-w-0">
           {/* 1 · CANDIDATE */}
-          <section className={CARD_CLS}>
+          <section className="formsection">
             <header className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-3">
               <span className="flex h-6 w-6 items-center justify-center rounded-full bg-green-600 text-[11px] font-extrabold text-white"><FiUser className="h-3 w-3" /></span>
               <h2 className="text-[13px] font-extrabold text-slate-900">1 · Candidate</h2>
@@ -336,7 +340,7 @@ export default function ScheduleInterviewPage() {
 
           {/* 2 · PANEL */}
           {selectedApp && (
-            <section className={CARD_CLS}>
+            <section className="formsection">
               <header className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-3">
                 <span className="flex h-6 w-6 items-center justify-center rounded-full bg-green-600 text-[11px] font-extrabold text-white"><FiUsers className="h-3 w-3" /></span>
                 <h2 className="text-[13px] font-extrabold text-slate-900">2 · Panel members</h2>
@@ -382,7 +386,7 @@ export default function ScheduleInterviewPage() {
 
           {/* 3 · SCHEDULE */}
           {selectedApp && (
-            <section className={CARD_CLS}>
+            <section className="formsection">
               <header className="flex items-center gap-2 border-b border-slate-100 px-4 py-3">
                 <span className="flex h-6 w-6 items-center justify-center rounded-full bg-green-600 text-[11px] font-extrabold text-white"><FiCalendar className="h-3 w-3" /></span>
                 <h2 className="text-[13px] font-extrabold text-slate-900">3 · Schedule</h2>
@@ -458,8 +462,8 @@ export default function ScheduleInterviewPage() {
                   </label>
                 </div>
                 <div className="mt-4 flex flex-wrap gap-2">
-                  <button className={BTN_GHOST} onClick={() => router.push('/interviews')}>Cancel</button>
-                  <button className={BTN_PRI} onClick={submit} disabled={scheduling || !selectedAppId || availableSelected.length === 0 || !form.date || pastDate || !!sameDateInterview}>
+                  <button className="button" onClick={() => router.push('/interviews')}>Cancel</button>
+                  <button className="button primary" onClick={submit} disabled={scheduling || !selectedAppId || availableSelected.length === 0 || !form.date || pastDate || !!sameDateInterview}>
                     {scheduling ? 'Scheduling…' : 'Schedule Interview'}
                   </button>
                 </div>

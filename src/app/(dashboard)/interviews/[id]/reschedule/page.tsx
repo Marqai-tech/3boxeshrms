@@ -24,6 +24,7 @@ import {
 import toast from 'react-hot-toast';
 import { useAuthStore } from '@/store/authStore';
 import { BackButton } from '@/components/hrms/BackButton';
+import '../../interview-mocks.css';
 
 function getAuthHeaders() {
   const token = typeof window !== 'undefined' ? localStorage.getItem('tb_token') : null;
@@ -39,7 +40,7 @@ interface InterviewRow {
 }
 
 const HR_ROLES = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin', 'recruiter', 'recruiter_admin'];
-const CARD_CLS = 'rounded-xl border border-slate-200 bg-white shadow-sm';
+const CARD_CLS = 'block rounded-xl border border-slate-200 bg-white shadow-sm';
 const INPUT = 'h-[34px] w-full rounded-[8px] border border-slate-300 bg-white px-2.5 text-[12px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-green-500 focus:ring-2 focus:ring-green-500/15';
 const TEXTAREA = 'w-full rounded-[8px] border border-slate-300 bg-white px-2.5 py-2 text-[12px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-green-500 focus:ring-2 focus:ring-green-500/15';
 const BTN_PRI = 'inline-flex items-center justify-center gap-1.5 h-[34px] px-4 rounded-[8px] bg-green-600 text-white text-[12px] font-bold hover:bg-green-700 transition disabled:opacity-50';
@@ -108,15 +109,11 @@ export default function RescheduleInterviewPage() {
   const panelNames = (iv?.panelMembers || []).map(p => p.name).join(', ') || '—';
 
   return (
-    <div className="min-w-0 flex-1">
+    <div className="interview-mock fullmain">
       {/* header */}
-      <div className="mb-4">
-        <div className="mb-1 flex items-center gap-2 text-[11px] font-semibold text-slate-400">
-          <BackButton fallback="/interviews" /> Recruitment <FiChevronRight className="h-3 w-3" /> Interview Management <FiChevronRight className="h-3 w-3" /> Reschedule
-        </div>
-        <h1 className="text-xl font-extrabold tracking-tight text-slate-900">Reschedule interview</h1>
-        <p className="mt-1 text-[12px] text-slate-500">HR rescheduling uses two clear steps: cancel the current slot, then book a new one.</p>
-      </div>
+      <div className="pagecrumb"><span>Recruitment &nbsp;›&nbsp; Interview Management &nbsp;›&nbsp; Reschedule</span><BackButton fallback="/interviews" /></div>
+      <div className="fulltitle"><div><h1>Reschedule interview</h1><p>HR rescheduling uses two clear steps: cancel the current slot, then book a new one.</p></div><span className="sample">LIVE DATA</span></div>
+      <div className="formsteps"><b>Step 1 · Cancel current interview</b><span>────</span><span>Step 2 · Schedule fresh slot</span></div>
 
       {loading ? (
         <div className="flex items-center gap-2 py-16 text-slate-400"><FiLoader className="h-4 w-4 animate-spin" /> <span className="text-[12px] font-semibold">Loading the interview…</span></div>
@@ -134,10 +131,10 @@ export default function RescheduleInterviewPage() {
           <button className={`${BTN_GHOST} mt-4`} onClick={() => router.push(`/interviews/${iv.id}/request-time`)}>Open Request new time →</button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="fullgrid">
           <div className="min-w-0 space-y-5">
             {/* STEP 1 — CANCEL CURRENT */}
-            <section className={`${CARD_CLS} ${cancelled ? 'opacity-70' : ''}`}>
+            <section className={`formsection ${cancelled ? 'opacity-70' : ''}`}>
               <header className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-3">
                 <span className={`flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-extrabold text-white ${cancelled ? 'bg-green-600' : 'bg-red-500'}`}>
                   {cancelled ? <FiCheckCircle className="h-3.5 w-3.5" /> : 1}
@@ -194,7 +191,7 @@ export default function RescheduleInterviewPage() {
             </section>
 
             {/* STEP 2 — FRESH SCHEDULE */}
-            <section className={`${CARD_CLS} ${!cancelled ? 'opacity-60' : ''}`}>
+            <section className={`formsection ${!cancelled ? 'opacity-60' : ''}`}>
               <header className="flex items-center gap-2 border-b border-slate-100 px-4 py-3">
                 <span className={`flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-extrabold text-white ${cancelled ? 'bg-green-600' : 'border border-slate-300 bg-white text-slate-400'}`}>
                   {cancelled ? <FiCheckCircle className="h-3.5 w-3.5" /> : 2}
