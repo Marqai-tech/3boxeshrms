@@ -15,7 +15,7 @@ import {
   FiMonitor, FiShoppingCart, FiBarChart2, FiAlertCircle,
   FiHome, FiBell, FiZap, FiHardDrive, FiGitBranch,
   FiAward, FiCheckCircle, FiShare2,
-  FiImage, FiLink2,
+  FiImage, FiLink2, FiInbox,
 } from 'react-icons/fi';
 
 export interface NavItem {
