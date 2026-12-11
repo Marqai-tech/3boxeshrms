@@ -5,7 +5,8 @@
  *
  * Layout per the PDF + screen recording:
  *  1. Header: "Shifts" title + subtitle + "+ Add Shift" button
- *     (opens the five-step Shift Creation wizard — screens 2–6).
+ *     → navigates to /attendance/shifts/new — the five-step Shift Creation
+ *     wizard now opens as a FULL-PAGE screen (no modal/popup).
  *  2. Four KPI cards: Total Shifts / Active Shifts / Inactive Shifts /
  *     Shifts of the Day.
  *  3. Two neumorphic analog clock cards — "Current Shift" and
@@ -16,6 +17,9 @@
  *     SHIFT CODE | SHIFT NAME | TYPE | START TIME - END TIME | DURATION |
  *     LOCATION / BRANCH | NIGHT ALLOWANCE | STATUS | ACTIONS
  *     with "All Branches" filter + search by shift name.
+ *     Actions: eye = View details (read-only), pencil = Edit → the SAME
+ *     full-page five-screen creation workflow at /attendance/shifts/edit,
+ *     trash = Delete with confirmation.
  *
  * The table body reuses the tested row mapper in @/lib/shift-master/model.
  */
@@ -24,11 +28,11 @@ import { useState, useEffect } from 'react'
 import { FiClock, FiPlus, FiSearch, FiEye, FiEdit2, FiTrash2, FiX, FiMoon, FiSun, FiAlertTriangle, FiSettings, FiMapPin, FiDownload, FiUpload, FiArrowRight } from 'react-icons/fi'
 import { CalendarDays, CheckCircle2, XCircle, Hash, Sunrise, Sun, Sunset, MoonStar, Clock as ClockIcon } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { useRouter } from 'next/navigation'
 import { useCompanyData, apiFetch, fmtTime, getStatusBadge } from '@/components/company/useCompanyData'
 import { ShiftRecord } from '@/components/company/useCompanyData'
 import { useCompanyContextStore } from '@/store/companyContextStore'
 import NeumorphicClock from '@/components/attendance/NeumorphicClock'
-import ShiftCreationWizard from '@/components/attendance/ShiftCreationWizard'
 import {
   resolveCurrentAndUpcomingShift,
   shiftTableRows,
@@ -217,26 +221,22 @@ function ShiftClockCard({ kind, record, tag }: { kind: 'current' | 'upcoming'; r
 }
 
 export default function ShiftMasterPage() {
+  const router = useRouter()
   const { shifts, loading, isAdmin, fetchShifts } = useCompanyData()
   const companyId = useCompanyContextStore((s) => s.effectiveCompanyId())
-  const scopeQuery = useCompanyContextStore((s) => s.scopeQuery)
+  const scopeQuery = useCompanyContextStore((s) => s.scopeQuery())
 
   const [search, setSearch] = useState('')
   const [typeFilter, setTypeFilter] = useState('')        // fixed | flexible | rotating
   const [deptFilter, setDeptFilter] = useState('')        // live departments
-  const [showWizard, setShowWizard] = useState(false)
-  const [editingId, setEditingId] = useState<string | null>(null)
-  const [form, setForm] = useState<Record<string, string>>({})
   const [viewingRecord, setViewingRecord] = useState<ShiftRecord | null>(null)
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
-  const [submitting, setSubmitting] = useState(false)
 
   const inputClass = 'w-full px-3 py-2.5 rounded-lg border border-thb-border text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400'
   // filters + filtered rows (tested model fn): search + type + department
   const masterRecords = shifts.map(toMasterRecord)
   const fShifts = filterShifts(masterRecords, { search, type: typeFilter, department: deptFilter })
-
   // ── screen-1 KPIs + clock resolution (tested model fns) ──
   const kpis = shiftKpis(masterRecords)
   const [resolution, setResolution] = useState(() => resolveCurrentAndUpcomingShift(masterRecords))
@@ -276,50 +276,12 @@ export default function ShiftMasterPage() {
     e.target.value = ''
   }
 
-  const getDefaultForm = (): Record<string, string> => ({
-    name: '', startTime: '09:00', endTime: '18:00', breakDuration: '60', graceTime: '15', status: 'active'
-  })
-
-  const getFormFromRecord = (r: ShiftRecord): Record<string, string> => {
-    const f = getDefaultForm()
-    Object.keys(f).forEach((k) => {
-      if ((r as Record<string, unknown>)[k] !== undefined && (r as Record<string, unknown>)[k] !== null) f[k] = String((r as Record<string, unknown>)[k])
-    })
-    return f
-  }
-
-  const openEdit = (r: ShiftRecord) => { setEditingId(r.id); setForm(getFormFromRecord(r)); setViewingRecord(null); setDeleteConfirmId(null) }
-  const handleCancelForm = () => { setEditingId(null); setForm({}) }
-
-  const handleSubmit = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault()
-    if (!form.startTime) { toast.error('Start time is required'); return }
-    if (!form.endTime) { toast.error('End time is required'); return }
-    const breakVal = Number(form.breakDuration)
-    const graceVal = Number(form.graceTime)
-    if (Number.isNaN(breakVal) || breakVal < 0) { toast.error('Break duration cannot be negative'); return }
-    if (Number.isNaN(graceVal) || graceVal < 0) { toast.error('Grace time cannot be negative'); return }
-    const [startH, startM] = form.startTime.split(':').map(Number)
-    const [endH, endM] = form.endTime.split(':').map(Number)
-    let shiftMinutes = (endH * 60 + endM) - (startH * 60 + startM)
-    if (shiftMinutes <= 0) shiftMinutes += 24 * 60
-    if (breakVal > shiftMinutes) { toast.error('Break duration cannot exceed total shift duration'); return }
-
-    setSubmitting(true)
-    try {
-      const isEdit = !!editingId
-      const body: Record<string, unknown> = { ...form, companyId, breakDuration: Number(form.breakDuration) || 60, graceTime: Number(form.graceTime) || 15 }
-      if (isEdit) body.id = editingId
-      if (!companyId) { toast.error('Company ID is required'); setSubmitting(false); return }
-      const scopeParams = new URLSearchParams(scopeQuery())
-      if (companyId) scopeParams.set('companyId', companyId)
-      const cidParam = scopeParams.toString() ? `?${scopeParams.toString()}` : ''
-      await apiFetch(`/api/shifts${cidParam}`, { method: isEdit ? 'PUT' : 'POST', body: JSON.stringify(body) })
-      toast.success(`Shift ${isEdit ? 'updated' : 'created'} successfully`)
-      handleCancelForm()
-      fetchShifts()
-    } catch (err: unknown) { toast.error(err instanceof Error ? err.message : 'Operation failed') }
-    finally { setSubmitting(false) }
+  /* Edit reuses the SAME full-page five-screen creation workflow:
+     /attendance/shifts/edit?id=… loads the saved values there. */
+  const openEdit = (r: ShiftRecord) => {
+    setViewingRecord(null)
+    setDeleteConfirmId(null)
+    router.push(`/attendance/shifts/edit?id=${encodeURIComponent(r.id)}`)
   }
 
   const handleDelete = async () => {
@@ -334,7 +296,6 @@ export default function ShiftMasterPage() {
     finally { setDeleting(false); setDeleteConfirmId(null) }
   }
 
-  const updateForm = (field: string, value: string) => setForm((prev) => ({ ...prev, [field]: value }))
 
   // ── screen-1 table rows (tested model fn) ──
   // ── screen-1 table rows (tested model fn) — from the FILTERED master records ──
@@ -342,7 +303,7 @@ export default function ShiftMasterPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header + Add Shift (opens the Shift Creation wizard) */}
+      {/* Header + Add Shift → FULL-PAGE creation screen at /attendance/shifts/new */}
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center shadow-md">
@@ -354,7 +315,7 @@ export default function ShiftMasterPage() {
           </div>
         </div>
         {isAdmin && companyId && (
-          <button onClick={() => setShowWizard(true)} className="inline-flex items-center gap-2 px-4 py-2.5 bg-teal-500 text-white rounded-lg hover:bg-teal-600 font-medium text-sm shadow-sm shadow-teal-500/25 transition-colors">
+          <button onClick={() => router.push('/attendance/shifts/new')} className="inline-flex items-center gap-2 px-4 py-2.5 bg-teal-500 text-white rounded-lg hover:bg-teal-600 font-medium text-sm shadow-sm shadow-teal-500/25 transition-colors">
             <FiPlus className="w-4 h-4" /> Add Shift
           </button>
         )}
@@ -427,34 +388,6 @@ export default function ShiftMasterPage() {
                 </div>
               ))}
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Inline Edit form (kept for row Edit action) */}
-      {editingId && (
-        <div className="thb-card border-l-4 border-l-teal-500">
-          <div className="p-6">
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-lg font-semibold text-thb-text-primary">Edit Shift</h2>
-              <button onClick={handleCancelForm} className="p-2 rounded-lg text-thb-text-muted hover:text-thb-text-primary hover:bg-slate-100 transition-colors"><FiX className="w-5 h-5" /></button>
-            </div>
-            <form onSubmit={handleSubmit} className="space-y-6">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                <div><label className="block text-xs font-medium text-thb-text-secondary mb-1">Name <span className="text-red-500 font-bold">*</span></label><input type="text" value={form.name || ''} onChange={(e) => updateForm('name', e.target.value)} required className={inputClass} placeholder="Shift name" /></div>
-                <div><label className="block text-xs font-medium text-thb-text-secondary mb-1">Start Time</label><input type="time" value={form.startTime || '09:00'} onChange={(e) => updateForm('startTime', e.target.value)} className={inputClass} /></div>
-                <div><label className="block text-xs font-medium text-thb-text-secondary mb-1">End Time</label><input type="time" value={form.endTime || '18:00'} onChange={(e) => updateForm('endTime', e.target.value)} className={inputClass} /></div>
-                <div><label className="block text-xs font-medium text-thb-text-secondary mb-1">Break (min)</label><input type="number" value={form.breakDuration || '60'} onChange={(e) => updateForm('breakDuration', e.target.value)} className={inputClass} placeholder="60" /></div>
-                <div><label className="block text-xs font-medium text-thb-text-secondary mb-1">Grace Time (min)</label><input type="number" value={form.graceTime || '15'} onChange={(e) => updateForm('graceTime', e.target.value)} className={inputClass} placeholder="15" /></div>
-                <div><label className="block text-xs font-medium text-thb-text-secondary mb-1">Status</label><select value={form.status || 'active'} onChange={(e) => updateForm('status', e.target.value)} className={inputClass}><option value="active">Active</option><option value="inactive">Inactive</option></select></div>
-              </div>
-              <div className="flex items-center justify-end gap-3 pt-4 border-t border-thb-border">
-                <button type="button" onClick={handleCancelForm} className="px-4 py-2.5 rounded-lg border border-thb-border text-sm font-medium text-thb-text-secondary hover:bg-slate-50 transition-colors">Cancel</button>
-                <button type="submit" disabled={submitting} className="px-6 py-2.5 rounded-lg bg-teal-500 text-white text-sm font-medium hover:bg-teal-600 disabled:opacity-50 shadow-sm shadow-teal-500/25 transition-colors">
-                  {submitting ? 'Saving...' : 'Update'}
-                </button>
-              </div>
-            </form>
           </div>
         </div>
       )}
@@ -546,14 +479,6 @@ export default function ShiftMasterPage() {
           Assign Shifts <FiArrowRight className="w-4 h-4" />
         </a>
       </div>
-
-      {/* Shift Creation wizard (screens 2–6) */}
-      {showWizard && (
-        <ShiftCreationWizard
-          onClose={() => setShowWizard(false)}
-          onCreated={fetchShifts}
-        />
-      )}
     </div>
   )
 }

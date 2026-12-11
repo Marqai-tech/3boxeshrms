@@ -2253,6 +2253,19 @@ model Shift {
   // Shift Master wizard (screen 4): OT buffer + night allowance — additive
   otBufferAfterShiftEnd Float @default(0)   // grace hours after shift end before OT counts
   nightAllowanceApplicable Boolean @default(false) // night-shift allowance flag (YES/NO in table)
+  // Shift Creation wizard full-payload persistence (additive columns so
+  // existing tenant DBs keep working — ensureShiftColumns ALTERs them in):
+  minimumDailyHours   String? @default("08:00") // step 2 minimum hours "HH:MM"
+  lateMarkWindow      Int     @default(15)  // step 3 late-mark window minutes
+  allowedLateCount    Int     @default(3)   // step 3 monthly allowed late marks
+  deductionAction     String? @default("Half-day") // step 3 action on violation
+  halfDayIfLateBeyond Int     @default(30)  // step 3 half-day threshold minutes
+  earlyLoginAction    String? @default("None — count from the start")
+  earlyLogoutAction   String? @default("Half-day")
+  otPolicy            String? // step 4 selected policy label (manual mode = null)
+  overtimeCalculationMethod String? @default("Standard")
+  weeklyOtThreshold   Float   @default(40)  // step 4 weekly OT threshold hours
+  departments         Json?   // scoping (empty/undefined = all departments)
   // Geofence / IP link for punch compliance
   geofenceId  String?
   allowedIpAddresses String?  // comma-separated CIDR or single IPs
