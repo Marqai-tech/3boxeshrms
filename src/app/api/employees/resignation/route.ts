@@ -50,6 +50,10 @@ export async function GET(request: Request) {
         `ALTER TABLE "Resignation" ADD COLUMN IF NOT EXISTS "decisionDate" TIMESTAMP(3)`,
         `ALTER TABLE "Resignation" ADD COLUMN IF NOT EXISTS "approvalHistory" JSONB`,
         `ALTER TABLE "Resignation" ADD COLUMN IF NOT EXISTS "notificationHistory" JSONB`,
+        `ALTER TABLE "Resignation" ADD COLUMN IF NOT EXISTS "surveyAnswers" JSONB`,
+        `ALTER TABLE "Resignation" ADD COLUMN IF NOT EXISTS "personalEmail" TEXT`,
+        `ALTER TABLE "Resignation" ADD COLUMN IF NOT EXISTS "personalPhone" TEXT`,
+        `ALTER TABLE "Resignation" ADD COLUMN IF NOT EXISTS "attachmentName" TEXT`,
         `CREATE INDEX IF NOT EXISTS "Resignation_employeeId_idx" ON "Resignation"("employeeId")`,
         `CREATE INDEX IF NOT EXISTS "Resignation_status_idx" ON "Resignation"("status")`,
       ];
@@ -128,6 +132,10 @@ export async function GET(request: Request) {
       status: r.status,
       rejectionReason: r.rejectionReason || null,
       decisionDate: r.decisionDate || null,
+      surveyAnswers: (() => { try { return r.surveyAnswers ? JSON.parse(r.surveyAnswers) : null; } catch { return null; } })(),
+      personalEmail: r.personalEmail || null,
+      personalPhone: r.personalPhone || null,
+      attachmentName: r.attachmentName || null,
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,
     }));
@@ -258,9 +266,10 @@ export async function POST(request: Request) {
            ("id", "employeeId", "employeeName", "employeeCode", "department", "designation",
             "resignationDate", "lastWorkingDate", "reasonCategory", "detailedReason",
             "noticePeriodDays", "isNoticePeriodWaived", "waiverReason",
-            "handoverPlan", "pendingTasks", "status", "submittedById", "createdAt", "updatedAt")
+            "handoverPlan", "pendingTasks", "status", "submittedById", "createdAt", "updatedAt",
+            "surveyAnswers", "personalEmail", "personalPhone", "attachmentName")
          VALUES
-           ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 'pending', $16, NOW(), NOW())`,
+           ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 'pending', $16, NOW(), NOW(), $17::jsonb, $18, $19, $20)`,
         resignationId,
         employeeId,
         employeeName || null,
@@ -277,6 +286,10 @@ export async function POST(request: Request) {
         cleanHandoverPlan || null,
         cleanPendingTasks || null,
         submittedById,
+        body.surveyAnswers ? JSON.stringify(body.surveyAnswers) : null,
+        body.personalEmail || null,
+        body.personalPhone || null,
+        body.attachmentName || null,
       );
     } catch (insertErr) {
       console.error('[Resignation POST] insert failed:', insertErr);
