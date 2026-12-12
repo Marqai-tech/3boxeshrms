@@ -84,6 +84,11 @@ export default function SelfEditProfileModal({
 
   const [values, setValues] = useState<Record<string, string>>(initial);
   const [saving, setSaving] = useState(false);
+  const [photoPreview, setPhotoPreview] = useState<string | null>(
+    (employee as Record<string, unknown>)?.avatar as string || null
+  );
+  const empAny = employee as Record<string, unknown>;
+  const initials = `${(empAny.firstName as string)?.[0] || ''}${(empAny.lastName as string)?.[0] || ''}`.toUpperCase() || '?';
 
   const changed = [...FIELDS, ...BANK_FIELDS].filter((f) => (values[f.key as string] ?? '') !== (initial[f.key as string] ?? ''));
   // Bank fields can only be FILLED (not changed) — an existing value is
@@ -206,8 +211,54 @@ export default function SelfEditProfileModal({
 
           <p className="mt-4 text-[11px] leading-relaxed text-slate-500 bg-slate-50 border border-slate-100 rounded-lg px-3 py-2">
             Name and date of birth are managed by HR — raise them from
-            <span className="font-medium text-slate-700"> Employees → Update Requests</span>. Your profile photo can be changed from the header avatar menu.
+            <span className="font-medium text-slate-700"> Employees → Update Requests</span>.
           </p>
+
+          {/* Profile Photo Upload */}
+          <div className="mt-4">
+            <label className="text-[11px] font-semibold text-slate-600 uppercase tracking-wide">Profile Photo</label>
+            <div className="mt-2 flex items-center gap-4">
+              <div className="relative">
+                {photoPreview ? (
+                  <img src={photoPreview} alt="Profile" className="h-16 w-16 rounded-xl object-cover border-2 border-slate-200" />
+                ) : (
+                  <div className="h-16 w-16 rounded-xl bg-gradient-to-br from-slate-400 to-slate-500 flex items-center justify-center text-white text-lg font-bold border-2 border-slate-200">
+                    {initials}
+                  </div>
+                )}
+                <label className="absolute -bottom-2 -right-2 flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg bg-thb-primary text-white shadow-md ring-2 ring-white transition-all hover:bg-thb-primary-dark hover:scale-110" title="Upload photo">
+                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
+                  </svg>
+                  <input type="file" accept="image/*" className="hidden" onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    if (file.size > 5 * 1024 * 1024) { toast.error('Image must be under 5MB'); return; }
+                    const reader = new FileReader();
+                    reader.onload = async () => {
+                      const dataUrl = reader.result as string;
+                      setPhotoPreview(dataUrl);
+                      const loadingToast = toast.loading('Uploading photo...');
+                      try {
+                        const r = await fetch('/api/auth/me', {
+                          method: 'PATCH',
+                          headers: { 'Content-Type': 'application/json', ...(typeof window !== 'undefined' && localStorage.getItem('tb_token') ? { Authorization: `Bearer ${localStorage.getItem('tb_token')}` } : {}) },
+                          body: JSON.stringify({ avatar: dataUrl }),
+                        });
+                        const d = await r.json();
+                        if (!r.ok) throw new Error(d.error || 'Failed');
+                        toast.success(d.avatarPending ? 'Photo submitted — pending HR approval' : 'Profile photo updated!', { id: loadingToast });
+                      } catch {
+                        toast.error('Failed to upload photo', { id: loadingToast });
+                      }
+                    };
+                    reader.readAsDataURL(file);
+                  }} />
+                </label>
+              </div>
+              <p className="text-[11px] text-slate-500">Click the + button to upload or change your profile photo. Max 5MB. JPG, PNG, or WebP.</p>
+            </div>
+          </div>
         </div>
 
         {/* Footer */}

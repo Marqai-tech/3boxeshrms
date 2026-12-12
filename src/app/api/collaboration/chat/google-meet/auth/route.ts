@@ -1,15 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyToken } from '@/lib/auth';
+import { verifyToken, getTokenFromHeaders } from '@/lib/auth';
 import { google } from 'googleapis';
 
 /**
  * GET /api/collaboration/chat/google-meet/auth
- * Returns the Google OAuth consent URL for the frontend to redirect to.
  *
- * Required env vars:
- * - GOOGLE_CLIENT_ID
- * - GOOGLE_CLIENT_SECRET
- * - GOOGLE_REDIRECT_URI
+ * Returns the Google OAuth consent URL for per-user OAuth mode.
+ *
+ * NOTE: If the server is configured with a service account
+ * (GOOGLE_SERVICE_ACCOUNT_EMAIL + GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY +
+ * GOOGLE_MEET_DELEGATED_EMAIL), this endpoint is NOT needed — meetings
+ * are created instantly without any per-user consent.
+ *
+ * This endpoint is only used in the fallback per-user OAuth mode.
  */
 export async function GET(request: NextRequest) {
   try {
@@ -18,13 +21,18 @@ export async function GET(request: NextRequest) {
     const decoded = await verifyToken(token);
     if (!decoded) return NextResponse.json({ error: 'Invalid token' }, { status: 401 });
 
+    // If service account is configured, no OAuth needed
+    if (process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL && process.env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY && process.env.GOOGLE_MEET_DELEGATED_EMAIL) {
+      return NextResponse.json({ serviceAccount: true, message: 'Service account is configured — no OAuth needed.' });
+    }
+
     const clientId = process.env.GOOGLE_CLIENT_ID;
     const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
     const redirectUri = process.env.GOOGLE_REDIRECT_URI;
 
     if (!clientId || !clientSecret || !redirectUri) {
       return NextResponse.json({
-        error: 'Google Meet is not configured. Ask your admin to set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, and GOOGLE_REDIRECT_URI.',
+        error: 'Google Meet is not configured. An admin must set either service account credentials or OAuth credentials.',
       }, { status: 500 });
     }
 
@@ -43,6 +51,3 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Failed to start Google OAuth flow' }, { status: 500 });
   }
 }
-
-// Import at top level — needed for getTokenFromHeaders
-import { getTokenFromHeaders } from '@/lib/auth';
