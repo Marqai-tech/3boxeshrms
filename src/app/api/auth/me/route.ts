@@ -635,7 +635,9 @@ export async function PATCH(request: Request) {
         const emp = await db.employee.findFirst({ where: { userId }, select: { id: true } });
         if (emp) {
           const empUpdate: Record<string, unknown> = {};
-          if (updates.avatar !== undefined && !photoPending) empUpdate.avatar = updates.avatar;
+          // Always update Employee.avatar directly so the chat rooms API
+          // (which reads Employee.avatar) shows the photo immediately.
+          if (updates.avatar !== undefined) empUpdate.avatar = updates.avatar;
           if (updates.phone !== undefined) empUpdate.phone = updates.phone;
           if (Object.keys(empUpdate).length > 0) {
             await db.employee.update({ where: { id: emp.id }, data: empUpdate });
