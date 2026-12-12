@@ -1,5 +1,24 @@
-env
+# The Vercel CLI uses .vercelignore INSTEAD of .gitignore when it exists.
+# Without these entries the CLI uploads node_modules/.next (4.9GB) and the
+# deployment fails with "Request Entity Too Large". The remote build
+# reinstalls dependencies, so they must never be uploaded.
+node_modules
+.next
+.vercel
+out
+build
+coverage
+test-results
+playwright-report
+*.log
+npm-debug.log*
+.env
+.env.*
+!.env.example
+.DS_Store
+*.pem
 *.zip
+env
 attendance-policy-rollback-20261016/
 zai-review-20261016/
 skills/

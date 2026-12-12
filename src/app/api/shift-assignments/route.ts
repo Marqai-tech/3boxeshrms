@@ -93,6 +93,8 @@ export async function GET(req: NextRequest) {
     await ensureTable(db as any);
     const url = new URL(req.url);
     const queryCompanyId = url.searchParams.get('companyId') || '';
+    // ?id= narrows the result to one assignment (the /edit page loads it here)
+    const singleId = url.searchParams.get('id');
 
     const rows = (await (db as any).$queryRawUnsafe(`
       SELECT a.id, a."companyId", a."shiftId", a."scopeType", a."branchId", a."departmentId",
@@ -114,7 +116,8 @@ export async function GET(req: NextRequest) {
     const companyMatch = queryCompanyId || (typeof companyFilter === 'object' && companyFilter !== null && 'companyId' in companyFilter
       ? String((companyFilter as { companyId?: string }).companyId || '')
       : '');
-    const filtered = companyMatch ? rows.filter(r => r.scopeCompanyId === companyMatch || r.companyId === companyMatch) : rows;
+    let filtered = companyMatch ? rows.filter(r => r.scopeCompanyId === companyMatch || r.companyId === companyMatch) : rows;
+    if (singleId) filtered = filtered.filter(r => r.id === singleId);
     return NextResponse.json({ assignments: filtered }, { headers: corsHeaders() });
   } catch (error) {
     console.error('[shift-assignments] GET error:', error);

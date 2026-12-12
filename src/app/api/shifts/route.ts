@@ -3,6 +3,7 @@ import { getDb, getPlatformDb } from '@/lib/tenant-db';
 import { getCompanyFilter, getAuthInfo } from '@/lib/companyScope';
 import { verifyToken, getTokenFromHeaders } from '@/lib/auth';
 import { isSuperAdminWithoutScope } from '@/lib/superAdminGuard';
+import { ensureShiftColumns } from '@/lib/shift-master/ensure-columns';
 
 function corsHeaders() {
   return {
@@ -17,54 +18,11 @@ export async function OPTIONS() {
 }
 
 // Older tenant databases have the original Shift columns only. Prisma still
-// writes the newer fields (type, grace windows, overtime), so create fails
-// with "column does not exist" until those columns are added.
-let shiftColumnsReady = false;
-
-async function ensureShiftColumns(db: { $executeRawUnsafe: (sql: string) => Promise<unknown> }) {
-  if (shiftColumnsReady) return;
-  const statements = [
-    `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "breakDuration" INTEGER NOT NULL DEFAULT 60`,
-    `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "graceTime" INTEGER NOT NULL DEFAULT 15`,
-    `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "code" TEXT`,
-    `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "type" TEXT NOT NULL DEFAULT 'fixed'`,
-    `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "crossMidnight" BOOLEAN NOT NULL DEFAULT false`,
-    `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "breakIntervals" JSONB`,
-    `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "earlyInGrace" INTEGER NOT NULL DEFAULT 15`,
-    `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "lateInGrace" INTEGER NOT NULL DEFAULT 15`,
-    `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "earlyOutGrace" INTEGER NOT NULL DEFAULT 15`,
-    `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "lateOutGrace" INTEGER NOT NULL DEFAULT 15`,
-    `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "earliestCheckIn" TEXT`,
-    `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "latestCheckOut" TEXT`,
-    `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "otEnabled" BOOLEAN NOT NULL DEFAULT false`,
-    `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "otThresholdMinutes" INTEGER NOT NULL DEFAULT 480`,
-    `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "otMultiplier" DOUBLE PRECISION NOT NULL DEFAULT 1.5`,
-    `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "otApprovalRequired" BOOLEAN NOT NULL DEFAULT true`,
-    // Shift Master wizard (screen 4): OT buffer + night allowance — additive
-    `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "otBufferAfterShiftEnd" DOUBLE PRECISION NOT NULL DEFAULT 0`,
-    `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "nightAllowanceApplicable" BOOLEAN NOT NULL DEFAULT false`,
-    `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "geofenceId" TEXT`,
-    `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "allowedIpAddresses" TEXT`,
-    // Standard Time Zone (wizard step 2) — IANA name; null falls back to
-    // Asia/Kolkata in the UI (model DEFAULT_SHIFT_TIMEZONE).
-    `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "timezone" TEXT DEFAULT 'Asia/Kolkata'`,
-    // Shift Creation wizard full-payload columns (additive — see schema.prisma)
-    `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "minimumDailyHours" TEXT DEFAULT '08:00'`,
-    `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "lateMarkWindow" INTEGER NOT NULL DEFAULT 15`,
-    `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "allowedLateCount" INTEGER NOT NULL DEFAULT 3`,
-    `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "deductionAction" TEXT DEFAULT 'Half-day'`,
-    `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "halfDayIfLateBeyond" INTEGER NOT NULL DEFAULT 30`,
-    `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "earlyLoginAction" TEXT DEFAULT 'None — count from the start'`,
-    `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "earlyLogoutAction" TEXT DEFAULT 'Half-day'`,
-    `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "otPolicy" TEXT`,
-    `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "overtimeCalculationMethod" TEXT DEFAULT 'Standard'`,
-    `ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "weeklyOtThreshold" DOUBLE PRECISION NOT NULL DEFAULT 40`,
-  ];
-  for (const sql of statements) {
-    try { await db.$executeRawUnsafe(sql); } catch { /* column already exists or table is locked */ }
-  }
-  shiftColumnsReady = true;
-}
+// SELECTs/INSERTs every field the schema declares, so any missing column
+// 500s the whole route. ensureShiftColumns() (shared module — see
+// src/lib/shift-master/ensure-columns.ts and its drift-guard test) ALTERs in
+// whatever the live table lacks, including the "departments" JSONB column
+// whose absence broke Shift creation entirely.
 
 export async function GET(req: NextRequest) {
   try {
