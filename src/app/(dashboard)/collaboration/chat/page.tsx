@@ -1492,6 +1492,49 @@ export default function ChatPage() {
                       <TbPhone className="h-5 w-5" />
                     </button>
                   )}
+                  {/* Google Meet call button — creates a Meet link and sends it in chat */}
+                  {selectedRoom.roomType === 'direct' && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!selectedRoom) return;
+                        const loadingToast = toast.loading('Creating Google Meet...');
+                        try {
+                          const r = await fetch('/api/collaboration/chat/google-meet/create', {
+                            method: 'POST',
+                            headers: getAuthHeaders(),
+                            body: JSON.stringify({ roomId: selectedRoom.id }),
+                          });
+                          const d = await r.json();
+                          if (!r.ok) {
+                            if (d.code === 'NOT_CONNECTED' || d.code === 'RECONNECT_NEEDED') {
+                              toast.error('Please connect your Google account first', { id: loadingToast });
+                              // Redirect to Google OAuth
+                              const authRes = await fetch('/api/collaboration/chat/google-meet/auth', { headers: getAuthHeaders() });
+                              const authData = await authRes.json();
+                              if (authData.authUrl) {
+                                window.open(authData.authUrl, '_blank');
+                              }
+                            } else {
+                              throw new Error(d.error || 'Failed');
+                            }
+                          } else {
+                            toast.success('Google Meet link sent in chat!', { id: loadingToast });
+                            fetchMessages(selectedRoom.id);
+                            fetchRooms();
+                          }
+                        } catch (e) {
+                          toast.error(e instanceof Error ? e.message : 'Failed to create Google Meet', { id: loadingToast });
+                        }
+                      }}
+                      className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#4285F4] text-white shadow-sm transition-all hover:bg-[#3367D6]"
+                      title="Google Meet call"
+                    >
+                      <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"/>
+                      </svg>
+                    </button>
+                  )}
                   {isGroupish(selectedRoom.roomType) && (perm.canEditGroup || selectedRoom.createdBy === user?.id) && (
                     <button
                       type="button"
