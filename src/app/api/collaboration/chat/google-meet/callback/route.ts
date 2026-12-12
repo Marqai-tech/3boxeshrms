@@ -1,20 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getDb, getPlatformDb } from '@/lib/tenant-db';
+import { getPlatformDb } from '@/lib/tenant-db';
 import { verifyToken } from '@/lib/auth';
 import { google } from 'googleapis';
 
 /**
  * GET /api/collaboration/chat/google-meet/callback?code=xxx&state=xxx
  *
- * Google redirects here after the user grants permission.
- * We exchange the code for tokens and store them in the User table
- * (googleRefreshToken column).
+ * Google redirects here after the admin grants permission for the company
+ * organizer account. We exchange the code for tokens and store the refresh
+ * token in the admin user's record (User.googleRefreshToken).
+ *
+ * The create endpoint looks for ANY admin's refresh token to use as the
+ * company-wide token for creating meetings.
  */
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const code = searchParams.get('code');
-    const state = searchParams.get('state'); // This is the JWT token
+    const state = searchParams.get('state');
     const error = searchParams.get('error');
 
     if (error) {
@@ -24,10 +27,15 @@ export async function GET(request: NextRequest) {
       return NextResponse.redirect(new URL('/collaboration/chat?google_error=missing_code', request.url));
     }
 
-    // Verify the JWT token from state
+    // Verify the JWT token from state (must be an admin)
     const decoded = await verifyToken(state);
     if (!decoded) {
       return NextResponse.redirect(new URL('/collaboration/chat?google_error=invalid_token', request.url));
+    }
+
+    const adminRoles = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin'];
+    if (!adminRoles.includes(decoded.role as string)) {
+      return NextResponse.redirect(new URL('/collaboration/chat?google_error=not_admin', request.url));
     }
 
     const clientId = process.env.GOOGLE_CLIENT_ID!;
@@ -43,30 +51,19 @@ export async function GET(request: NextRequest) {
       return NextResponse.redirect(new URL('/collaboration/chat?google_error=no_refresh_token', request.url));
     }
 
-    // Store the refresh token in the User table
-    const db = await getDb(request);
+    // Store the refresh token in the admin's User record
+    // This becomes the "company Google account" token — any user can create meetings
     const platformDb = getPlatformDb();
 
-    // Try to find the user in the tenant DB first, then platform DB
-    let userDb = db;
-    const tenantUser = await userDb.user.findUnique({ where: { id: decoded.userId } }).catch(() => null);
-    if (!tenantUser) {
-      userDb = platformDb;
-    }
-
-    // Store refresh token using raw SQL (the column may not exist in schema yet)
     try {
-      await userDb.$executeRawUnsafe(
-        `ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "googleRefreshToken" TEXT`
-      );
+      await platformDb.$executeRawUnsafe(`ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "googleRefreshToken" TEXT`);
     } catch { /* column might already exist */ }
 
-    await userDb.$executeRawUnsafe(
+    await platformDb.$executeRawUnsafe(
       `UPDATE "User" SET "googleRefreshToken" = $1 WHERE "id" = $2`,
       tokens.refresh_token, decoded.userId
     );
 
-    // Redirect back to the chat page with success
     return NextResponse.redirect(new URL('/collaboration/chat?google_connected=true', request.url));
   } catch (error) {
     console.error('Google Meet callback error:', error);

@@ -11,21 +11,23 @@ import { JWT } from 'google-auth-library';
  *
  * Creates a Google Meet meeting and posts the link in chat.
  *
- * TWO MODES (auto-detected from env vars):
+ * THREE MODES (auto-detected from env vars):
  *
- * Mode A — Company Service Account (preferred):
- *   Uses GOOGLE_SERVICE_ACCOUNT_EMAIL + GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY
- *   with domain-wide delegation to impersonate a dedicated company meeting
- *   account (e.g. meetings@yourcompany.com). Requires Workspace super admin
- *   to grant the meetings.space.created scope to the service account.
- *   No per-user OAuth needed — any HRMS user can create meetings instantly.
+ * Mode A — Service Account with Domain-Wide Delegation (best):
+ *   GOOGLE_SERVICE_ACCOUNT_EMAIL + GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY + GOOGLE_MEET_DELEGATED_EMAIL
+ *   Impersonates a dedicated company account. No OAuth needed.
+ *   Requires Workspace super admin to grant meetings.space.created scope.
  *
- * Mode B — Per-User OAuth (fallback):
- *   Uses GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET + GOOGLE_REDIRECT_URI.
- *   Each user must connect their Google account once via OAuth consent.
- *   The refresh token is stored in User.googleRefreshToken.
+ * Mode B — Company OAuth (admin connects once):
+ *   GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET + GOOGLE_REDIRECT_URI
+ *   An admin connects the company Google account once via /connect.
+ *   The refresh token is stored on the admin's User record.
+ *   Any HRMS user can then create meetings — the server uses the
+ *   admin's stored refresh token to generate access tokens.
+ *
+ * Mode C — Not configured:
+ *   Returns an error telling the admin to set up Google Meet.
  */
-
 export async function POST(request: NextRequest) {
   const db = await getDb(request);
   const platformDb = getPlatformDb();
@@ -44,69 +46,67 @@ export async function POST(request: NextRequest) {
     const employee = await db.employee.findFirst({ where: { userId: decoded.userId } });
     if (!employee) return NextResponse.json({ error: 'Employee not found' }, { status: 404 });
 
-    // Verify room membership
+    // Verify chat membership
     const membership = await db.chatRoomMember.findUnique({
       where: { roomId_userId: { roomId, userId: employee.id } },
     }).catch(() => null);
     if (!membership) {
-      return NextResponse.json({ error: 'Not a member of this room' }, { status: 403 });
+      return NextResponse.json({ error: 'Not a member of this chat' }, { status: 403 });
     }
 
-    // ─── Get an access token (Mode A or Mode B) ───
+    // ─── Get an access token ───
     let accessToken: string;
 
-    const serviceAccountEmail = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL;
-    const serviceAccountKey = process.env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY;
-    const delegatedEmail = process.env.GOOGLE_MEET_DELEGATED_EMAIL; // e.g. meetings@company.com
+    const saEmail = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL;
+    const saKey = process.env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY;
+    const delegatedEmail = process.env.GOOGLE_MEET_DELEGATED_EMAIL;
 
-    if (serviceAccountEmail && serviceAccountKey && delegatedEmail) {
+    if (saEmail && saKey && delegatedEmail) {
       // ─── Mode A: Service Account with domain-wide delegation ───
       try {
         const jwtClient = new JWT({
-          email: serviceAccountEmail,
-          key: serviceAccountKey.replace(/\\n/g, '\n'),
+          email: saEmail,
+          key: saKey.replace(/\\n/g, '\n'),
           scopes: ['https://www.googleapis.com/auth/meetings.space.created'],
-          subject: delegatedEmail, // impersonate the dedicated meeting account
+          subject: delegatedEmail,
         });
         await jwtClient.authorize();
         accessToken = jwtClient.credentials.access_token!;
-      } catch (serviceError) {
-        console.error('Service account auth failed:', serviceError);
+      } catch (err) {
+        console.error('Service account auth failed:', err);
         return NextResponse.json({
-          error: 'Google service account authentication failed. Check GOOGLE_SERVICE_ACCOUNT_EMAIL, GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY, and GOOGLE_MEET_DELEGATED_EMAIL. Ensure domain-wide delegation is configured in Google Workspace Admin Console.',
+          error: 'Google service account authentication failed. Check credentials and domain-wide delegation settings.',
         }, { status: 500 });
       }
     } else {
-      // ─── Mode B: Per-user OAuth ───
+      // ─── Mode B: Company OAuth (use admin's stored refresh token) ───
       const clientId = process.env.GOOGLE_CLIENT_ID;
       const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
       const redirectUri = process.env.GOOGLE_REDIRECT_URI;
 
       if (!clientId || !clientSecret || !redirectUri) {
         return NextResponse.json({
-          error: 'Google Meet is not configured. An admin must set either service account credentials (GOOGLE_SERVICE_ACCOUNT_EMAIL + GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY + GOOGLE_MEET_DELEGATED_EMAIL) or OAuth credentials (GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET + GOOGLE_REDIRECT_URI).',
+          error: 'Google Meet is not configured. An admin must set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REDIRECT_URI (or service account vars) in Vercel environment variables, then connect the company Google account.',
           code: 'NOT_CONFIGURED',
         }, { status: 500 });
       }
 
-      // Get the user's stored Google refresh token
-      let userDb = db;
-      const tenantUser = await userDb.user.findUnique({ where: { id: decoded.userId } }).catch(() => null);
-      if (!tenantUser) userDb = platformDb;
-
+      // Find any admin's stored refresh token (the company account)
       try {
-        await userDb.$executeRawUnsafe(`ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "googleRefreshToken" TEXT`);
+        await platformDb.$executeRawUnsafe(`ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "googleRefreshToken" TEXT`);
       } catch { /* ignore */ }
 
-      const userRows = await userDb.$queryRawUnsafe(
-        `SELECT "googleRefreshToken" FROM "User" WHERE "id" = $1 LIMIT 1`, decoded.userId
+      const adminRoles = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin'];
+      const adminRows = await platformDb.$queryRawUnsafe(
+        `SELECT "id", "googleRefreshToken" FROM "User" WHERE "googleRefreshToken" IS NOT NULL AND "role" = ANY($1) LIMIT 1`,
+        adminRoles
       ) as Array<Record<string, unknown>>;
 
-      const refreshToken = userRows?.[0]?.googleRefreshToken as string | null;
+      const refreshToken = adminRows?.[0]?.googleRefreshToken as string | null;
 
       if (!refreshToken) {
         return NextResponse.json({
-          error: 'Your Google account is not connected. Click the Google Meet button again to sign in with Google.',
+          error: 'Company Google account is not connected. An admin must click "Connect Google Account" first.',
           code: 'NOT_CONNECTED',
         }, { status: 403 });
       }
@@ -119,7 +119,7 @@ export async function POST(request: NextRequest) {
         accessToken = credentials.access_token!;
       } catch {
         return NextResponse.json({
-          error: 'Google authorization expired. Please reconnect your Google account.',
+          error: 'Company Google authorization expired. An admin must reconnect the Google account.',
           code: 'RECONNECT_NEEDED',
         }, { status: 403 });
       }
@@ -146,7 +146,6 @@ export async function POST(request: NextRequest) {
 
     const meetData = await meetResponse.json();
     const meetingUri = meetData.meetingUri || meetData.meetingCode;
-
     if (!meetingUri) {
       return NextResponse.json({ error: 'Google Meet did not return a meeting URL' }, { status: 502 });
     }
@@ -168,7 +167,7 @@ export async function POST(request: NextRequest) {
 
     await db.chatRoom.update({ where: { id: roomId }, data: { lastMessageAt: new Date() } });
 
-    // Broadcast via real-time service (best-effort)
+    // Broadcast via real-time service
     try {
       const broadcastUrl = process.env.CHAT_REALTIME_URL;
       const broadcastSecret = process.env.CHAT_BROADCAST_SECRET || 'chat-broadcast-secret-dev';

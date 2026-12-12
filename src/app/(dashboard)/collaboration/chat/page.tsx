@@ -1526,10 +1526,14 @@ export default function ChatPage() {
                                   const d = await r.json();
                                   if (!r.ok) {
                                     if (d.code === 'NOT_CONNECTED' || d.code === 'RECONNECT_NEEDED') {
-                                      toast.error('Please connect your Google account first', { id: loadingToast });
-                                      const authRes = await fetch('/api/collaboration/chat/google-meet/auth', { headers: getAuthHeaders() });
-                                      const authData = await authRes.json();
-                                      if (authData.authUrl) window.open(authData.authUrl, '_blank');
+                                      toast.error(d.code === 'NOT_CONNECTED' ? 'Company Google account not connected. An admin must connect it first.' : 'Google authorization expired. An admin must reconnect.', { id: loadingToast });
+                                      // If admin, open the connect flow
+                                      const adminRoles = ['super_admin', 'tenant_admin', 'ceo', 'admin', 'hr_admin', 'company_hr_admin'];
+                                      if (adminRoles.includes(user?.role || '')) {
+                                        const connectRes = await fetch('/api/collaboration/chat/google-meet/connect', { headers: getAuthHeaders() });
+                                        const connectData = await connectRes.json();
+                                        if (connectData.authUrl) window.open(connectData.authUrl, '_blank');
+                                      }
                                     } else {
                                       throw new Error(d.error || 'Failed');
                                     }
